@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.data.library
 
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import tachiyomi.core.common.preference.PreferenceStore
+
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.net.NetworkCapabilities
@@ -204,6 +207,15 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         Target.PUSH_FAVORITES -> pushFavorites()
                         // SY <--
                     }
+                    // TakimiSU -->
+                    if (target == Target.CHAPTERS &&
+                        Injekt.get<PreferenceStore>()
+                            .getBoolean(SourceRadar.AUTO_AFTER_UPDATE_PREF_KEY, false)
+                            .get()
+                    ) {
+                        SourceRadar.startBatchScan()
+                    }
+                    // TakimiSU <--
                     Result.success()
                 } catch (e: Exception) {
                     if (e is CancellationException) {
