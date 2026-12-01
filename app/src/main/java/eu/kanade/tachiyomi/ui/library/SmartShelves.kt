@@ -1,0 +1,253 @@
+package eu.kanade.tachiyomi.ui.library
+
+import eu.kanade.tachiyomi.source.model.SManga
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import tachiyomi.domain.category.model.Category
+import tachiyomi.source.local.isLocal
+
+const val SMART_SHELF_ID_START = -10_000L
+
+fun isSmartShelfCategory(categoryId: Long): Boolean = categoryId <= SMART_SHELF_ID_START
+
+@Serializable
+enum class SmartShelfStatus(val label: String) {
+    ANY("Любой"),
+    ONGOING("Выходит"),
+    COMPLETED("Завершено"),
+    HIATUS_OR_CANCELLED("Пауза / Отмена"),
+}
+
+@Serializable
+enum class SmartShelfSort(val label: String) {
+    UNREAD_DESC("Больше непрочит."),
+    UNREAD_ASC("Меньше непрочит."),
+    LAST_READ_DESC("Недавно читал"),
+    LAST_READ_ASC("Давно не открывал"),
+    TOTAL_CHAPTERS_ASC("Короче сначала"),
+    LAST_UPDATE_DESC("Свежие обновления"),
+    TITLE_ASC("По алфавиту"),
+}
+
+@Serializable
+data class SmartShelfRule(
+    val id: Long,
+    val name: String,
+    val enabled: Boolean = true,
+    val hideWhenEmpty: Boolean = false,
+    val minUnread: Int? = null,
+    val maxUnread: Int? = null,
+    val minDaysSinceLastRead: Int? = null,
+    val maxDaysSinceLastRead: Int? = null,
+    val minTotalChapters: Int? = null,
+    val maxTotalChapters: Int? = null,
+    val statusFilter: SmartShelfStatus = SmartShelfStatus.ANY,
+    val onlyStarted: Boolean = false,
+    val onlyDownloaded: Boolean = false,
+    val onlyBookmarked: Boolean = false,
+    val includeGenres: String = "",
+    val excludeGenres: String = "",
+    val sortMode: SmartShelfSort = SmartShelfSort.UNREAD_DESC,
+)
+
+object SmartShelfStore {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    fun defaultShelves(): List<SmartShelfRule> = listOf(
+        SmartShelfRule(
+            id = SMART_SHELF_ID_START - 1,
+            name = "Накопилось",
+            enabled = true,
+            minUnread = 5,
+            minDaysSinceLastRead = 14,
+            sortMode = SmartShelfSort.UNREAD_DESC,
+        ),
+        SmartShelfRule(
+            id = SMART_SHELF_ID_START - 2,
+            name = "Почти дочитано",
+            enabled = true,
+            minUnread = 1,
+            maxUnread = 5,
+            onlyStarted = true,
+            sortMode = SmartShelfSort.UNREAD_ASC,
+        ),
+        SmartShelfRule(
+            id = SMART_SHELF_ID_START - 3,
+            name = "Забытые",
+            enabled = true,
+            minUnread = 1,
+            minDaysSinceLastRead = 30,
+            onlyStarted = true,
+            sortMode = SmartShelfSort.LAST_READ_ASC,
+        ),
+        SmartShelfRule(
+            id = SMART_SHELF_ID_START - 4,
+            name = "На выходные",
+            enabled = true,
+            minUnread = 1,
+            maxTotalChapters = 60,
+            statusFilter = SmartShelfStatus.COMPLETED,
+            sortMode = SmartShelfSort.TOTAL_CHAPTERS_ASC,
+        ),
+        SmartShelfRule(
+            id = SMART_SHELF_ID_START - 5,
+            name = "Офлайн в дорогу",
+            enabled = false,
+            minUnread = 1,
+            onlyDownloaded = true,
+            sortMode = SmartShelfSort.LAST_READ_DESC,
+        ),
+    )
+
+    fun parse(raw: String): List<SmartShelfRule> {
+        if (raw.isBlank()) return defaultShelves()
+        return try {
+            json.decodeFromString<List<SmartShelfRule>>(raw)
+        } catch (_: Exception) {
+            defaultShelves()
+        }
+    }
+
+    fun serialize(shelves: List<SmartShelfRule>): String {
+        return json.encodeToString(shelves)
+    }
+}
+
+private const val DAY_MILLIS = 86_400_000L
+
+private fun normalizeEpochMillis(timestamp: Long): Long {
+    return if (timestamp in 1L..9_999_999_999L) timestamp * 1000L else timestamp
+}
+
+private fun parseTags(raw: String): List<String> {
+    return raw.split(',', ';')
+        .map { it.trim().lowercase() }
+        .filter { it.isNotEmpty() }
+}
+
+private fun matchesSmartShelf(
+    item: LibraryItem,
+    rule: SmartShelfRule,
+    nowMillis: Long,
+): Boolean {
+    val lm = item.libraryManga
+    val manga = lm.manga
+    val unread = lm.unreadCount
+    val total = lm.totalChapters
+    val readCount = (total - unread).coerceAtLeast(0L)
+    val started = lm.hasStarted || readCount > 0L
+
+    if (rule.minUnread != null && unread < rule.minUnread) return false
+    if (rule.maxUnread != null && unread > rule.maxUnread) return false
+    if (rule.minTotalChapters != null && total < rule.minTotalChapters) return false
+    if (rule.maxTotalChapters != null && total > rule.maxTotalChapters) return false
+    if (rule.onlyStarted && !started) return false
+    if (rule.onlyBookmarked && !lm.hasBookmarks) return false
+    if (rule.onlyDownloaded && item.downloadCount <= 0L && !manga.isLocal()) return false
+
+    val statusInt = manga.status.toInt()
+    when (rule.statusFilter) {
+        SmartShelfStatus.ANY -> Unit
+        SmartShelfStatus.ONGOING -> if (statusInt != SManga.ONGOING) return false
+        SmartShelfStatus.COMPLETED -> {
+            if (statusInt != SManga.COMPLETED && statusInt != SManga.PUBLISHING_FINISHED) return false
+        }
+        SmartShelfStatus.HIATUS_OR_CANCELLED -> {
+            if (statusInt != SManga.ON_HIATUS && statusInt != SManga.CANCELLED) return false
+        }
+    }
+
+    val lastReadMs = normalizeEpochMillis(lm.lastRead)
+    val dateAddedMs = normalizeEpochMillis(manga.dateAdded)
+    val referenceTime = if (lastReadMs > 0L) lastReadMs else dateAddedMs
+
+    if (rule.minDaysSinceLastRead != null) {
+        val thresholdMs = rule.minDaysSinceLastRead.toLong() * DAY_MILLIS
+        if (referenceTime <= 0L || (nowMillis - referenceTime) < thresholdMs) return false
+    }
+
+    if (rule.maxDaysSinceLastRead != null) {
+        val thresholdMs = rule.maxDaysSinceLastRead.toLong() * DAY_MILLIS
+        if (lastReadMs <= 0L || (nowMillis - lastReadMs) > thresholdMs) return false
+    }
+
+    val includeTags = parseTags(rule.includeGenres)
+    val excludeTags = parseTags(rule.excludeGenres)
+    if (includeTags.isNotEmpty() || excludeTags.isNotEmpty()) {
+        val genres = manga.genre.orEmpty().map { it.lowercase() }
+        if (includeTags.isNotEmpty() && includeTags.none { tag -> genres.any { it.contains(tag) } }) {
+            return false
+        }
+        if (excludeTags.isNotEmpty() && excludeTags.any { tag -> genres.any { it.contains(tag) } }) {
+            return false
+        }
+    }
+
+    return true
+}
+
+private fun sortSmartShelfItems(
+    items: List<LibraryItem>,
+    sortMode: SmartShelfSort,
+): List<LibraryItem> {
+    return when (sortMode) {
+        SmartShelfSort.UNREAD_DESC -> items.sortedWith(
+            compareByDescending<LibraryItem> { it.libraryManga.unreadCount }
+                .thenBy { it.libraryManga.manga.title.lowercase() },
+        )
+        SmartShelfSort.UNREAD_ASC -> items.sortedWith(
+            compareBy<LibraryItem> { it.libraryManga.unreadCount }
+                .thenBy { it.libraryManga.manga.title.lowercase() },
+        )
+        SmartShelfSort.LAST_READ_DESC -> items.sortedWith(
+            compareByDescending<LibraryItem> { normalizeEpochMillis(it.libraryManga.lastRead) }
+                .thenBy { it.libraryManga.manga.title.lowercase() },
+        )
+        SmartShelfSort.LAST_READ_ASC -> items.sortedWith(
+            compareBy<LibraryItem> {
+                val lr = normalizeEpochMillis(it.libraryManga.lastRead)
+                if (lr == 0L) Long.MAX_VALUE else lr
+            }.thenBy { it.libraryManga.manga.title.lowercase() },
+        )
+        SmartShelfSort.TOTAL_CHAPTERS_ASC -> items.sortedWith(
+            compareBy<LibraryItem> { it.libraryManga.totalChapters }
+                .thenBy { it.libraryManga.manga.title.lowercase() },
+        )
+        SmartShelfSort.LAST_UPDATE_DESC -> items.sortedWith(
+            compareByDescending<LibraryItem> { normalizeEpochMillis(it.libraryManga.manga.lastUpdate) }
+                .thenBy { it.libraryManga.manga.title.lowercase() },
+        )
+        SmartShelfSort.TITLE_ASC -> items.sortedBy { it.libraryManga.manga.title.lowercase() }
+    }
+}
+
+fun buildSmartShelvesMap(
+    items: List<LibraryItem>,
+    shelvesJson: String,
+): Map<Category, List<Long>> {
+    val nowMillis = System.currentTimeMillis()
+    val shelves = SmartShelfStore.parse(shelvesJson)
+    val result = LinkedHashMap<Category, List<Long>>()
+
+    shelves.forEachIndexed { index, rule ->
+        if (!rule.enabled) return@forEachIndexed
+        val matched = items.filter { matchesSmartShelf(it, rule, nowMillis) }
+        if (rule.hideWhenEmpty && matched.isEmpty()) return@forEachIndexed
+
+        val sortedIds = sortSmartShelfItems(matched, rule.sortMode).map { it.id }
+        val category = Category(
+            id = rule.id,
+            name = "✦ ${rule.name}",
+            order = 10_000L + index.toLong(),
+            flags = 0,
+            hidden = false,
+        )
+        result[category] = sortedIds
+    }
+
+    return result
+}

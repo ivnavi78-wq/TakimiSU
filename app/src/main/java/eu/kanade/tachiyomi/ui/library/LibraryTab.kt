@@ -33,6 +33,7 @@ import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.presentation.library.LibrarySettingsDialog
 import eu.kanade.presentation.library.ResetInfoMangaDialog
+import eu.kanade.presentation.library.SmartShelvesDialog
 import eu.kanade.presentation.library.components.LibraryContent
 import eu.kanade.presentation.library.components.LibraryToolbar
 import eu.kanade.presentation.library.components.SyncFavoritesConfirmDialog
@@ -119,28 +120,53 @@ data object LibraryTab : Tab {
         val snackbarHostState = remember { SnackbarHostState() }
 
         val onClickRefresh: (Category?) -> Boolean = { category ->
-            // SY -->
-            val started = LibraryUpdateJob.startNow(
-                context = context,
-                category = if (state.groupType == LibraryGroup.BY_DEFAULT) category else null,
-                group = state.groupType,
-                groupExtra = when (state.groupType) {
-                    LibraryGroup.BY_DEFAULT -> null
-                    LibraryGroup.BY_SOURCE, LibraryGroup.BY_TRACK_STATUS -> category?.id?.toString()
-                    LibraryGroup.BY_STATUS -> category?.id?.minus(1)?.toString()
-                    else -> null
-                },
-            )
-            // SY <--
-            scope.launch {
-                val msgRes = when {
-                    !started -> MR.strings.update_already_running
-                    category != null -> MR.strings.updating_category
-                    else -> MR.strings.updating_library
+            // TakimiSU -->
+            if (category != null && isSmartShelfCategory(category.id)) {
+                val smartMangaIds = state.getItemsForCategory(category).map { it.id }
+                if (smartMangaIds.isEmpty()) {
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            context.stringResource(MR.strings.information_no_entries_found),
+                        )
+                    }
+                    false
+                } else {
+                    val started = LibraryUpdateJob.startNow(
+                        context = context,
+                        mangaIds = smartMangaIds,
+                        target = LibraryUpdateJob.Target.CHAPTERS,
+                    )
+                    scope.launch {
+                        val msgRes = if (started) MR.strings.updating_category else MR.strings.update_already_running
+                        snackbarHostState.showSnackbar(context.stringResource(msgRes))
+                    }
+                    started
                 }
-                snackbarHostState.showSnackbar(context.stringResource(msgRes))
+            } else {
+                // SY -->
+                val started = LibraryUpdateJob.startNow(
+                    context = context,
+                    category = if (state.groupType == LibraryGroup.BY_DEFAULT) category else null,
+                    group = state.groupType,
+                    groupExtra = when (state.groupType) {
+                        LibraryGroup.BY_DEFAULT -> null
+                        LibraryGroup.BY_SOURCE, LibraryGroup.BY_TRACK_STATUS -> category?.id?.toString()
+                        LibraryGroup.BY_STATUS -> category?.id?.minus(1)?.toString()
+                        else -> null
+                    },
+                )
+                // SY <--
+                scope.launch {
+                    val msgRes = when {
+                        !started -> MR.strings.update_already_running
+                        category != null -> MR.strings.updating_category
+                        else -> MR.strings.updating_library
+                    }
+                    snackbarHostState.showSnackbar(context.stringResource(msgRes))
+                }
+                started
             }
-            started
+            // TakimiSU <--
         }
 
         Scaffold(
@@ -354,7 +380,7 @@ data object LibraryTab : Tab {
                 LibrarySettingsDialog(
                     onDismissRequest = onDismissRequest,
                     screenModel = settingsScreenModel,
-                    category = state.activeCategory,
+                    category = state.activeCategory?.takeUnless { isSmartShelfCategory(it.id) },
                     // SY -->
                     hasCategories = state.libraryData.categories.fastAny { !it.isSystemCategory },
                     // SY <--
@@ -427,6 +453,19 @@ data object LibraryTab : Tab {
                 )
             }
             // SY <--
+            // TakimiSU -->
+            is LibraryScreenModel.Dialog.SmartShelvesSheet -> {
+                SmartShelvesDialog(
+                    initialEnabled = screenModel.getSmartShelvesEnabled(),
+                    initialShelves = screenModel.getSmartShelves(),
+                    onDismissRequest = onDismissRequest,
+                    onSave = { enabled, shelves ->
+                        screenModel.saveSmartShelves(enabled, shelves)
+                        onDismissRequest()
+                    },
+                )
+            }
+            // TakimiSU <--
             null -> {}
         }
 
@@ -494,6 +533,7 @@ data object LibraryTab : Tab {
         LaunchedEffect(Unit) {
             launch { queryEvent.receiveAsFlow().collect(screenModel::search) }
             launch { requestSettingsSheetEvent.receiveAsFlow().collectLatest { screenModel.showSettingsDialog() } }
+            launch { requestSmartShelvesEvent.receiveAsFlow().collectLatest { screenModel.showSmartShelvesDialog() } }
         }
     }
 
@@ -504,4 +544,11 @@ data object LibraryTab : Tab {
     // For opening settings sheet in LibraryController
     private val requestSettingsSheetEvent = Channel<Unit>()
     private suspend fun requestOpenSettingsSheet() = requestSettingsSheetEvent.send(Unit)
+
+    // TakimiSU -->
+    private val requestSmartShelvesEvent = Channel<Unit>(Channel.CONFLATED)
+    fun requestOpenSmartShelves() {
+        requestSmartShelvesEvent.trySend(Unit)
+    }
+    // TakimiSU <--
 }

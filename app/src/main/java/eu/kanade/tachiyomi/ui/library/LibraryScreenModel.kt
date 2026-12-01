@@ -262,7 +262,14 @@ class LibraryScreenModel(
                     ::Pair,
                 ),
                 // KMK <--
-            ) { (data, groupType, noActiveFilterOrSearch), (sort, showHiddenCategories, showEmptyCategoriesSearch), (filterCategory, includedCategories) ->
+                // TakimiSU -->
+                combine(
+                    libraryPreferences.smartShelvesEnabled().changes(),
+                    libraryPreferences.smartShelvesJson().changes(),
+                    ::Pair,
+                ),
+                // TakimiSU <--
+            ) { (data, groupType, noActiveFilterOrSearch), (sort, showHiddenCategories, showEmptyCategoriesSearch), (filterCategory, includedCategories), (smartShelvesEnabled, smartShelvesJson) ->
                 data.favorites
                     .applyGrouping(
                         data.categories,
@@ -283,6 +290,22 @@ class LibraryScreenModel(
                         sort.takeIf { groupType != LibraryGroup.BY_DEFAULT },
                         // SY <--
                     )
+                    // TakimiSU -->
+                    .let { regularGrouped ->
+                        if (
+                            smartShelvesEnabled &&
+                            groupType == LibraryGroup.BY_DEFAULT &&
+                            !(filterCategory && includedCategories.isNotEmpty())
+                        ) {
+                            regularGrouped + buildSmartShelvesMap(
+                                items = data.favorites,
+                                shelvesJson = smartShelvesJson,
+                            )
+                        } else {
+                            regularGrouped
+                        }
+                    }
+                    // TakimiSU <--
                     // KMK -->
                     .filter {
                         // Hide empty categories unless the setting is enabled or there are no active filters/search
@@ -1193,6 +1216,23 @@ class LibraryScreenModel(
         mutableState.update { it.copy(dialog = Dialog.SettingsSheet) }
     }
 
+    // TakimiSU -->
+    fun showSmartShelvesDialog() {
+        mutableState.update { it.copy(dialog = Dialog.SmartShelvesSheet) }
+    }
+
+    fun getSmartShelvesEnabled(): Boolean = libraryPreferences.smartShelvesEnabled().get()
+
+    fun getSmartShelves(): List<SmartShelfRule> {
+        return SmartShelfStore.parse(libraryPreferences.smartShelvesJson().get())
+    }
+
+    fun saveSmartShelves(enabled: Boolean, shelves: List<SmartShelfRule>) {
+        libraryPreferences.smartShelvesEnabled().set(enabled)
+        libraryPreferences.smartShelvesJson().set(SmartShelfStore.serialize(shelves))
+    }
+    // TakimiSU <--
+
     // SY -->
     fun showRecommendationSearchDialog() {
         val mangaList = state.value.selectedManga
@@ -1506,6 +1546,9 @@ class LibraryScreenModel(
 
     sealed interface Dialog {
         data object SettingsSheet : Dialog
+        // TakimiSU -->
+        data object SmartShelvesSheet : Dialog
+        // TakimiSU <--
         data class ChangeCategory(
             val manga: List<Manga>,
             val initialSelection: ImmutableList<CheckboxState<Category>>,

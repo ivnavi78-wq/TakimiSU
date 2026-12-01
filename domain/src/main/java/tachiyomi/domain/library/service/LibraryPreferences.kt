@@ -268,6 +268,12 @@ class LibraryPreferences(
 
     fun groupLibraryBy() = preferenceStore.getInt("group_library_by", LibraryGroup.BY_DEFAULT)
 
+    // TakimiSU -->
+    fun smartShelvesEnabled() = preferenceStore.getBoolean("takimisu_smart_shelves_enabled", true)
+
+    fun smartShelvesJson() = preferenceStore.getString("takimisu_smart_shelves_json", "")
+    // TakimiSU <--
+
     // SY <--
 
     companion object {
