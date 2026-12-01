@@ -1,5 +1,18 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.manga.interactor.GetLibraryManga
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
 import androidx.compose.runtime.Immutable
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.source.CatalogueSource
@@ -55,6 +68,10 @@ class SourceRadar(
     private val sourceManager: SourceManager,
 ) {
     private val cachePref = preferenceStore.getString(CACHE_PREF_KEY, "{}")
+    private val autoScanPref = preferenceStore.getBoolean(AUTO_SCAN_PREF_KEY, true)
+    private val maxSourcesPref = preferenceStore.getInt(MAX_SOURCES_PREF_KEY, RADAR_MAX_SOURCES)
+
+    fun isAutoScanEnabled(): Boolean = autoScanPref.get()
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -90,7 +107,7 @@ class SourceRadar(
         return entry.match?.takeIf { it.mangaId == mangaId }
     }
 
-    private fun hasFreshCache(mangaId: Long): Boolean {
+    fun hasFreshCache(mangaId: Long): Boolean {
         val now = System.currentTimeMillis()
         val entry = readCache()[mangaId.toString()] ?: return false
         return (now - entry.checkedAtMillis) <= RADAR_CACHE_TTL_MILLIS
@@ -131,7 +148,7 @@ class SourceRadar(
             // Сначала закреплённые источники, затем остальные каталоги
             .sortedBy { src -> if (src.id in pinnedIds) 0 else 1 }
             .distinctBy { it.id }
-            .take(RADAR_MAX_SOURCES)
+            .take(maxSourcesPref.get().coerceIn(1, 30))
             .toList()
 
         if (candidateSources.isEmpty()) {
@@ -334,8 +351,23 @@ class SourceRadar(
             .trim()
     }
 
+    @Immutable
+    data class RadarBatchState(
+        val isRunning: Boolean = false,
+        val processed: Int = 0,
+        val total: Int = 0,
+        val foundAhead: Int = 0,
+    )
+
     companion object {
         const val CACHE_PREF_KEY = "takimisu_source_radar_cache_v1"
+        const val AUTO_SCAN_PREF_KEY = "takimisu_source_radar_auto_scan_v1"
+        const val MAX_SOURCES_PREF_KEY = "takimisu_source_radar_max_sources_v1"
+
+        private val batchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val _batchState = MutableStateFlow(RadarBatchState())
+        val batchState: StateFlow<RadarBatchState> = _batchState.asStateFlow()
+        private var batchJob: Job? = null
 
         private val cacheJson = Json {
             ignoreUnknownKeys = true
@@ -362,6 +394,92 @@ class SourceRadar(
                 }
                 .mapNotNull { it.match?.mangaId }
                 .toSet()
+        }
+
+        fun getCacheStats(rawJson: String): Pair<Int, Int> {
+            if (rawJson.isBlank()) return 0 to 0
+            val parsed = runCatching {
+                cacheJson.decodeFromString>(rawJson)
+            }.getOrNull() ?: return 0 to 0
+            val total = parsed.size
+            val ahead = parsed.values.count { (it.match?.aheadBy ?: 0) >= 1 }
+            return total to ahead
+        }
+
+        fun clearCache(preferenceStore: PreferenceStore = Injekt.get()) {
+            preferenceStore.getString(CACHE_PREF_KEY, "{}").set("{}")
+        }
+
+        fun stopBatchScan() {
+            batchJob?.cancel()
+            batchJob = null
+            _batchState.value = _batchState.value.copy(isRunning = false)
+        }
+
+        fun startBatchScan(): Boolean {
+            if (batchJob?.isActive == true) return false
+            batchJob = batchScope.launch {
+                val preferenceStore: PreferenceStore = Injekt.get()
+                val sourcePreferences: SourcePreferences = Injekt.get()
+                val sourceManager: SourceManager = Injekt.get()
+                val getLibraryManga: GetLibraryManga = Injekt.get()
+                val getChaptersByMangaId: GetChaptersByMangaId = Injekt.get()
+
+                val radar = SourceRadar(
+                    preferenceStore = preferenceStore,
+                    sourcePreferences = sourcePreferences,
+                    sourceManager = sourceManager,
+                )
+
+                val candidates = runCatching { getLibraryManga.await() }
+                    .getOrDefault(emptyList())
+                    .distinctBy { it.manga.id }
+                    .filter { libManga ->
+                        libManga.unreadCount <= 1L &&
+                            libManga.manga.source != 0L &&
+                            !radar.hasFreshCache(libManga.manga.id)
+                    }
+
+                _batchState.value = RadarBatchState(
+                    isRunning = true,
+                    processed = 0,
+                    total = candidates.size,
+                    foundAhead = 0,
+                )
+
+                var foundCount = 0
+                try {
+                    for ((index, libManga) in candidates.withIndex()) {
+                        if (index > 0) {
+                            delay(1_200L)
+                        }
+                        val chapters = runCatching {
+                            getChaptersByMangaId.await(libManga.manga.id)
+                        }.getOrDefault(emptyList())
+
+                        val match = runCatching {
+                            radar.scanIfNeeded(
+                                manga = libManga.manga,
+                                localChapters = chapters,
+                                force = false,
+                            )
+                        }.getOrNull()
+
+                        if (match != null) {
+                            foundCount++
+                        }
+                        _batchState.value = RadarBatchState(
+                            isRunning = true,
+                            processed = index + 1,
+                            total = candidates.size,
+                            foundAhead = foundCount,
+                        )
+                    }
+                } finally {
+                    _batchState.value = _batchState.value.copy(isRunning = false)
+                }
+            }
+            return true
         }
     }
 }

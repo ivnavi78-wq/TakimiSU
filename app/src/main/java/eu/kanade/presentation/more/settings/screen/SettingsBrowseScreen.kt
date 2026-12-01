@@ -1,10 +1,17 @@
 package eu.kanade.presentation.more.settings.screen
 
+import androidx.compose.runtime.collectAsState as collectFlowAsState
+import androidx.compose.runtime.remember
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import kotlinx.collections.immutable.persistentMapOf
+import tachiyomi.core.common.preference.PreferenceStore
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.fragment.app.FragmentActivity
@@ -26,8 +33,6 @@ import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 
 object SettingsBrowseScreen : SearchableSettings {
     @Suppress("unused")
@@ -55,7 +60,75 @@ object SettingsBrowseScreen : SearchableSettings {
         // KMK -->
         val relatedMangasInOverflow by uiPreferences.expandRelatedMangas().collectAsState()
         // KMK <--
+        // TakimiSU -->
+        val preferenceStore = remember { Injekt.get<PreferenceStore>() }
+        val radarAutoScanPref = remember {
+            preferenceStore.getBoolean(SourceRadar.AUTO_SCAN_PREF_KEY, true)
+        }
+        val radarMaxSourcesPref = remember {
+            preferenceStore.getInt(SourceRadar.MAX_SOURCES_PREF_KEY, 12)
+        }
+        val radarCachePref = remember {
+            preferenceStore.getString(SourceRadar.CACHE_PREF_KEY, "{}")
+        }
+        val radarCacheRaw by radarCachePref.collectAsState()
+        val radarBatchState by SourceRadar.batchState.collectFlowAsState()
+        val (cachedTotal, cachedAhead) = remember(radarCacheRaw) {
+            SourceRadar.getCacheStats(radarCacheRaw)
+        }
+        // TakimiSU <--
         return listOf(
+            // TakimiSU -->
+            Preference.PreferenceGroup(
+                title = "Радар источников",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = radarAutoScanPref,
+                        title = "Автоскан в карточке тайтла",
+                        subtitle = "Искать новые главы на других источниках, если осталось 0–1 непрочитанных",
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = radarMaxSourcesPref,
+                        entries = persistentMapOf(
+                            4 to "4 источника (быстро)",
+                            8 to "8 источников",
+                            12 to "12 источников (по умолчанию)",
+                            20 to "20 источников (глубокий поиск)",
+                        ),
+                        title = "Лимит источников за проверку",
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = if (radarBatchState.isRunning) {
+                            "Остановить пакетный скан Радара"
+                        } else {
+                            "Пакетный скан библиотеки"
+                        },
+                        subtitle = when {
+                            radarBatchState.isRunning ->
+                                "Проверка: ${radarBatchState.processed} / ${radarBatchState.total} (найдено опережений: ${radarBatchState.foundAhead})"
+                            radarBatchState.total > 0 ->
+                                "Последний скан: проверено ${radarBatchState.processed}, найдено опережений: ${radarBatchState.foundAhead}"
+                            else ->
+                                "Проверить все тайтлы с 0–1 непрочитанной главой в фоне"
+                        },
+                        onClick = {
+                            if (radarBatchState.isRunning) {
+                                SourceRadar.stopBatchScan()
+                            } else {
+                                SourceRadar.startBatchScan()
+                            }
+                        },
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = "Очистить кэш Радара",
+                        subtitle = "В кэше: $cachedTotal, с опережением: $cachedAhead",
+                        onClick = {
+                            SourceRadar.clearCache(preferenceStore)
+                        },
+                    ),
+                ),
+            ),
+            // TakimiSU <--
             // SY -->
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.label_sources),

@@ -2009,6 +2009,7 @@ class MangaScreenModel(
             }
             return
         }
+        if (!sourceRadar.isAutoScanEnabled()) return
         val unreadCount = chapters.count { !it.chapter.read }
         if (unreadCount <= 1) {
             runRadarScan(manga = manga, force = false)

@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.library
 
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
@@ -121,7 +123,19 @@ data object LibraryTab : Tab {
 
         val onClickRefresh: (Category?) -> Boolean = { category ->
             // TakimiSU -->
-            if (category != null && isSmartShelfCategory(category.id)) {
+            if (category != null && category.id == -9901L) {
+                val startedBatch = SourceRadar.startBatchScan()
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (startedBatch) {
+                            "Радар: запущена фоновая проверка (0–1 непрочитанных)"
+                        } else {
+                            "Радар: фоновая проверка уже выполняется"
+                        },
+                    )
+                }
+                false
+            } else if (category != null && isSmartShelfCategory(category.id)) {
                 val smartMangaIds = state.getItemsForCategory(category).map { it.id }
                 if (smartMangaIds.isEmpty()) {
                     scope.launch {
