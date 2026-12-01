@@ -317,6 +317,7 @@ class LibraryScreenModel(
                             regularGrouped + radarShelfMap + buildSmartShelvesMap(
                                 items = data.favorites,
                                 shelvesJson = smartShelvesJson,
+                                aheadMangaIds = aheadIds,
                             )
                         } else {
                             regularGrouped

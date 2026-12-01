@@ -420,6 +420,7 @@ class SourceRadar(
         const val CACHE_PREF_KEY = "takimisu_source_radar_cache_v1"
         const val AUTO_SCAN_PREF_KEY = "takimisu_source_radar_auto_scan_v1"
         const val MAX_SOURCES_PREF_KEY = "takimisu_source_radar_max_sources_v1"
+        const val SHOW_BADGE_PREF_KEY = "takimisu_source_radar_show_badge_v1"
         const val SAME_LANG_ONLY_PREF_KEY = "takimisu_source_radar_same_lang_v1"
         const val AUTO_AFTER_UPDATE_PREF_KEY = "takimisu_source_radar_auto_after_update_v1"
         const val IGNORED_MANGA_PREF_KEY = "takimisu_source_radar_ignored_manga_v1"

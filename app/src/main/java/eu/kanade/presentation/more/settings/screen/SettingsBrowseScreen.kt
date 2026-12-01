@@ -65,6 +65,9 @@ object SettingsBrowseScreen : SearchableSettings {
         val radarAutoScanPref = remember {
             preferenceStore.getBoolean(SourceRadar.AUTO_SCAN_PREF_KEY, true)
         }
+        val radarShowBadgePref = remember {
+            preferenceStore.getBoolean(SourceRadar.SHOW_BADGE_PREF_KEY, true)
+        }
         val radarMaxSourcesPref = remember {
             preferenceStore.getInt(SourceRadar.MAX_SOURCES_PREF_KEY, 12)
         }
@@ -99,6 +102,11 @@ object SettingsBrowseScreen : SearchableSettings {
                         preference = radarAutoScanPref,
                         title = "Автоскан в карточке тайтла",
                         subtitle = "Искать новые главы на других источниках, если осталось 0–1 непрочитанных",
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = radarShowBadgePref,
+                        title = "Бейдж ⚡+N на обложках",
+                        subtitle = "Показывать метку опережения Радара на карточках и в списке библиотеки",
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = radarSameLangPref,

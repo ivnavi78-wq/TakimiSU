@@ -12,6 +12,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import tachiyomi.core.common.preference.PreferenceStore
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
@@ -48,6 +51,12 @@ internal fun UnreadBadge(count: Long) {
 // TakimiSU -->
 @Composable
 internal fun RadarAheadBadge(mangaId: Long) {
+    val showBadgePref = remember {
+        Injekt.get<PreferenceStore>().getBoolean(SourceRadar.SHOW_BADGE_PREF_KEY, true)
+    }
+    val showBadge by showBadgePref.changes().collectAsState(initial = showBadgePref.get())
+    if (!showBadge) return
+
     remember {
         SourceRadar.ensureAheadMapLoaded()
         true

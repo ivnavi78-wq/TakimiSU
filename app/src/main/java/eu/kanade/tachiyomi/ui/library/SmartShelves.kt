@@ -47,6 +47,7 @@ data class SmartShelfRule(
     val onlyStarted: Boolean = false,
     val onlyDownloaded: Boolean = false,
     val onlyBookmarked: Boolean = false,
+    val onlyRadarAhead: Boolean = false,
     val includeGenres: String = "",
     val excludeGenres: String = "",
     val sortMode: SmartShelfSort = SmartShelfSort.LIBRARY_DEFAULT,
@@ -134,6 +135,7 @@ private fun matchesSmartShelf(
     item: LibraryItem,
     rule: SmartShelfRule,
     nowMillis: Long,
+    aheadMangaIds: Set<Long> = emptySet(),
 ): Boolean {
     val lm = item.libraryManga
     val manga = lm.manga
@@ -149,6 +151,7 @@ private fun matchesSmartShelf(
     if (rule.onlyStarted && !started) return false
     if (rule.onlyBookmarked && !lm.hasBookmarks) return false
     if (rule.onlyDownloaded && item.downloadCount <= 0L && !manga.isLocal()) return false
+    if (rule.onlyRadarAhead && manga.id !in aheadMangaIds) return false
 
     val statusInt = manga.status.toInt()
     when (rule.statusFilter) {
@@ -230,6 +233,7 @@ private fun sortSmartShelfItems(
 fun buildSmartShelvesMap(
     items: List<LibraryItem>,
     shelvesJson: String,
+    aheadMangaIds: Set<Long> = emptySet(),
 ): Map<Category, List<Long>> {
     val nowMillis = System.currentTimeMillis()
     val shelves = SmartShelfStore.parse(shelvesJson)
@@ -237,7 +241,7 @@ fun buildSmartShelvesMap(
 
     shelves.forEachIndexed { index, rule ->
         if (!rule.enabled) return@forEachIndexed
-        val matched = items.filter { matchesSmartShelf(it, rule, nowMillis) }
+        val matched = items.filter { matchesSmartShelf(it, rule, nowMillis, aheadMangaIds) }
         if (rule.hideWhenEmpty && matched.isEmpty()) return@forEachIndexed
 
         val sortedIds = sortSmartShelfItems(matched, rule.sortMode).map { it.id }
