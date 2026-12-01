@@ -124,6 +124,7 @@ class SourceRadar(
             match = match,
         )
         writeCache(cache)
+        refreshAheadMapFromEntries(cache)
     }
 
     suspend fun scanIfNeeded(
@@ -429,6 +430,12 @@ class SourceRadar(
         private val batchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val _batchState = MutableStateFlow(RadarBatchState())
         val batchState: StateFlow<RadarBatchState> = _batchState.asStateFlow()
+
+        private val _aheadMap = MutableStateFlow>(emptyMap())
+        val aheadMap: StateFlow> = _aheadMap.asStateFlow()
+
+        @Volatile
+        private var aheadMapLoaded = false
         private var batchJob: Job? = null
 
         private val cacheJson = Json {
@@ -470,8 +477,44 @@ class SourceRadar(
             return total to ahead
         }
 
+        fun ensureAheadMapLoaded(preferenceStore: PreferenceStore = Injekt.get()) {
+            if (aheadMapLoaded) return
+            aheadMapLoaded = true
+            val raw = preferenceStore.getString(CACHE_PREF_KEY, "{}").get()
+            if (raw.isBlank()) {
+                _aheadMap.value = emptyMap()
+                return
+            }
+            val parsed: Map<String, RadarCacheEntry> = try {
+                cacheJson.decodeFromString(raw)
+            } catch (_: Exception) {
+                _aheadMap.value = emptyMap()
+                return
+            }
+            refreshAheadMapFromEntries(parsed)
+        }
+
+        private fun refreshAheadMapFromEntries(
+            entries: Map<String, RadarCacheEntry>,
+            maxAgeMillis: Long = RADAR_CACHE_TTL_MILLIS,
+        ) {
+            val now = System.currentTimeMillis()
+            _aheadMap.value = entries.values
+                .asSequence()
+                .filter { entry ->
+                    (now - entry.checkedAtMillis) <= maxAgeMillis &&
+                        (entry.match?.aheadBy ?: 0) >= 1
+                }
+                .mapNotNull { entry ->
+                    val m = entry.match ?: return@mapNotNull null
+                    m.mangaId to m.aheadBy
+                }
+                .toMap()
+        }
+
         fun clearCache(preferenceStore: PreferenceStore = Injekt.get()) {
             preferenceStore.getString(CACHE_PREF_KEY, "{}").set("{}")
+            _aheadMap.value = emptyMap()
         }
 
         fun stopBatchScan() {

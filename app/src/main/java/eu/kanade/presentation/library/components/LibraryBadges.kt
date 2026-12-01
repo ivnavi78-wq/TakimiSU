@@ -8,6 +8,10 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
@@ -40,6 +44,25 @@ internal fun UnreadBadge(count: Long) {
         Badge(text = "$count")
     }
 }
+
+// TakimiSU -->
+@Composable
+internal fun RadarAheadBadge(mangaId: Long) {
+    remember {
+        SourceRadar.ensureAheadMapLoaded()
+        true
+    }
+    val aheadMap by SourceRadar.aheadMap.collectAsState()
+    val aheadBy = aheadMap[mangaId] ?: 0
+    if (aheadBy > 0) {
+        Badge(
+            text = "⚡+$aheadBy",
+            color = MaterialTheme.colorScheme.secondary,
+            textColor = MaterialTheme.colorScheme.onSecondary,
+        )
+    }
+}
+// TakimiSU <--
 
 @Composable
 internal fun LanguageBadge(

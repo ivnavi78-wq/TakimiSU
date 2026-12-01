@@ -47,6 +47,7 @@ internal fun LibraryCompactGrid(
                 coverBadgeStart = {
                     DownloadsBadge(count = libraryItem.downloadCount)
                     UnreadBadge(count = libraryItem.unreadCount)
+                    RadarAheadBadge(mangaId = libraryItem.libraryManga.manga.id)
                 },
                 coverBadgeEnd = {
                     LanguageBadge(
