@@ -28,7 +28,18 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Radar
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.TextButton
+import eu.kanade.tachiyomi.ui.manga.RadarMatch
 import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -209,6 +220,10 @@ fun MangaScreen(
     onPaletteScreenClick: () -> Unit,
     hazeState: HazeState,
     // KMK <--
+    // TakimiSU -->
+    onCheckRadarClicked: () -> Unit = {},
+    onDismissRadarClicked: () -> Unit = {},
+    // TakimiSU <--
 ) {
     val context = LocalContext.current
     val onCopyTagToClipboard: (tag: String) -> Unit = {
@@ -278,6 +293,10 @@ fun MangaScreen(
             onPaletteScreenClick = onPaletteScreenClick,
             hazeState = hazeState,
             // KMK <--
+            // TakimiSU -->
+            onCheckRadarClicked = onCheckRadarClicked,
+            onDismissRadarClicked = onDismissRadarClicked,
+            // TakimiSU <--
         )
     } else {
         MangaScreenLargeImpl(
@@ -340,6 +359,10 @@ fun MangaScreen(
             onPaletteScreenClick = onPaletteScreenClick,
             hazeState = hazeState,
             // KMK <--
+            // TakimiSU -->
+            onCheckRadarClicked = onCheckRadarClicked,
+            onDismissRadarClicked = onDismissRadarClicked,
+            // TakimiSU <--
         )
     }
 }
@@ -419,6 +442,10 @@ private fun MangaScreenSmallImpl(
     onPaletteScreenClick: () -> Unit,
     hazeState: HazeState,
     // KMK <--
+    // TakimiSU -->
+    onCheckRadarClicked: () -> Unit = {},
+    onDismissRadarClicked: () -> Unit = {},
+    // TakimiSU <--
 ) {
     val chapterListState = rememberLazyListState()
 
@@ -633,10 +660,44 @@ private fun MangaScreenSmallImpl(
                         )
                     }
 
+                    // TakimiSU -->
+                    if (state.manga.source != MERGED_SOURCE_ID && state.source !is StubSource) {
+                        item(key = "takimisu_radar_panel") {
+                            SourceRadarSection(
+                                match = state.radarMatch,
+                                isChecking = state.isRadarChecking,
+                                onCheckRadar = onCheckRadarClicked,
+                                onSearchSource = { query -> onSearch(query, true) },
+                                onDismiss = onDismissRadarClicked,
+                                modifier = Modifier.padding(
+                                    horizontal = MaterialTheme.padding.medium,
+                                    vertical = MaterialTheme.padding.small,
+                                ),
+                            )
+                        }
+                    }
+                    // TakimiSU <--
+
                     item(
                         key = MangaScreenItem.ACTION_ROW,
                         contentType = MangaScreenItem.ACTION_ROW,
                     ) {
+                        // TakimiSU -->
+                        if (state.manga.source != MERGED_SOURCE_ID && state.source !is StubSource) {
+                            SourceRadarSection(
+                                match = state.radarMatch,
+                                isChecking = state.isRadarChecking,
+                                onCheckRadar = onCheckRadarClicked,
+                                onSearchSource = { query -> onSearch(query, true) },
+                                onDismiss = onDismissRadarClicked,
+                                modifier = Modifier.padding(
+                                    horizontal = MaterialTheme.padding.medium,
+                                    vertical = MaterialTheme.padding.small,
+                                ),
+                            )
+                        }
+                        // TakimiSU <--
+
                         MangaActionRow(
                             favorite = state.manga.favorite,
                             trackingCount = state.trackingCount,
@@ -1401,6 +1462,92 @@ private fun onChapterItemClick(
         else -> onChapterClicked(chapterItem.chapter)
     }
 }
+
+// TakimiSU -->
+@Composable
+private fun SourceRadarSection(
+    match: RadarMatch?,
+    isChecking: Boolean,
+    onCheckRadar: () -> Unit,
+    onSearchSource: (String) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (match != null) {
+        ElevatedCard(modifier = modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(MaterialTheme.padding.medium)) {
+                Text(
+                    text = "Радар: на ${match.sourceName} доступно до гл. ${match.remoteMaxChapter.toInt()} (+${match.aheadBy})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "Текущий максимум: ~гл. ${match.currentMaxChapter.toInt()}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Скрыть")
+                    }
+                    TextButton(
+                        enabled = !isChecking,
+                        onClick = onCheckRadar,
+                    ) {
+                        Text("Обновить")
+                    }
+                    TextButton(onClick = { onSearchSource(match.queryTitle) }) {
+                        Text("Найти")
+                    }
+                }
+            }
+        }
+    } else {
+        OutlinedCard(modifier = modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        horizontal = MaterialTheme.padding.medium,
+                        vertical = MaterialTheme.padding.small,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Radar,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = if (isChecking) "Радар сканирует источники..." else "Радар источников",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+
+                if (isChecking) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    TextButton(onClick = onCheckRadar) {
+                        Text("Проверить")
+                    }
+                }
+            }
+        }
+    }
+}
+// TakimiSU <--
 
 // SY -->
 typealias MetadataDescriptionComposable = @Composable (

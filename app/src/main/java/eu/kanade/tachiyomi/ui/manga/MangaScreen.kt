@@ -461,6 +461,10 @@ class MangaScreen(
             coverRatio = coverRatio,
             onPaletteScreenClick = { navigator.push(PaletteScreen(successState.seedColor?.toArgb())) },
             hazeState = hazeState,
+                        // TakimiSU -->
+                        onCheckRadarClicked = screenModel::checkSourceRadarManually,
+                        onDismissRadarClicked = screenModel::dismissRadarMatch,
+                        // TakimiSU <--
             // KMK <--
         )
 
