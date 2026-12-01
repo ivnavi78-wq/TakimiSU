@@ -431,8 +431,8 @@ class SourceRadar(
         private val _batchState = MutableStateFlow(RadarBatchState())
         val batchState: StateFlow<RadarBatchState> = _batchState.asStateFlow()
 
-        private val _aheadMap = MutableStateFlow>(emptyMap())
-        val aheadMap: StateFlow> = _aheadMap.asStateFlow()
+        private val _aheadMap = MutableStateFlow<Map<Long, Int>>(emptyMap())
+        val aheadMap: StateFlow<Map<Long, Int>> = _aheadMap.asStateFlow()
 
         @Volatile
         private var aheadMapLoaded = false
