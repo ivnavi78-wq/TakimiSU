@@ -348,9 +348,11 @@ class SourceRadar(
         ): Set<Long> {
             if (rawJson.isBlank()) return emptySet()
             val now = System.currentTimeMillis()
-            val parsed = runCatching {
-                cacheJson.decodeFromString>(rawJson)
-            }.getOrNull() ?: return emptySet()
+            val parsed: Map<String, RadarCacheEntry> = try {
+                cacheJson.decodeFromString(rawJson)
+            } catch (_: Exception) {
+                return emptySet()
+            }
 
             return parsed.values
                 .asSequence()
