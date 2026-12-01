@@ -1,5 +1,8 @@
 package eu.kanade.presentation.manga
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -21,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
@@ -222,6 +224,8 @@ fun MangaScreen(
     // TakimiSU -->
     onCheckRadarClicked: () -> Unit = {},
     onDismissRadarClicked: () -> Unit = {},
+    onIgnoreRadarClicked: () -> Unit = {},
+    onOpenRadarMatchClicked: (RadarMatch) -> Unit = {},
     // TakimiSU <--
 ) {
     val context = LocalContext.current
@@ -669,6 +673,8 @@ private fun MangaScreenSmallImpl(
                                 onCheckRadar = onCheckRadarClicked,
                                 onSearchSource = { query -> onSearch(query, true) },
                                 onMigrate = onMigrateClicked,
+                                onOpenSource = onOpenRadarMatchClicked,
+                                onIgnore = onIgnoreRadarClicked,
                                 onDismiss = onDismissRadarClicked,
                                 modifier = Modifier.padding(
                                     horizontal = MaterialTheme.padding.medium,
@@ -692,6 +698,8 @@ private fun MangaScreenSmallImpl(
                                 onCheckRadar = onCheckRadarClicked,
                                 onSearchSource = { query -> onSearch(query, true) },
                                 onMigrate = onMigrateClicked,
+                                onOpenSource = onOpenRadarMatchClicked,
+                                onIgnore = onIgnoreRadarClicked,
                                 onDismiss = onDismissRadarClicked,
                                 modifier = Modifier.padding(
                                     horizontal = MaterialTheme.padding.medium,
@@ -1479,6 +1487,8 @@ private fun SourceRadarSection(
     onCheckRadar: () -> Unit,
     onSearchSource: (String) -> Unit,
     onMigrate: (() -> Unit)? = null,
+    onOpenSource: ((RadarMatch) -> Unit)? = null,
+    onIgnore: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1496,11 +1506,19 @@ private fun SourceRadarSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(onClick = onDismiss) {
-                        Text("Скрыть")
+                    if (onIgnore != null) {
+                        TextButton(onClick = onIgnore) {
+                            Text("Игнор")
+                        }
+                    } else {
+                        TextButton(onClick = onDismiss) {
+                            Text("Скрыть")
+                        }
                     }
                     TextButton(
                         enabled = !isChecking,
@@ -1513,8 +1531,14 @@ private fun SourceRadarSection(
                             Text("Миграция")
                         }
                     }
-                    TextButton(onClick = { onSearchSource(match.queryTitle) }) {
-                        Text("Найти")
+                    if (match.remoteUrl.isNotBlank() && onOpenSource != null) {
+                        TextButton(onClick = { onOpenSource(match) }) {
+                            Text("Открыть")
+                        }
+                    } else {
+                        TextButton(onClick = { onSearchSource(match.queryTitle) }) {
+                            Text("Найти")
+                        }
                     }
                 }
             }

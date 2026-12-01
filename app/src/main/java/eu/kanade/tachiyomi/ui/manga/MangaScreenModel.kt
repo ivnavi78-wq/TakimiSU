@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import tachiyomi.core.common.util.lang.withUIContext
+import tachiyomi.domain.manga.interactor.NetworkToLocalManga
+
 import android.content.Context
 import android.content.Intent
 import android.provider.DocumentsContract
@@ -115,7 +118,6 @@ import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.preference.PreferenceStore
-import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
@@ -142,7 +144,6 @@ import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.GetMangaWithChapters
 import tachiyomi.domain.manga.interactor.GetMergedMangaById
 import tachiyomi.domain.manga.interactor.GetMergedReferencesById
-import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
 import tachiyomi.domain.manga.interactor.SetMangaChapterFlags
 import tachiyomi.domain.manga.interactor.UpdateMergedSettings
@@ -2025,6 +2026,33 @@ class MangaScreenModel(
 
     fun dismissRadarMatch() {
         updateSuccessState { it.copy(radarMatch = null, radarCheckedEmpty = false) }
+    }
+
+    fun ignoreRadarManga() {
+        val current = successState ?: return
+        SourceRadar.ignoreManga(current.manga.id)
+        updateSuccessState { it.copy(radarMatch = null, radarCheckedEmpty = false) }
+    }
+
+    fun openRadarMatch(match: RadarMatch, onOpened: (Long) -> Unit) {
+        if (match.remoteUrl.isBlank()) return
+        screenModelScope.launchIO {
+            val networkToLocalManga = Injekt.get<NetworkToLocalManga>()
+            val localManga = runCatching {
+                networkToLocalManga.invoke(
+                    manga = Manga.create().copy(
+                        source = match.sourceId,
+                        url = match.remoteUrl,
+                        title = match.remoteTitle.ifBlank { match.queryTitle },
+                        thumbnailUrl = match.remoteThumbnailUrl,
+                    ),
+                    updateInfo = false,
+                )
+            }.getOrNull() ?: return@launchIO
+            withUIContext {
+                onOpened(localManga.id)
+            }
+        }
     }
 
     private suspend fun runRadarScan(manga: Manga, force: Boolean) {

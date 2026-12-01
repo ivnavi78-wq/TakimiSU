@@ -74,6 +74,13 @@ object SettingsBrowseScreen : SearchableSettings {
         val radarAutoAfterUpdatePref = remember {
             preferenceStore.getBoolean(SourceRadar.AUTO_AFTER_UPDATE_PREF_KEY, false)
         }
+        val radarNotifyBatchPref = remember {
+            preferenceStore.getBoolean(SourceRadar.NOTIFY_BATCH_PREF_KEY, true)
+        }
+        val radarIgnoredPref = remember {
+            preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet())
+        }
+        val radarIgnoredSet by radarIgnoredPref.collectAsState()
         val radarCachePref = remember {
             preferenceStore.getString(SourceRadar.CACHE_PREF_KEY, "{}")
         }
@@ -102,6 +109,11 @@ object SettingsBrowseScreen : SearchableSettings {
                         preference = radarAutoAfterUpdatePref,
                         title = "Автоскан после обновления библиотеки",
                         subtitle = "Запускать фоновый Радар по завершении глобального обновления глав",
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = radarNotifyBatchPref,
+                        title = "Уведомлять после пакетного скана",
+                        subtitle = "Показывать системное уведомление со списком найденных опережений",
                     ),
                     Preference.PreferenceItem.ListPreference(
                         preference = radarMaxSourcesPref,
@@ -140,6 +152,13 @@ object SettingsBrowseScreen : SearchableSettings {
                         subtitle = "В кэше: $cachedTotal, с опережением: $cachedAhead",
                         onClick = {
                             SourceRadar.clearCache(preferenceStore)
+                        },
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = "Сбросить игнор-лист Радара",
+                        subtitle = "Исключено тайтлов: ${radarIgnoredSet.size}",
+                        onClick = {
+                            SourceRadar.clearIgnored(preferenceStore)
                         },
                     ),
                 ),

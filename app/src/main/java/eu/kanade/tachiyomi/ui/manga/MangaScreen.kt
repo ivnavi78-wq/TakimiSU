@@ -464,6 +464,12 @@ class MangaScreen(
                         // TakimiSU -->
                         onCheckRadarClicked = screenModel::checkSourceRadarManually,
                         onDismissRadarClicked = screenModel::dismissRadarMatch,
+                        onIgnoreRadarClicked = screenModel::ignoreRadarManga,
+                        onOpenRadarMatchClicked = { match ->
+                            screenModel.openRadarMatch(match) { remoteMangaId ->
+                                navigator.push(MangaScreen(remoteMangaId))
+                            }
+                        },
                         // TakimiSU <--
             // KMK <--
         )
