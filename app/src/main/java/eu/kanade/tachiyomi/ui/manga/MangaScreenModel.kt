@@ -2034,6 +2034,28 @@ class MangaScreenModel(
         updateSuccessState { it.copy(radarMatch = null, radarCheckedEmpty = false) }
     }
 
+    fun ignoreRadarSource(sourceId: Long) {
+        val current = successState ?: return
+        SourceRadar.ignoreSource(sourceId)
+        val remaining = current.radarMatch?.alternatives?.filterNot { it.sourceId == sourceId }.orEmpty()
+        val nextAlt = remaining.firstOrNull()
+        val nextMatch = if (nextAlt != null && current.radarMatch != null) {
+            current.radarMatch.copy(
+                sourceId = nextAlt.sourceId,
+                sourceName = nextAlt.sourceName,
+                remoteMaxChapter = nextAlt.remoteMaxChapter,
+                aheadBy = nextAlt.aheadBy,
+                remoteUrl = nextAlt.remoteUrl,
+                remoteTitle = nextAlt.remoteTitle,
+                remoteThumbnailUrl = nextAlt.remoteThumbnailUrl,
+                alternatives = remaining,
+            )
+        } else {
+            null
+        }
+        updateSuccessState { it.copy(radarMatch = nextMatch, radarCheckedEmpty = false) }
+    }
+
     fun openRadarMatch(match: RadarMatch, onOpened: (Long) -> Unit) {
         if (match.remoteUrl.isBlank()) return
         screenModelScope.launchIO {

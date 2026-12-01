@@ -54,6 +54,32 @@ private const val RADAR_REQUEST_DELAY_MILLIS = 750L
 
 @Immutable
 @Serializable
+data class RadarAlternative(
+    val sourceId: Long,
+    val sourceName: String,
+    val remoteMaxChapter: Double,
+    val aheadBy: Int,
+    val remoteUrl: String = "",
+    val remoteTitle: String = "",
+    val remoteThumbnailUrl: String? = null,
+    val alternatives: List<RadarAlternative> = emptyList(),
+)
+
+@Serializable
+data class TakimiSuConfigBackup(
+    val version: Int = 1,
+    val smartShelvesJson: String = "",
+    val autoScan: Boolean = true,
+    val maxSources: Int = 12,
+    val sameLangOnly: Boolean = true,
+    val autoAfterUpdate: Boolean = false,
+    val notifyBatch: Boolean = true,
+    val showBadge: Boolean = true,
+    val ignoredMangaIds: Set<String> = emptySet(),
+    val ignoredSourceIds: Set<String> = emptySet(),
+)
+
+@Serializable
 data class RadarMatch(
     val mangaId: Long,
     val sourceId: Long,
@@ -84,6 +110,7 @@ class SourceRadar(
     private val maxSourcesPref = preferenceStore.getInt(MAX_SOURCES_PREF_KEY, RADAR_MAX_SOURCES)
     private val sameLangOnlyPref = preferenceStore.getBoolean(SAME_LANG_ONLY_PREF_KEY, true)
     private val ignoredMangaPref = preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet())
+    private val ignoredSourcesPref = preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet())
 
     fun isMangaIgnored(mangaId: Long): Boolean = mangaId.toString() in ignoredMangaPref.get()
 
@@ -157,6 +184,7 @@ class SourceRadar(
 
         val currentLang = sourceManager.get(manga.source)?.lang?.lowercase()?.takeIf { it.isNotBlank() && it != "all" }
         val sameLangOnly = sameLangOnlyPref.get()
+        val ignoredSources = ignoredSourcesPref.get()
 
         val candidateSources = sourceManager.getOnlineSources()
             .asSequence()
@@ -169,6 +197,7 @@ class SourceRadar(
                     src.id != MERGED_SOURCE_ID &&
                     src !is MergedSource &&
                     langMatches &&
+                    src.id.toString() !in ignoredSources &&
                     !isSourceInCooldown(src.id)
             }
             // Сначала закреплённые источники, затем остальные каталоги
@@ -203,6 +232,7 @@ class SourceRadar(
         }.filter { it.isNotBlank() }.distinct()
 
         var bestMatch: RadarMatch? = null
+        val foundAlternatives = mutableListOf<RadarAlternative>()
 
         for ((index, candidateSource) in candidateSources.withIndex()) {
             if (index > 0) {
@@ -230,6 +260,20 @@ class SourceRadar(
             }
             if (remoteHit == null) continue
             val (remoteMax, remoteSManga) = remoteHit
+            val altAhead = (remoteMax - currentMax).toInt()
+            if (altAhead >= 1) {
+                foundAlternatives.add(
+                    RadarAlternative(
+                        sourceId = candidateSource.id,
+                        sourceName = candidateSource.name,
+                        remoteMaxChapter = remoteMax,
+                        aheadBy = altAhead,
+                        remoteUrl = remoteSManga.url,
+                        remoteTitle = remoteSManga.title.ifBlank { searchTitle },
+                        remoteThumbnailUrl = remoteSManga.thumbnail_url,
+                    ),
+                )
+            }
 
             val diff = remoteMax - currentMax
             if (diff >= 1.0 && isSaneChapterJump(currentMax, remoteMax, localChapters.size)) {
@@ -251,6 +295,17 @@ class SourceRadar(
                     )
                 }
             }
+        }
+
+        val topAlternatives = foundAlternatives
+            .distinctBy { it.sourceId }
+            .sortedWith(
+                compareByDescending<RadarAlternative> { it.aheadBy }
+                    .thenByDescending { it.remoteMaxChapter },
+            )
+            .take(3)
+        if (bestMatch != null && topAlternatives.isNotEmpty()) {
+            bestMatch = bestMatch.copy(alternatives = topAlternatives)
         }
 
         saveCache(manga.id, bestMatch)
@@ -424,6 +479,8 @@ class SourceRadar(
         const val SAME_LANG_ONLY_PREF_KEY = "takimisu_source_radar_same_lang_v1"
         const val AUTO_AFTER_UPDATE_PREF_KEY = "takimisu_source_radar_auto_after_update_v1"
         const val IGNORED_MANGA_PREF_KEY = "takimisu_source_radar_ignored_manga_v1"
+        const val IGNORED_SOURCES_PREF_KEY = "takimisu_source_radar_ignored_sources_v1"
+        const val SMART_SHELVES_BACKUP_KEY = "takimisu_smart_shelves_json_v1"
         const val NOTIFY_BATCH_PREF_KEY = "takimisu_source_radar_notify_batch_v1"
         private const val RADAR_BATCH_NOTIFICATION_ID = -9901
 
@@ -461,6 +518,9 @@ class SourceRadar(
 
         private val _aheadMap = MutableStateFlow<Map<Long, Int>>(emptyMap())
         val aheadMap: StateFlow<Map<Long, Int>> = _aheadMap.asStateFlow()
+
+        private val _matchMap = MutableStateFlow<Map<Long, RadarMatch>>(emptyMap())
+        val matchMap: StateFlow<Map<Long, RadarMatch>> = _matchMap.asStateFlow()
 
         @Volatile
         private var aheadMapLoaded = false
@@ -527,22 +587,22 @@ class SourceRadar(
             maxAgeMillis: Long = RADAR_CACHE_TTL_MILLIS,
         ) {
             val now = System.currentTimeMillis()
-            _aheadMap.value = entries.values
+            val validMatches = entries.values
                 .asSequence()
                 .filter { entry ->
                     (now - entry.checkedAtMillis) <= maxAgeMillis &&
                         (entry.match?.aheadBy ?: 0) >= 1
                 }
-                .mapNotNull { entry ->
-                    val m = entry.match ?: return@mapNotNull null
-                    m.mangaId to m.aheadBy
-                }
-                .toMap()
+                .mapNotNull { it.match }
+                .toList()
+            _aheadMap.value = validMatches.associate { it.mangaId to it.aheadBy }
+            _matchMap.value = validMatches.associateBy { it.mangaId }
         }
 
         fun clearCache(preferenceStore: PreferenceStore = Injekt.get()) {
             preferenceStore.getString(CACHE_PREF_KEY, "{}").set("{}")
             _aheadMap.value = emptyMap()
+            _matchMap.value = emptyMap()
         }
 
         fun ignoreManga(mangaId: Long, preferenceStore: PreferenceStore = Injekt.get()) {
@@ -579,6 +639,154 @@ class SourceRadar(
 
         fun clearIgnored(preferenceStore: PreferenceStore = Injekt.get()) {
             preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet()).set(emptySet())
+        }
+
+        fun ignoreSource(sourceId: Long, preferenceStore: PreferenceStore = Injekt.get()) {
+            val pref = preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet())
+            pref.set(pref.get() + sourceId.toString())
+
+            val cachePref = preferenceStore.getString(CACHE_PREF_KEY, "{}")
+            val parsed: Map<String, RadarCacheEntry> = try {
+                cacheJson.decodeFromString(cachePref.get())
+            } catch (_: Exception) {
+                emptyMap()
+            }
+            var changed = false
+            val updated = parsed.toMutableMap()
+            for ((key, entry) in parsed) {
+                val m = entry.match ?: continue
+                val remainingAlts = m.alternatives.filterNot { it.sourceId == sourceId }
+                if (m.sourceId == sourceId) {
+                    changed = true
+                    val nextAlt = remainingAlts.firstOrNull()
+                    if (nextAlt != null) {
+                        updated[key] = entry.copy(
+                            match = m.copy(
+                                sourceId = nextAlt.sourceId,
+                                sourceName = nextAlt.sourceName,
+                                remoteMaxChapter = nextAlt.remoteMaxChapter,
+                                aheadBy = nextAlt.aheadBy,
+                                remoteUrl = nextAlt.remoteUrl,
+                                remoteTitle = nextAlt.remoteTitle,
+                                remoteThumbnailUrl = nextAlt.remoteThumbnailUrl,
+                                alternatives = remainingAlts,
+                            ),
+                        )
+                    } else {
+                        updated.remove(key)
+                    }
+                } else if (remainingAlts.size != m.alternatives.size) {
+                    changed = true
+                    updated[key] = entry.copy(match = m.copy(alternatives = remainingAlts))
+                }
+            }
+            if (changed) {
+                runCatching {
+                    cachePref.set(cacheJson.encodeToString(updated))
+                }
+                refreshAheadMapFromEntries(updated)
+            }
+        }
+
+        fun clearIgnoredSources(preferenceStore: PreferenceStore = Injekt.get()) {
+            preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet()).set(emptySet())
+        }
+
+        fun exportTakimiSuConfig(preferenceStore: PreferenceStore = Injekt.get()): String {
+            val backup = TakimiSuConfigBackup(
+                smartShelvesJson = preferenceStore.getString(SMART_SHELVES_BACKUP_KEY, "").get(),
+                autoScan = preferenceStore.getBoolean(AUTO_SCAN_PREF_KEY, true).get(),
+                maxSources = preferenceStore.getInt(MAX_SOURCES_PREF_KEY, RADAR_MAX_SOURCES).get(),
+                sameLangOnly = preferenceStore.getBoolean(SAME_LANG_ONLY_PREF_KEY, true).get(),
+                autoAfterUpdate = preferenceStore.getBoolean(AUTO_AFTER_UPDATE_PREF_KEY, false).get(),
+                notifyBatch = preferenceStore.getBoolean(NOTIFY_BATCH_PREF_KEY, true).get(),
+                showBadge = preferenceStore.getBoolean(SHOW_BADGE_PREF_KEY, true).get(),
+                ignoredMangaIds = preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet()).get(),
+                ignoredSourceIds = preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet()).get(),
+            )
+            return cacheJson.encodeToString(backup)
+        }
+
+        fun importTakimiSuConfig(
+            rawJson: String,
+            preferenceStore: PreferenceStore = Injekt.get(),
+        ): Boolean {
+            val backup: TakimiSuConfigBackup = try {
+                cacheJson.decodeFromString(rawJson)
+            } catch (_: Exception) {
+                return false
+            }
+            if (backup.smartShelvesJson.isNotBlank()) {
+                preferenceStore.getString(SMART_SHELVES_BACKUP_KEY, "").set(backup.smartShelvesJson)
+            }
+            preferenceStore.getBoolean(AUTO_SCAN_PREF_KEY, true).set(backup.autoScan)
+            preferenceStore.getInt(MAX_SOURCES_PREF_KEY, RADAR_MAX_SOURCES).set(backup.maxSources)
+            preferenceStore.getBoolean(SAME_LANG_ONLY_PREF_KEY, true).set(backup.sameLangOnly)
+            preferenceStore.getBoolean(AUTO_AFTER_UPDATE_PREF_KEY, false).set(backup.autoAfterUpdate)
+            preferenceStore.getBoolean(NOTIFY_BATCH_PREF_KEY, true).set(backup.notifyBatch)
+            preferenceStore.getBoolean(SHOW_BADGE_PREF_KEY, true).set(backup.showBadge)
+            preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet()).set(backup.ignoredMangaIds)
+            preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet()).set(backup.ignoredSourceIds)
+            return true
+        }
+
+        fun startBatchScanForMangaIds(mangaIds: List<Long>) {
+            if (mangaIds.isEmpty() || _batchState.value.isRunning) return
+            val idSet = mangaIds.toSet()
+            batchJob = batchScope.launch {
+                val preferenceStore = Injekt.get<PreferenceStore>()
+                val getLibraryManga = Injekt.get<GetLibraryManga>()
+                val getChaptersByMangaId = Injekt.get<GetChaptersByMangaId>()
+                val radar = SourceRadar()
+
+                val candidates = runCatching {
+                    getLibraryManga.await().filter { it.manga.id in idSet }
+                }.getOrDefault(emptyList())
+
+                _batchState.value = RadarBatchState(
+                    isRunning = true,
+                    scanned = 0,
+                    total = candidates.size,
+                    found = 0,
+                )
+
+                var foundCount = 0
+                val foundLines = mutableListOf<String>()
+                try {
+                    for ((index, libManga) in candidates.withIndex()) {
+                        val chapters = runCatching {
+                            getChaptersByMangaId.await(libManga.manga.id, applyScanlatorFilter = false)
+                        }.getOrDefault(emptyList())
+
+                        val match = runCatching {
+                            radar.checkManga(
+                                manga = libManga.manga,
+                                chapters = chapters,
+                                force = true,
+                            )
+                        }.getOrNull()
+
+                        if (match != null) {
+                            foundCount++
+                            foundLines.add("${libManga.manga.title} (+${match.aheadBy} на ${match.sourceName})")
+                        }
+
+                        _batchState.value = RadarBatchState(
+                            isRunning = true,
+                            scanned = index + 1,
+                            total = candidates.size,
+                            found = foundCount,
+                        )
+                    }
+                    if (foundLines.isNotEmpty() &&
+                        preferenceStore.getBoolean(NOTIFY_BATCH_PREF_KEY, true).get()
+                    ) {
+                        showBatchNotification(foundLines)
+                    }
+                } finally {
+                    _batchState.value = _batchState.value.copy(isRunning = false)
+                }
+            }
         }
 
         private fun showBatchNotification(foundLines: List<String>) {

@@ -465,6 +465,7 @@ class MangaScreen(
                         onCheckRadarClicked = screenModel::checkSourceRadarManually,
                         onDismissRadarClicked = screenModel::dismissRadarMatch,
                         onIgnoreRadarClicked = screenModel::ignoreRadarManga,
+                        onIgnoreRadarSourceClicked = screenModel::ignoreRadarSource,
                         onOpenRadarMatchClicked = { match ->
                             screenModel.openRadarMatch(match) { remoteMangaId ->
                                 navigator.push(MangaScreen(remoteMangaId))
