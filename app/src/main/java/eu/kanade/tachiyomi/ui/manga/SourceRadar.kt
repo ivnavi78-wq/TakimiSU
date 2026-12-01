@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.all.MergedSource
 import exh.source.MERGED_SOURCE_ID
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -21,11 +22,13 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
 import java.text.Normalizer
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.max
 
 private const val RADAR_CACHE_TTL_MILLIS = 36L * 60L * 60L * 1000L
-private const val RADAR_MAX_SOURCES = 4
-private const val RADAR_REQUEST_DELAY_MILLIS = 900L
+private const val RADAR_MAX_SOURCES = 12
+private const val RADAR_PER_SOURCE_TIMEOUT_MILLIS = 12_000L
+private const val RADAR_REQUEST_DELAY_MILLIS = 750L
 
 @Immutable
 @Serializable
@@ -69,7 +72,6 @@ class SourceRadar(
     }
 
     private fun writeCache(map: Map<String, RadarCacheEntry>) {
-        // Ограничиваем размер кэша до 300 свежих записей
         val pruned = map.entries
             .sortedByDescending { it.value.checkedAtMillis }
             .take(300)
@@ -117,12 +119,19 @@ class SourceRadar(
         val currentMax = estimateMaxChapter(manga, localChapters)
         val pinnedIds = sourcePreferences.pinnedSources().get()
             .mapNotNull { it.toLongOrNull() }
+            .toSet()
 
-        val candidateSources = pinnedIds
+        val candidateSources = sourceManager.getCatalogueSources()
             .asSequence()
-            .filter { it != manga.source && it != MERGED_SOURCE_ID }
-            .mapNotNull { sourceManager.get(it) as? CatalogueSource }
-            .filter { it !is StubSource && it !is MergedSource }
+            .filter { src ->
+                src.id != manga.source &&
+                    src.id != MERGED_SOURCE_ID &&
+                    src !is StubSource &&
+                    src !is MergedSource
+            }
+            // Сначала закреплённые источники, затем остальные каталоги
+            .sortedBy { src -> if (src.id in pinnedIds) 0 else 1 }
+            .distinctBy { it.id }
             .take(RADAR_MAX_SOURCES)
             .toList()
 
@@ -149,18 +158,20 @@ class SourceRadar(
                 delay(RADAR_REQUEST_DELAY_MILLIS)
             }
 
-            val remoteMax = runCatching {
-                findRemoteMaxChapter(
-                    source = candidateSource,
-                    searchQuery = searchTitle,
-                    expectedTitles = candidateTitles,
-                    currentMaxChapter = currentMax,
-                )
-            }.getOrNull() ?: continue
+            val remoteMax = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
+                runCatching {
+                    findRemoteMaxChapter(
+                        source = candidateSource,
+                        searchQuery = searchTitle,
+                        expectedTitles = candidateTitles,
+                        currentMaxChapter = currentMax,
+                    )
+                }.getOrNull()
+            } ?: continue
 
             val diff = remoteMax - currentMax
             if (diff >= 1.0 && isSaneChapterJump(currentMax, remoteMax, localChapters.size)) {
-                val aheadCount = kotlin.math.floor(diff).toInt().coerceAtLeast(1)
+                val aheadCount = floor(diff).toInt().coerceAtLeast(1)
                 val currentBestAhead = bestMatch?.aheadBy ?: 0
                 if (aheadCount > currentBestAhead) {
                     bestMatch = RadarMatch(
@@ -212,7 +223,6 @@ class SourceRadar(
             .filter { num ->
                 num > 0.0 &&
                     num < 10_000.0 &&
-                    // Отсекаем случайные номера-годы (2018..2030), если у манги мало глав
                     !(num in 2018.0..2030.0 && max(currentMaxChapter, chapters.size.toDouble()) < 250.0)
             }
             .maxOrNull()
@@ -246,7 +256,6 @@ class SourceRadar(
     ): Boolean {
         if (remoteMax <= currentMax) return false
         val diff = remoteMax - currentMax
-        // Защита от ошибочного парсинга томов/кодов на 500+ глав при коротком тайтле
         if (diff > 300.0 && max(currentMax, localChapterCount.toDouble()) < 100.0) {
             return false
         }
