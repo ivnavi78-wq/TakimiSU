@@ -126,7 +126,6 @@ class SourceRadar(
             .filter { src ->
                 src.id != manga.source &&
                     src.id != MERGED_SOURCE_ID &&
-                    src !is StubSource &&
                     src !is MergedSource
             }
             // Сначала закреплённые источники, затем остальные каталоги
@@ -203,7 +202,7 @@ class SourceRadar(
             titlesMatch(candidate.title, expectedTitles)
         } ?: return null
 
-        val chapters = source.getChapterList(matchedSManga)
+        val chapters = source.fetchChapterList(matchedSManga).toBlocking().firstOrDefault(emptyList())
         if (chapters.isEmpty()) return null
 
         val titleForParse = matchedSManga.title.ifBlank { searchQuery }
@@ -278,8 +277,8 @@ class SourceRadar(
     private fun normalizeTitle(raw: String): String {
         val decomposed = Normalizer.normalize(raw.lowercase(), Normalizer.Form.NFD)
         return decomposed
-            .replace(Regex("\p{InCombiningDiacriticalMarks}+"), "")
-            .replace(Regex("[^\p{L}\p{N}]+"), " ")
+            .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+            .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
             .trim()
     }
 }
