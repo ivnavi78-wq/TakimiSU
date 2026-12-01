@@ -282,14 +282,6 @@ class LibraryScreenModel(
                         showHiddenCategories,
                         // KMK <--
                     )
-                    .applySort(
-                        data.favoritesById,
-                        data.tracksMap,
-                        data.loggedInTrackerIds,
-                        // SY -->
-                        sort.takeIf { groupType != LibraryGroup.BY_DEFAULT },
-                        // SY <--
-                    )
                     // TakimiSU -->
                     .let { regularGrouped ->
                         if (
@@ -306,6 +298,14 @@ class LibraryScreenModel(
                         }
                     }
                     // TakimiSU <--
+                    .applySort(
+                        data.favoritesById,
+                        data.tracksMap,
+                        data.loggedInTrackerIds,
+                        // SY -->
+                        sort.takeIf { groupType != LibraryGroup.BY_DEFAULT },
+                        // SY <--
+                    )
                     // KMK -->
                     .filter {
                         // Hide empty categories unless the setting is enabled or there are no active filters/search

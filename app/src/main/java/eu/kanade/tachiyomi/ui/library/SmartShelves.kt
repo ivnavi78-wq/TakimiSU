@@ -21,6 +21,7 @@ enum class SmartShelfStatus(val label: String) {
 
 @Serializable
 enum class SmartShelfSort(val label: String) {
+    LIBRARY_DEFAULT("Как в библиотеке"),
     UNREAD_DESC("Больше непрочит."),
     UNREAD_ASC("Меньше непрочит."),
     LAST_READ_DESC("Недавно читал"),
@@ -48,7 +49,7 @@ data class SmartShelfRule(
     val onlyBookmarked: Boolean = false,
     val includeGenres: String = "",
     val excludeGenres: String = "",
-    val sortMode: SmartShelfSort = SmartShelfSort.UNREAD_DESC,
+    val sortMode: SmartShelfSort = SmartShelfSort.LIBRARY_DEFAULT,
 )
 
 object SmartShelfStore {
@@ -64,7 +65,7 @@ object SmartShelfStore {
             enabled = true,
             minUnread = 5,
             minDaysSinceLastRead = 14,
-            sortMode = SmartShelfSort.UNREAD_DESC,
+            sortMode = SmartShelfSort.LIBRARY_DEFAULT,
         ),
         SmartShelfRule(
             id = SMART_SHELF_ID_START - 2,
@@ -73,7 +74,7 @@ object SmartShelfStore {
             minUnread = 1,
             maxUnread = 5,
             onlyStarted = true,
-            sortMode = SmartShelfSort.UNREAD_ASC,
+            sortMode = SmartShelfSort.LIBRARY_DEFAULT,
         ),
         SmartShelfRule(
             id = SMART_SHELF_ID_START - 3,
@@ -82,7 +83,7 @@ object SmartShelfStore {
             minUnread = 1,
             minDaysSinceLastRead = 30,
             onlyStarted = true,
-            sortMode = SmartShelfSort.LAST_READ_ASC,
+            sortMode = SmartShelfSort.LIBRARY_DEFAULT,
         ),
         SmartShelfRule(
             id = SMART_SHELF_ID_START - 4,
@@ -91,7 +92,7 @@ object SmartShelfStore {
             minUnread = 1,
             maxTotalChapters = 60,
             statusFilter = SmartShelfStatus.COMPLETED,
-            sortMode = SmartShelfSort.TOTAL_CHAPTERS_ASC,
+            sortMode = SmartShelfSort.LIBRARY_DEFAULT,
         ),
         SmartShelfRule(
             id = SMART_SHELF_ID_START - 5,
@@ -99,7 +100,7 @@ object SmartShelfStore {
             enabled = false,
             minUnread = 1,
             onlyDownloaded = true,
-            sortMode = SmartShelfSort.LAST_READ_DESC,
+            sortMode = SmartShelfSort.LIBRARY_DEFAULT,
         ),
     )
 
@@ -195,6 +196,7 @@ private fun sortSmartShelfItems(
     sortMode: SmartShelfSort,
 ): List<LibraryItem> {
     return when (sortMode) {
+        SmartShelfSort.LIBRARY_DEFAULT -> items
         SmartShelfSort.UNREAD_DESC -> items.sortedWith(
             compareByDescending<LibraryItem> { it.libraryManga.unreadCount }
                 .thenBy { it.libraryManga.manga.title.lowercase() },
