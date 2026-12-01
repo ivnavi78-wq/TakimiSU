@@ -68,6 +68,12 @@ object SettingsBrowseScreen : SearchableSettings {
         val radarMaxSourcesPref = remember {
             preferenceStore.getInt(SourceRadar.MAX_SOURCES_PREF_KEY, 12)
         }
+        val radarSameLangPref = remember {
+            preferenceStore.getBoolean(SourceRadar.SAME_LANG_ONLY_PREF_KEY, true)
+        }
+        val radarAutoAfterUpdatePref = remember {
+            preferenceStore.getBoolean(SourceRadar.AUTO_AFTER_UPDATE_PREF_KEY, false)
+        }
         val radarCachePref = remember {
             preferenceStore.getString(SourceRadar.CACHE_PREF_KEY, "{}")
         }
@@ -86,6 +92,16 @@ object SettingsBrowseScreen : SearchableSettings {
                         preference = radarAutoScanPref,
                         title = "Автоскан в карточке тайтла",
                         subtitle = "Искать новые главы на других источниках, если осталось 0–1 непрочитанных",
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = radarSameLangPref,
+                        title = "Только язык текущего источника",
+                        subtitle = "Не тратить запросы на каталоги других языков (источники «Все» остаются)",
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = radarAutoAfterUpdatePref,
+                        title = "Автоскан после обновления библиотеки",
+                        subtitle = "Запускать фоновый Радар по завершении глобального обновления глав",
                     ),
                     Preference.PreferenceItem.ListPreference(
                         preference = radarMaxSourcesPref,

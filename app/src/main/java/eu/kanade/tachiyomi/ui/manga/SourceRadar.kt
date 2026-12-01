@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import java.util.concurrent.ConcurrentHashMap
+
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -70,6 +72,7 @@ class SourceRadar(
     private val cachePref = preferenceStore.getString(CACHE_PREF_KEY, "{}")
     private val autoScanPref = preferenceStore.getBoolean(AUTO_SCAN_PREF_KEY, true)
     private val maxSourcesPref = preferenceStore.getInt(MAX_SOURCES_PREF_KEY, RADAR_MAX_SOURCES)
+    private val sameLangOnlyPref = preferenceStore.getBoolean(SAME_LANG_ONLY_PREF_KEY, true)
 
     fun isAutoScanEnabled(): Boolean = autoScanPref.get()
 
@@ -138,12 +141,21 @@ class SourceRadar(
             .mapNotNull { it.toLongOrNull() }
             .toSet()
 
+        val currentLang = sourceManager.get(manga.source)?.lang?.lowercase()?.takeIf { it.isNotBlank() && it != "all" }
+        val sameLangOnly = sameLangOnlyPref.get()
+
         val candidateSources = sourceManager.getOnlineSources()
             .asSequence()
             .filter { src ->
+                val langMatches = !sameLangOnly ||
+                    currentLang == null ||
+                    src.lang.lowercase() == currentLang ||
+                    src.lang.lowercase() == "all"
                 src.id != manga.source &&
                     src.id != MERGED_SOURCE_ID &&
-                    src !is MergedSource
+                    src !is MergedSource &&
+                    langMatches &&
+                    !isSourceInCooldown(src.id)
             }
             // Сначала закреплённые источники, затем остальные каталоги
             .sortedBy { src -> if (src.id in pinnedIds) 0 else 1 }
@@ -176,6 +188,7 @@ class SourceRadar(
                 delay(RADAR_REQUEST_DELAY_MILLIS)
             }
 
+            var completedNormally = false
             val remoteMax = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
                 runCatching {
                     findRemoteMaxChapter(
@@ -184,8 +197,17 @@ class SourceRadar(
                         expectedTitles = candidateTitles,
                         currentMaxChapter = currentMax,
                     )
+                }.onSuccess {
+                    completedNormally = true
                 }.getOrNull()
-            } ?: continue
+            }
+            if (!completedNormally) {
+                recordSourceFailure(candidateSource.id)
+                continue
+            } else {
+                recordSourceSuccess(candidateSource.id)
+            }
+            if (remoteMax == null) continue
 
             val diff = remoteMax - currentMax
             if (diff >= 1.0 && isSaneChapterJump(currentMax, remoteMax, localChapters.size)) {
@@ -219,13 +241,20 @@ class SourceRadar(
         var matchedSManga: SManga? = null
         var matchedQuery = searchQueries.firstOrNull().orEmpty()
 
+        var lastError: Throwable? = null
+        var anyQuerySucceeded = false
         for ((qIndex, query) in searchQueries.withIndex()) {
             if (qIndex > 0) {
                 delay(350L)
             }
-            val page = runCatching {
+            val pageResult = runCatching {
                 source.getSearchManga(page = 1, query = query, filters = FilterList())
-            }.getOrNull() ?: continue
+            }
+            val page = pageResult.getOrElse { err ->
+                lastError = err
+                null
+            } ?: continue
+            anyQuerySucceeded = true
 
             val found = page.mangas.firstOrNull { candidate ->
                 titlesMatch(candidate.title, expectedTitles)
@@ -235,6 +264,9 @@ class SourceRadar(
                 matchedQuery = query
                 break
             }
+        }
+        if (!anyQuerySucceeded && lastError != null) {
+            throw lastError
         }
 
         val targetManga = matchedSManga ?: return null
@@ -363,6 +395,36 @@ class SourceRadar(
         const val CACHE_PREF_KEY = "takimisu_source_radar_cache_v1"
         const val AUTO_SCAN_PREF_KEY = "takimisu_source_radar_auto_scan_v1"
         const val MAX_SOURCES_PREF_KEY = "takimisu_source_radar_max_sources_v1"
+        const val SAME_LANG_ONLY_PREF_KEY = "takimisu_source_radar_same_lang_v1"
+        const val AUTO_AFTER_UPDATE_PREF_KEY = "takimisu_source_radar_auto_after_update_v1"
+
+        private const val SOURCE_COOLDOWN_MILLIS = 15L * 60L * 1000L
+        private const val SOURCE_FAILURE_THRESHOLD = 2
+        private val sourceFailCounts = ConcurrentHashMap<Long, Int>()
+        private val sourceCooldownUntil = ConcurrentHashMap<Long, Long>()
+
+        private fun isSourceInCooldown(sourceId: Long): Boolean {
+            val until = sourceCooldownUntil[sourceId] ?: return false
+            if (System.currentTimeMillis() >= until) {
+                sourceCooldownUntil.remove(sourceId)
+                sourceFailCounts.remove(sourceId)
+                return false
+            }
+            return true
+        }
+
+        private fun recordSourceFailure(sourceId: Long) {
+            val count = (sourceFailCounts[sourceId] ?: 0) + 1
+            sourceFailCounts[sourceId] = count
+            if (count >= SOURCE_FAILURE_THRESHOLD) {
+                sourceCooldownUntil[sourceId] = System.currentTimeMillis() + SOURCE_COOLDOWN_MILLIS
+            }
+        }
+
+        private fun recordSourceSuccess(sourceId: Long) {
+            sourceFailCounts.remove(sourceId)
+            sourceCooldownUntil.remove(sourceId)
+        }
 
         private val batchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val _batchState = MutableStateFlow(RadarBatchState())
