@@ -62,7 +62,6 @@ data class RadarAlternative(
     val remoteUrl: String = "",
     val remoteTitle: String = "",
     val remoteThumbnailUrl: String? = null,
-    val alternatives: List<RadarAlternative> = emptyList(),
 )
 
 @Serializable
@@ -92,6 +91,7 @@ data class RadarMatch(
     val remoteUrl: String = "",
     val remoteTitle: String = "",
     val remoteThumbnailUrl: String? = null,
+    val alternatives: List<RadarAlternative> = emptyList(),
 )
 
 @Serializable
@@ -731,23 +731,31 @@ class SourceRadar(
         }
 
         fun startBatchScanForMangaIds(mangaIds: List<Long>) {
-            if (mangaIds.isEmpty() || _batchState.value.isRunning) return
+            if (mangaIds.isEmpty() || batchJob?.isActive == true) return
             val idSet = mangaIds.toSet()
             batchJob = batchScope.launch {
-                val preferenceStore = Injekt.get<PreferenceStore>()
-                val getLibraryManga = Injekt.get<GetLibraryManga>()
-                val getChaptersByMangaId = Injekt.get<GetChaptersByMangaId>()
-                val radar = SourceRadar()
+                val preferenceStore: PreferenceStore = Injekt.get()
+                val sourcePreferences: SourcePreferences = Injekt.get()
+                val sourceManager: SourceManager = Injekt.get()
+                val getLibraryManga: GetLibraryManga = Injekt.get()
+                val getChaptersByMangaId: GetChaptersByMangaId = Injekt.get()
 
-                val candidates = runCatching {
-                    getLibraryManga.await().filter { it.manga.id in idSet }
-                }.getOrDefault(emptyList())
+                val radar = SourceRadar(
+                    preferenceStore = preferenceStore,
+                    sourcePreferences = sourcePreferences,
+                    sourceManager = sourceManager,
+                )
+
+                val candidates = runCatching { getLibraryManga.await() }
+                    .getOrDefault(emptyList())
+                    .distinctBy { it.manga.id }
+                    .filter { it.manga.id in idSet }
 
                 _batchState.value = RadarBatchState(
                     isRunning = true,
-                    scanned = 0,
+                    processed = 0,
                     total = candidates.size,
-                    found = 0,
+                    foundAhead = 0,
                 )
 
                 var foundCount = 0
@@ -755,27 +763,23 @@ class SourceRadar(
                 try {
                     for ((index, libManga) in candidates.withIndex()) {
                         val chapters = runCatching {
-                            getChaptersByMangaId.await(libManga.manga.id, applyScanlatorFilter = false)
+                            getChaptersByMangaId.await(libManga.manga.id)
                         }.getOrDefault(emptyList())
 
                         val match = runCatching {
-                            radar.checkManga(
-                                manga = libManga.manga,
-                                chapters = chapters,
-                                force = true,
-                            )
+                            radar.isMangaIgnored(libManga.manga.id, force = true)
                         }.getOrNull()
 
                         if (match != null) {
                             foundCount++
-                            foundLines.add("${libManga.manga.title} (+${match.aheadBy} на ${match.sourceName})")
+                            foundLines.add("${libManga.manga.title} (+${match.aheadBy} ?? ${match.sourceName})")
                         }
 
                         _batchState.value = RadarBatchState(
                             isRunning = true,
-                            scanned = index + 1,
+                            processed = index + 1,
                             total = candidates.size,
-                            found = foundCount,
+                            foundAhead = foundCount,
                         )
                     }
                     if (foundLines.isNotEmpty() &&

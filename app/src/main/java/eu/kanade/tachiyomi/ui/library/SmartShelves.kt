@@ -48,6 +48,8 @@ data class SmartShelfRule(
     val onlyDownloaded: Boolean = false,
     val onlyBookmarked: Boolean = false,
     val onlyRadarAhead: Boolean = false,
+    val maxDaysSinceUpdated: Int? = null,
+    val sourceLanguages: String = "",
     val includeGenres: String = "",
     val excludeGenres: String = "",
     val sortMode: SmartShelfSort = SmartShelfSort.LIBRARY_DEFAULT,
@@ -152,6 +154,21 @@ private fun matchesSmartShelf(
     if (rule.onlyBookmarked && !lm.hasBookmarks) return false
     if (rule.onlyDownloaded && item.downloadCount <= 0L && !manga.isLocal()) return false
     if (rule.onlyRadarAhead && manga.id !in aheadMangaIds) return false
+    if (rule.maxDaysSinceUpdated != null) {
+        val updatedAt = maxOf(lm.latestUpload, lm.chapterFetchedAt)
+        if (updatedAt <= 0L) return false
+        val daysAgo = (nowMillis - updatedAt) / 86_400_000L
+        if (daysAgo > rule.maxDaysSinceUpdated) return false
+    }
+    if (rule.sourceLanguages.isNotBlank()) {
+        val allowedLangs = rule.sourceLanguages
+            .split(',', ';', ' ')
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+        if (allowedLangs.isNotEmpty() && item.sourceLanguage.lowercase() !in allowedLangs) {
+            return false
+        }
+    }
 
     val statusInt = manga.status.toInt()
     when (rule.statusFilter) {

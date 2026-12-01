@@ -5,7 +5,7 @@ package tachiyomi.domain.chapter.service
  */
 object ChapterRecognition {
 
-    private const val NUMBER_PATTERN = """([0-9]+)(\.[0-9]+)?(\.?[a-z]+)?"""
+    private const val NUMBER_PATTERN = """([0-9]+)(\.[0-9]+)?(\.?[a-zа-яё]+)?"""
 
     /**
      * All cases with Ch.xx
@@ -28,7 +28,7 @@ object ChapterRecognition {
      * Regex used to remove unwanted whitespace
      * Example One Piece 12 special -R> One Piece 12special
      */
-    private val unwantedWhiteSpace = Regex("""\s(?=extra|special|omake)""")
+    private val unwantedWhiteSpace = Regex("""\s(?=extra|special|omake|экстра|спешл|бонус|омаке)""")
 
     fun parseChapterNumber(
         mangaTitle: String,
@@ -47,6 +47,10 @@ object ChapterRecognition {
             // Remove comma's or hyphens.
             .replace(',', '.')
             .replace('-', '.')
+            // Normalize common Russian volume/chapter prefixes
+            .replace(Regex("""(?<![a-zа-яё])(?:глава|гл\.)"""), "ch.")
+            .replace(Regex("""(?<![a-zа-яё])(?:том|т\.)(?=\s*[0-9])"""), "vol.")
+            .replace(Regex("""(?<![a-zа-яё])сезон(?=\s*[0-9])"""), "season")
             // Remove unwanted white spaces.
             .replace(unwantedWhiteSpace, "")
 
@@ -99,15 +103,15 @@ object ChapterRecognition {
         }
 
         if (!alpha.isNullOrEmpty()) {
-            if (alpha.contains("extra")) {
+            if (alpha.contains("extra") || alpha.contains("экстра") || alpha.contains("бонус")) {
                 return 0.99
             }
 
-            if (alpha.contains("omake")) {
+            if (alpha.contains("omake") || alpha.contains("омаке")) {
                 return 0.98
             }
 
-            if (alpha.contains("special")) {
+            if (alpha.contains("special") || alpha.contains("спешл")) {
                 return 0.97
             }
 

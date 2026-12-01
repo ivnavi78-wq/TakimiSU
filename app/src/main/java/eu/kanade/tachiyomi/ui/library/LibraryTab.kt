@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.library
 
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
@@ -258,6 +259,17 @@ data object LibraryTab : Tab {
                             navigator.push(MigrationConfigScreen(selection))
                         }
                     },
+                    // TakimiSU -->
+                    onRadarScanClicked = {
+                        val selection = state.selectedManga
+                            .filterNot { it.source == MERGED_SOURCE_ID || it.isLocal() }
+                            .map { it.id }
+                        screenModel.clearSelection()
+                        if (selection.isNotEmpty()) {
+                            SourceRadar.startBatchScanForMangaIds(selection)
+                        }
+                    },
+                    // TakimiSU <--
                     // KMK -->
                     onMergeClicked = {
                         if (state.selection.size == 1) {

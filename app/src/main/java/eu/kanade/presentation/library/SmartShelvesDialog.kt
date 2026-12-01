@@ -237,6 +237,8 @@ private fun SmartShelfEditorDialog(
     var onlyStarted by remember { mutableStateOf(initialRule.onlyStarted) }
     var onlyDownloaded by remember { mutableStateOf(initialRule.onlyDownloaded) }
     var onlyBookmarked by remember { mutableStateOf(initialRule.onlyBookmarked) }
+    var maxDaysUpdated by remember { mutableStateOf(initialRule.maxDaysSinceUpdated?.toString().orEmpty()) }
+    var sourceLanguages by remember { mutableStateOf(initialRule.sourceLanguages) }
     var hideWhenEmpty by remember { mutableStateOf(initialRule.hideWhenEmpty) }
     var includeGenres by remember { mutableStateOf(initialRule.includeGenres) }
     var excludeGenres by remember { mutableStateOf(initialRule.excludeGenres) }
@@ -344,6 +346,20 @@ private fun SmartShelfEditorDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                OutlinedTextField(
+                    modifier = Modifier.fillMaxWidth(),
+                    value = maxDaysUpdated,
+                    onValueChange = { maxDaysUpdated = it.filter(Char::isDigit) },
+                    label = { Text("??????????? ?? ????? (????)") },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    modifier = Modifier.fillMaxWidth(),
+                    value = sourceLanguages,
+                    onValueChange = { sourceLanguages = it },
+                    label = { Text("????? ????????? (????? ???????, ????. ru, en)") },
+                    singleLine = true,
+                )
 
                 Spacer(modifier = Modifier.height(2.dp))
                 Text("Сортировка внутри полки", style = MaterialTheme.typography.labelLarge)
@@ -383,6 +399,8 @@ private fun SmartShelfEditorDialog(
                             onlyStarted = onlyStarted,
                             onlyDownloaded = onlyDownloaded,
                             onlyBookmarked = onlyBookmarked,
+                            maxDaysSinceUpdated = maxDaysUpdated.toIntOrNull(),
+                            sourceLanguages = sourceLanguages.trim(),
                             hideWhenEmpty = hideWhenEmpty,
                             includeGenres = includeGenres.trim(),
                             excludeGenres = excludeGenres.trim(),
@@ -449,6 +467,8 @@ private fun summarizeRule(rule: SmartShelfRule): String {
     if (rule.onlyStarted) parts += "начатые"
     if (rule.onlyDownloaded) parts += "скачанные"
     if (rule.onlyBookmarked) parts += "закладки"
+    if (rule.maxDaysSinceUpdated != null) parts += "??????. ?${rule.maxDaysSinceUpdated}?"
+    if (rule.sourceLanguages.isNotBlank()) parts += "????: ${rule.sourceLanguages}"
     if (rule.includeGenres.isNotBlank()) parts += "+теги: ${rule.includeGenres}"
     if (rule.excludeGenres.isNotBlank()) parts += "-теги: ${rule.excludeGenres}"
     return if (parts.isEmpty()) "Все тайтлы библиотеки" else parts.joinToString(" • ")

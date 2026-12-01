@@ -1,5 +1,11 @@
 package eu.kanade.presentation.manga
 
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 
@@ -49,12 +55,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -226,6 +228,7 @@ fun MangaScreen(
     onDismissRadarClicked: () -> Unit = {},
     onIgnoreRadarClicked: () -> Unit = {},
     onOpenRadarMatchClicked: (RadarMatch) -> Unit = {},
+    onIgnoreRadarSourceClicked: (Long) -> Unit = {},
     // TakimiSU <--
 ) {
     val context = LocalContext.current
@@ -301,6 +304,7 @@ fun MangaScreen(
             onDismissRadarClicked = onDismissRadarClicked,
             onIgnoreRadarClicked = onIgnoreRadarClicked,
             onOpenRadarMatchClicked = onOpenRadarMatchClicked,
+            onIgnoreRadarSourceClicked = onIgnoreRadarSourceClicked,
             // TakimiSU <--
         )
     } else {
@@ -369,6 +373,7 @@ fun MangaScreen(
             onDismissRadarClicked = onDismissRadarClicked,
             onIgnoreRadarClicked = onIgnoreRadarClicked,
             onOpenRadarMatchClicked = onOpenRadarMatchClicked,
+            onIgnoreRadarSourceClicked = onIgnoreRadarSourceClicked,
             // TakimiSU <--
         )
     }
@@ -454,6 +459,7 @@ private fun MangaScreenSmallImpl(
     onDismissRadarClicked: () -> Unit = {},
     onIgnoreRadarClicked: () -> Unit = {},
     onOpenRadarMatchClicked: (RadarMatch) -> Unit = {},
+    onIgnoreRadarSourceClicked: (Long) -> Unit = {},
     // TakimiSU <--
 ) {
     val chapterListState = rememberLazyListState()
@@ -681,6 +687,7 @@ private fun MangaScreenSmallImpl(
                                 onMigrate = onMigrateClicked,
                                 onOpenSource = onOpenRadarMatchClicked,
                                 onIgnore = onIgnoreRadarClicked,
+                                onIgnoreSource = onIgnoreRadarSourceClicked,
                                 onDismiss = onDismissRadarClicked,
                                 modifier = Modifier.padding(
                                     horizontal = MaterialTheme.padding.medium,
@@ -706,6 +713,7 @@ private fun MangaScreenSmallImpl(
                                 onMigrate = onMigrateClicked,
                                 onOpenSource = onOpenRadarMatchClicked,
                                 onIgnore = onIgnoreRadarClicked,
+                                onIgnoreSource = onIgnoreRadarSourceClicked,
                                 onDismiss = onDismissRadarClicked,
                                 modifier = Modifier.padding(
                                     horizontal = MaterialTheme.padding.medium,
@@ -962,6 +970,7 @@ private fun MangaScreenLargeImpl(
     onDismissRadarClicked: () -> Unit = {},
     onIgnoreRadarClicked: () -> Unit = {},
     onOpenRadarMatchClicked: (RadarMatch) -> Unit = {},
+    onIgnoreRadarSourceClicked: (Long) -> Unit = {},
     // TakimiSU <--
 ) {
     val layoutDirection = LocalLayoutDirection.current
@@ -1497,28 +1506,65 @@ private fun SourceRadarSection(
     onMigrate: (() -> Unit)? = null,
     onOpenSource: ((RadarMatch) -> Unit)? = null,
     onIgnore: (() -> Unit)? = null,
+    onIgnoreSource: ((Long) -> Unit)? = null,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (match != null) {
+        var selectedAltIndex by remember(match) { mutableStateOf(0) }
+        val activeMatch = if (match.alternatives.isNotEmpty()) {
+            val alt = match.alternatives.getOrElse(selectedAltIndex) { match.alternatives.first() }
+            match.copy(
+                sourceId = alt.sourceId,
+                sourceName = alt.sourceName,
+                remoteMaxChapter = alt.remoteMaxChapter,
+                aheadBy = alt.aheadBy,
+                remoteUrl = alt.remoteUrl,
+                remoteTitle = alt.remoteTitle,
+                remoteThumbnailUrl = alt.remoteThumbnailUrl,
+            )
+        } else {
+            match
+        }
         ElevatedCard(modifier = modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(MaterialTheme.padding.medium)) {
                 Text(
-                    text = "Радар: на ${match.sourceName} доступно до гл. ${match.remoteMaxChapter.toInt()} (+${match.aheadBy})",
+                    text = "Радар: на ${activeMatch.sourceName} доступно до гл. ${activeMatch.remoteMaxChapter.toInt()} (+${activeMatch.aheadBy})",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "Текущий максимум: ~гл. ${match.currentMaxChapter.toInt()}",
+                    text = "Текущий максимум: ~гл. ${activeMatch.currentMaxChapter.toInt()}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (match.alternatives.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        match.alternatives.forEachIndexed { idx, alt ->
+                            FilterChip(
+                                selected = idx == selectedAltIndex,
+                                onClick = { selectedAltIndex = idx },
+                                label = { Text("${alt.sourceName} (+${alt.aheadBy})") },
+                            )
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.End,
                 ) {
+                    if (onIgnoreSource != null) {
+                        TextButton(onClick = { onIgnoreSource(activeMatch.sourceId) }) {
+                            Text("Искл. источник")
+                        }
+                    }
                     if (onIgnore != null) {
                         TextButton(onClick = onIgnore) {
                             Text("Игнор")
@@ -1539,12 +1585,12 @@ private fun SourceRadarSection(
                             Text("Миграция")
                         }
                     }
-                    if (match.remoteUrl.isNotBlank() && onOpenSource != null) {
-                        TextButton(onClick = { onOpenSource(match) }) {
+                    if (activeMatch.remoteUrl.isNotBlank() && onOpenSource != null) {
+                        TextButton(onClick = { onOpenSource(activeMatch) }) {
                             Text("Открыть")
                         }
                     } else {
-                        TextButton(onClick = { onSearchSource(match.queryTitle) }) {
+                        TextButton(onClick = { onSearchSource(activeMatch.queryTitle) }) {
                             Text("Найти")
                         }
                     }

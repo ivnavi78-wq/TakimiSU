@@ -2,6 +2,10 @@ package eu.kanade.presentation.more.settings.screen
 
 import androidx.compose.runtime.collectAsState as collectFlowAsState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import kotlinx.collections.immutable.persistentMapOf
 import tachiyomi.core.common.preference.PreferenceStore
@@ -84,6 +88,12 @@ object SettingsBrowseScreen : SearchableSettings {
             preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet())
         }
         val radarIgnoredSet by radarIgnoredPref.collectAsState()
+        val radarIgnoredSourcesPref = remember {
+            preferenceStore.getStringSet(SourceRadar.IGNORED_SOURCES_PREF_KEY, emptySet())
+        }
+        val radarIgnoredSourcesSet by radarIgnoredSourcesPref.collectAsState()
+        val clipboardManager = LocalClipboardManager.current
+        var takimiSuBackupStatus by remember { mutableStateOf<String?>(null) }
         val radarCachePref = remember {
             preferenceStore.getString(SourceRadar.CACHE_PREF_KEY, "{}")
         }
@@ -167,6 +177,34 @@ object SettingsBrowseScreen : SearchableSettings {
                         subtitle = "Исключено тайтлов: ${radarIgnoredSet.size}",
                         onClick = {
                             SourceRadar.clearIgnored(preferenceStore)
+                        },
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = "Сбросить чёрный список источников",
+                        subtitle = "Исключено источников: ${radarIgnoredSourcesSet.size}",
+                        onClick = {
+                            SourceRadar.clearIgnoredSources(preferenceStore)
+                        },
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = "Экспорт конфига TakimiSU",
+                        subtitle = takimiSuBackupStatus ?: "Скопировать настройки Радара и «Живых» полок в буфер",
+                        onClick = {
+                            val json = SourceRadar.exportTakimiSuConfig(preferenceStore)
+                            clipboardManager.setText(AnnotatedString(json))
+                            takimiSuBackupStatus = "Конфиг скопирован в буфер обмена"
+                        },
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = "Импорт конфига TakimiSU",
+                        subtitle = "Восстановить настройки Радара и полок из буфера обмена",
+                        onClick = {
+                            val raw = clipboardManager.getText()?.text?.trim().orEmpty()
+                            takimiSuBackupStatus = if (raw.startsWith("{") && SourceRadar.importTakimiSuConfig(raw, preferenceStore)) {
+                                "Конфиг TakimiSU успешно восстановлен"
+                            } else {
+                                "В буфере нет корректного JSON конфига TakimiSU"
+                            }
                         },
                     ),
                 ),

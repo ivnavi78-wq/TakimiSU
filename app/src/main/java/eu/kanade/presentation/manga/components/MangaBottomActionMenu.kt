@@ -273,6 +273,7 @@ fun LibraryBottomActionMenu(
     onClickCollectRecommendations: (() -> Unit)?,
     onClickAddToMangaDex: (() -> Unit)?,
     onClickResetInfo: (() -> Unit)?,
+    onRadarScanClicked: (() -> Unit)? = null,
     // SY <--
     modifier: Modifier = Modifier,
 ) {
@@ -427,6 +428,12 @@ fun LibraryBottomActionMenu(
                             DropdownMenuItem(
                                 text = { Text(text = stringResource(SYMR.strings.reset_info)) },
                                 onClick = onClickResetInfo,
+                            )
+                        }
+                        if (onRadarScanClicked != null) {
+                            DropdownMenuItem(
+                                text = { Text("⚡ Проверить Радаром") },
+                                onClick = onRadarScanClicked,
                             )
                         }
                         // KMK <--
