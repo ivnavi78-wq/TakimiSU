@@ -2043,8 +2043,8 @@ class MangaScreenModel(
                     manga = Manga.create().copy(
                         source = match.sourceId,
                         url = match.remoteUrl,
-                        title = match.remoteTitle.ifBlank { match.queryTitle },
-                        thumbnailUrl = match.remoteThumbnailUrl,
+                        ogTitle = match.remoteTitle.ifBlank { match.queryTitle },
+                        ogThumbnailUrl = match.remoteThumbnailUrl,
                     ),
                     updateInfo = false,
                 )

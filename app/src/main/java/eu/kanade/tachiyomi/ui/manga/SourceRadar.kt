@@ -319,7 +319,7 @@ class SourceRadar(
             }
             .maxOrNull()
 
-        return maxParsed
+        return (maxParsed)?.let { maxCh -> matchedSManga?.let { maxCh to it } }
     }
 
     private fun estimateMaxChapter(manga: Manga, localChapters: List<Chapter>): Double {
@@ -351,7 +351,7 @@ class SourceRadar(
         if (diff > 300.0 && max(currentMax, localChapterCount.toDouble()) < 100.0) {
             return false
         }
-        return (abs(diff) >= 1.0)?.let { it to targetManga }
+        return abs(diff) >= 1.0
     }
 
     private fun titlesMatch(candidateTitle: String, expectedTitles: List<String>): Boolean {

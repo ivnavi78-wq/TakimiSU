@@ -299,6 +299,8 @@ fun MangaScreen(
             // TakimiSU -->
             onCheckRadarClicked = onCheckRadarClicked,
             onDismissRadarClicked = onDismissRadarClicked,
+            onIgnoreRadarClicked = onIgnoreRadarClicked,
+            onOpenRadarMatchClicked = onOpenRadarMatchClicked,
             // TakimiSU <--
         )
     } else {
@@ -365,6 +367,8 @@ fun MangaScreen(
             // TakimiSU -->
             onCheckRadarClicked = onCheckRadarClicked,
             onDismissRadarClicked = onDismissRadarClicked,
+            onIgnoreRadarClicked = onIgnoreRadarClicked,
+            onOpenRadarMatchClicked = onOpenRadarMatchClicked,
             // TakimiSU <--
         )
     }
@@ -448,6 +452,8 @@ private fun MangaScreenSmallImpl(
     // TakimiSU -->
     onCheckRadarClicked: () -> Unit = {},
     onDismissRadarClicked: () -> Unit = {},
+    onIgnoreRadarClicked: () -> Unit = {},
+    onOpenRadarMatchClicked: (RadarMatch) -> Unit = {},
     // TakimiSU <--
 ) {
     val chapterListState = rememberLazyListState()
@@ -954,6 +960,8 @@ private fun MangaScreenLargeImpl(
     // TakimiSU -->
     onCheckRadarClicked: () -> Unit = {},
     onDismissRadarClicked: () -> Unit = {},
+    onIgnoreRadarClicked: () -> Unit = {},
+    onOpenRadarMatchClicked: (RadarMatch) -> Unit = {},
     // TakimiSU <--
 ) {
     val layoutDirection = LocalLayoutDirection.current
