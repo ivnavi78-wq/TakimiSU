@@ -54,7 +54,7 @@ class SourceRadar(
     private val sourcePreferences: SourcePreferences,
     private val sourceManager: SourceManager,
 ) {
-    private val cachePref = preferenceStore.getString("takimisu_source_radar_cache_v1", "{}")
+    private val cachePref = preferenceStore.getString(CACHE_PREF_KEY, "{}")
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -139,13 +139,15 @@ class SourceRadar(
             return@withIOContext null
         }
 
-        val searchTitle = manga.ogTitle.ifBlank { manga.title }.trim()
+        val searchQueries = buildSearchQueries(manga.ogTitle, manga.title)
+        val searchTitle = searchQueries.firstOrNull().orEmpty()
         if (searchTitle.length < 2) {
             saveCache(manga.id, null)
             return@withIOContext null
         }
 
         val candidateTitles = buildList {
+            addAll(searchQueries)
             add(manga.title.trim())
             add(manga.ogTitle.trim())
         }.filter { it.isNotBlank() }.distinct()
@@ -161,7 +163,7 @@ class SourceRadar(
                 runCatching {
                     findRemoteMaxChapter(
                         source = candidateSource,
-                        searchQuery = searchTitle,
+                        searchQueries = searchQueries,
                         expectedTitles = candidateTitles,
                         currentMaxChapter = currentMax,
                     )
@@ -193,19 +195,36 @@ class SourceRadar(
 
     private suspend fun findRemoteMaxChapter(
         source: CatalogueSource,
-        searchQuery: String,
+        searchQueries: List<String>,
         expectedTitles: List<String>,
         currentMaxChapter: Double,
     ): Double? {
-        val page = source.getSearchManga(page = 1, query = searchQuery, filters = FilterList())
-        val matchedSManga: SManga = page.mangas.firstOrNull { candidate ->
-            titlesMatch(candidate.title, expectedTitles)
-        } ?: return null
+        var matchedSManga: SManga? = null
+        var matchedQuery = searchQueries.firstOrNull().orEmpty()
 
-        val chapters = source.fetchChapterList(matchedSManga).toBlocking().firstOrDefault(emptyList())
+        for ((qIndex, query) in searchQueries.withIndex()) {
+            if (qIndex > 0) {
+                delay(350L)
+            }
+            val page = runCatching {
+                source.getSearchManga(page = 1, query = query, filters = FilterList())
+            }.getOrNull() ?: continue
+
+            val found = page.mangas.firstOrNull { candidate ->
+                titlesMatch(candidate.title, expectedTitles)
+            }
+            if (found != null) {
+                matchedSManga = found
+                matchedQuery = query
+                break
+            }
+        }
+
+        val targetManga = matchedSManga ?: return null
+        val chapters = source.fetchChapterList(targetManga).toBlocking().firstOrDefault(emptyList())
         if (chapters.isEmpty()) return null
 
-        val titleForParse = matchedSManga.title.ifBlank { searchQuery }
+        val titleForParse = targetManga.title.ifBlank { matchedQuery }
         val maxParsed = chapters
             .map { ch ->
                 val rawNum = ch.chapter_number.toDouble()
@@ -274,11 +293,73 @@ class SourceRadar(
         }
     }
 
+    private fun buildSearchQueries(ogTitle: String, localTitle: String): List<String> {
+        val raw = listOf(ogTitle, localTitle)
+            .map { it.trim() }
+            .filter { it.length >= 2 }
+
+        val expanded = buildList {
+            for (title in raw) {
+                add(title)
+                val noBrackets = title
+                    .replace(Regex("""\([^)]*\)|\[[^\]]*]|\{[^}]*}"""), " ")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
+                if (noBrackets.length >= 2) {
+                    add(noBrackets)
+                }
+                val beforeSep = noBrackets
+                    .split(" / ", " | ", " — ", " - ")
+                    .firstOrNull()
+                    ?.trim()
+                    .orEmpty()
+                if (beforeSep.length >= 4) {
+                    add(beforeSep)
+                }
+            }
+        }
+
+        val seenNorm = mutableSetOf<String>()
+        return expanded.filter { query ->
+            val norm = normalizeTitle(query)
+            norm.length >= 2 && seenNorm.add(norm)
+        }.take(3)
+    }
+
     private fun normalizeTitle(raw: String): String {
         val decomposed = Normalizer.normalize(raw.lowercase(), Normalizer.Form.NFD)
         return decomposed
             .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
             .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
             .trim()
+    }
+
+    companion object {
+        const val CACHE_PREF_KEY = "takimisu_source_radar_cache_v1"
+
+        private val cacheJson = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+
+        fun extractAheadMangaIds(
+            rawJson: String,
+            maxAgeMillis: Long = RADAR_CACHE_TTL_MILLIS,
+        ): Set<Long> {
+            if (rawJson.isBlank()) return emptySet()
+            val now = System.currentTimeMillis()
+            val parsed = runCatching {
+                cacheJson.decodeFromString>(rawJson)
+            }.getOrNull() ?: return emptySet()
+
+            return parsed.values
+                .asSequence()
+                .filter { entry ->
+                    (now - entry.checkedAtMillis) <= maxAgeMillis &&
+                        (entry.match?.aheadBy ?: 0) >= 1
+                }
+                .mapNotNull { it.match?.mangaId }
+                .toSet()
+        }
     }
 }

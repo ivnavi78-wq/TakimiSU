@@ -1,5 +1,10 @@
 package eu.kanade.tachiyomi.ui.library
 
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import tachiyomi.core.common.preference.PreferenceStore
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.Immutable
@@ -124,8 +129,6 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.source.local.LocalSource
 import tachiyomi.source.local.isLocal
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import kotlin.random.Random
 import tachiyomi.domain.source.model.Source as DomainSource
 
@@ -266,10 +269,11 @@ class LibraryScreenModel(
                 combine(
                     libraryPreferences.smartShelvesEnabled().changes(),
                     libraryPreferences.smartShelvesJson().changes(),
-                    ::Pair,
+                    Injekt.get<PreferenceStore>().getString(SourceRadar.CACHE_PREF_KEY, "{}").changes(),
+                    ::Triple,
                 ),
                 // TakimiSU <--
-            ) { (data, groupType, noActiveFilterOrSearch), (sort, showHiddenCategories, showEmptyCategoriesSearch), (filterCategory, includedCategories), (smartShelvesEnabled, smartShelvesJson) ->
+            ) { (data, groupType, noActiveFilterOrSearch), (sort, showHiddenCategories, showEmptyCategoriesSearch), (filterCategory, includedCategories), (smartShelvesEnabled, smartShelvesJson, radarCacheJson) ->
                 data.favorites
                     .applyGrouping(
                         data.categories,
@@ -289,7 +293,28 @@ class LibraryScreenModel(
                             groupType == LibraryGroup.BY_DEFAULT &&
                             !(filterCategory && includedCategories.isNotEmpty())
                         ) {
-                            regularGrouped + buildSmartShelvesMap(
+                            val aheadIds = SourceRadar.extractAheadMangaIds(radarCacheJson)
+                            val radarMatchedIds = if (aheadIds.isNotEmpty()) {
+                                data.favorites
+                                    .filter { it.libraryManga.manga.id in aheadIds }
+                                    .map { it.id }
+                            } else {
+                                emptyList()
+                            }
+                            val radarShelfMap = if (radarMatchedIds.isNotEmpty()) {
+                                mapOf(
+                                    Category(
+                                        -9901L,
+                                        "⚡ Есть опережение (${radarMatchedIds.size})",
+                                        -1L,
+                                        0L,
+                                        false,
+                                    ) to radarMatchedIds,
+                                )
+                            } else {
+                                emptyMap()
+                            }
+                            regularGrouped + radarShelfMap + buildSmartShelvesMap(
                                 items = data.favorites,
                                 shelvesJson = smartShelvesJson,
                             )

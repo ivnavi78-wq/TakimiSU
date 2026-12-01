@@ -668,6 +668,7 @@ private fun MangaScreenSmallImpl(
                                 checkedEmpty = state.radarCheckedEmpty,
                                 onCheckRadar = onCheckRadarClicked,
                                 onSearchSource = { query -> onSearch(query, true) },
+                                onMigrate = onMigrateClicked,
                                 onDismiss = onDismissRadarClicked,
                                 modifier = Modifier.padding(
                                     horizontal = MaterialTheme.padding.medium,
@@ -690,6 +691,7 @@ private fun MangaScreenSmallImpl(
                                 checkedEmpty = state.radarCheckedEmpty,
                                 onCheckRadar = onCheckRadarClicked,
                                 onSearchSource = { query -> onSearch(query, true) },
+                                onMigrate = onMigrateClicked,
                                 onDismiss = onDismissRadarClicked,
                                 modifier = Modifier.padding(
                                     horizontal = MaterialTheme.padding.medium,
@@ -1476,6 +1478,7 @@ private fun SourceRadarSection(
     checkedEmpty: Boolean,
     onCheckRadar: () -> Unit,
     onSearchSource: (String) -> Unit,
+    onMigrate: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1504,6 +1507,11 @@ private fun SourceRadarSection(
                         onClick = onCheckRadar,
                     ) {
                         Text("Обновить")
+                    }
+                    if (onMigrate != null) {
+                        TextButton(onClick = onMigrate) {
+                            Text("Миграция")
+                        }
                     }
                     TextButton(onClick = { onSearchSource(match.queryTitle) }) {
                         Text("Найти")
