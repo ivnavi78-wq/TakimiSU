@@ -114,6 +114,7 @@ import tachiyomi.core.common.preference.mapAsCheckboxState
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.interactor.GetCategories
@@ -201,6 +202,9 @@ class MangaScreenModel(
     // KMK -->
     private val smartSearchMerge: SmartSearchMerge = Injekt.get(),
     // KMK <--
+    // TakimiSU -->
+    private val preferenceStore: PreferenceStore = Injekt.get(),
+    // TakimiSU <--
     private val updateMergedSettings: UpdateMergedSettings = Injekt.get(),
     private val networkToLocalManga: NetworkToLocalManga = Injekt.get(),
     private val deleteMergeById: DeleteMergeById = Injekt.get(),
@@ -273,6 +277,16 @@ class MangaScreenModel(
 
     internal val autoOpenTrack: Boolean
         get() = successState?.hasLoggedInTrackers == true && trackPreferences.trackOnAddingToLibrary().get()
+
+    // TakimiSU -->
+    private val sourceRadar by lazy {
+        SourceRadar(
+            preferenceStore = preferenceStore,
+            sourcePreferences = sourcePreferences,
+            sourceManager = sourceManager,
+        )
+    }
+    // TakimiSU <--
 
     // EXH -->
     private val updateHelper: EHentaiUpdateHelper by injectLazy()
@@ -515,6 +529,9 @@ class MangaScreenModel(
                 launch { syncTrackers() }
                 launch { fetchRelatedMangasFromSource() }
                 // KMK <--
+                // TakimiSU -->
+                launch { triggerRadarIfNearEnd(manga, chapters) }
+                // TakimiSU <--
             }
 
             // Initial loading finished
@@ -1978,6 +1995,65 @@ class MangaScreenModel(
     }
     // KMK <--
 
+    // TakimiSU -->
+    private suspend fun triggerRadarIfNearEnd(manga: Manga, chapters: List<ChapterList.Item>) {
+        if (!manga.favorite) return
+        val cached = sourceRadar.getCachedMatch(manga.id)
+        if (cached != null) {
+            updateSuccessState {
+                it.copy(
+                    radarMatch = cached,
+                    isRadarChecking = false,
+                    radarCheckedEmpty = false,
+                )
+            }
+            return
+        }
+        val unreadCount = chapters.count { !it.chapter.read }
+        if (unreadCount <= 1) {
+            runRadarScan(manga = manga, force = false)
+        }
+    }
+
+    fun checkSourceRadarManually() {
+        val current = successState ?: return
+        screenModelScope.launchIO {
+            runRadarScan(manga = current.manga, force = true)
+        }
+    }
+
+    fun dismissRadarMatch() {
+        updateSuccessState { it.copy(radarMatch = null, radarCheckedEmpty = false) }
+    }
+
+    private suspend fun runRadarScan(manga: Manga, force: Boolean) {
+        val current = successState ?: return
+        if (current.isRadarChecking) return
+        updateSuccessState { it.copy(isRadarChecking = true, radarCheckedEmpty = false) }
+        try {
+            val rawChapters = if (manga.source == MERGED_SOURCE_ID) {
+                getMergedChaptersByMangaId.await(manga.id, applyFilter = false)
+            } else {
+                getMangaAndChapters.awaitChapters(manga.id, applyFilter = false)
+            }
+            val match = sourceRadar.scanIfNeeded(
+                manga = manga,
+                localChapters = rawChapters,
+                force = force,
+            )
+            updateSuccessState {
+                it.copy(
+                    radarMatch = match,
+                    isRadarChecking = false,
+                    radarCheckedEmpty = force && match == null,
+                )
+            }
+        } catch (_: Exception) {
+            updateSuccessState { it.copy(isRadarChecking = false) }
+        }
+    }
+    // TakimiSU <--
+
     sealed interface State {
         @Immutable
         data object Loading : State
@@ -2021,6 +2097,11 @@ class MangaScreenModel(
             val relatedMangaCollection: List<RelatedManga>? = null,
             val seedColor: Color? = manga.asMangaCover().vibrantCoverColor?.let { Color(it) },
             // KMK <--
+            // TakimiSU -->
+            val radarMatch: RadarMatch? = null,
+            val isRadarChecking: Boolean = false,
+            val radarCheckedEmpty: Boolean = false,
+            // TakimiSU <--
         ) : State {
             // KMK -->
             /**

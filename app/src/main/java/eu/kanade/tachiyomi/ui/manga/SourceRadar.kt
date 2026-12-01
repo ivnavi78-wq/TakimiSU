@@ -121,7 +121,7 @@ class SourceRadar(
             .mapNotNull { it.toLongOrNull() }
             .toSet()
 
-        val candidateSources = sourceManager.getCatalogueSources()
+        val candidateSources = sourceManager.getOnlineSources()
             .asSequence()
             .filter { src ->
                 src.id != manga.source &&

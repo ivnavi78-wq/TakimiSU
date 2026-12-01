@@ -31,11 +31,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.TextButton
@@ -68,6 +66,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.util.fastAll
@@ -666,6 +665,7 @@ private fun MangaScreenSmallImpl(
                             SourceRadarSection(
                                 match = state.radarMatch,
                                 isChecking = state.isRadarChecking,
+                                checkedEmpty = state.radarCheckedEmpty,
                                 onCheckRadar = onCheckRadarClicked,
                                 onSearchSource = { query -> onSearch(query, true) },
                                 onDismiss = onDismissRadarClicked,
@@ -687,6 +687,7 @@ private fun MangaScreenSmallImpl(
                             SourceRadarSection(
                                 match = state.radarMatch,
                                 isChecking = state.isRadarChecking,
+                                checkedEmpty = state.radarCheckedEmpty,
                                 onCheckRadar = onCheckRadarClicked,
                                 onSearchSource = { query -> onSearch(query, true) },
                                 onDismiss = onDismissRadarClicked,
@@ -940,6 +941,10 @@ private fun MangaScreenLargeImpl(
     onPaletteScreenClick: () -> Unit,
     hazeState: HazeState,
     // KMK <--
+    // TakimiSU -->
+    onCheckRadarClicked: () -> Unit = {},
+    onDismissRadarClicked: () -> Unit = {},
+    // TakimiSU <--
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
@@ -1468,6 +1473,7 @@ private fun onChapterItemClick(
 private fun SourceRadarSection(
     match: RadarMatch?,
     isChecking: Boolean,
+    checkedEmpty: Boolean,
     onCheckRadar: () -> Unit,
     onSearchSource: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -1528,7 +1534,11 @@ private fun SourceRadarSection(
                         tint = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        text = if (isChecking) "Радар сканирует источники..." else "Радар источников",
+                        text = when {
+                            isChecking -> "Радар сканирует источники..."
+                            checkedEmpty -> "Проверено: опережений нет"
+                            else -> "Радар источников"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
