@@ -398,9 +398,11 @@ class SourceRadar(
 
         fun getCacheStats(rawJson: String): Pair<Int, Int> {
             if (rawJson.isBlank()) return 0 to 0
-            val parsed = runCatching {
-                cacheJson.decodeFromString>(rawJson)
-            }.getOrNull() ?: return 0 to 0
+            val parsed: Map<String, RadarCacheEntry> = try {
+                cacheJson.decodeFromString(rawJson)
+            } catch (_: Exception) {
+                return 0 to 0
+            }
             val total = parsed.size
             val ahead = parsed.values.count { (it.match?.aheadBy ?: 0) >= 1 }
             return total to ahead
