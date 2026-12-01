@@ -767,7 +767,11 @@ class SourceRadar(
                         }.getOrDefault(emptyList())
 
                         val match = runCatching {
-                            radar.isMangaIgnored(libManga.manga.id, force = true)
+                            radar.scanIfNeeded(
+                                manga = libManga.manga,
+                                localChapters = chapters,
+                                force = true,
+                            )
                         }.getOrNull()
 
                         if (match != null) {
