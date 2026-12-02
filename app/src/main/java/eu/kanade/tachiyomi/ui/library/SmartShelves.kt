@@ -260,6 +260,7 @@ fun buildSmartShelvesMap(
     items: List<LibraryItem>,
     shelvesJson: String,
     aheadMangaIds: Set<Long> = emptySet(),
+    defaultFlags: Long = 0L,
 ): Map<Category, List<Long>> {
     val nowMillis = System.currentTimeMillis()
     val shelves = SmartShelfStore.parse(shelvesJson)
@@ -275,7 +276,7 @@ fun buildSmartShelvesMap(
             id = rule.id,
             name = "✦ ${rule.name}",
             order = 10_000L + index.toLong(),
-            flags = 0,
+            flags = defaultFlags,
             hidden = false,
         )
         result[category] = sortedIds

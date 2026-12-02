@@ -392,7 +392,7 @@ class SourceRadar(
                 delay(250L)
             }
             val pageResult = runCatching {
-                source.getSearchManga(page = 1, query = query, filters = FilterList())
+                source.getSearchManga(page = 1, query = query, filters = runCatching { source.getFilterList() }.getOrElse { FilterList() })
             }
             val page = pageResult.getOrElse { err ->
                 lastError = err
@@ -556,7 +556,7 @@ class SourceRadar(
             for (title in raw) {
                 add(title)
                 val noBrackets = title
-                    .replace(Regex("\\([^)]*\\)|\\[[^\\]]*]|\\{[^}]*}"), " ")
+                    .replace(Regex("""\([^)]*\)|\[[^\]]*\]|\{[^}]*\}"""), " ")
                     .replace(Regex("\\s+"), " ")
                     .trim()
                 if (noBrackets.length >= 2) {
@@ -590,7 +590,7 @@ class SourceRadar(
     private fun normalizeTitle(raw: String): String {
         val decomposed = Normalizer.normalize(raw.lowercase(), Normalizer.Form.NFD)
         return decomposed
-            .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+            .replace(Regex("""\p{Mn}+"""), "")
             .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
             .trim()
     }

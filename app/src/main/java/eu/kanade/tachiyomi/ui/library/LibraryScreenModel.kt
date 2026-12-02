@@ -294,6 +294,9 @@ class LibraryScreenModel(
                             !(filterCategory && includedCategories.isNotEmpty())
                         ) {
                             val aheadIds = SourceRadar.extractAheadMangaIds(radarCacheJson)
+                            val defaultSortFlags = regularGrouped.keys.firstOrNull()?.flags
+                                ?: data.categories.firstOrNull()?.flags
+                                ?: 0L
                             val radarMatchedIds = if (aheadIds.isNotEmpty()) {
                                 data.favorites
                                     .filter { it.libraryManga.manga.id in aheadIds }
@@ -318,6 +321,7 @@ class LibraryScreenModel(
                                 items = data.favorites,
                                 shelvesJson = smartShelvesJson,
                                 aheadMangaIds = aheadIds,
+                                defaultFlags = defaultSortFlags,
                             )
                         } else {
                             regularGrouped
