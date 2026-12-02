@@ -1,5 +1,8 @@
 package eu.kanade.presentation.more.settings.screen
 
+import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
+import tachiyomi.core.common.preference.PreferenceStore
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
@@ -68,6 +71,9 @@ object SettingsLibraryScreen : SearchableSettings {
             getBehaviorGroup(libraryPreferences),
             // SY -->
             getSortingCategory(LocalNavigator.currentOrThrow, libraryPreferences),
+            // TakimiSU -->
+            getTakimiLibraryVisualGroup(),
+            // TakimiSU <--
             // SY <--
         )
     }
@@ -325,4 +331,26 @@ object SettingsLibraryScreen : SearchableSettings {
         )
     }
     // SY <--
+
+    // TakimiSU -->
+    @Composable
+    private fun getTakimiLibraryVisualGroup(): Preference.PreferenceGroup {
+        val preferenceStore = remember { Injekt.get<PreferenceStore>() }
+        return Preference.PreferenceGroup(
+            title = "Оформление обложек (TakimiSU)",
+            preferenceItems = persistentListOf(
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = preferenceStore.getBoolean(TakimiMetadataStore.SHOW_PROGRESS_BAR_PREF_KEY, true),
+                    title = "Полоска прогресса на обложках",
+                    subtitle = "Тонкая линия внизу обложки показывает процент прочитанных глав",
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = preferenceStore.getBoolean(TakimiMetadataStore.SHOW_RATING_BADGE_PREF_KEY, true),
+                    title = "Бейдж локальной оценки (★)",
+                    subtitle = "Показывать вашу оценку 1–10 на обложках в библиотеке",
+                ),
+            ),
+        )
+    }
+    // TakimiSU <--
 }

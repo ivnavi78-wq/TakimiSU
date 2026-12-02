@@ -9,7 +9,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build TakimiSU Debug APK
+    name: Build TakimiSU Optimized APK
     runs-on: 'ubuntu-24.04'
 
     steps:
@@ -40,17 +40,17 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Debug APK
+      - name: Build Optimized DevRelease APK
         env:
           TAKIMISU_BUILD_NUMBER: ${{ github.run_number }}
           TAKIMISU_KEYSTORE_PATH: ${{ runner.temp }}/takimisu-debug.keystore
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleDevRelease --no-daemon
 
       - name: Verify APK signature
         run: |
           APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner | sort -V | tail -n 1)
           echo "apksigner: $APKSIGNER"
-          for apk in app/build/outputs/apk/debug/*.apk; do
+          for apk in app/build/outputs/apk/devRelease/*.apk; do
             echo "=== $(basename "$apk") ==="
             "$APKSIGNER" verify --print-certs "$apk" 2>&1 || true
           done
@@ -58,5 +58,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: TakimiSU-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: TakimiSU-devRelease-apk
+          path: app/build/outputs/apk/devRelease/*.apk

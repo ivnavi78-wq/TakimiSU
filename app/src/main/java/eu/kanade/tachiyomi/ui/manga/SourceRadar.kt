@@ -89,6 +89,9 @@ data class TakimiSuConfigBackup(
     val showBadge: Boolean = true,
     val ignoredMangaIds: Set<String> = emptySet(),
     val mangaNotes: Map<String, String> = emptyMap(),
+    val pinnedMangaIds: Set<String> = emptySet(),
+    val mangaRatings: Map<String, Int> = emptyMap(),
+    val customRadarQueries: Map<String, String> = emptyMap(),
     val ignoredSourceIds: Set<String> = emptySet(),
 )
 
@@ -257,8 +260,18 @@ class SourceRadar(
             return@withIOContext null
         }
 
-        val altTitles = extractAltTitlesFromDescription(manga.description)
-        val searchQueries = buildSearchQueries(manga.ogTitle, manga.title, altTitles)
+        val customRadarQuery = TakimiMetadataStore.getRadarQuery(manga.id)
+        val altTitles = buildList {
+            if (customRadarQuery.isNotBlank()) add(customRadarQuery)
+            addAll(extractAltTitlesFromDescription(manga.description))
+        }.distinct()
+        val baseSearchQueries = buildSearchQueries(manga.ogTitle, manga.title, altTitles)
+        val searchQueries = if (customRadarQuery.isNotBlank()) {
+            val noYo = customRadarQuery.replace('ё', 'е').replace('Ё', 'Е')
+            (listOf(noYo, customRadarQuery) + baseSearchQueries).distinct().take(6)
+        } else {
+            baseSearchQueries
+        }
         val searchTitle = searchQueries.firstOrNull().orEmpty()
         if (searchTitle.length < 2) {
             setStatus(manga.id, "Слишком короткое название для поиска")
@@ -1076,6 +1089,9 @@ class SourceRadar(
                 showBadge = preferenceStore.getBoolean(SHOW_BADGE_PREF_KEY, true).get(),
                 ignoredMangaIds = preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet()).get(),
                 mangaNotes = MangaNotesStore.exportMap(preferenceStore),
+                pinnedMangaIds = TakimiMetadataStore.exportPinned(preferenceStore),
+                mangaRatings = TakimiMetadataStore.exportRatings(preferenceStore),
+                customRadarQueries = TakimiMetadataStore.exportRadarQueries(preferenceStore),
                 ignoredSourceIds = preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet()).get(),
             )
             return cacheJson.encodeToString(backup)
@@ -1102,6 +1118,15 @@ class SourceRadar(
             preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet()).set(backup.ignoredMangaIds)
             if (backup.mangaNotes.isNotEmpty()) {
                 MangaNotesStore.importMap(backup.mangaNotes, preferenceStore)
+            }
+            if (backup.pinnedMangaIds.isNotEmpty()) {
+                TakimiMetadataStore.importPinned(backup.pinnedMangaIds, preferenceStore)
+            }
+            if (backup.mangaRatings.isNotEmpty()) {
+                TakimiMetadataStore.importRatings(backup.mangaRatings, preferenceStore)
+            }
+            if (backup.customRadarQueries.isNotEmpty()) {
+                TakimiMetadataStore.importRadarQueries(backup.customRadarQueries, preferenceStore)
             }
             preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet()).set(backup.ignoredSourceIds)
             return true

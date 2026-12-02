@@ -1,5 +1,17 @@
 package eu.kanade.presentation.manga
 
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.AssistChip
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.input.KeyboardType
+import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
@@ -710,8 +722,23 @@ private fun MangaScreenSmallImpl(
 
                     // TakimiSU -->
                     item(key = "takimisu_manga_note") {
-                        MangaNoteSection(
+                        val takimiScope = rememberCoroutineScope()
+                        TakimiMangaToolsSection(
                             mangaId = state.manga.id,
+                            mangaTitle = state.manga.title,
+                            chapters = chapters,
+                            onOpenChapter = onChapterClicked,
+                            onScrollToChapter = { targetChapter ->
+                                val listIdx = listItem.indexOfFirst {
+                                    it is ChapterList.Item && it.chapter.id == targetChapter.id
+                                }
+                                if (listIdx >= 0) {
+                                    takimiScope.launch {
+                                        chapterListState.animateScrollToItem((listIdx + 6).coerceAtLeast(0))
+                                    }
+                                }
+                            },
+                            onCheckRadar = onCheckRadarClicked,
                             modifier = Modifier.padding(
                                 horizontal = MaterialTheme.padding.medium,
                                 vertical = 2.dp,
@@ -1804,6 +1831,383 @@ private fun MangaNoteSection(
                         }
                     }
                     TextButton(onClick = { showEditor = false }) {
+                        Text("Отмена")
+                    }
+                }
+            },
+        )
+    }
+}
+// TakimiSU <--
+
+// TakimiSU -->
+@Composable
+private fun TakimiMangaToolsSection(
+    mangaId: Long,
+    mangaTitle: String,
+    chapters: List<ChapterList.Item>,
+    onOpenChapter: (Chapter) -> Unit,
+    onScrollToChapter: (Chapter) -> Unit,
+    onCheckRadar: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    remember {
+        MangaNotesStore.ensureLoaded()
+        TakimiMetadataStore.ensureLoaded()
+        true
+    }
+    val notesMap by MangaNotesStore.notesMap.collectAsState()
+    val pinnedIds by TakimiMetadataStore.pinnedIds.collectAsState()
+    val ratingsMap by TakimiMetadataStore.ratingsMap.collectAsState()
+    val radarQueriesMap by TakimiMetadataStore.radarQueriesMap.collectAsState()
+
+    val currentNote = notesMap[mangaId].orEmpty()
+    val isPinned = mangaId in pinnedIds
+    val currentRating = ratingsMap[mangaId] ?: 0
+    val currentRadarQuery = radarQueriesMap[mangaId].orEmpty()
+
+    var showNoteEditor by remember(mangaId) { mutableStateOf(false) }
+    var showRatingDialog by remember(mangaId) { mutableStateOf(false) }
+    var showJumpDialog by remember(mangaId) { mutableStateOf(false) }
+    var showRadarQueryDialog by remember(mangaId) { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FilterChip(
+                selected = isPinned,
+                onClick = { TakimiMetadataStore.togglePin(mangaId) },
+                label = { Text(if (isPinned) "Закреплено" else "Закрепить") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.PushPin,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+            )
+            FilterChip(
+                selected = currentRating > 0,
+                onClick = { showRatingDialog = true },
+                label = { Text(if (currentRating > 0) "★ $currentRating/10" else "Оценка") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (currentRating > 0) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+            )
+            if (chapters.size >= 5) {
+                AssistChip(
+                    onClick = { showJumpDialog = true },
+                    label = { Text("К главе №") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                )
+            }
+            FilterChip(
+                selected = currentRadarQuery.isNotEmpty(),
+                onClick = { showRadarQueryDialog = true },
+                label = { Text(if (currentRadarQuery.isNotEmpty()) "Радар: свой" else "Запрос Радара") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Radar,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+            )
+            if (currentNote.isEmpty()) {
+                AssistChip(
+                    onClick = { showNoteEditor = true },
+                    label = { Text("Заметка") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                )
+            }
+        }
+
+        if (currentNote.isNotEmpty()) {
+            ElevatedCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showNoteEditor = true },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Заметка",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = currentNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 4,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showNoteEditor) {
+        var draft by remember(mangaId, currentNote) { mutableStateOf(currentNote) }
+        AlertDialog(
+            onDismissRequest = { showNoteEditor = false },
+            title = { Text("Личная заметка") },
+            text = {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    maxLines = 6,
+                    placeholder = { Text("Теги для поиска, заметка о сюжете или переводчике...") },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        MangaNotesStore.setNote(mangaId, draft)
+                        showNoteEditor = false
+                    },
+                ) {
+                    Text("Сохранить")
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (currentNote.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                MangaNotesStore.setNote(mangaId, "")
+                                showNoteEditor = false
+                            },
+                        ) {
+                            Text("Удалить")
+                        }
+                    }
+                    TextButton(onClick = { showNoteEditor = false }) {
+                        Text("Отмена")
+                    }
+                }
+            },
+        )
+    }
+
+    if (showRatingDialog) {
+        AlertDialog(
+            onDismissRequest = { showRatingDialog = false },
+            title = { Text("Локальная оценка ★") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        (1..5).forEach { score ->
+                            FilterChip(
+                                selected = currentRating == score,
+                                onClick = {
+                                    TakimiMetadataStore.setRating(mangaId, score)
+                                    showRatingDialog = false
+                                },
+                                label = { Text("$score") },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        (6..10).forEach { score ->
+                            FilterChip(
+                                selected = currentRating == score,
+                                onClick = {
+                                    TakimiMetadataStore.setRating(mangaId, score)
+                                    showRatingDialog = false
+                                },
+                                label = { Text("$score") },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showRatingDialog = false }) {
+                    Text("Закрыть")
+                }
+            },
+            dismissButton = {
+                if (currentRating > 0) {
+                    TextButton(
+                        onClick = {
+                            TakimiMetadataStore.setRating(mangaId, 0)
+                            showRatingDialog = false
+                        },
+                    ) {
+                        Text("Сбросить")
+                    }
+                }
+            },
+        )
+    }
+
+    if (showJumpDialog) {
+        var chapterInput by remember(mangaId) { mutableStateOf("") }
+        val targetNum = chapterInput.replace(',', '.').toDoubleOrNull()
+        val matchedItem = remember(targetNum, chapters) {
+            if (targetNum == null) {
+                null
+            } else {
+                chapters.firstOrNull { abs(it.chapter.chapterNumber - targetNum) < 0.01 }
+                    ?: chapters.minByOrNull { abs(it.chapter.chapterNumber - targetNum) }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showJumpDialog = false },
+            title = { Text("Перейти к главе") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = chapterInput,
+                        onValueChange = { raw ->
+                            chapterInput = raw.filter { it.isDigit() || it == '.' || it == ',' }.take(8)
+                        },
+                        label = { Text("Номер главы") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (matchedItem != null) {
+                        Text(
+                            text = "Найдено: ${matchedItem.chapter.name}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 2,
+                        )
+                    } else if (chapterInput.isNotBlank()) {
+                        Text(
+                            text = "Введите номер главы",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Row {
+                    TextButton(
+                        enabled = matchedItem != null,
+                        onClick = {
+                            matchedItem?.let {
+                                showJumpDialog = false
+                                onScrollToChapter(it.chapter)
+                            }
+                        },
+                    ) {
+                        Text("В списке")
+                    }
+                    TextButton(
+                        enabled = matchedItem != null,
+                        onClick = {
+                            matchedItem?.let {
+                                showJumpDialog = false
+                                onOpenChapter(it.chapter)
+                            }
+                        },
+                    ) {
+                        Text("Читать")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showJumpDialog = false }) {
+                    Text("Отмена")
+                }
+            },
+        )
+    }
+
+    if (showRadarQueryDialog) {
+        var queryDraft by remember(mangaId, currentRadarQuery) { mutableStateOf(currentRadarQuery) }
+        AlertDialog(
+            onDismissRequest = { showRadarQueryDialog = false },
+            title = { Text("Свой запрос для Радара") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Если на других сайтах «$mangaTitle» называется иначе, укажите синоним (EN или RU):",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = queryDraft,
+                        onValueChange = { queryDraft = it },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Например: Damn Reincarnation") },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        TakimiMetadataStore.setRadarQuery(mangaId, queryDraft)
+                        showRadarQueryDialog = false
+                        onCheckRadar()
+                    },
+                ) {
+                    Text("Сохранить и найти")
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (currentRadarQuery.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                TakimiMetadataStore.setRadarQuery(mangaId, "")
+                                showRadarQueryDialog = false
+                            },
+                        ) {
+                            Text("Сбросить")
+                        }
+                    }
+                    TextButton(onClick = { showRadarQueryDialog = false }) {
                         Text("Отмена")
                     }
                 }

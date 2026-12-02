@@ -1,5 +1,8 @@
 package eu.kanade.presentation.library.components
 
+import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
+import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
+
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -49,25 +52,104 @@ internal fun UnreadBadge(count: Long) {
 }
 
 // TakimiSU -->
+internal data class TakimiLibraryUiState(
+    val showRadarBadge: Boolean,
+    val aheadMap: Map<Long, Int>,
+    val pinnedIds: Set<Long>,
+    val ratingsMap: Map<Long, Int>,
+    val noteIds: Set<Long>,
+    val showProgressBar: Boolean,
+    val showRatingBadge: Boolean,
+)
+
 @Composable
-internal fun RadarAheadBadge(mangaId: Long) {
-    val showBadgePref = remember {
-        Injekt.get<PreferenceStore>().getBoolean(SourceRadar.SHOW_BADGE_PREF_KEY, true)
-    }
-    val showBadge by showBadgePref.changes().collectAsState(initial = showBadgePref.get())
-    if (!showBadge) return
+internal fun rememberTakimiLibraryUiState(): TakimiLibraryUiState {
+    val prefStore = remember { Injekt.get<PreferenceStore>() }
+    val showRadarPref = remember { prefStore.getBoolean(SourceRadar.SHOW_BADGE_PREF_KEY, true) }
+    val showProgressPref = remember { prefStore.getBoolean(TakimiMetadataStore.SHOW_PROGRESS_BAR_PREF_KEY, true) }
+    val showRatingPref = remember { prefStore.getBoolean(TakimiMetadataStore.SHOW_RATING_BADGE_PREF_KEY, true) }
+
+    val showRadar by showRadarPref.changes().collectAsState(initial = showRadarPref.get())
+    val showProgress by showProgressPref.changes().collectAsState(initial = showProgressPref.get())
+    val showRating by showRatingPref.changes().collectAsState(initial = showRatingPref.get())
 
     remember {
-        SourceRadar.ensureAheadMapLoaded()
+        SourceRadar.ensureAheadMapLoaded(prefStore)
+        TakimiMetadataStore.ensureLoaded(prefStore)
+        MangaNotesStore.ensureLoaded(prefStore)
         true
     }
+
     val aheadMap by SourceRadar.aheadMap.collectAsState()
-    val aheadBy = aheadMap[mangaId] ?: 0
+    val pinnedIds by TakimiMetadataStore.pinnedIds.collectAsState()
+    val ratingsMap by TakimiMetadataStore.ratingsMap.collectAsState()
+    val notesMap by MangaNotesStore.notesMap.collectAsState()
+    val noteIds = remember(notesMap) { notesMap.keys }
+
+    return remember(showRadar, aheadMap, pinnedIds, ratingsMap, noteIds, showProgress, showRating) {
+        TakimiLibraryUiState(
+            showRadarBadge = showRadar,
+            aheadMap = aheadMap,
+            pinnedIds = pinnedIds,
+            ratingsMap = ratingsMap,
+            noteIds = noteIds,
+            showProgressBar = showProgress,
+            showRatingBadge = showRating,
+        )
+    }
+}
+
+@Composable
+internal fun RadarAheadBadge(aheadBy: Int) {
     if (aheadBy > 0) {
         Badge(
             text = "⚡+$aheadBy",
             color = MaterialTheme.colorScheme.secondary,
             textColor = MaterialTheme.colorScheme.onSecondary,
+        )
+    }
+}
+
+@Composable
+internal fun RadarAheadBadge(mangaId: Long) {
+    val uiState = rememberTakimiLibraryUiState()
+    if (!uiState.showRadarBadge) return
+    RadarAheadBadge(aheadBy = uiState.aheadMap[mangaId] ?: 0)
+}
+
+@Composable
+internal fun TakimiCoverMetaBadges(
+    mangaId: Long,
+    uiState: TakimiLibraryUiState,
+) {
+    if (mangaId in uiState.pinnedIds) {
+        Badge(
+            text = "📌",
+            color = MaterialTheme.colorScheme.primaryContainer,
+            textColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+    }
+    if (uiState.showRadarBadge) {
+        val aheadBy = uiState.aheadMap[mangaId] ?: 0
+        if (aheadBy > 0) {
+            RadarAheadBadge(aheadBy = aheadBy)
+        }
+    }
+    if (uiState.showRatingBadge) {
+        val rating = uiState.ratingsMap[mangaId] ?: 0
+        if (rating > 0) {
+            Badge(
+                text = "★$rating",
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                textColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+        }
+    }
+    if (mangaId in uiState.noteIds) {
+        Badge(
+            text = "✎",
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            textColor = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

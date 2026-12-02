@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.library
 
+import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
+
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -29,6 +31,7 @@ enum class SmartShelfSort(val label: String) {
     TOTAL_CHAPTERS_ASC("Короче сначала"),
     LAST_UPDATE_DESC("Свежие обновления"),
     TITLE_ASC("По алфавиту"),
+    RATING_DESC("По оценке ★"),
 }
 
 @Serializable
@@ -52,6 +55,7 @@ data class SmartShelfRule(
     val sourceLanguages: String = "",
     val includeGenres: String = "",
     val excludeGenres: String = "",
+    val minRating: Int? = null,
     val sortMode: SmartShelfSort = SmartShelfSort.LIBRARY_DEFAULT,
 )
 
@@ -154,6 +158,10 @@ private fun matchesSmartShelf(
     if (rule.onlyBookmarked && !lm.hasBookmarks) return false
     if (rule.onlyDownloaded && item.downloadCount <= 0L && !manga.isLocal()) return false
     if (rule.onlyRadarAhead && manga.id !in aheadMangaIds) return false
+    if (rule.minRating != null) {
+        val rating = TakimiMetadataStore.getRating(manga.id)
+        if (rating < rule.minRating) return false
+    }
     if (rule.maxDaysSinceUpdated != null) {
         val updatedAt = maxOf(
             normalizeEpochMillis(lm.latestUpload),
@@ -253,6 +261,10 @@ private fun sortSmartShelfItems(
             }.thenBy { it.libraryManga.manga.title.lowercase() },
         )
         SmartShelfSort.TITLE_ASC -> items.sortedBy { it.libraryManga.manga.title.lowercase() }
+        SmartShelfSort.RATING_DESC -> items.sortedWith(
+            compareByDescending<LibraryItem> { TakimiMetadataStore.getRating(it.libraryManga.manga.id) }
+                .thenBy { it.libraryManga.manga.title.lowercase() },
+        )
     }
 }
 

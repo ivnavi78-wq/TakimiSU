@@ -351,12 +351,15 @@ class ReaderActivity : BaseActivity() {
 
                 // TakimiSU -->
                 TakimiReaderOverlay(
+                    window = window,
+                    viewer = state.viewer,
                     menuVisible = state.menuVisible,
                     showPageNumber = showPageNumber,
                     currentPageText = state.currentPageText,
                     totalPages = state.totalPages,
                     currentChapterId = state.viewerChapters?.currChapter?.chapter?.id,
                     onShowMenu = { setMenuVisibility(true) },
+                    onHideMenu = { setMenuVisibility(false) },
                     onExitReader = { finish() },
                 )
                 // TakimiSU <--
@@ -1201,6 +1204,16 @@ class ReaderActivity : BaseActivity() {
      * Called from the viewer to toggle the visibility of the menu. It's implemented on the
      * viewer because each one implements its own touch and key events.
      */
+    // TakimiSU -->
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        when (ev?.actionMasked) {
+            MotionEvent.ACTION_DOWN -> TakimiReaderSession.onUserTouchDown()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> TakimiReaderSession.onUserTouchUp()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+    // TakimiSU <--
+
     fun toggleMenu() {
         setMenuVisibility(!viewModel.state.value.menuVisible)
     }

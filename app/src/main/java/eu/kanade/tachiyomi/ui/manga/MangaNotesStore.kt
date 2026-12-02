@@ -63,4 +63,15 @@ object MangaNotesStore {
         val serialized = json.encodeToString(merged.mapKeys { it.key.toString() })
         preferenceStore.getString(NOTES_PREF_KEY, "{}").set(serialized)
     }
+
+    fun findMangaIdsMatching(query: String): Set<Long> {
+        ensureLoaded()
+        val q = query.trim()
+        if (q.length < 2) return emptySet()
+        return _notesMap.value.entries
+            .asSequence()
+            .filter { (_, note) -> note.contains(q, ignoreCase = true) }
+            .map { it.key }
+            .toSet()
+    }
 }

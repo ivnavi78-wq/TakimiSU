@@ -1,5 +1,8 @@
 package eu.kanade.presentation.library.components
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -70,6 +73,8 @@ private val ContinueReadingButtonListSpacing = 8.dp
 
 internal const val GRID_SELECTED_COVER_ALPHA = 0.76f
 
+private val CoverTextGradientBrush = Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xAA000000))
+
 /**
  * Layout of grid list item with title overlaying the cover.
  * Accepts null [title] for a cover-only view.
@@ -88,6 +93,9 @@ fun MangaCompactGridItem(
     // KMK -->
     libraryColored: Boolean = true,
     // KMK <--
+    // TakimiSU -->
+    readProgress: Float = 0f,
+    // TakimiSU <--
 ) {
     // KMK -->
     val bgColor = coverData.dominantCoverColors?.first?.let { Color(it) }.takeIf { libraryColored }
@@ -127,6 +135,7 @@ fun MangaCompactGridItem(
             },
             badgesStart = coverBadgeStart,
             badgesEnd = coverBadgeEnd,
+            readProgress = readProgress,
             content = {
                 if (title != null) {
                     CoverTextOverlay(
@@ -159,12 +168,7 @@ private fun BoxScope.CoverTextOverlay(
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
-            .background(
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    1f to Color(0xAA000000),
-                ),
-            )
+            .background(CoverTextGradientBrush)
             .fillMaxHeight(0.33f)
             .fillMaxWidth()
             .align(Alignment.BottomCenter),
@@ -222,6 +226,9 @@ fun MangaComfortableGridItem(
     usePanoramaCover: Boolean,
     fitToPanoramaCover: Boolean = false,
     // KMK <--
+    // TakimiSU -->
+    readProgress: Float = 0f,
+    // TakimiSU <--
 ) {
     // KMK -->
     val coverIsWide = coverRatio.floatValue <= RatioSwitchToPanorama
@@ -299,6 +306,8 @@ fun MangaComfortableGridItem(
                 // KMK <--
                 badgesStart = coverBadgeStart,
                 badgesEnd = coverBadgeEnd,
+                readProgress = readProgress,
+            readProgress = readProgress,
                 content = {
                     if (onClickContinueReading != null) {
                         ContinueReadingButton(
@@ -335,6 +344,9 @@ private fun MangaGridCover(
     // KMK <--
     badgesStart: (@Composable RowScope.() -> Unit)? = null,
     badgesEnd: (@Composable RowScope.() -> Unit)? = null,
+    // TakimiSU -->
+    readProgress: Float = 0f,
+    // TakimiSU <--
     content: @Composable (BoxScope.() -> Unit)? = null,
 ) {
     Box(
@@ -361,6 +373,26 @@ private fun MangaGridCover(
                 content = badgesEnd,
             )
         }
+        // TakimiSU -->
+        if (readProgress > 0f) {
+            val clamped = readProgress.coerceIn(0f, 1f)
+            val progressColor = MaterialTheme.colorScheme.primary
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+                    .align(Alignment.BottomStart)
+                    .drawBehind {
+                        drawRect(color = Color.Black.copy(alpha = 0.45f))
+                        drawRect(
+                            color = progressColor,
+                            topLeft = Offset.Zero,
+                            size = Size(size.width * clamped, size.height),
+                        )
+                    },
+            )
+        }
+        // TakimiSU <--
     }
 }
 

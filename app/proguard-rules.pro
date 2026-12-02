@@ -328,3 +328,9 @@
 -dontwarn org.ietf.jgss.Oid
 -dontwarn com.google.re2j.Matcher
 -dontwarn com.google.re2j.Pattern
+
+# TakimiSU ML Kit OCR -->
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**
+-keep class com.google.mlkit.** { *; }
+# TakimiSU ML Kit OCR <--

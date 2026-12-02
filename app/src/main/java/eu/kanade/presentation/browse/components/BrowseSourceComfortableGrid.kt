@@ -40,6 +40,7 @@ fun BrowseSourceComfortableGrid(
     usePanoramaCover: Boolean = false,
     // KMK <--
 ) {
+    val chapterCounts by BrowseChapterCountCache.counts.collectAsState()
     LazyVerticalGrid(
         columns = columns,
         contentPadding = contentPadding + PaddingValues(8.dp),
@@ -61,6 +62,7 @@ fun BrowseSourceComfortableGrid(
 
             BrowseSourceComfortableGridItem(
                 manga = manga,
+                chapterCounts = chapterCounts,
                 // SY -->
                 metadata = metadata,
                 // SY <--
@@ -84,6 +86,7 @@ fun BrowseSourceComfortableGrid(
 @Composable
 internal fun BrowseSourceComfortableGridItem(
     manga: Manga,
+    chapterCounts: Map<Long, Int> = emptyMap(),
     // SY -->
     metadata: RaisedSearchMetadata?,
     // SY <--
@@ -115,7 +118,7 @@ internal fun BrowseSourceComfortableGridItem(
         // SY -->
         coverBadgeEnd = {
             // TakimiSU -->
-            BrowseChapterCountBadge(mangaId = manga.id)
+            BrowseChapterCountBadge(mangaId = manga.id, countsMap = chapterCounts)
             // TakimiSU <--
             if (metadata is MangaDexSearchMetadata) {
                 metadata.followStatus?.let { followStatus ->

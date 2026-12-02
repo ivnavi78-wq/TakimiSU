@@ -1,5 +1,7 @@
 package eu.kanade.presentation.library.components
 
+import androidx.compose.runtime.remember
+
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +26,8 @@ internal fun LibraryList(
     searchQuery: String?,
     onGlobalSearchClicked: () -> Unit,
 ) {
+    val takimiUiState = rememberTakimiLibraryUiState()
+    val distinctItems = remember(items) { items.distinctBy { it.id } }
     FastScrollLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = contentPadding + PaddingValues(vertical = 8.dp),
@@ -39,7 +43,8 @@ internal fun LibraryList(
         }
 
         items(
-            items = items,
+            items = distinctItems,
+            key = { it.id },
             contentType = { "library_list_item" },
         ) { libraryItem ->
             val manga = libraryItem.libraryManga.manga
@@ -56,7 +61,7 @@ internal fun LibraryList(
                 badge = {
                     DownloadsBadge(count = libraryItem.downloadCount)
                     UnreadBadge(count = libraryItem.unreadCount)
-                    RadarAheadBadge(mangaId = libraryItem.libraryManga.manga.id)
+                    TakimiCoverMetaBadges(mangaId = manga.id, uiState = takimiUiState)
                     LanguageBadge(
                         isLocal = libraryItem.isLocal,
                         sourceLanguage = libraryItem.sourceLanguage,

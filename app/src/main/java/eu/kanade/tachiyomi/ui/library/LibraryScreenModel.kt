@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.ui.library
 
+import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
+import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
+
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import tachiyomi.core.common.preference.PreferenceStore
 import uy.kohesive.injekt.Injekt
@@ -215,7 +218,19 @@ class LibraryScreenModel(
                             // SY -->
                             // it.filter { m -> m.matches(searchQuery) }
                             // Filter query
-                            filterLibrary(it, searchQuery, trackingFilters)
+                            val baseFiltered = filterLibrary(it, searchQuery, trackingFilters)
+                            // TakimiSU -->
+                            val noteMatches = MangaNotesStore.findMangaIdsMatching(searchQuery)
+                            if (noteMatches.isEmpty()) {
+                                baseFiltered
+                            } else {
+                                val existingIds = baseFiltered.mapTo(HashSet()) { item -> item.id }
+                                val extraByNote = it.filter { item ->
+                                    item.id !in existingIds && item.libraryManga.manga.id in noteMatches
+                                }
+                                if (extraByNote.isEmpty()) baseFiltered else baseFiltered + extraByNote
+                            }
+                            // TakimiSU <--
                             // SY <--
                         }
                     }
@@ -267,13 +282,22 @@ class LibraryScreenModel(
                 // KMK <--
                 // TakimiSU -->
                 combine(
-                    libraryPreferences.smartShelvesEnabled().changes(),
-                    libraryPreferences.smartShelvesJson().changes(),
-                    Injekt.get<PreferenceStore>().getString(SourceRadar.CACHE_PREF_KEY, "{}").changes(),
+                    libraryPreferences.smartShelvesEnabled().changes().distinctUntilChanged(),
+                    libraryPreferences.smartShelvesJson().changes().distinctUntilChanged(),
+                    combine(
+                        Injekt.get<PreferenceStore>().getString(SourceRadar.CACHE_PREF_KEY, "{}").changes()
+                            .map { SourceRadar.extractAheadMangaIds(it) }
+                            .distinctUntilChanged(),
+                        TakimiMetadataStore.pinnedIds,
+                        TakimiMetadataStore.ratingsMap,
+                        ::Triple,
+                    ),
                     ::Triple,
                 ),
                 // TakimiSU <--
-            ) { (data, groupType, noActiveFilterOrSearch), (sort, showHiddenCategories, showEmptyCategoriesSearch), (filterCategory, includedCategories), (smartShelvesEnabled, smartShelvesJson, radarCacheJson) ->
+            ) { (data, groupType, noActiveFilterOrSearch), (sort, showHiddenCategories, showEmptyCategoriesSearch), (filterCategory, includedCategories), (smartShelvesEnabled, smartShelvesJson, takimiMeta) ->
+                val (aheadIds, pinnedIds, _) = takimiMeta
+                TakimiMetadataStore.ensureLoaded()
                 data.favorites
                     .applyGrouping(
                         data.categories,
@@ -293,7 +317,6 @@ class LibraryScreenModel(
                             groupType == LibraryGroup.BY_DEFAULT &&
                             !(filterCategory && includedCategories.isNotEmpty())
                         ) {
-                            val aheadIds = SourceRadar.extractAheadMangaIds(radarCacheJson)
                             val defaultSortFlags = regularGrouped.keys.firstOrNull()?.flags
                                 ?: data.categories.firstOrNull()?.flags
                                 ?: 0L
@@ -338,7 +361,7 @@ class LibraryScreenModel(
                     )
                     // TakimiSU -->
                     .let { sortedMap ->
-                        if (smartShelvesEnabled && groupType == LibraryGroup.BY_DEFAULT) {
+                        val withSmartSort = if (smartShelvesEnabled && groupType == LibraryGroup.BY_DEFAULT) {
                             applySmartShelvesSort(
                                 grouped = sortedMap,
                                 favoritesById = data.favoritesById,
@@ -346,6 +369,17 @@ class LibraryScreenModel(
                             )
                         } else {
                             sortedMap
+                        }
+                        if (pinnedIds.isEmpty()) {
+                            withSmartSort
+                        } else {
+                            withSmartSort.mapValues { (_, ids) ->
+                                val (pinned, rest) = ids.partition { itemId ->
+                                    val mangaId = data.favoritesById[itemId]?.libraryManga?.manga?.id ?: itemId
+                                    mangaId in pinnedIds
+                                }
+                                if (pinned.isEmpty()) ids else pinned + rest
+                            }
                         }
                     }
                     // TakimiSU <--

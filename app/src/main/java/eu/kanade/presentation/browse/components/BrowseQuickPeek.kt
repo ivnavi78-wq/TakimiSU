@@ -89,19 +89,25 @@ object BrowseChapterCountCache {
 }
 
 @Composable
-internal fun BrowseChapterCountBadge(mangaId: Long) {
-    LaunchedEffect(mangaId) {
-        BrowseChapterCountCache.loadFromDbIfNeeded(mangaId)
-    }
-    val counts by BrowseChapterCountCache.counts.collectAsState()
-    val count = counts[mangaId] ?: 0
-    if (count > 0) {
+internal fun BrowseChapterCountBadge(mangaId: Long, countsMap: Map<Long, Int>) {
+    val count = countsMap[mangaId] ?: 0
+    if (count == 0) {
+        LaunchedEffect(mangaId) {
+            BrowseChapterCountCache.loadFromDbIfNeeded(mangaId)
+        }
+    } else {
         Badge(
             text = "$count гл.",
             color = MaterialTheme.colorScheme.secondaryContainer,
             textColor = MaterialTheme.colorScheme.onSecondaryContainer,
         )
     }
+}
+
+@Composable
+internal fun BrowseChapterCountBadge(mangaId: Long) {
+    val counts by BrowseChapterCountCache.counts.collectAsState()
+    BrowseChapterCountBadge(mangaId = mangaId, countsMap = counts)
 }
 
 private data class QuickPeekData(

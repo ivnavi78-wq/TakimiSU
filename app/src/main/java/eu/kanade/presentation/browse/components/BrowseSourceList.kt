@@ -35,6 +35,7 @@ fun BrowseSourceList(
     selection: List<Manga>,
     // KMK <--
 ) {
+    val chapterCounts by BrowseChapterCountCache.counts.collectAsState()
     LazyColumn(
         contentPadding = contentPadding + PaddingValues(vertical = 8.dp),
     ) {
@@ -53,6 +54,7 @@ fun BrowseSourceList(
 
             BrowseSourceListItem(
                 manga = manga,
+                chapterCounts = chapterCounts,
                 // SY -->
                 metadata = metadata,
                 // SY <--
@@ -75,6 +77,7 @@ fun BrowseSourceList(
 @Composable
 internal fun BrowseSourceListItem(
     manga: Manga,
+    chapterCounts: Map<Long, Int> = emptyMap(),
     // SY -->
     metadata: RaisedSearchMetadata?,
     // SY <--
@@ -100,7 +103,7 @@ internal fun BrowseSourceListItem(
         badge = {
             InLibraryBadge(enabled = manga.favorite)
             // TakimiSU -->
-            BrowseChapterCountBadge(mangaId = manga.id)
+            BrowseChapterCountBadge(mangaId = manga.id, countsMap = chapterCounts)
             // TakimiSU <--
             // SY -->
             if (metadata is MangaDexSearchMetadata) {

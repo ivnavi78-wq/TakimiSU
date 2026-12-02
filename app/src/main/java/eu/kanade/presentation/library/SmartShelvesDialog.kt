@@ -242,6 +242,7 @@ private fun SmartShelfEditorDialog(
     var hideWhenEmpty by remember { mutableStateOf(initialRule.hideWhenEmpty) }
     var includeGenres by remember { mutableStateOf(initialRule.includeGenres) }
     var excludeGenres by remember { mutableStateOf(initialRule.excludeGenres) }
+    var minRating by remember { mutableStateOf(initialRule.minRating?.toString().orEmpty()) }
     var sortMode by remember { mutableStateOf(initialRule.sortMode) }
 
     AlertDialog(
@@ -363,6 +364,15 @@ private fun SmartShelfEditorDialog(
 
                 Spacer(modifier = Modifier.height(2.dp))
                 Text("Сортировка внутри полки", style = MaterialTheme.typography.labelLarge)
+
+                OutlinedTextField(
+                    value = minRating,
+                    onValueChange = { value -> minRating = value.filter { it.isDigit() }.take(2) },
+                    label = { Text("Мин. оценка ★ (1–10)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -404,7 +414,8 @@ private fun SmartShelfEditorDialog(
                             hideWhenEmpty = hideWhenEmpty,
                             includeGenres = includeGenres.trim(),
                             excludeGenres = excludeGenres.trim(),
-                            sortMode = sortMode,
+                            minRating = minRating.toIntOrNull()?.coerceIn(1, 10),
+                        sortMode = sortMode,
                         ),
                     )
                 },
@@ -466,6 +477,7 @@ private fun summarizeRule(rule: SmartShelfRule): String {
     }
     if (rule.onlyStarted) parts += "начатые"
     if (rule.onlyDownloaded) parts += "скачанные"
+    if (rule.minRating != null) add("★${rule.minRating}+")
     if (rule.onlyBookmarked) parts += "закладки"
     if (rule.maxDaysSinceUpdated != null) parts += "обновл. ≤${rule.maxDaysSinceUpdated}д"
     if (rule.sourceLanguages.isNotBlank()) parts += "язык: ${rule.sourceLanguages}"

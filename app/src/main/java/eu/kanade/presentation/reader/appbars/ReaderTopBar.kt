@@ -1,5 +1,8 @@
 package eu.kanade.presentation.reader.appbars
 
+import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.Tune
+
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -40,15 +43,27 @@ fun ReaderTopBar(
         navigateUp = navigateUp,
         actions = {
             val sleepMode by TakimiReaderSession.mode.collectAsState()
-            val timerTint = if (sleepMode != SleepTimerMode.OFF) MaterialTheme.colorScheme.primary else LocalContentColor.current
+            val autoScrollActive by TakimiReaderSession.autoScrollActive.collectAsState()
+            val ocrActive by TakimiReaderSession.ocrActive.collectAsState()
+            val toolsActive = sleepMode != SleepTimerMode.OFF || autoScrollActive
+            val timerTint = if (toolsActive) MaterialTheme.colorScheme.primary else LocalContentColor.current
+            val ocrTint = if (ocrActive) MaterialTheme.colorScheme.primary else LocalContentColor.current
             AppBarActions(
                 actions = persistentListOf<AppBar.AppBarAction>().builder()
                     .apply {
                         // TakimiSU -->
                         add(
                             AppBar.Action(
-                                title = "Таймер сна и ETA",
-                                icon = Icons.Outlined.Schedule,
+                                title = "OCR перевод бабла (EN/KR/JP)",
+                                icon = Icons.Outlined.Translate,
+                                iconTint = ocrTint,
+                                onClick = { TakimiReaderSession.openOcrMode() },
+                            ),
+                        )
+                        add(
+                            AppBar.Action(
+                                title = "Инструменты TakimiSU",
+                                icon = Icons.Outlined.Tune,
                                 iconTint = timerTint,
                                 onClick = { TakimiReaderSession.openDialog() },
                             ),

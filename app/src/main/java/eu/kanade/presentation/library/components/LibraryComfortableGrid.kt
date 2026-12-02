@@ -1,5 +1,7 @@
 package eu.kanade.presentation.library.components
 
+import androidx.compose.runtime.remember
+
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.items
@@ -24,6 +26,8 @@ internal fun LibraryComfortableGrid(
     usePanoramaCover: Boolean = false,
     // KMK <--
 ) {
+    val takimiUiState = rememberTakimiLibraryUiState()
+    val distinctItems = remember(items) { items.distinctBy { it.id } }
     LazyLibraryGrid(
         modifier = Modifier.fillMaxSize(),
         columns = columns,
@@ -32,11 +36,18 @@ internal fun LibraryComfortableGrid(
         globalSearchItem(searchQuery, onGlobalSearchClicked)
 
         items(
-            items = items,
+            items = distinctItems,
+            key = { it.id },
             contentType = { "library_comfortable_grid_item" },
         ) { libraryItem ->
             val manga = libraryItem.libraryManga.manga
+            val progress = if (takimiUiState.showProgressBar && libraryItem.libraryManga.totalChapters > 0L && libraryItem.libraryManga.readCount > 0L) {
+                libraryItem.libraryManga.readCount.toFloat() / libraryItem.libraryManga.totalChapters.toFloat()
+            } else {
+                0f
+            }
             MangaComfortableGridItem(
+                readProgress = progress,
                 isSelected = manga.id in selection,
                 title = manga.title,
                 coverData = MangaCover(
@@ -49,7 +60,7 @@ internal fun LibraryComfortableGrid(
                 coverBadgeStart = {
                     DownloadsBadge(count = libraryItem.downloadCount)
                     UnreadBadge(count = libraryItem.unreadCount)
-                    RadarAheadBadge(mangaId = libraryItem.libraryManga.manga.id)
+                    TakimiCoverMetaBadges(mangaId = manga.id, uiState = takimiUiState)
                 },
                 coverBadgeEnd = {
                     LanguageBadge(

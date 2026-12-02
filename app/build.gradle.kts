@@ -96,6 +96,19 @@ android {
 
             buildConfigField("String", "BUILD_TIME", "\"${getBuildTime(useLastCommitTime = false)}\"")
         }
+        // TakimiSU -->
+        create("devRelease") {
+            initWith(release)
+
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = debug.versionNameSuffix
+            signingConfig = debug.signingConfig
+
+            matchingFallbacks.addAll(commonMatchingFallbacks)
+
+            buildConfigField("String", "BUILD_TIME", "\"${getBuildTime(useLastCommitTime = false)}\"")
+        }
+        // TakimiSU <--
         create("benchmark") {
             initWith(release)
 
@@ -113,6 +126,7 @@ android {
     sourceSets {
         getByName("preview").res.srcDirs("src/beta/res")
         getByName("benchmark").res.srcDirs("src/debug/res")
+        getByName("devRelease").res.srcDirs("src/debug/res")
     }
 
     splits {
@@ -348,6 +362,11 @@ dependencies {
 
     // ZXing Android Embedded
     implementation(sylibs.zxing.android.embedded)
+    // TakimiSU OCR (EN, JP, KR) -->
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
+    implementation("com.google.mlkit:text-recognition-korean:16.0.1")
+    // TakimiSU OCR <--
 }
 
 androidComponents {
