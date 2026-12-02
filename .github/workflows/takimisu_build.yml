@@ -29,17 +29,13 @@ jobs:
           KEYSTORE_B64: ${{ secrets.TAKIMISU_DEBUG_KEYSTORE_B64 }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then
-            echo "::warning::Secret TAKIMISU_DEBUG_KEYSTORE_B64 is not set! APK will be signed with a temporary key."
-            exit 0
+            echo "::error::Secret TAKIMISU_DEBUG_KEYSTORE_B64 is not set!"
+            exit 1
           fi
-          TARGET_DIR="${ANDROID_USER_HOME:-$HOME/.android}"
-          mkdir -p "$TARGET_DIR" "$HOME/.android"
-          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > "$TARGET_DIR/debug.keystore"
-          if [ "$TARGET_DIR" != "$HOME/.android" ]; then
-            cp "$TARGET_DIR/debug.keystore" "$HOME/.android/debug.keystore"
-          fi
-          keytool -list -keystore "$TARGET_DIR/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
-          echo "Persistent debug.keystore restored and verified."
+          KS_PATH="$RUNNER_TEMP/takimisu-debug.keystore"
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > "$KS_PATH"
+          keytool -list -keystore "$KS_PATH" -storepass android -alias androiddebugkey >/dev/null
+          echo "Persistent keystore verified at $KS_PATH"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -47,7 +43,16 @@ jobs:
       - name: Build Debug APK
         env:
           TAKIMISU_BUILD_NUMBER: ${{ github.run_number }}
+          TAKIMISU_KEYSTORE_PATH: ${{ runner.temp }}/takimisu-debug.keystore
         run: ./gradlew assembleDebug --no-daemon
+
+      - name: Verify APK signature
+        run: |
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)
+          for apk in app/build/outputs/apk/debug/*.apk; do
+            echo "=== $(basename "$apk") ==="
+            "$APKSIGNER" verify --print-certs "$apk" | grep -E "Signer #1 certificate (DN|SHA-256)"
+          done
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
