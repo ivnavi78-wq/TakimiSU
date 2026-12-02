@@ -477,7 +477,7 @@ private fun summarizeRule(rule: SmartShelfRule): String {
     }
     if (rule.onlyStarted) parts += "начатые"
     if (rule.onlyDownloaded) parts += "скачанные"
-    if (rule.minRating != null) add("★${rule.minRating}+")
+    if (rule.minRating != null) parts.add("★${rule.minRating}+")
     if (rule.onlyBookmarked) parts += "закладки"
     if (rule.maxDaysSinceUpdated != null) parts += "обновл. ≤${rule.maxDaysSinceUpdated}д"
     if (rule.sourceLanguages.isNotBlank()) parts += "язык: ${rule.sourceLanguages}"
