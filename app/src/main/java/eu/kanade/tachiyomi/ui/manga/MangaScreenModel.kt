@@ -2099,8 +2099,9 @@ class MangaScreenModel(
                     radarCheckedEmpty = force && match == null,
                 )
             }
-        } catch (_: Exception) {
-            updateSuccessState { it.copy(isRadarChecking = false) }
+        } catch (e: Exception) {
+            SourceRadar.setStatus(manga.id, "Ошибка проверки: ${e.message ?: e::class.simpleName}")
+            updateSuccessState { it.copy(isRadarChecking = false, radarCheckedEmpty = force) }
         }
     }
     // TakimiSU <--

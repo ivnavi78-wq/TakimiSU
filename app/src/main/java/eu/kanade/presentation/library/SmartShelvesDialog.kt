@@ -350,14 +350,14 @@ private fun SmartShelfEditorDialog(
                     modifier = Modifier.fillMaxWidth(),
                     value = maxDaysUpdated,
                     onValueChange = { maxDaysUpdated = it.filter(Char::isDigit) },
-                    label = { Text("??????????? ?? ????? (????)") },
+                    label = { Text("Обновлялось не позже (дней)") },
                     singleLine = true,
                 )
                 OutlinedTextField(
                     modifier = Modifier.fillMaxWidth(),
                     value = sourceLanguages,
                     onValueChange = { sourceLanguages = it },
-                    label = { Text("????? ????????? (????? ???????, ????. ru, en)") },
+                    label = { Text("Языки источника (через запятую, напр. ru, en)") },
                     singleLine = true,
                 )
 
@@ -467,8 +467,8 @@ private fun summarizeRule(rule: SmartShelfRule): String {
     if (rule.onlyStarted) parts += "начатые"
     if (rule.onlyDownloaded) parts += "скачанные"
     if (rule.onlyBookmarked) parts += "закладки"
-    if (rule.maxDaysSinceUpdated != null) parts += "??????. ?${rule.maxDaysSinceUpdated}?"
-    if (rule.sourceLanguages.isNotBlank()) parts += "????: ${rule.sourceLanguages}"
+    if (rule.maxDaysSinceUpdated != null) parts += "обновл. ≤${rule.maxDaysSinceUpdated}д"
+    if (rule.sourceLanguages.isNotBlank()) parts += "язык: ${rule.sourceLanguages}"
     if (rule.includeGenres.isNotBlank()) parts += "+теги: ${rule.includeGenres}"
     if (rule.excludeGenres.isNotBlank()) parts += "-теги: ${rule.excludeGenres}"
     return if (parts.isEmpty()) "Все тайтлы библиотеки" else parts.joinToString(" • ")

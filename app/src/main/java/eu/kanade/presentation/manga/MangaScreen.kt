@@ -1,5 +1,12 @@
 package eu.kanade.presentation.manga
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
+
 import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,12 +38,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.outlined.Radar
@@ -57,7 +61,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -679,6 +682,7 @@ private fun MangaScreenSmallImpl(
                     if (state.manga.source != MERGED_SOURCE_ID && state.source !is StubSource) {
                         item(key = "takimisu_radar_panel") {
                             SourceRadarSection(
+                                mangaId = state.manga.id,
                                 match = state.radarMatch,
                                 isChecking = state.isRadarChecking,
                                 checkedEmpty = state.radarCheckedEmpty,
@@ -702,26 +706,6 @@ private fun MangaScreenSmallImpl(
                         key = MangaScreenItem.ACTION_ROW,
                         contentType = MangaScreenItem.ACTION_ROW,
                     ) {
-                        // TakimiSU -->
-                        if (state.manga.source != MERGED_SOURCE_ID && state.source !is StubSource) {
-                            SourceRadarSection(
-                                match = state.radarMatch,
-                                isChecking = state.isRadarChecking,
-                                checkedEmpty = state.radarCheckedEmpty,
-                                onCheckRadar = onCheckRadarClicked,
-                                onSearchSource = { query -> onSearch(query, true) },
-                                onMigrate = onMigrateClicked,
-                                onOpenSource = onOpenRadarMatchClicked,
-                                onIgnore = onIgnoreRadarClicked,
-                                onIgnoreSource = onIgnoreRadarSourceClicked,
-                                onDismiss = onDismissRadarClicked,
-                                modifier = Modifier.padding(
-                                    horizontal = MaterialTheme.padding.medium,
-                                    vertical = MaterialTheme.padding.small,
-                                ),
-                            )
-                        }
-                        // TakimiSU <--
 
                         MangaActionRow(
                             favorite = state.manga.favorite,
@@ -1498,6 +1482,7 @@ private fun onChapterItemClick(
 // TakimiSU -->
 @Composable
 private fun SourceRadarSection(
+    mangaId: Long = -1L,
     match: RadarMatch?,
     isChecking: Boolean,
     checkedEmpty: Boolean,
@@ -1510,6 +1495,9 @@ private fun SourceRadarSection(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val statusMap by SourceRadar.lastStatusMap.collectAsState()
+    val statusText = if (mangaId > 0L) statusMap[mangaId] else null
+
     if (match != null) {
         var selectedAltIndex by remember(match) { mutableStateOf(0) }
         val activeMatch = if (match.alternatives.isNotEmpty()) {
@@ -1598,46 +1586,58 @@ private fun SourceRadarSection(
             }
         }
     } else {
-        OutlinedCard(modifier = modifier.fillMaxWidth()) {
-            Row(
+        ElevatedCard(modifier = modifier.fillMaxWidth()) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(
-                        horizontal = MaterialTheme.padding.medium,
-                        vertical = MaterialTheme.padding.small,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
-                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Radar,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = when {
-                            isChecking -> "Радар сканирует источники..."
-                            checkedEmpty -> "Проверено: опережений нет"
-                            else -> "Радар источников"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-
-                if (isChecking) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                    )
-                } else {
-                    TextButton(onClick = onCheckRadar) {
-                        Text("Проверить")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (isChecking) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Radar,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Text(
+                            text = when {
+                                isChecking -> "Радар: поиск свежих глав..."
+                                checkedEmpty -> "Радар: опережений не найдено"
+                                else -> "Радар источников"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                        )
                     }
+                    TextButton(
+                        enabled = !isChecking,
+                        onClick = onCheckRadar,
+                    ) {
+                        Text(if (checkedEmpty) "Повторить" else "Проверить")
+                    }
+                }
+                if (!statusText.isNullOrBlank() && (isChecking || checkedEmpty)) {
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

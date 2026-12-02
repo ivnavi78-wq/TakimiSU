@@ -155,9 +155,13 @@ private fun matchesSmartShelf(
     if (rule.onlyDownloaded && item.downloadCount <= 0L && !manga.isLocal()) return false
     if (rule.onlyRadarAhead && manga.id !in aheadMangaIds) return false
     if (rule.maxDaysSinceUpdated != null) {
-        val updatedAt = maxOf(lm.latestUpload, lm.chapterFetchedAt)
+        val updatedAt = maxOf(
+            normalizeEpochMillis(lm.latestUpload),
+            normalizeEpochMillis(lm.chapterFetchedAt),
+            normalizeEpochMillis(manga.lastUpdate),
+        )
         if (updatedAt <= 0L) return false
-        val daysAgo = (nowMillis - updatedAt) / 86_400_000L
+        val daysAgo = (nowMillis - updatedAt) / DAY_MILLIS
         if (daysAgo > rule.maxDaysSinceUpdated) return false
     }
     if (rule.sourceLanguages.isNotBlank()) {
@@ -240,8 +244,13 @@ private fun sortSmartShelfItems(
                 .thenBy { it.libraryManga.manga.title.lowercase() },
         )
         SmartShelfSort.LAST_UPDATE_DESC -> items.sortedWith(
-            compareByDescending<LibraryItem> { normalizeEpochMillis(it.libraryManga.manga.lastUpdate) }
-                .thenBy { it.libraryManga.manga.title.lowercase() },
+            compareByDescending<LibraryItem> {
+                maxOf(
+                    normalizeEpochMillis(it.libraryManga.latestUpload),
+                    normalizeEpochMillis(it.libraryManga.chapterFetchedAt),
+                    normalizeEpochMillis(it.libraryManga.manga.lastUpdate),
+                )
+            }.thenBy { it.libraryManga.manga.title.lowercase() },
         )
         SmartShelfSort.TITLE_ASC -> items.sortedBy { it.libraryManga.manga.title.lowercase() }
     }
@@ -273,4 +282,19 @@ fun buildSmartShelvesMap(
     }
 
     return result
+}
+
+fun applySmartShelvesSort(
+    grouped: Map<Category, List<Long>>,
+    favoritesById: Map<Long, LibraryItem>,
+    shelvesJson: String,
+): Map<Category, List<Long>> {
+    val ruleById = SmartShelfStore.parse(shelvesJson).associateBy { it.id }
+    return grouped.mapValues { (category, ids) ->
+        if (!isSmartShelfCategory(category.id)) return@mapValues ids
+        val rule = ruleById[category.id] ?: return@mapValues ids
+        if (rule.sortMode == SmartShelfSort.LIBRARY_DEFAULT) return@mapValues ids
+        val items = ids.mapNotNull { favoritesById[it] }
+        sortSmartShelfItems(items, rule.sortMode).map { it.id }
+    }
 }

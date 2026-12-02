@@ -1,5 +1,9 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+
 import android.app.Application
 import android.app.PendingIntent
 import androidx.core.app.NotificationCompat
@@ -177,10 +181,23 @@ class SourceRadar(
             return@withIOContext getCachedMatch(manga.id)
         }
 
+        if (!force && isMangaIgnored(manga.id)) {
+            return@withIOContext null
+        }
+        if (force && isMangaIgnored(manga.id)) {
+            unignoreManga(manga.id, preferenceStore)
+        }
+
         val currentMax = estimateMaxChapter(manga, localChapters)
         val pinnedIds = sourcePreferences.pinnedSources().get()
             .mapNotNull { it.toLongOrNull() }
             .toSet()
+
+        val librarySourceCounts = runCatching {
+            Injekt.get<GetLibraryManga>().await()
+                .groupingBy { it.manga.source }
+                .eachCount()
+        }.getOrDefault(emptyMap())
 
         val currentLang = sourceManager.get(manga.source)?.lang?.lowercase()?.takeIf { it.isNotBlank() && it != "all" }
         val sameLangOnly = sameLangOnlyPref.get()
@@ -198,29 +215,31 @@ class SourceRadar(
                     src !is MergedSource &&
                     langMatches &&
                     src.id.toString() !in ignoredSources &&
-                    !isSourceInCooldown(src.id)
+                    (force || !isSourceInCooldown(src.id))
             }
-            // Сначала закреплённые источники, затем остальные каталоги
-            .sortedBy { src -> if (src.id in pinnedIds) 0 else 1 }
+            // Сначала закреплённые, затем источники из библиотеки пользователя (по частоте), затем остальные
+            .sortedWith(
+                compareBy<CatalogueSource> { src -> if (src.id in pinnedIds) 0 else 1 }
+                    .thenByDescending { src -> librarySourceCounts[src.id] ?: 0 }
+                    .thenBy { src -> src.name.lowercase() },
+            )
             .distinctBy { it.id }
             .take(maxSourcesPref.get().coerceIn(1, 30))
             .toList()
 
         if (candidateSources.isEmpty()) {
+            setStatus(
+                manga.id,
+                "Нет других источников для проверки (язык: ${currentLang ?: "любой"}). Проверьте настройки Радара.",
+            )
             saveCache(manga.id, null)
             return@withIOContext null
-        }
-
-        if (!force && isMangaIgnored(manga.id)) {
-            return@withIOContext null
-        }
-        if (force && isMangaIgnored(manga.id)) {
-            unignoreManga(manga.id, preferenceStore)
         }
 
         val searchQueries = buildSearchQueries(manga.ogTitle, manga.title)
         val searchTitle = searchQueries.firstOrNull().orEmpty()
         if (searchTitle.length < 2) {
+            setStatus(manga.id, "Слишком короткое название для поиска")
             saveCache(manga.id, null)
             return@withIOContext null
         }
@@ -231,69 +250,92 @@ class SourceRadar(
             add(manga.ogTitle.trim())
         }.filter { it.isNotBlank() }.distinct()
 
+        val previewNames = candidateSources.take(3).joinToString(", ") { it.name }
+        setStatus(manga.id, "Проверяю ${candidateSources.size} ист. ($previewNames...)")
+
         var bestMatch: RadarMatch? = null
         val foundAlternatives = mutableListOf<RadarAlternative>()
+        var checkedSources = 0
+        var matchedSources = 0
+        var failedSources = 0
+        var highestRemoteSeen = 0.0
 
-        for ((index, candidateSource) in candidateSources.withIndex()) {
-            if (index > 0) {
-                delay(RADAR_REQUEST_DELAY_MILLIS)
-            }
-
-            var completedNormally = false
-            val remoteHit = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
-                runCatching {
-                    findRemoteMaxChapter(
-                        source = candidateSource,
-                        searchQueries = searchQueries,
-                        expectedTitles = candidateTitles,
-                        currentMaxChapter = currentMax,
-                    )
-                }.onSuccess {
-                    completedNormally = true
-                }.getOrNull()
-            }
-            if (!completedNormally) {
-                recordSourceFailure(candidateSource.id)
-                continue
-            } else {
-                recordSourceSuccess(candidateSource.id)
-            }
-            if (remoteHit == null) continue
-            val (remoteMax, remoteSManga) = remoteHit
-            val altAhead = (remoteMax - currentMax).toInt()
-            if (altAhead >= 1) {
-                foundAlternatives.add(
-                    RadarAlternative(
-                        sourceId = candidateSource.id,
-                        sourceName = candidateSource.name,
-                        remoteMaxChapter = remoteMax,
-                        aheadBy = altAhead,
-                        remoteUrl = remoteSManga.url,
-                        remoteTitle = remoteSManga.title.ifBlank { searchTitle },
-                        remoteThumbnailUrl = remoteSManga.thumbnail_url,
-                    ),
-                )
+        for (batch in candidateSources.chunked(3)) {
+            val batchResults = coroutineScope {
+                batch.map { candidateSource ->
+                    async {
+                        var completedNormally = false
+                        val remoteHit = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
+                            runCatching {
+                                findRemoteMaxChapter(
+                                    source = candidateSource,
+                                    searchQueries = searchQueries,
+                                    expectedTitles = candidateTitles,
+                                    currentMaxChapter = currentMax,
+                                )
+                            }.onSuccess {
+                                completedNormally = true
+                            }.getOrNull()
+                        }
+                        Triple(candidateSource, completedNormally, remoteHit)
+                    }
+                }.awaitAll()
             }
 
-            val diff = remoteMax - currentMax
-            if (diff >= 1.0 && isSaneChapterJump(currentMax, remoteMax, localChapters.size)) {
-                val aheadCount = floor(diff).toInt().coerceAtLeast(1)
-                val currentBestAhead = bestMatch?.aheadBy ?: 0
-                if (aheadCount > currentBestAhead) {
-                    bestMatch = RadarMatch(
-                        mangaId = manga.id,
-                        sourceId = candidateSource.id,
-                        sourceName = candidateSource.name,
-                        queryTitle = searchTitle,
-                        currentMaxChapter = currentMax,
-                        remoteMaxChapter = remoteMax,
-                        aheadBy = aheadCount,
-                        checkedAtMillis = System.currentTimeMillis(),
-                        remoteUrl = remoteSManga.url,
-                        remoteTitle = remoteSManga.title.ifBlank { searchTitle },
-                        remoteThumbnailUrl = remoteSManga.thumbnail_url,
-                    )
+            for ((candidateSource, completedNormally, remoteHit) in batchResults) {
+                checkedSources++
+                if (!completedNormally) {
+                    failedSources++
+                    recordSourceFailure(candidateSource.id)
+                    continue
+                } else {
+                    recordSourceSuccess(candidateSource.id)
                 }
+                if (remoteHit == null) continue
+                matchedSources++
+                val (remoteMax, remoteSManga) = remoteHit
+                if (remoteMax > highestRemoteSeen) {
+                    highestRemoteSeen = remoteMax
+                }
+
+                val diff = remoteMax - currentMax
+                if (diff >= 1.0 && isSaneChapterJump(currentMax, remoteMax, localChapters.size)) {
+                    val aheadCount = floor(diff).toInt().coerceAtLeast(1)
+                    foundAlternatives.add(
+                        RadarAlternative(
+                            sourceId = candidateSource.id,
+                            sourceName = candidateSource.name,
+                            remoteMaxChapter = remoteMax,
+                            aheadBy = aheadCount,
+                            remoteUrl = remoteSManga.url,
+                            remoteTitle = remoteSManga.title.ifBlank { searchTitle },
+                            remoteThumbnailUrl = remoteSManga.thumbnail_url,
+                        ),
+                    )
+                    val currentBestAhead = bestMatch?.aheadBy ?: 0
+                    if (aheadCount > currentBestAhead) {
+                        bestMatch = RadarMatch(
+                            mangaId = manga.id,
+                            sourceId = candidateSource.id,
+                            sourceName = candidateSource.name,
+                            queryTitle = searchTitle,
+                            currentMaxChapter = currentMax,
+                            remoteMaxChapter = remoteMax,
+                            aheadBy = aheadCount,
+                            checkedAtMillis = System.currentTimeMillis(),
+                            remoteUrl = remoteSManga.url,
+                            remoteTitle = remoteSManga.title.ifBlank { searchTitle },
+                            remoteThumbnailUrl = remoteSManga.thumbnail_url,
+                        )
+                    }
+                }
+            }
+
+            if (bestMatch == null) {
+                setStatus(
+                    manga.id,
+                    "Проверено $checkedSources/${candidateSources.size} ист. (совпадений: $matchedSources)...",
+                )
             }
         }
 
@@ -306,6 +348,23 @@ class SourceRadar(
             .take(3)
         if (bestMatch != null && topAlternatives.isNotEmpty()) {
             bestMatch = bestMatch.copy(alternatives = topAlternatives)
+        }
+
+        if (bestMatch != null) {
+            setStatus(manga.id, null)
+        } else {
+            val localStr = if (currentMax % 1.0 == 0.0) currentMax.toInt().toString() else currentMax.toString()
+            val remoteInfo = if (highestRemoteSeen > 0.0) {
+                val remStr = if (highestRemoteSeen % 1.0 == 0.0) highestRemoteSeen.toInt().toString() else highestRemoteSeen.toString()
+                ", макс. найдено: гл. $remStr (у вас: $localStr)"
+            } else {
+                ""
+            }
+            val errInfo = if (failedSources > 0) ", недоступно: $failedSources" else ""
+            setStatus(
+                manga.id,
+                "Проверено: $checkedSources ист., совпадений: $matchedSources$remoteInfo$errInfo",
+            )
         }
 
         saveCache(manga.id, bestMatch)
@@ -325,7 +384,7 @@ class SourceRadar(
         var anyQuerySucceeded = false
         for ((qIndex, query) in searchQueries.withIndex()) {
             if (qIndex > 0) {
-                delay(350L)
+                delay(250L)
             }
             val pageResult = runCatching {
                 source.getSearchManga(page = 1, query = query, filters = FilterList())
@@ -336,9 +395,13 @@ class SourceRadar(
             } ?: continue
             anyQuerySucceeded = true
 
-            val found = page.mangas.firstOrNull { candidate ->
-                titlesMatch(candidate.title, expectedTitles)
-            }
+            val found = page.mangas
+                .mapNotNull { candidate ->
+                    val score = titleMatchScore(candidate.title, expectedTitles)
+                    if (score > 0.0) candidate to score else null
+                }
+                .maxByOrNull { it.second }
+                ?.first
             if (found != null) {
                 matchedSManga = found
                 matchedQuery = query
@@ -350,7 +413,7 @@ class SourceRadar(
         }
 
         val targetManga = matchedSManga ?: return null
-        val chapters = source.fetchChapterList(targetManga).toBlocking().firstOrDefault(emptyList())
+        val chapters = source.getChapterList(targetManga)
         if (chapters.isEmpty()) return null
 
         val titleForParse = targetManga.title.ifBlank { matchedQuery }
@@ -374,7 +437,8 @@ class SourceRadar(
             }
             .maxOrNull()
 
-        return (maxParsed)?.let { maxCh -> matchedSManga?.let { maxCh to it } }
+        val resolvedMax = maxParsed ?: chapters.size.toDouble().takeIf { it > 0.0 }
+        return resolvedMax?.let { maxCh -> maxCh to targetManga }
     }
 
     private fun estimateMaxChapter(manga: Manga, localChapters: List<Chapter>): Double {
@@ -393,7 +457,7 @@ class SourceRadar(
             }
             .maxOrNull()
 
-        return max(parsedMax ?: 0.0, localChapters.size.toDouble())
+        return parsedMax ?: localChapters.size.toDouble()
     }
 
     private fun isSaneChapterJump(
@@ -409,21 +473,64 @@ class SourceRadar(
         return abs(diff) >= 1.0
     }
 
-    private fun titlesMatch(candidateTitle: String, expectedTitles: List<String>): Boolean {
-        val candNorm = normalizeTitle(candidateTitle)
-        if (candNorm.length < 2) return false
+    private fun extractStems(normalized: String): Set<String> {
+        val stopWords = setOf(
+            "the", "and", "for", "with", "from", "that", "this",
+            "или", "для", "под", "над", "при", "про", "без", "как", "что", "это",
+        )
+        return normalized
+            .split(' ')
+            .asSequence()
+            .filter { it.length >= 3 && it !in stopWords }
+            .map { word -> if (word.length >= 6) word.take(5) else word }
+            .toSet()
+    }
 
-        return expectedTitles.any { expected ->
+    private fun titleMatchScore(candidateTitle: String, expectedTitles: List<String>): Double {
+        val candNorm = normalizeTitle(candidateTitle)
+        if (candNorm.length < 2) return 0.0
+        val candStems = extractStems(candNorm)
+
+        var best = 0.0
+        for (expected in expectedTitles) {
             val expNorm = normalizeTitle(expected)
-            if (expNorm.length < 2) return@any false
-            candNorm == expNorm ||
-                (expNorm.length >= 5 && candNorm.contains(expNorm)) ||
-                (candNorm.length >= 5 && expNorm.contains(candNorm))
+            if (expNorm.length < 2) continue
+
+            val score = when {
+                candNorm == expNorm -> 1.0
+                expNorm.length >= 5 && candNorm.contains(expNorm) -> 0.92
+                candNorm.length >= 5 && expNorm.contains(candNorm) -> 0.88
+                else -> {
+                    val expStems = extractStems(expNorm)
+                    if (candStems.isEmpty() || expStems.isEmpty()) {
+                        0.0
+                    } else {
+                        val common = candStems.intersect(expStems).size
+                        val minSize = minOf(candStems.size, expStems.size)
+                        val maxSize = maxOf(candStems.size, expStems.size)
+                        val overlapMin = common.toDouble() / minSize.toDouble()
+                        val overlapMax = common.toDouble() / maxSize.toDouble()
+                        if (minSize >= 2 && common >= 2 && overlapMin >= 0.65 && overlapMax >= 0.45) {
+                            0.5 + 0.35 * overlapMax
+                        } else if (minSize == 1 && maxSize == 1 && common == 1) {
+                            0.8
+                        } else {
+                            0.0
+                        }
+                    }
+                }
+            }
+            if (score > best) best = score
         }
+        return best
+    }
+
+    private fun titlesMatch(candidateTitle: String, expectedTitles: List<String>): Boolean {
+        return titleMatchScore(candidateTitle, expectedTitles) > 0.0
     }
 
     private fun buildSearchQueries(ogTitle: String, localTitle: String): List<String> {
-        val raw = listOf(ogTitle, localTitle)
+        val raw = listOf(localTitle, ogTitle)
             .map { it.trim() }
             .filter { it.length >= 2 }
 
@@ -431,19 +538,26 @@ class SourceRadar(
             for (title in raw) {
                 add(title)
                 val noBrackets = title
-                    .replace(Regex("""\([^)]*\)|\[[^\]]*]|\{[^}]*}"""), " ")
-                    .replace(Regex("""\s+"""), " ")
+                    .replace(Regex("\\([^)]*\\)|\\[[^\\]]*]|\\{[^}]*}"), " ")
+                    .replace(Regex("\\s+"), " ")
                     .trim()
                 if (noBrackets.length >= 2) {
                     add(noBrackets)
                 }
                 val beforeSep = noBrackets
-                    .split(" / ", " | ", " — ", " - ")
+                    .split(" / ", " | ", " — ", " - ", ": ")
                     .firstOrNull()
                     ?.trim()
                     .orEmpty()
                 if (beforeSep.length >= 4) {
                     add(beforeSep)
+                }
+                val words = beforeSep.ifBlank { noBrackets }
+                    .split(' ')
+                    .filter { it.length >= 3 }
+                if (words.size >= 4) {
+                    add(words.takeLast(3).joinToString(" "))
+                    add(words.take(3).joinToString(" "))
                 }
             }
         }
@@ -452,7 +566,7 @@ class SourceRadar(
         return expanded.filter { query ->
             val norm = normalizeTitle(query)
             norm.length >= 2 && seenNorm.add(norm)
-        }.take(3)
+        }.take(4)
     }
 
     private fun normalizeTitle(raw: String): String {
@@ -472,7 +586,7 @@ class SourceRadar(
     )
 
     companion object {
-        const val CACHE_PREF_KEY = "takimisu_source_radar_cache_v1"
+        const val CACHE_PREF_KEY = "takimisu_source_radar_cache_v2"
         const val AUTO_SCAN_PREF_KEY = "takimisu_source_radar_auto_scan_v1"
         const val MAX_SOURCES_PREF_KEY = "takimisu_source_radar_max_sources_v1"
         const val SHOW_BADGE_PREF_KEY = "takimisu_source_radar_show_badge_v1"
@@ -521,6 +635,17 @@ class SourceRadar(
 
         private val _matchMap = MutableStateFlow<Map<Long, RadarMatch>>(emptyMap())
         val matchMap: StateFlow<Map<Long, RadarMatch>> = _matchMap.asStateFlow()
+
+        private val _lastStatusMap = MutableStateFlow<Map<Long, String>>(emptyMap())
+        val lastStatusMap: StateFlow<Map<Long, String>> = _lastStatusMap.asStateFlow()
+
+        fun setStatus(mangaId: Long, message: String?) {
+            _lastStatusMap.value = if (message.isNullOrBlank()) {
+                _lastStatusMap.value - mangaId
+            } else {
+                _lastStatusMap.value + (mangaId to message)
+            }
+        }
 
         @Volatile
         private var aheadMapLoaded = false
@@ -776,7 +901,7 @@ class SourceRadar(
 
                         if (match != null) {
                             foundCount++
-                            foundLines.add("${libManga.manga.title} (+${match.aheadBy} ?? ${match.sourceName})")
+                            foundLines.add("${libManga.manga.title} (+${match.aheadBy} на ${match.sourceName})")
                         }
 
                         _batchState.value = RadarBatchState(

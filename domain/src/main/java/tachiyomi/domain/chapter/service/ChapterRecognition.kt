@@ -49,8 +49,8 @@ object ChapterRecognition {
             .replace('-', '.')
             // Normalize common Russian volume/chapter prefixes
             .replace(Regex("""(?<![a-zа-яё])(?:глава|гл\.)"""), "ch.")
-            .replace(Regex("""(?<![a-zа-яё])(?:том|т\.)(?=\s*[0-9])"""), "vol.")
-            .replace(Regex("""(?<![a-zа-яё])сезон(?=\s*[0-9])"""), "season")
+            .replace(Regex("""(?<![a-zа-яё])(?:том|т\.)\s*(?=[0-9])"""), "vol")
+            .replace(Regex("""(?<![a-zа-яё])сезон\s*(?=[0-9])"""), "season")
             // Remove unwanted white spaces.
             .replace(unwantedWhiteSpace, "")
 

@@ -332,6 +332,19 @@ class LibraryScreenModel(
                         sort.takeIf { groupType != LibraryGroup.BY_DEFAULT },
                         // SY <--
                     )
+                    // TakimiSU -->
+                    .let { sortedMap ->
+                        if (smartShelvesEnabled && groupType == LibraryGroup.BY_DEFAULT) {
+                            applySmartShelvesSort(
+                                grouped = sortedMap,
+                                favoritesById = data.favoritesById,
+                                shelvesJson = smartShelvesJson,
+                            )
+                        } else {
+                            sortedMap
+                        }
+                    }
+                    // TakimiSU <--
                     // KMK -->
                     .filter {
                         // Hide empty categories unless the setting is enabled or there are no active filters/search
