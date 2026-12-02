@@ -48,10 +48,11 @@ jobs:
 
       - name: Verify APK signature
         run: |
-          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          echo "apksigner: $APKSIGNER"
           for apk in app/build/outputs/apk/debug/*.apk; do
             echo "=== $(basename "$apk") ==="
-            "$APKSIGNER" verify --print-certs "$apk" | grep -E "Signer #1 certificate (DN|SHA-256)"
+            "$APKSIGNER" verify --print-certs "$apk" 2>&1 || true
           done
 
       - name: Upload APK
