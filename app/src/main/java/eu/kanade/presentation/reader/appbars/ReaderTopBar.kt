@@ -1,5 +1,13 @@
 package eu.kanade.presentation.reader.appbars
 
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import eu.kanade.tachiyomi.ui.reader.SleepTimerMode
+import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
+
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -31,9 +39,21 @@ fun ReaderTopBar(
         subtitle = chapterTitle,
         navigateUp = navigateUp,
         actions = {
+            val sleepMode by TakimiReaderSession.mode.collectAsState()
+            val timerTint = if (sleepMode != SleepTimerMode.OFF) MaterialTheme.colorScheme.primary else LocalContentColor.current
             AppBarActions(
                 actions = persistentListOf<AppBar.AppBarAction>().builder()
                     .apply {
+                        // TakimiSU -->
+                        add(
+                            AppBar.Action(
+                                title = "Таймер сна и ETA",
+                                icon = Icons.Outlined.Schedule,
+                                iconTint = timerTint,
+                                onClick = { TakimiReaderSession.openDialog() },
+                            ),
+                        )
+                        // TakimiSU <--
                         add(
                             AppBar.Action(
                                 title = stringResource(

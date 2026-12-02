@@ -1,5 +1,11 @@
 package eu.kanade.tachiyomi.ui.browse.source.browse
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import eu.kanade.presentation.browse.components.BrowseChapterCountCache
+import eu.kanade.presentation.browse.components.BrowseQuickPeekDialog
+import tachiyomi.domain.manga.model.Manga
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -119,6 +125,9 @@ data class BrowseSourceScreen(
             )
         }
         val state by screenModel.state.collectAsState()
+        // TakimiSU -->
+        var quickPeekManga by remember { mutableStateOf<Manga?>(null) }
+        // TakimiSU <--
 
         val navigator = LocalNavigator.currentOrThrow
         val navigateUp: () -> Unit = {
@@ -377,6 +386,10 @@ data class BrowseSourceScreen(
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     if (bulkFavoriteState.selectionMode) {
                         navigator.push(MangaScreen(manga.id, true))
+                    } else if (BrowseChapterCountCache.isQuickPeekEnabled()) {
+                        // TakimiSU -->
+                        quickPeekManga = manga
+                        // TakimiSU <--
                     } else {
                         // KMK <--
                         scope.launchIO {
@@ -509,6 +522,40 @@ data class BrowseSourceScreen(
             bulkFavoriteScreenModel = bulkFavoriteScreenModel,
             dialog = bulkFavoriteState.dialog,
         )
+
+        // TakimiSU -->
+        quickPeekManga?.let { peekManga ->
+            BrowseQuickPeekDialog(
+                manga = peekManga,
+                source = screenModel.source,
+                onDismiss = { quickPeekManga = null },
+                onOpen = {
+                    navigator.push(
+                        MangaScreen(
+                            mangaId = peekManga.id,
+                            fromSource = smartSearchConfig == null,
+                            smartSearchConfig = smartSearchConfig,
+                        ),
+                    )
+                },
+                onToggleFavorite = {
+                    scope.launchIO {
+                        val duplicates = screenModel.getDuplicateLibraryManga(peekManga)
+                        when {
+                            peekManga.favorite -> screenModel.setDialog(BrowseSourceScreenModel.Dialog.RemoveManga(peekManga))
+                            duplicates.isNotEmpty() -> screenModel.setDialog(
+                                BrowseSourceScreenModel.Dialog.AddDuplicateManga(peekManga, duplicates),
+                            )
+                            else -> screenModel.addFavorite(peekManga)
+                        }
+                    }
+                },
+                onStartSelection = {
+                    bulkFavoriteScreenModel.toggleSelection(peekManga)
+                },
+            )
+        }
+        // TakimiSU <--
         // KMK <--
 
         LaunchedEffect(Unit) {

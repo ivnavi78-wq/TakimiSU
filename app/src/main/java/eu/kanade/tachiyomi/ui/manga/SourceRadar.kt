@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import java.io.IOException
+
 import kotlinx.coroutines.CancellationException
 
 import eu.kanade.tachiyomi.source.model.SChapter
@@ -86,6 +88,7 @@ data class TakimiSuConfigBackup(
     val notifyBatch: Boolean = true,
     val showBadge: Boolean = true,
     val ignoredMangaIds: Set<String> = emptySet(),
+    val mangaNotes: Map<String, String> = emptyMap(),
     val ignoredSourceIds: Set<String> = emptySet(),
 )
 
@@ -188,6 +191,14 @@ class SourceRadar(
             return@withIOContext getCachedMatch(manga.id)
         }
 
+                val isCompletedAndRead = (
+            manga.status.toInt() == SManga.COMPLETED ||
+                manga.status.toInt() == SManga.PUBLISHING_FINISHED
+            ) && localChapters.isNotEmpty() && localChapters.all { it.read }
+        if (!force && isCompletedAndRead) {
+            return@withIOContext null
+        }
+
         if (!force && isMangaIgnored(manga.id)) {
             return@withIOContext null
         }
@@ -275,7 +286,7 @@ class SourceRadar(
         val emptyDetails = mutableListOf<String>()
         val errorDetails = mutableListOf<String>()
 
-        for (batch in candidateSources.chunked(3)) {
+        for (batch in candidateSources.chunked(2)) {
             val batchResults = coroutineScope {
                 batch.map { candidateSource ->
                     async {
@@ -430,6 +441,47 @@ class SourceRadar(
         }
     }
 
+    private suspend fun <T> retryOnceOnIoError(block: suspend () -> T): T {
+        return try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            val msg = e.message.orEmpty()
+            val isHttpStatus = msg.contains("403") || msg.contains("404") || msg.contains("429") ||
+                msg.contains("Cloudflare", ignoreCase = true)
+            if (isHttpStatus) throw e
+            delay(750L)
+            block()
+        }
+    }
+
+    private fun extractSeasonKey(chapterName: String): String {
+        val low = chapterName.lowercase()
+        val m = Regex("(?:том|т\\.|vol\\.?|volume|сезон|season|часть|part|арка|arc|книга|book)\\s*([0-9]+)|^\\s*([0-9]+)\\s*\\.\\s*(?:глава|гл\\.|ch\\.|chapter)").find(low)
+        return m?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }.orEmpty()
+    }
+
+    private fun estimateLogicalChapterCount(chapters: List<Pair<String, Double>>): Int {
+        if (chapters.isEmpty()) return 0
+        val keys = chapters.mapNotNull { (name, num) ->
+            if (num > 0.0 && num < 10_000.0) {
+                val season = extractSeasonKey(name)
+                "$season:${num.toInt()}:${((num - num.toInt()) * 10).toInt()}"
+            } else {
+                null
+            }
+        }.distinct()
+        return keys.size
+    }
+
+    private fun isLikelyWrongEdition(candidateTitle: String, expectedTitles: List<String>): Boolean {
+        val candLow = candidateTitle.lowercase()
+        val expLow = expectedTitles.joinToString(" ").lowercase()
+        val badMarkers = listOf("(manga)", "(манга)", "fan-comic", "fan comic", "фан-комикс", "додзинси", "doujinshi", "(novel)", "(новелла)", "ранобэ")
+        return badMarkers.any { marker -> candLow.contains(marker) && !expLow.contains(marker) }
+    }
+
     private suspend fun findRemoteMaxChapter(
         source: CatalogueSource,
         searchQueries: List<String>,
@@ -451,10 +503,12 @@ class SourceRadar(
 
         for ((qIndex, query) in searchQueries.withIndex()) {
             if (qIndex > 0) {
-                delay(200L)
+                delay(250L)
             }
             val page = try {
-                source.getSearchManga(page = 1, query = query, filters = filters)
+                retryOnceOnIoError {
+                    source.getSearchManga(page = 1, query = query, filters = filters)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -462,9 +516,10 @@ class SourceRadar(
                 continue
             }
             anyQuerySucceeded = true
-            if (page.mangas.isEmpty()) continue
+            val validMangas = page.mangas.filterNot { isLikelyWrongEdition(it.title, expectedTitles) }
+            if (validMangas.isEmpty()) continue
 
-            val directHit = page.mangas
+            val directHit = validMangas
                 .mapNotNull { candidate ->
                     val score = titleMatchScore(candidate.title, expectedTitles)
                     if (score > 0.0) candidate to score else null
@@ -476,10 +531,8 @@ class SourceRadar(
             val isAltQuery = queryNorm in altNormSet
             val fallbackHit = if (directHit == null && queryNorm.length >= 8) {
                 when {
-                    // Источник вернул ровно 1 тайтл по точному длинному запросу / альт-названию
-                    page.mangas.size == 1 && (isAltQuery || queryNorm.contains(' ')) -> page.mangas.first()
-                    // Поиск по альт-названию вернул несколько результатов — берём с общим длинным корнем слова
-                    isAltQuery && expectedStems.isNotEmpty() -> page.mangas.take(5).firstOrNull { cand ->
+                    validMangas.size == 1 && (isAltQuery || queryNorm.contains(' ')) -> validMangas.first()
+                    isAltQuery && expectedStems.isNotEmpty() -> validMangas.take(5).firstOrNull { cand ->
                         val candStems = extractStems(normalizeTitle(cand.title))
                         candStems.any { it in expectedStems }
                     }
@@ -501,36 +554,33 @@ class SourceRadar(
         }
 
         val targetManga = matchedSManga ?: return null
-        val chapters = suspendCancellableCoroutine<List<SChapter>> { cont ->
-            val sub = source.fetchChapterList(targetManga).subscribe(
-                { list ->
-                    if (cont.isActive) cont.resume(list.orEmpty())
-                },
-                { err ->
-                    if (cont.isActive) cont.resumeWithException(err ?: RuntimeException("Chapter fetch error"))
-                },
-                {
-                    if (cont.isActive) cont.resume(emptyList())
-                },
-            )
-            cont.invokeOnCancellation { sub.unsubscribe() }
+        val chapters = retryOnceOnIoError {
+            source.getMangaUpdate(
+                manga = targetManga,
+                chapters = emptyList(),
+                fetchDetails = false,
+                fetchChapters = true,
+            ).chapters
         }
         if (chapters.isEmpty()) return null
 
         val titleForParse = targetManga.title.ifBlank { matchedQuery }
-        val maxParsed = chapters
-            .map { ch ->
-                val rawNum = ch.chapter_number.toDouble()
-                if (rawNum > 0.0) {
-                    rawNum
-                } else {
-                    ChapterRecognition.parseChapterNumber(
-                        mangaTitle = titleForParse,
-                        chapterName = ch.name,
-                        chapterNumber = null,
-                    )
-                }
+        val parsedPairs = chapters.map { ch ->
+            val rawNum = ch.chapter_number.toDouble()
+            val num = if (rawNum > 0.0) {
+                rawNum
+            } else {
+                ChapterRecognition.parseChapterNumber(
+                    mangaTitle = titleForParse,
+                    chapterName = ch.name,
+                    chapterNumber = null,
+                )
             }
+            ch.name to num
+        }
+
+        val maxParsed = parsedPairs
+            .map { it.second }
             .filter { num ->
                 num > 0.0 &&
                     num < 10_000.0 &&
@@ -538,27 +588,40 @@ class SourceRadar(
             }
             .maxOrNull()
 
-        val resolvedMax = maxParsed ?: chapters.size.toDouble().takeIf { it > 0.0 }
-        return resolvedMax?.let { maxCh -> maxCh to targetManga }
+        val logicalCount = estimateLogicalChapterCount(parsedPairs)
+        val resolvedMax = when {
+            maxParsed == null -> logicalCount.takeIf { it > 0 }?.toDouble() ?: chapters.size.toDouble()
+            logicalCount > maxParsed * 1.25 -> logicalCount.toDouble()
+            else -> maxParsed
+        }
+        return resolvedMax.takeIf { it > 0.0 }?.let { maxCh -> maxCh to targetManga }
     }
 
     private fun estimateMaxChapter(manga: Manga, localChapters: List<Chapter>): Double {
-        val parsedMax = localChapters
-            .mapNotNull { ch ->
-                val num = if (ch.chapterNumber > 0.0) {
-                    ch.chapterNumber
-                } else {
-                    ChapterRecognition.parseChapterNumber(
-                        mangaTitle = manga.title,
-                        chapterName = ch.name,
-                        chapterNumber = null,
-                    )
-                }
-                num.takeIf { it > 0.0 && it < 10_000.0 }
+        val parsedPairs = localChapters.map { ch ->
+            val num = if (ch.chapterNumber > 0.0) {
+                ch.chapterNumber
+            } else {
+                ChapterRecognition.parseChapterNumber(
+                    mangaTitle = manga.title,
+                    chapterName = ch.name,
+                    chapterNumber = null,
+                )
             }
+            ch.name to num
+        }
+
+        val parsedMax = parsedPairs
+            .map { it.second }
+            .filter { it > 0.0 && it < 10_000.0 }
             .maxOrNull()
 
-        return parsedMax ?: localChapters.size.toDouble()
+        val logicalCount = estimateLogicalChapterCount(parsedPairs)
+        return when {
+            parsedMax == null -> logicalCount.takeIf { it > 0 }?.toDouble() ?: localChapters.size.toDouble()
+            logicalCount > parsedMax * 1.25 -> logicalCount.toDouble()
+            else -> parsedMax
+        }
     }
 
     private fun isSaneChapterJump(
@@ -771,7 +834,7 @@ class SourceRadar(
     )
 
     companion object {
-        const val CACHE_PREF_KEY = "takimisu_source_radar_cache_v2"
+        const val CACHE_PREF_KEY = "takimisu_source_radar_cache_v3"
         const val AUTO_SCAN_PREF_KEY = "takimisu_source_radar_auto_scan_v1"
         const val MAX_SOURCES_PREF_KEY = "takimisu_source_radar_max_sources_v1"
         const val SHOW_BADGE_PREF_KEY = "takimisu_source_radar_show_badge_v1"
@@ -1012,6 +1075,7 @@ class SourceRadar(
                 notifyBatch = preferenceStore.getBoolean(NOTIFY_BATCH_PREF_KEY, true).get(),
                 showBadge = preferenceStore.getBoolean(SHOW_BADGE_PREF_KEY, true).get(),
                 ignoredMangaIds = preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet()).get(),
+                mangaNotes = MangaNotesStore.exportMap(preferenceStore),
                 ignoredSourceIds = preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet()).get(),
             )
             return cacheJson.encodeToString(backup)
@@ -1036,6 +1100,9 @@ class SourceRadar(
             preferenceStore.getBoolean(NOTIFY_BATCH_PREF_KEY, true).set(backup.notifyBatch)
             preferenceStore.getBoolean(SHOW_BADGE_PREF_KEY, true).set(backup.showBadge)
             preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet()).set(backup.ignoredMangaIds)
+            if (backup.mangaNotes.isNotEmpty()) {
+                MangaNotesStore.importMap(backup.mangaNotes, preferenceStore)
+            }
             preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet()).set(backup.ignoredSourceIds)
             return true
         }

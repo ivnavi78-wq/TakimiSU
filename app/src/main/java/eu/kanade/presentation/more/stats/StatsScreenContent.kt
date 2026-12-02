@@ -1,5 +1,15 @@
 package eu.kanade.presentation.more.stats
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -49,6 +59,13 @@ fun StatsScreenContent(
         item {
             TrackerStats(state.trackers)
         }
+        // TakimiSU -->
+        state.takimiAnalytics?.let { analytics ->
+            item {
+                TakimiAnalyticsSection(analytics)
+            }
+        }
+        // TakimiSU <--
     }
 }
 
@@ -160,3 +177,140 @@ private fun LazyItemScope.TrackerStats(
         }
     }
 }
+
+// TakimiSU -->
+@Composable
+private fun LazyItemScope.TakimiAnalyticsSection(
+    data: StatsData.TakimiAnalytics,
+) {
+    val backlogHoursStr = if (data.estimatedBacklogHours >= 10.0) {
+        "~${data.estimatedBacklogHours.toInt()} ч"
+    } else {
+        "~%.1f ч".format(Locale.ENGLISH, data.estimatedBacklogHours)
+    }
+    val avgPerDayStr = "%.1f/д".format(Locale.ENGLISH, data.chaptersLast30Days / 30.0)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = MaterialTheme.padding.medium),
+        verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+    ) {
+        Text(
+            text = "Аналитика TakimiSU",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = MaterialTheme.padding.small),
+        )
+
+        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(MaterialTheme.padding.medium),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    StatsItem(
+                        title = "${data.currentStreakDays} дн.",
+                        subtitle = "Серия (рекорд: ${data.longestStreakDays})",
+                    )
+                    StatsItem(
+                        title = "${data.chaptersLast7Days}",
+                        subtitle = "Глав за 7 дней",
+                    )
+                    StatsItem(
+                        title = "${data.chaptersLast30Days}",
+                        subtitle = "За 30 дн. ($avgPerDayStr)",
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    StatsItem(
+                        title = "${data.unreadChaptersBacklog}",
+                        subtitle = "Непрочитано глав",
+                    )
+                    StatsItem(
+                        title = backlogHoursStr,
+                        subtitle = "Оценка бэклога",
+                    )
+                }
+            }
+        }
+
+        if (data.topGenres.isNotEmpty()) {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(MaterialTheme.padding.medium),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Топ-5 жанров (начатые тайтлы)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    val maxVal = (data.topGenres.firstOrNull()?.second ?: 1).coerceAtLeast(1)
+                    data.topGenres.forEach { (genre, count) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(text = genre, style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    text = "$count",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { count.toFloat() / maxVal.toFloat() },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (data.topSources.isNotEmpty()) {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(MaterialTheme.padding.medium),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Топ-5 источников (прочитано глав)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    val maxVal = (data.topSources.firstOrNull()?.second ?: 1).coerceAtLeast(1)
+                    data.topSources.forEach { (sourceName, count) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(text = sourceName, style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    text = "$count гл.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { count.toFloat() / maxVal.toFloat() },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
+    }
+}
+// TakimiSU <--

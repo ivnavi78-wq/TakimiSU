@@ -114,6 +114,9 @@ internal fun BrowseSourceComfortableGridItem(
         },
         // SY -->
         coverBadgeEnd = {
+            // TakimiSU -->
+            BrowseChapterCountBadge(mangaId = manga.id)
+            // TakimiSU <--
             if (metadata is MangaDexSearchMetadata) {
                 metadata.followStatus?.let { followStatus ->
                     val text = LocalResources.current

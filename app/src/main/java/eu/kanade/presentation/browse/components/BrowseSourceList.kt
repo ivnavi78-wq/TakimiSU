@@ -99,6 +99,9 @@ internal fun BrowseSourceListItem(
         coverAlpha = if (manga.favorite) CommonMangaItemDefaults.BrowseFavoriteCoverAlpha else 1f,
         badge = {
             InLibraryBadge(enabled = manga.favorite)
+            // TakimiSU -->
+            BrowseChapterCountBadge(mangaId = manga.id)
+            // TakimiSU <--
             // SY -->
             if (metadata is MangaDexSearchMetadata) {
                 metadata.followStatus?.let { followStatus ->

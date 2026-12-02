@@ -13,5 +13,8 @@ sealed interface StatsScreenState {
         val titles: StatsData.Titles,
         val chapters: StatsData.Chapters,
         val trackers: StatsData.Trackers,
+        // TakimiSU -->
+        val takimiAnalytics: StatsData.TakimiAnalytics? = null,
+        // TakimiSU <--
     ) : StatsScreenState
 }

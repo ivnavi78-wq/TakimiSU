@@ -1,5 +1,10 @@
 package eu.kanade.tachiyomi.ui.stats
 
+import eu.kanade.tachiyomi.source.SourceManager
+import tachiyomi.domain.history.interactor.GetHistory
+import java.util.TimeZone
+import java.util.concurrent.TimeUnit
+
 import androidx.compose.ui.util.fastDistinctBy
 import androidx.compose.ui.util.fastFilter
 import cafe.adriel.voyager.core.model.StateScreenModel
@@ -36,6 +41,10 @@ class StatsScreenModel(
     private val getTracks: GetTracks = Injekt.get(),
     private val preferences: LibraryPreferences = Injekt.get(),
     private val trackerManager: TrackerManager = Injekt.get(),
+    // TakimiSU -->
+    private val getHistory: GetHistory = Injekt.get(),
+    private val sourceManager: SourceManager = Injekt.get(),
+    // TakimiSU <--
     // SY -->
     private val getReadMangaNotInLibraryView: GetReadMangaNotInLibraryView = Injekt.get(),
     // SY <--
@@ -92,12 +101,23 @@ class StatsScreenModel(
                 trackerCount = loggedInTrackers.size,
             )
 
+            // TakimiSU -->
+            val takimiAnalytics = computeTakimiAnalytics(
+                libraryManga = distinctLibraryManga,
+                totalReadDuration = overviewStatData.totalReadDuration,
+                totalReadChapters = chaptersStatData.readChapterCount,
+            )
+            // TakimiSU <--
+
             mutableState.update {
                 StatsScreenState.Success(
                     overview = overviewStatData,
                     titles = titlesStatData,
                     chapters = chaptersStatData,
                     trackers = trackersStatData,
+                    // TakimiSU -->
+                    takimiAnalytics = takimiAnalytics,
+                    // TakimiSU <--
                 )
             }
             // SY -->
@@ -159,4 +179,111 @@ class StatsScreenModel(
     fun toggleReadManga() {
         _allRead.value = !_allRead.value
     }
+
+    // TakimiSU -->
+    private suspend fun computeTakimiAnalytics(
+        libraryManga: List<LibraryManga>,
+        totalReadDuration: Long,
+        totalReadChapters: Int,
+    ): StatsData.TakimiAnalytics {
+        val now = System.currentTimeMillis()
+        val tz = TimeZone.getDefault()
+        fun toLocalDay(ms: Long): Long = TimeUnit.MILLISECONDS.toDays(ms + tz.getOffset(ms))
+
+        val day7Cutoff = now - 7L * 86_400_000L
+        val day30Cutoff = now - 30L * 86_400_000L
+
+        val activeDays = HashSet<Long>()
+        var chapters7 = 0
+        var chapters30 = 0
+
+        for (lm in libraryManga) {
+            if (!lm.hasStarted && lm.lastRead <= 0L) continue
+            val historyList = runCatching { getHistory.await(lm.id) }.getOrDefault(emptyList())
+            for (h in historyList) {
+                val ts = h.readAt?.time ?: continue
+                if (ts <= 0L) continue
+                activeDays.add(toLocalDay(ts))
+                if (ts >= day7Cutoff) chapters7++
+                if (ts >= day30Cutoff) chapters30++
+            }
+        }
+
+        val todayDay = toLocalDay(now)
+        var currentStreak = 0
+        var cursor = when {
+            todayDay in activeDays -> todayDay
+            (todayDay - 1L) in activeDays -> todayDay - 1L
+            else -> -1L
+        }
+        if (cursor >= 0L) {
+            while (cursor in activeDays) {
+                currentStreak++
+                cursor--
+            }
+        }
+
+        var longestStreak = 0
+        if (activeDays.isNotEmpty()) {
+            val sortedDays = activeDays.sorted()
+            var run = 1
+            longestStreak = 1
+            for (i in 1 until sortedDays.size) {
+                if (sortedDays[i] == sortedDays[i - 1] + 1L) {
+                    run++
+                    if (run > longestStreak) longestStreak = run
+                } else {
+                    run = 1
+                }
+            }
+        }
+
+        val unreadBacklog = libraryManga.sumOf { it.unreadCount }.toInt().coerceAtLeast(0)
+        val avgMsPerChapter = if (totalReadChapters > 0 && totalReadDuration > 0L) {
+            (totalReadDuration.toDouble() / totalReadChapters.toDouble()).coerceIn(90_000.0, 900_000.0)
+        } else {
+            210_000.0
+        }
+        val backlogHours = (unreadBacklog * avgMsPerChapter) / 3_600_000.0
+
+        val genreCounts = HashMap<String, Int>()
+        for (lm in libraryManga) {
+            if (!lm.hasStarted && lm.readCount <= 0L) continue
+            lm.manga.genre.orEmpty()
+                .map { it.trim() }
+                .filter { it.length >= 2 }
+                .distinctBy { it.lowercase() }
+                .forEach { g ->
+                    genreCounts[g] = (genreCounts[g] ?: 0) + 1
+                }
+        }
+        val topGenres = genreCounts.entries
+            .sortedByDescending { it.value }
+            .take(5)
+            .map { it.key to it.value }
+
+        val sourceReadCounts = HashMap<String, Int>()
+        for (lm in libraryManga) {
+            val weight = lm.readCount.toInt()
+            if (weight <= 0) continue
+            val name = sourceManager.getOrStub(lm.manga.source).name.ifBlank { "Источник #${lm.manga.source}" }
+            sourceReadCounts[name] = (sourceReadCounts[name] ?: 0) + weight
+        }
+        val topSources = sourceReadCounts.entries
+            .sortedByDescending { it.value }
+            .take(5)
+            .map { it.key to it.value }
+
+        return StatsData.TakimiAnalytics(
+            currentStreakDays = currentStreak,
+            longestStreakDays = longestStreak,
+            chaptersLast7Days = chapters7,
+            chaptersLast30Days = chapters30,
+            unreadChaptersBacklog = unreadBacklog,
+            estimatedBacklogHours = backlogHours,
+            topGenres = topGenres,
+            topSources = topSources,
+        )
+    }
+    // TakimiSU <--
 }

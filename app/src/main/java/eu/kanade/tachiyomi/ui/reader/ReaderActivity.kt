@@ -349,6 +349,18 @@ class ReaderActivity : BaseActivity() {
 
                 ContentOverlay(state = state)
 
+                // TakimiSU -->
+                TakimiReaderOverlay(
+                    menuVisible = state.menuVisible,
+                    showPageNumber = showPageNumber,
+                    currentPageText = state.currentPageText,
+                    totalPages = state.totalPages,
+                    currentChapterId = state.viewerChapters?.currChapter?.chapter?.id,
+                    onShowMenu = { setMenuVisibility(true) },
+                    onExitReader = { finish() },
+                )
+                // TakimiSU <--
+
                 AppBars(state = state)
             }
 

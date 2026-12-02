@@ -1,5 +1,11 @@
 package eu.kanade.presentation.manga
 
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
@@ -699,6 +705,18 @@ private fun MangaScreenSmallImpl(
                                 ),
                             )
                         }
+                    }
+                    // TakimiSU <--
+
+                    // TakimiSU -->
+                    item(key = "takimisu_manga_note") {
+                        MangaNoteSection(
+                            mangaId = state.manga.id,
+                            modifier = Modifier.padding(
+                                horizontal = MaterialTheme.padding.medium,
+                                vertical = 2.dp,
+                            ),
+                        )
                     }
                     // TakimiSU <--
 
@@ -1680,3 +1698,117 @@ fun metadataDescription(source: Source): MetadataDescriptionComposable? {
     }
 }
 // SY <--
+
+// TakimiSU -->
+@Composable
+private fun MangaNoteSection(
+    mangaId: Long,
+    modifier: Modifier = Modifier,
+) {
+    remember {
+        MangaNotesStore.ensureLoaded()
+        true
+    }
+    val notesMap by MangaNotesStore.notesMap.collectAsState()
+    val currentNote = notesMap[mangaId].orEmpty()
+    var showEditor by remember(mangaId) { mutableStateOf(false) }
+
+    if (currentNote.isNotEmpty()) {
+        ElevatedCard(
+            modifier = modifier
+                .fillMaxWidth()
+                .clickable { showEditor = true },
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Edit,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Заметка",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = currentNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 4,
+                    )
+                }
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Start,
+        ) {
+            TextButton(onClick = { showEditor = true }) {
+                Icon(
+                    imageVector = Icons.Outlined.Edit,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = " Добавить заметку",
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+    }
+
+    if (showEditor) {
+        var draft by remember(mangaId, currentNote) { mutableStateOf(currentNote) }
+        AlertDialog(
+            onDismissRequest = { showEditor = false },
+            title = { Text("Личная заметка") },
+            text = {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    maxLines = 6,
+                    placeholder = { Text("Например: на чём остановился, лучший переводчик...") },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        MangaNotesStore.setNote(mangaId, draft)
+                        showEditor = false
+                    },
+                ) {
+                    Text("Сохранить")
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (currentNote.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                MangaNotesStore.setNote(mangaId, "")
+                                showEditor = false
+                            },
+                        ) {
+                            Text("Удалить")
+                        }
+                    }
+                    TextButton(onClick = { showEditor = false }) {
+                        Text("Отмена")
+                    }
+                }
+            },
+        )
+    }
+}
+// TakimiSU <--

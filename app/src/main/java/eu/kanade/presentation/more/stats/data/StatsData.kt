@@ -25,4 +25,17 @@ sealed interface StatsData {
         val meanScore: Double,
         val trackerCount: Int,
     ) : StatsData
+
+    // TakimiSU -->
+    data class TakimiAnalytics(
+        val currentStreakDays: Int,
+        val longestStreakDays: Int,
+        val chaptersLast7Days: Int,
+        val chaptersLast30Days: Int,
+        val unreadChaptersBacklog: Int,
+        val estimatedBacklogHours: Double,
+        val topGenres: List<Pair<String, Int>>,
+        val topSources: List<Pair<String, Int>>,
+    ) : StatsData
+    // TakimiSU <--
 }

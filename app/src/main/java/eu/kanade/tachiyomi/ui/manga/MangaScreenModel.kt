@@ -2012,6 +2012,9 @@ class MangaScreenModel(
         }
         if (!sourceRadar.isAutoScanEnabled()) return
         val unreadCount = chapters.count { !it.chapter.read }
+        val isCompleted = manga.status.toInt() == SManga.COMPLETED ||
+            manga.status.toInt() == SManga.PUBLISHING_FINISHED
+        if (isCompleted && unreadCount == 0) return
         if (unreadCount <= 1) {
             runRadarScan(manga = manga, force = false)
         }

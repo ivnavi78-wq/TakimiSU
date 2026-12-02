@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.library
 
+import eu.kanade.tachiyomi.data.download.TakimiDownloadCleaner
+
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 
 
@@ -121,6 +123,9 @@ data object LibraryTab : Tab {
         val state by screenModel.state.collectAsState()
 
         val snackbarHostState = remember { SnackbarHostState() }
+        // TakimiSU -->
+        remember { TakimiDownloadCleaner.triggerAutoCleanupIfNeeded(); true }
+        // TakimiSU <--
 
         val onClickRefresh: (Category?) -> Boolean = { category ->
             // TakimiSU -->

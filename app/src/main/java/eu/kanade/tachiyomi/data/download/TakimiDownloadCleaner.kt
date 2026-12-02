@@ -1,0 +1,127 @@
+package eu.kanade.tachiyomi.data.download
+
+import eu.kanade.tachiyomi.source.SourceManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.download.service.DownloadPreferences
+import tachiyomi.domain.history.interactor.GetHistory
+import tachiyomi.domain.manga.interactor.GetLibraryManga
+import tachiyomi.source.local.isLocal
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
+object TakimiDownloadCleaner {
+    const val CLEANUP_DAYS_PREF_KEY = "takimisu_download_cleanup_days_v1"
+    const val KEEP_LAST_PREF_KEY = "takimisu_download_cleanup_keep_last_v1"
+    private const val LAST_AUTO_RUN_PREF_KEY = "takimisu_download_cleanup_last_run_v1"
+
+    private const val DAY_MILLIS = 86_400_000L
+    private const val AUTO_RUN_INTERVAL_MILLIS = 12L * 60L * 60L * 1000L
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    data class CleanupResult(
+        val deletedChapters: Int,
+        val affectedMangas: Int,
+    )
+
+    fun triggerAutoCleanupIfNeeded() {
+        val prefStore = Injekt.get<PreferenceStore>()
+        val days = prefStore.getInt(CLEANUP_DAYS_PREF_KEY, 0).get()
+        if (days <= 0) return
+        val now = System.currentTimeMillis()
+        val lastRun = prefStore.getLong(LAST_AUTO_RUN_PREF_KEY, 0L).get()
+        if (now - lastRun < AUTO_RUN_INTERVAL_MILLIS) return
+        prefStore.getLong(LAST_AUTO_RUN_PREF_KEY, 0L).set(now)
+        scope.launch {
+            runCatching { cleanOldReadDownloads(force = false) }
+        }
+    }
+
+    suspend fun cleanOldReadDownloads(force: Boolean = false): CleanupResult = withContext(Dispatchers.IO) {
+        val prefStore = Injekt.get<PreferenceStore>()
+        val configuredDays = prefStore.getInt(CLEANUP_DAYS_PREF_KEY, 0).get()
+        val maxDays = if (configuredDays > 0) configuredDays else if (force) 7 else return@withContext CleanupResult(0, 0)
+        val keepLast = prefStore.getInt(KEEP_LAST_PREF_KEY, 2).get().coerceIn(0, 20)
+
+        val downloadManager = Injekt.get<DownloadManager>()
+        val downloadPreferences = Injekt.get<DownloadPreferences>()
+        val sourceManager = Injekt.get<SourceManager>()
+        val getLibraryManga = Injekt.get<GetLibraryManga>()
+        val getChaptersByMangaId = Injekt.get<GetChaptersByMangaId>()
+        val getHistory = Injekt.get<GetHistory>()
+
+        val removeBookmarked = downloadPreferences.removeBookmarkedChapters().get()
+        val excludedCategories = downloadPreferences.removeExcludeCategories().get()
+            .mapNotNull { it.toLongOrNull() }
+            .toSet()
+
+        val cutoffMillis = System.currentTimeMillis() - maxDays.toLong() * DAY_MILLIS
+        val libraryMangas = getLibraryManga.await().distinctBy { it.id }
+
+        var totalDeleted = 0
+        var affectedMangas = 0
+
+        for (libManga in libraryMangas) {
+            val manga = libManga.manga
+            if (manga.isLocal()) continue
+            if (excludedCategories.isNotEmpty() && libManga.categories.any { it in excludedCategories }) continue
+            if (downloadManager.getDownloadCount(manga) <= 0) continue
+
+            val source = sourceManager.get(manga.source) ?: continue
+            val chapters = getChaptersByMangaId.await(manga.id, applyFilter = false)
+            if (chapters.isEmpty()) continue
+
+            val historyMap = getHistory.await(manga.id)
+                .associate { it.chapterId to (it.readAt?.time ?: 0L) }
+
+            val readDownloaded = chapters
+                .filter { ch ->
+                    ch.read &&
+                        (!ch.bookmark || removeBookmarked) &&
+                        downloadManager.isChapterDownloaded(
+                            chapterName = ch.name,
+                            chapterScanlator = ch.scanlator,
+                            chapterUrl = ch.url,
+                            mangaTitle = manga.ogTitle,
+                            sourceId = manga.source,
+                        )
+                }
+                .sortedWith(
+                    compareByDescending<tachiyomi.domain.chapter.model.Chapter> { ch ->
+                        historyMap[ch.id] ?: 0L
+                    }.thenByDescending { it.chapterNumber },
+                )
+
+            if (readDownloaded.size <= keepLast) continue
+
+            val toDelete = readDownloaded.drop(keepLast).filter { ch ->
+                val refTime = listOf(
+                    historyMap[ch.id] ?: 0L,
+                    ch.dateFetch,
+                    ch.dateUpload,
+                ).firstOrNull { it > 0L } ?: 0L
+                refTime in 1L..cutoffMillis
+            }
+
+            if (toDelete.isNotEmpty()) {
+                downloadManager.deleteChapters(
+                    chapters = toDelete,
+                    manga = manga,
+                    source = source,
+                    ignoreCategoryExclusion = false,
+                )
+                totalDeleted += toDelete.size
+                affectedMangas++
+            }
+        }
+
+        prefStore.getLong(LAST_AUTO_RUN_PREF_KEY, 0L).set(System.currentTimeMillis())
+        CleanupResult(deletedChapters = totalDeleted, affectedMangas = affectedMangas)
+    }
+}
