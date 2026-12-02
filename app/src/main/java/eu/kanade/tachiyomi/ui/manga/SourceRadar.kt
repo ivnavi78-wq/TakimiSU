@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import kotlinx.coroutines.CancellationException
+
 import eu.kanade.tachiyomi.source.model.SChapter
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -58,7 +60,7 @@ import kotlin.math.max
 
 private const val RADAR_CACHE_TTL_MILLIS = 36L * 60L * 60L * 1000L
 private const val RADAR_MAX_SOURCES = 12
-private const val RADAR_PER_SOURCE_TIMEOUT_MILLIS = 12_000L
+private const val RADAR_PER_SOURCE_TIMEOUT_MILLIS = 20_000L
 private const val RADAR_REQUEST_DELAY_MILLIS = 750L
 
 @Immutable
@@ -197,6 +199,7 @@ class SourceRadar(
         val pinnedIds = sourcePreferences.pinnedSources().get()
             .mapNotNull { it.toLongOrNull() }
             .toSet()
+        val disabledSources = sourcePreferences.disabledSources().get()
 
         val librarySourceCounts = runCatching {
             Injekt.get<GetLibraryManga>().await()
@@ -215,11 +218,13 @@ class SourceRadar(
                     currentLang == null ||
                     src.lang.lowercase() == currentLang ||
                     src.lang.lowercase() == "all"
+                val srcIdStr = src.id.toString()
                 src.id != manga.source &&
                     src.id != MERGED_SOURCE_ID &&
                     src !is MergedSource &&
                     langMatches &&
-                    src.id.toString() !in ignoredSources &&
+                    srcIdStr !in disabledSources &&
+                    srcIdStr !in ignoredSources &&
                     (force || !isSourceInCooldown(src.id))
             }
             // Сначала закреплённые, затем источники из библиотеки пользователя (по частоте), затем остальные
@@ -235,13 +240,14 @@ class SourceRadar(
         if (candidateSources.isEmpty()) {
             setStatus(
                 manga.id,
-                "Нет других источников для проверки (язык: ${currentLang ?: "любой"}). Проверьте настройки Радара.",
+                "Нет других активных источников (язык: ${currentLang ?: "любой"}). Проверьте настройки Радара.",
             )
             saveCache(manga.id, null)
             return@withIOContext null
         }
 
-        val searchQueries = buildSearchQueries(manga.ogTitle, manga.title)
+        val altTitles = extractAltTitlesFromDescription(manga.description)
+        val searchQueries = buildSearchQueries(manga.ogTitle, manga.title, altTitles)
         val searchTitle = searchQueries.firstOrNull().orEmpty()
         if (searchTitle.length < 2) {
             setStatus(manga.id, "Слишком короткое название для поиска")
@@ -251,6 +257,7 @@ class SourceRadar(
 
         val candidateTitles = buildList {
             addAll(searchQueries)
+            addAll(altTitles)
             add(manga.title.trim())
             add(manga.ogTitle.trim())
         }.filter { it.isNotBlank() }.distinct()
@@ -264,43 +271,68 @@ class SourceRadar(
         var matchedSources = 0
         var failedSources = 0
         var highestRemoteSeen = 0.0
+        val matchedDetails = mutableListOf<String>()
+        val emptyDetails = mutableListOf<String>()
+        val errorDetails = mutableListOf<String>()
 
         for (batch in candidateSources.chunked(3)) {
             val batchResults = coroutineScope {
                 batch.map { candidateSource ->
                     async {
+                        var errorReason: String? = null
                         var completedNormally = false
                         val remoteHit = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
-                            runCatching {
-                                findRemoteMaxChapter(
+                            try {
+                                val res = findRemoteMaxChapter(
                                     source = candidateSource,
                                     searchQueries = searchQueries,
                                     expectedTitles = candidateTitles,
                                     currentMaxChapter = currentMax,
+                                    altTitles = altTitles,
                                 )
-                            }.onSuccess {
                                 completedNormally = true
-                            }.getOrNull()
+                                res
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Throwable) {
+                                errorReason = shortErrorLabel(e)
+                                null
+                            }
                         }
-                        Triple(candidateSource, completedNormally, remoteHit)
+                        if (!completedNormally && errorReason == null) {
+                            errorReason = "Таймаут"
+                        }
+                        Triple(candidateSource, errorReason, remoteHit)
                     }
                 }.awaitAll()
             }
 
-            for ((candidateSource, completedNormally, remoteHit) in batchResults) {
+            for ((candidateSource, errorReason, remoteHit) in batchResults) {
                 checkedSources++
-                if (!completedNormally) {
+                if (errorReason != null) {
                     failedSources++
+                    if (errorDetails.size < 4) {
+                        errorDetails.add("${candidateSource.name} ($errorReason)")
+                    }
                     recordSourceFailure(candidateSource.id)
                     continue
                 } else {
                     recordSourceSuccess(candidateSource.id)
                 }
-                if (remoteHit == null) continue
+                if (remoteHit == null) {
+                    if (emptyDetails.size < 4) {
+                        emptyDetails.add(candidateSource.name)
+                    }
+                    continue
+                }
                 matchedSources++
                 val (remoteMax, remoteSManga) = remoteHit
                 if (remoteMax > highestRemoteSeen) {
                     highestRemoteSeen = remoteMax
+                }
+                if (matchedDetails.size < 4) {
+                    val chStr = if (remoteMax % 1.0 == 0.0) remoteMax.toInt().toString() else remoteMax.toString()
+                    matchedDetails.add("${candidateSource.name} ($chStr)")
                 }
 
                 val diff = remoteMax - currentMax
@@ -361,19 +393,41 @@ class SourceRadar(
             val localStr = if (currentMax % 1.0 == 0.0) currentMax.toInt().toString() else currentMax.toString()
             val remoteInfo = if (highestRemoteSeen > 0.0) {
                 val remStr = if (highestRemoteSeen % 1.0 == 0.0) highestRemoteSeen.toInt().toString() else highestRemoteSeen.toString()
-                ", макс. найдено: гл. $remStr (у вас: $localStr)"
+                ", макс: гл. $remStr (у вас: $localStr)"
             } else {
                 ""
             }
             val errInfo = if (failedSources > 0) ", недоступно: $failedSources" else ""
-            setStatus(
-                manga.id,
-                "Проверено: $checkedSources ист., совпадений: $matchedSources$remoteInfo$errInfo",
-            )
+            val summaryLine = "Проверено: $checkedSources ист., совпадений: $matchedSources$remoteInfo$errInfo"
+            val extraParts = buildList {
+                if (matchedDetails.isNotEmpty()) add("Найдено: ${matchedDetails.joinToString(", ")}")
+                if (emptyDetails.isNotEmpty()) add("Пусто: ${emptyDetails.joinToString(", ")}")
+                if (errorDetails.isNotEmpty()) add("Ошибки: ${errorDetails.joinToString(", ")}")
+            }
+            val fullStatus = if (extraParts.isNotEmpty()) {
+                "$summaryLine\n${extraParts.joinToString(" | ")}"
+            } else {
+                summaryLine
+            }
+            setStatus(manga.id, fullStatus)
         }
 
         saveCache(manga.id, bestMatch)
         bestMatch
+    }
+
+    private fun shortErrorLabel(e: Throwable): String {
+        val msg = e.message.orEmpty()
+        return when {
+            msg.contains("403") || msg.contains("Cloudflare", ignoreCase = true) -> "403/CF"
+            msg.contains("429") -> "429 лимит"
+            msg.contains("404") -> "404"
+            msg.contains("500") || msg.contains("502") || msg.contains("503") || msg.contains("522") -> "5xx"
+            msg.contains("timeout", ignoreCase = true) || msg.contains("timed out", ignoreCase = true) -> "Таймаут"
+            msg.contains("Unable to resolve host", ignoreCase = true) -> "Нет сети/DNS"
+            msg.contains("SSL", ignoreCase = true) || msg.contains("Cert", ignoreCase = true) -> "SSL"
+            else -> e::class.simpleName?.removeSuffix("Exception")?.take(14) ?: "Ошибка"
+        }
     }
 
     private suspend fun findRemoteMaxChapter(
@@ -381,32 +435,61 @@ class SourceRadar(
         searchQueries: List<String>,
         expectedTitles: List<String>,
         currentMaxChapter: Double,
+        altTitles: List<String> = emptyList(),
     ): Pair<Double, SManga>? {
         var matchedSManga: SManga? = null
         var matchedQuery = searchQueries.firstOrNull().orEmpty()
+        val altNormSet = altTitles.map { normalizeTitle(it) }.filter { it.length >= 4 }.toSet()
+        val expectedStems = expectedTitles
+            .flatMap { extractStems(normalizeTitle(it)) }
+            .filter { it.length >= 5 }
+            .toSet()
 
         var lastError: Throwable? = null
         var anyQuerySucceeded = false
+        val filters = runCatching { source.getFilterList() }.getOrElse { FilterList() }
+
         for ((qIndex, query) in searchQueries.withIndex()) {
             if (qIndex > 0) {
-                delay(250L)
+                delay(200L)
             }
-            val pageResult = runCatching {
-                source.getSearchManga(page = 1, query = query, filters = runCatching { source.getFilterList() }.getOrElse { FilterList() })
+            val page = try {
+                source.getSearchManga(page = 1, query = query, filters = filters)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                lastError = e
+                continue
             }
-            val page = pageResult.getOrElse { err ->
-                lastError = err
-                null
-            } ?: continue
             anyQuerySucceeded = true
+            if (page.mangas.isEmpty()) continue
 
-            val found = page.mangas
+            val directHit = page.mangas
                 .mapNotNull { candidate ->
                     val score = titleMatchScore(candidate.title, expectedTitles)
                     if (score > 0.0) candidate to score else null
                 }
                 .maxByOrNull { it.second }
                 ?.first
+
+            val queryNorm = normalizeTitle(query)
+            val isAltQuery = queryNorm in altNormSet
+            val fallbackHit = if (directHit == null && queryNorm.length >= 8) {
+                when {
+                    // Источник вернул ровно 1 тайтл по точному длинному запросу / альт-названию
+                    page.mangas.size == 1 && (isAltQuery || queryNorm.contains(' ')) -> page.mangas.first()
+                    // Поиск по альт-названию вернул несколько результатов — берём с общим длинным корнем слова
+                    isAltQuery && expectedStems.isNotEmpty() -> page.mangas.take(5).firstOrNull { cand ->
+                        val candStems = extractStems(normalizeTitle(cand.title))
+                        candStems.any { it in expectedStems }
+                    }
+                    else -> null
+                }
+            } else {
+                null
+            }
+
+            val found = directHit ?: fallbackHit
             if (found != null) {
                 matchedSManga = found
                 matchedQuery = query
@@ -547,17 +630,90 @@ class SourceRadar(
         return titleMatchScore(candidateTitle, expectedTitles) > 0.0
     }
 
-    private fun buildSearchQueries(ogTitle: String, localTitle: String): List<String> {
+    private fun extractAltTitlesFromDescription(description: String?): List<String> {
+        if (description.isNullOrBlank()) return emptyList()
+        val lines = description.lines().map { it.trim() }
+        val headerRegex = Regex(
+            "^(?:альтернативн\\p{L}*\\s+названи\\p{L}*|други\\p{L}*\\s+названи\\p{L}*|синоним\\p{L}*|alternative\\s+titles?|alt\\.?\\s+titles?|also\\s+known\\s+as|associated\\s+names?|other\\s+names?)\\s*[:：\\-]?\\s*(.*)$",
+            RegexOption.IGNORE_CASE,
+        )
+
+        val rawChunks = mutableListOf<String>()
+        var i = 0
+        while (i < lines.size) {
+            val match = headerRegex.matchEntire(lines[i])
+            if (match != null) {
+                val inlineRest = match.groupValues.getOrNull(1).orEmpty().trim()
+                if (inlineRest.isNotEmpty()) {
+                    rawChunks.add(inlineRest)
+                } else {
+                    var j = i + 1
+                    while (j < lines.size && j <= i + 4) {
+                        val nextLine = lines[j]
+                        if (nextLine.isBlank()) break
+                        if (nextLine.length > 140 && '/' !in nextLine && '|' !in nextLine && ';' !in nextLine) break
+                        rawChunks.add(nextLine)
+                        j++
+                    }
+                    i = j - 1
+                }
+            }
+            i++
+        }
+
+        if (rawChunks.isEmpty()) return emptyList()
+
+        val candidates = rawChunks
+            .flatMap { chunk -> chunk.split('/', '|', ';', '•') }
+            .map { part ->
+                part.trim()
+                    .trim('"', '\'', '«', '»', '-', '–', '—', '*')
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+            }
+            .filter { part ->
+                part.length in 3..85 &&
+                    part.any { ch -> ch in 'a'..'z' || ch in 'A'..'Z' || ch in 'а'..'я' || ch in 'А'..'Я' || ch == 'ё' || ch == 'Ё' }
+            }
+            .distinctBy { normalizeTitle(it) }
+
+        return candidates
+            .sortedWith(
+                compareBy<String> { cand ->
+                    val hasCyr = cand.any { it in 'а'..'я' || it in 'А'..'Я' || it == 'ё' || it == 'Ё' }
+                    val wordCount = cand.split(' ').count { it.length >= 2 }
+                    when {
+                        hasCyr -> 0
+                        wordCount in 2..4 -> 1
+                        else -> 2
+                    }
+                }.thenBy { it.length },
+            )
+            .take(4)
+    }
+
+    private fun buildSearchQueries(
+        ogTitle: String,
+        localTitle: String,
+        altTitles: List<String> = emptyList(),
+    ): List<String> {
+        val bracketRegex = Regex("\\([^)]*\\)|\\[[^\\]]*\\]|\\{[^}]*\\}")
+        val spaceRegex = Regex("\\s+")
         val raw = listOf(localTitle, ogTitle)
             .map { it.trim() }
             .filter { it.length >= 2 }
 
         val expanded = buildList {
             for (title in raw) {
-                add(title)
-                val noBrackets = title
-                    .replace(Regex("""\([^)]*\)|\[[^\]]*\]|\{[^}]*\}"""), " ")
-                    .replace(Regex("\\s+"), " ")
+                val noYo = title.replace('ё', 'е').replace('Ё', 'Е')
+                // Сначала вариант с "е" (почти все RU-поиски индексируют через "е"), потом оригинал с "ё"
+                add(noYo)
+                if (noYo != title) {
+                    add(title)
+                }
+                val noBrackets = noYo
+                    .replace(bracketRegex, " ")
+                    .replace(spaceRegex, " ")
                     .trim()
                 if (noBrackets.length >= 2) {
                     add(noBrackets)
@@ -578,13 +734,24 @@ class SourceRadar(
                     add(words.take(3).joinToString(" "))
                 }
             }
+            for (alt in altTitles.take(2)) {
+                val cleanAlt = alt
+                    .replace('ё', 'е')
+                    .replace('Ё', 'Е')
+                    .replace(bracketRegex, " ")
+                    .replace(spaceRegex, " ")
+                    .trim()
+                if (cleanAlt.length >= 3) {
+                    add(cleanAlt)
+                }
+            }
         }
 
-        val seenNorm = mutableSetOf<String>()
+        val seenExact = mutableSetOf<String>()
         return expanded.filter { query ->
-            val norm = normalizeTitle(query)
-            norm.length >= 2 && seenNorm.add(norm)
-        }.take(4)
+            val key = query.lowercase().replace(spaceRegex, " ").trim()
+            normalizeTitle(query).length >= 2 && seenExact.add(key)
+        }.take(5)
     }
 
     private fun normalizeTitle(raw: String): String {
