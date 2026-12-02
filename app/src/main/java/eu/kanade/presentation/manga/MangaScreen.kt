@@ -249,6 +249,7 @@ fun MangaScreen(
     onDismissRadarClicked: () -> Unit = {},
     onIgnoreRadarClicked: () -> Unit = {},
     onOpenRadarMatchClicked: (RadarMatch) -> Unit = {},
+    onAutoMigrateRadarMatchClicked: ((RadarMatch, (String?) -> Unit) -> Unit)? = null,
     onIgnoreRadarSourceClicked: (Long) -> Unit = {},
     // TakimiSU <--
 ) {
@@ -325,6 +326,7 @@ fun MangaScreen(
             onDismissRadarClicked = onDismissRadarClicked,
             onIgnoreRadarClicked = onIgnoreRadarClicked,
             onOpenRadarMatchClicked = onOpenRadarMatchClicked,
+            onAutoMigrateRadarMatchClicked = onAutoMigrateRadarMatchClicked,
             onIgnoreRadarSourceClicked = onIgnoreRadarSourceClicked,
             // TakimiSU <--
         )
@@ -394,6 +396,7 @@ fun MangaScreen(
             onDismissRadarClicked = onDismissRadarClicked,
             onIgnoreRadarClicked = onIgnoreRadarClicked,
             onOpenRadarMatchClicked = onOpenRadarMatchClicked,
+            onAutoMigrateRadarMatchClicked = onAutoMigrateRadarMatchClicked,
             onIgnoreRadarSourceClicked = onIgnoreRadarSourceClicked,
             // TakimiSU <--
         )
@@ -480,6 +483,7 @@ private fun MangaScreenSmallImpl(
     onDismissRadarClicked: () -> Unit = {},
     onIgnoreRadarClicked: () -> Unit = {},
     onOpenRadarMatchClicked: (RadarMatch) -> Unit = {},
+    onAutoMigrateRadarMatchClicked: ((RadarMatch, (String?) -> Unit) -> Unit)? = null,
     onIgnoreRadarSourceClicked: (Long) -> Unit = {},
     // TakimiSU <--
 ) {
@@ -708,6 +712,7 @@ private fun MangaScreenSmallImpl(
                                 onSearchSource = { query -> onSearch(query, true) },
                                 onMigrate = onMigrateClicked,
                                 onOpenSource = onOpenRadarMatchClicked,
+                                onAutoMigrate = onAutoMigrateRadarMatchClicked,
                                 onIgnore = onIgnoreRadarClicked,
                                 onIgnoreSource = onIgnoreRadarSourceClicked,
                                 onDismiss = onDismissRadarClicked,
@@ -999,6 +1004,7 @@ private fun MangaScreenLargeImpl(
     onDismissRadarClicked: () -> Unit = {},
     onIgnoreRadarClicked: () -> Unit = {},
     onOpenRadarMatchClicked: (RadarMatch) -> Unit = {},
+    onAutoMigrateRadarMatchClicked: ((RadarMatch, (String?) -> Unit) -> Unit)? = null,
     onIgnoreRadarSourceClicked: (Long) -> Unit = {},
     // TakimiSU <--
 ) {
@@ -1535,6 +1541,7 @@ private fun SourceRadarSection(
     onSearchSource: (String) -> Unit,
     onMigrate: (() -> Unit)? = null,
     onOpenSource: ((RadarMatch) -> Unit)? = null,
+    onAutoMigrate: ((RadarMatch, (String?) -> Unit) -> Unit)? = null,
     onIgnore: (() -> Unit)? = null,
     onIgnoreSource: ((Long) -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -1544,9 +1551,12 @@ private fun SourceRadarSection(
     val statusText = if (mangaId > 0L) statusMap[mangaId] else null
 
     if (match != null) {
+        val sortedAlts = remember(match) {
+            SourceRadar.sortAlternativesByPriority(match.alternatives)
+        }
         var selectedAltIndex by remember(match) { mutableStateOf(0) }
-        val activeMatch = if (match.alternatives.isNotEmpty()) {
-            val alt = match.alternatives.getOrElse(selectedAltIndex) { match.alternatives.first() }
+        val activeMatch = if (sortedAlts.isNotEmpty()) {
+            val alt = sortedAlts.getOrElse(selectedAltIndex) { sortedAlts.first() }
             match.copy(
                 sourceId = alt.sourceId,
                 sourceName = alt.sourceName,
@@ -1559,26 +1569,41 @@ private fun SourceRadarSection(
         } else {
             match
         }
+        var showAutoMigrateDialog by remember(match) { mutableStateOf(false) }
+        var isMigrating by remember(match) { mutableStateOf(false) }
+        var migrateError by remember(match) { mutableStateOf<String?>(null) }
+
         ElevatedCard(modifier = modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(MaterialTheme.padding.medium)) {
+            Column(
+                modifier = Modifier.padding(MaterialTheme.padding.medium),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = "Радар: на ${activeMatch.sourceName} доступно до гл. ${activeMatch.remoteMaxChapter.toInt()} (+${activeMatch.aheadBy})",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
+                if (activeMatch.remoteTitle.isNotBlank()) {
+                    Text(
+                        text = "Найдено: ${activeMatch.remoteTitle}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                    )
+                }
                 Text(
                     text = "Текущий максимум: ~гл. ${activeMatch.currentMaxChapter.toInt()}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (match.alternatives.size > 1) {
+                if (sortedAlts.size > 1) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        match.alternatives.forEachIndexed { idx, alt ->
+                        sortedAlts.forEachIndexed { idx, alt ->
                             FilterChip(
                                 selected = idx == selectedAltIndex,
                                 onClick = { selectedAltIndex = idx },
@@ -1591,29 +1616,18 @@ private fun SourceRadarSection(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.Start,
                 ) {
-                    if (onIgnoreSource != null) {
-                        TextButton(onClick = { onIgnoreSource(activeMatch.sourceId) }) {
-                            Text("Искл. источник")
+                    if (activeMatch.remoteUrl.isNotBlank() && onAutoMigrate != null) {
+                        TextButton(
+                            onClick = {
+                                migrateError = null
+                                showAutoMigrateDialog = true
+                            },
+                        ) {
+                            Text("Автомиграция")
                         }
-                    }
-                    if (onIgnore != null) {
-                        TextButton(onClick = onIgnore) {
-                            Text("Игнор")
-                        }
-                    } else {
-                        TextButton(onClick = onDismiss) {
-                            Text("Скрыть")
-                        }
-                    }
-                    TextButton(
-                        enabled = !isChecking,
-                        onClick = onCheckRadar,
-                    ) {
-                        Text("Обновить")
-                    }
-                    if (onMigrate != null) {
+                    } else if (onMigrate != null) {
                         TextButton(onClick = onMigrate) {
                             Text("Миграция")
                         }
@@ -1627,8 +1641,104 @@ private fun SourceRadarSection(
                             Text("Найти")
                         }
                     }
+                    TextButton(
+                        enabled = !isChecking,
+                        onClick = onCheckRadar,
+                    ) {
+                        Text("Обновить")
+                    }
+                    if (onIgnore != null) {
+                        TextButton(onClick = onIgnore) {
+                            Text("Игнор")
+                        }
+                    } else {
+                        TextButton(onClick = onDismiss) {
+                            Text("Скрыть")
+                        }
+                    }
+                    if (onIgnoreSource != null) {
+                        TextButton(onClick = { onIgnoreSource(activeMatch.sourceId) }) {
+                            Text("Искл. источник")
+                        }
+                    }
                 }
             }
+        }
+
+        if (showAutoMigrateDialog) {
+            AlertDialog(
+                onDismissRequest = { if (!isMigrating) showAutoMigrateDialog = false },
+                title = { Text("Миграция на ${activeMatch.sourceName}") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Перенести тайтл на «${activeMatch.remoteTitle.ifBlank { activeMatch.queryTitle }}» (${activeMatch.sourceName}, до гл. ${activeMatch.remoteMaxChapter.toInt()})?",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = "Прочитанные главы, категории, трекеры, заметка, оценка ★ и закрепление перенесутся автоматически.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (isMigrating) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Text("Переношу главы и данные...", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (!migrateError.isNullOrBlank()) {
+                            Text(
+                                text = migrateError.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = !isMigrating && onAutoMigrate != null,
+                        onClick = {
+                            isMigrating = true
+                            migrateError = null
+                            onAutoMigrate?.invoke(activeMatch) { err ->
+                                isMigrating = false
+                                if (err != null) {
+                                    migrateError = err
+                                } else {
+                                    showAutoMigrateDialog = false
+                                }
+                            }
+                        },
+                    ) {
+                        Text("Перенести сюда")
+                    }
+                },
+                dismissButton = {
+                    Row {
+                        if (onMigrate != null) {
+                            TextButton(
+                                enabled = !isMigrating,
+                                onClick = {
+                                    showAutoMigrateDialog = false
+                                    onMigrate()
+                                },
+                            ) {
+                                Text("Ручной поиск")
+                            }
+                        }
+                        TextButton(
+                            enabled = !isMigrating,
+                            onClick = { showAutoMigrateDialog = false },
+                        ) {
+                            Text("Отмена")
+                        }
+                    }
+                },
+            )
         }
     } else {
         ElevatedCard(modifier = modifier.fillMaxWidth()) {

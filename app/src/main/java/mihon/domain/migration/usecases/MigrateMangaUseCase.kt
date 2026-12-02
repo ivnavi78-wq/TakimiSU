@@ -190,6 +190,16 @@ class MigrateMangaUseCase(
             )
 
             updateManga.awaitAll(listOfNotNull(currentMangaUpdate, targetMangaUpdate))
+            // TakimiSU -->
+            runCatching {
+                eu.kanade.tachiyomi.ui.manga.MangaNotesStore.migrateMangaId(current.id, target.id, replace)
+                eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.migrateMangaId(current.id, target.id, replace)
+                eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.migrateMangaId(current.id, target.id, replace)
+                if (replace) {
+                    eu.kanade.tachiyomi.ui.manga.SourceRadar.clearCacheForManga(current.id)
+                }
+            }
+            // TakimiSU <--
         } catch (e: Throwable) {
             if (e is CancellationException) {
                 throw e

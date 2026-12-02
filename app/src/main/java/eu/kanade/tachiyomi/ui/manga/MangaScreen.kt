@@ -471,6 +471,18 @@ class MangaScreen(
                                 navigator.push(MangaScreen(remoteMangaId))
                             }
                         },
+                        onAutoMigrateRadarMatchClicked = { match, onFinished ->
+                            screenModel.migrateToRadarMatch(
+                                match = match,
+                                onMigrated = { newMangaId ->
+                                    onFinished(null)
+                                    navigator.replace(MangaScreen(newMangaId))
+                                },
+                                onError = { err ->
+                                    onFinished(err)
+                                },
+                            )
+                        },
                         // TakimiSU <--
             // KMK <--
         )

@@ -92,6 +92,9 @@ data class TakimiSuConfigBackup(
     val pinnedMangaIds: Set<String> = emptySet(),
     val mangaRatings: Map<String, Int> = emptyMap(),
     val customRadarQueries: Map<String, String> = emptyMap(),
+    val priorityRadarSources: String = "",
+    val scanPresets: Map<String, String> = emptyMap(),
+    val mangaAutoScrollSpeeds: Map<String, Float> = emptyMap(),
     val ignoredSourceIds: Set<String> = emptySet(),
 )
 
@@ -299,7 +302,13 @@ class SourceRadar(
         val emptyDetails = mutableListOf<String>()
         val errorDetails = mutableListOf<String>()
 
-        for (batch in candidateSources.chunked(2)) {
+        val priorityTokens = getPrioritySourceTokens(preferenceStore)
+        val orderedCandidates = if (priorityTokens.isEmpty()) {
+            candidateSources
+        } else {
+            candidateSources.sortedBy { priorityRankForSourceName(it.name, priorityTokens) }
+        }
+        for (batch in orderedCandidates.chunked(2)) {
             val batchResults = coroutineScope {
                 batch.map { candidateSource ->
                     async {
@@ -542,14 +551,17 @@ class SourceRadar(
 
             val queryNorm = normalizeTitle(query)
             val isAltQuery = queryNorm in altNormSet
-            val fallbackHit = if (directHit == null && queryNorm.length >= 8) {
-                when {
-                    validMangas.size == 1 && (isAltQuery || queryNorm.contains(' ')) -> validMangas.first()
-                    isAltQuery && expectedStems.isNotEmpty() -> validMangas.take(5).firstOrNull { cand ->
-                        val candStems = extractStems(normalizeTitle(cand.title))
-                        candStems.any { it in expectedStems }
+            val fallbackHit = if (directHit == null && isAltQuery && queryNorm.length >= 6) {
+                val queryMeaningful = extractMeaningfulStems(queryNorm)
+                if (queryMeaningful.isNotEmpty()) {
+                    validMangas.take(5).firstOrNull { cand ->
+                        val candMeaningful = extractMeaningfulStems(normalizeTitle(cand.title))
+                        val common = candMeaningful.intersect(queryMeaningful).size
+                        (queryMeaningful.size >= 2 && common >= 2) ||
+                            (queryMeaningful.size == 1 && candMeaningful.size == 1 && common == 1)
                     }
-                    else -> null
+                } else {
+                    null
                 }
             } else {
                 null
@@ -663,36 +675,64 @@ class SourceRadar(
             .toSet()
     }
 
+    private fun extractMeaningfulStems(normTitle: String): Set<String> {
+        val stopWords = setOf(
+            "что", "чтобы", "то", "не", "ни", "так", "со", "на", "по", "из", "от", "до",
+            "за", "во", "об", "обо", "для", "как", "это", "эти", "этот", "эта", "все", "всё",
+            "его", "ее", "её", "их", "мой", "моя", "мое", "моё", "мои", "мной", "мне", "меня",
+            "твой", "твоя", "тебя", "тебе", "наш", "наша", "наше", "наши", "ваш", "ваша",
+            "или", "но", "да", "нет", "без", "под", "над", "про", "при", "где", "кто", "чем",
+            "был", "была", "было", "были", "быть", "стал", "стала", "стать", "раз", "еще", "ещё",
+            "the", "and", "for", "with", "from", "that", "this", "not", "are", "was", "were",
+            "you", "your", "our", "his", "her", "its", "into", "about", "what", "who", "how",
+            "why", "when", "one", "all", "but", "out", "can", "will", "just", "than", "then",
+            "tom", "vol", "part", "season", "chapter",
+        )
+        return normTitle.split(' ')
+            .asSequence()
+            .filter { it.length >= 3 && it !in stopWords }
+            .map { w -> if (w.length > 6) w.substring(0, 6) else w }
+            .toSet()
+    }
+
     private fun titleMatchScore(candidateTitle: String, expectedTitles: List<String>): Double {
         val candNorm = normalizeTitle(candidateTitle)
         if (candNorm.length < 2) return 0.0
-        val candStems = extractStems(candNorm)
+        val candCompact = candNorm.replace(" ", "")
+        val candMeaningful = extractMeaningfulStems(candNorm)
 
         var best = 0.0
         for (expected in expectedTitles) {
             val expNorm = normalizeTitle(expected)
             if (expNorm.length < 2) continue
+            val expCompact = expNorm.replace(" ", "")
+            val expMeaningful = extractMeaningfulStems(expNorm)
+
+            val minLen = minOf(candNorm.length, expNorm.length)
+            val maxLen = maxOf(candNorm.length, expNorm.length)
+            val lenRatio = minLen.toDouble() / maxLen.toDouble()
 
             val score = when {
                 candNorm == expNorm -> 1.0
-                expNorm.length >= 5 && candNorm.contains(expNorm) -> 0.92
-                candNorm.length >= 5 && expNorm.contains(candNorm) -> 0.88
+                candCompact.length >= 5 && candCompact == expCompact -> 0.98
+                minLen >= 6 && lenRatio >= 0.58 && (candNorm.contains(expNorm) || expNorm.contains(candNorm)) -> 0.90
                 else -> {
-                    val expStems = extractStems(expNorm)
-                    if (candStems.isEmpty() || expStems.isEmpty()) {
+                    if (candMeaningful.isEmpty() || expMeaningful.isEmpty()) {
                         0.0
                     } else {
-                        val common = candStems.intersect(expStems).size
-                        val minSize = minOf(candStems.size, expStems.size)
-                        val maxSize = maxOf(candStems.size, expStems.size)
+                        val common = candMeaningful.intersect(expMeaningful).size
+                        val minSize = minOf(candMeaningful.size, expMeaningful.size)
+                        val maxSize = maxOf(candMeaningful.size, expMeaningful.size)
                         val overlapMin = common.toDouble() / minSize.toDouble()
                         val overlapMax = common.toDouble() / maxSize.toDouble()
-                        if (minSize >= 2 && common >= 2 && overlapMin >= 0.65 && overlapMax >= 0.45) {
-                            0.5 + 0.35 * overlapMax
-                        } else if (minSize == 1 && maxSize == 1 && common == 1) {
-                            0.8
-                        } else {
-                            0.0
+                        when {
+                            minSize >= 2 && common >= 2 && overlapMin >= 0.65 && overlapMax >= 0.50 ->
+                                0.55 + 0.35 * overlapMax
+                            minSize == 1 && maxSize == 1 && common == 1 && minLen >= 4 ->
+                                0.82
+                            minSize == 1 && maxSize == 2 && common == 1 && candMeaningful.first().length >= 5 && lenRatio >= 0.55 ->
+                                0.62
+                            else -> 0.0
                         }
                     }
                 }
@@ -847,7 +887,7 @@ class SourceRadar(
     )
 
     companion object {
-        const val CACHE_PREF_KEY = "takimisu_source_radar_cache_v3"
+        const val CACHE_PREF_KEY = "takimisu_source_radar_cache_v4"
         const val AUTO_SCAN_PREF_KEY = "takimisu_source_radar_auto_scan_v1"
         const val MAX_SOURCES_PREF_KEY = "takimisu_source_radar_max_sources_v1"
         const val SHOW_BADGE_PREF_KEY = "takimisu_source_radar_show_badge_v1"
@@ -857,6 +897,54 @@ class SourceRadar(
         const val IGNORED_SOURCES_PREF_KEY = "takimisu_source_radar_ignored_sources_v1"
         const val SMART_SHELVES_BACKUP_KEY = "takimisu_smart_shelves_json_v1"
         const val NOTIFY_BATCH_PREF_KEY = "takimisu_source_radar_notify_batch_v1"
+        const val PRIORITY_SOURCES_PREF_KEY = "takimisu_source_radar_priority_sources_v1"
+
+        fun getPrioritySourceTokens(preferenceStore: PreferenceStore = Injekt.get()): List<String> {
+            return preferenceStore.getString(PRIORITY_SOURCES_PREF_KEY, "").get()
+                .split(',', ';', '\n')
+                .map { it.trim().lowercase() }
+                .filter { it.length >= 2 }
+        }
+
+        fun priorityRankForSourceName(sourceName: String, tokens: List<String>): Int {
+            if (tokens.isEmpty()) return Int.MAX_VALUE
+            val low = sourceName.lowercase()
+            val idx = tokens.indexOfFirst { token -> low.contains(token) }
+            return if (idx >= 0) idx else Int.MAX_VALUE
+        }
+
+        fun sortAlternativesByPriority(
+            alternatives: List<RadarAlternative>,
+            preferenceStore: PreferenceStore = Injekt.get(),
+        ): List<RadarAlternative> {
+            val tokens = getPrioritySourceTokens(preferenceStore)
+            if (tokens.isEmpty() || alternatives.size <= 1) return alternatives
+            return alternatives.sortedWith(
+                compareByDescending<RadarAlternative> { alt ->
+                    val isPrio = priorityRankForSourceName(alt.sourceName, tokens) != Int.MAX_VALUE
+                    alt.aheadBy + if (isPrio) 1 else 0
+                }
+                    .thenBy { priorityRankForSourceName(it.sourceName, tokens) }
+                    .thenByDescending { it.aheadBy },
+            )
+        }
+
+        fun clearCacheForManga(mangaId: Long, preferenceStore: PreferenceStore = Injekt.get()) {
+            val cachePref = preferenceStore.getString(CACHE_PREF_KEY, "{}")
+            val raw = cachePref.get()
+            val parsed: Map<String, RadarCacheEntry> = runCatching {
+                cacheJson.decodeFromString<Map<String, RadarCacheEntry>>(raw)
+            }.getOrDefault(emptyMap())
+            val key = mangaId.toString()
+            if (key in parsed) {
+                val updated = parsed - key
+                runCatching { cachePref.set(cacheJson.encodeToString(updated)) }
+                refreshAheadMapFromEntries(updated)
+            } else {
+                _aheadMap.value = _aheadMap.value - mangaId
+                _matchMap.value = _matchMap.value - mangaId
+            }
+        }
         private const val RADAR_BATCH_NOTIFICATION_ID = -9901
 
         private const val SOURCE_COOLDOWN_MILLIS = 15L * 60L * 1000L
@@ -1092,6 +1180,9 @@ class SourceRadar(
                 pinnedMangaIds = TakimiMetadataStore.exportPinned(preferenceStore),
                 mangaRatings = TakimiMetadataStore.exportRatings(preferenceStore),
                 customRadarQueries = TakimiMetadataStore.exportRadarQueries(preferenceStore),
+                priorityRadarSources = preferenceStore.getString(PRIORITY_SOURCES_PREF_KEY, "").get(),
+                scanPresets = eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.exportPresets(preferenceStore),
+                mangaAutoScrollSpeeds = eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.exportSpeeds(preferenceStore),
                 ignoredSourceIds = preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet()).get(),
             )
             return cacheJson.encodeToString(backup)
@@ -1127,6 +1218,15 @@ class SourceRadar(
             }
             if (backup.customRadarQueries.isNotEmpty()) {
                 TakimiMetadataStore.importRadarQueries(backup.customRadarQueries, preferenceStore)
+            }
+            if (backup.priorityRadarSources.isNotBlank()) {
+                preferenceStore.getString(PRIORITY_SOURCES_PREF_KEY, "").set(backup.priorityRadarSources)
+            }
+            if (backup.scanPresets.isNotEmpty()) {
+                eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.importPresets(backup.scanPresets, preferenceStore)
+            }
+            if (backup.mangaAutoScrollSpeeds.isNotEmpty()) {
+                eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.importSpeeds(backup.mangaAutoScrollSpeeds, preferenceStore)
             }
             preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet()).set(backup.ignoredSourceIds)
             return true

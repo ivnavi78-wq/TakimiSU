@@ -2080,6 +2080,51 @@ class MangaScreenModel(
         }
     }
 
+    fun migrateToRadarMatch(
+        match: RadarMatch,
+        onMigrated: (Long) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        val currentManga = successState?.manga ?: return
+        if (match.remoteUrl.isBlank()) {
+            onError("У найденного тайтла нет ссылки")
+            return
+        }
+        screenModelScope.launchIO {
+            try {
+                val networkToLocalManga = Injekt.get<NetworkToLocalManga>()
+                val targetManga = networkToLocalManga.invoke(
+                    manga = Manga.create().copy(
+                        source = match.sourceId,
+                        url = match.remoteUrl,
+                        ogTitle = match.remoteTitle.ifBlank { match.queryTitle },
+                        ogThumbnailUrl = match.remoteThumbnailUrl,
+                    ),
+                    updateInfo = false,
+                )
+                val migrateUseCase = Injekt.get<mihon.domain.migration.usecases.MigrateMangaUseCase>()
+                migrateUseCase(
+                    current = currentManga,
+                    target = targetManga,
+                    replace = true,
+                )
+                val verified = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>().await(targetManga.id)
+                if (verified?.favorite == true) {
+                    withUIContext { onMigrated(targetManga.id) }
+                } else {
+                    withUIContext {
+                        onError("Источник ${match.sourceName} не отдал главы. Попробуйте «Открыть» или ручную миграцию.")
+                    }
+                }
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                withUIContext {
+                    onError(e.message ?: e::class.simpleName ?: "Ошибка миграции")
+                }
+            }
+        }
+    }
+
     private suspend fun runRadarScan(manga: Manga, force: Boolean) {
         val current = successState ?: return
         if (current.isRadarChecking) return

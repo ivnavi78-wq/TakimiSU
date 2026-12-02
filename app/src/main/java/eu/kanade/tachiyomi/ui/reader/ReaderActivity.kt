@@ -351,6 +351,7 @@ class ReaderActivity : BaseActivity() {
 
                 // TakimiSU -->
                 TakimiReaderOverlay(
+                    mangaId = viewModel.manga?.id ?: -1L,
                     window = window,
                     viewer = state.viewer,
                     menuVisible = state.menuVisible,
@@ -1347,13 +1348,18 @@ class ReaderActivity : BaseActivity() {
      */
     private inner class ReaderConfig {
 
-        private fun getCombinedPaint(grayscale: Boolean, invertedColors: Boolean): Paint {
+        private fun getCombinedPaint(
+            grayscale: Boolean,
+            invertedColors: Boolean,
+            scanPreset: ScanGpuPreset = ScanGpuPreset.OFF,
+        ): Paint {
             return Paint().apply {
                 colorFilter = ColorMatrixColorFilter(
                     ColorMatrix().apply {
                         if (grayscale) {
                             setSaturation(0f)
                         }
+                        TakimiScanEnhancer.buildColorMatrix(scanPreset)?.let { postConcat(it) }
                         if (invertedColors) {
                             postConcat(
                                 ColorMatrix(
@@ -1405,9 +1411,10 @@ class ReaderActivity : BaseActivity() {
             combine(
                 readerPreferences.grayscale().changes(),
                 readerPreferences.invertedColors().changes(),
-            ) { grayscale, invertedColors -> grayscale to invertedColors }
-                .onEach { (grayscale, invertedColors) ->
-                    setLayerPaint(grayscale, invertedColors)
+                TakimiScanEnhancer.activeGpuPreset,
+            ) { grayscale, invertedColors, scanPreset -> Triple(grayscale, invertedColors, scanPreset) }
+                .onEach { (grayscale, invertedColors, scanPreset) ->
+                    setLayerPaint(grayscale, invertedColors, scanPreset)
                 }
                 .launchIn(lifecycleScope)
 
@@ -1529,8 +1536,16 @@ class ReaderActivity : BaseActivity() {
 
             viewModel.setBrightnessOverlayValue(value)
         }
-        private fun setLayerPaint(grayscale: Boolean, invertedColors: Boolean) {
-            val paint = if (grayscale || invertedColors) getCombinedPaint(grayscale, invertedColors) else null
+        private fun setLayerPaint(
+            grayscale: Boolean,
+            invertedColors: Boolean,
+            scanPreset: ScanGpuPreset = ScanGpuPreset.OFF,
+        ) {
+            val paint = if (grayscale || invertedColors || scanPreset != ScanGpuPreset.OFF) {
+                getCombinedPaint(grayscale, invertedColors, scanPreset)
+            } else {
+                null
+            }
             binding.viewerContainer.setLayerType(LAYER_TYPE_HARDWARE, paint)
         }
     }

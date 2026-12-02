@@ -2,15 +2,22 @@ package eu.kanade.tachiyomi.ui.reader
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Rect
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.view.PixelCopy
 import android.view.Window
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -24,20 +31,28 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Crop
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.SaveAlt
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
@@ -56,6 +71,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,21 +82,26 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -88,6 +109,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import tachiyomi.core.common.preference.PreferenceStore
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -103,6 +125,11 @@ enum class SleepTimerMode {
     OFF,
     MINUTES,
     END_OF_CHAPTER,
+}
+
+enum class CaptureOverlayMode {
+    OCR,
+    CROP_PANEL,
 }
 
 object TakimiReaderSession {
@@ -138,14 +165,28 @@ object TakimiReaderSession {
     private val _ocrActive = MutableStateFlow(false)
     val ocrActive: StateFlow<Boolean> = _ocrActive.asStateFlow()
 
+    private val _ocrHistory = MutableStateFlow<List<OcrTranslationResult>>(emptyList())
+    val ocrHistory: StateFlow<List<OcrTranslationResult>> = _ocrHistory.asStateFlow()
+
+    @Volatile
+    private var activeMangaId = -1L
+
     @Volatile
     private var fingerDown = false
 
     @Volatile
     private var touchResumeAtMillis = 0L
 
-    fun loadSpeedPref(prefStore: PreferenceStore = Injekt.get()) {
-        _autoScrollSpeed.value = prefStore.getFloat(AUTOSCROLL_SPEED_PREF_KEY, 1.5f).get().coerceIn(0.4f, 6.0f)
+    fun loadSpeedPref(mangaId: Long = -1L, prefStore: PreferenceStore = Injekt.get()) {
+        activeMangaId = mangaId
+        val globalSpeed = prefStore.getFloat(AUTOSCROLL_SPEED_PREF_KEY, 1.5f).get().coerceIn(0.4f, 6.0f)
+        val perManga = TakimiScanEnhancer.getAutoScrollSpeedForManga(mangaId, globalSpeed)
+        _autoScrollSpeed.value = perManga.coerceIn(0.4f, 6.0f)
+    }
+
+    fun recordOcrHistory(result: OcrTranslationResult) {
+        val current = _ocrHistory.value.filterNot { it.originalText == result.originalText && it.lang == result.lang }
+        _ocrHistory.value = (listOf(result) + current).take(15)
     }
 
     fun openDialog() {
@@ -156,8 +197,8 @@ object TakimiReaderSession {
         _dialogOpen.value = false
     }
 
-    fun startAutoScroll(prefStore: PreferenceStore = Injekt.get()) {
-        loadSpeedPref(prefStore)
+    fun startAutoScroll(mangaId: Long = activeMangaId, prefStore: PreferenceStore = Injekt.get()) {
+        loadSpeedPref(mangaId, prefStore)
         _autoScrollActive.value = true
         _autoScrollPausedByButton.value = false
         _dialogOpen.value = false
@@ -174,15 +215,16 @@ object TakimiReaderSession {
 
     fun adjustAutoScrollSpeed(delta: Float, prefStore: PreferenceStore = Injekt.get()) {
         val next = ((_autoScrollSpeed.value + delta) * 10f).roundToInt() / 10f
-        val clamped = next.coerceIn(0.4f, 6.0f)
-        _autoScrollSpeed.value = clamped
-        prefStore.getFloat(AUTOSCROLL_SPEED_PREF_KEY, 1.5f).set(clamped)
+        setAutoScrollSpeed(next, prefStore)
     }
 
     fun setAutoScrollSpeed(value: Float, prefStore: PreferenceStore = Injekt.get()) {
         val clamped = ((value * 10f).roundToInt() / 10f).coerceIn(0.4f, 6.0f)
         _autoScrollSpeed.value = clamped
         prefStore.getFloat(AUTOSCROLL_SPEED_PREF_KEY, 1.5f).set(clamped)
+        if (activeMangaId > 0L) {
+            TakimiScanEnhancer.setAutoScrollSpeedForManga(activeMangaId, clamped, prefStore)
+        }
     }
 
     fun onUserTouchDown() {
@@ -318,8 +360,38 @@ private suspend fun captureWindowRect(window: Window, rect: Rect): Bitmap {
     }
 }
 
+private suspend fun savePanelBitmapToGallery(context: Context, bitmap: Bitmap): Uri? = withContext(Dispatchers.IO) {
+    val fileName = "TakimiSU_${System.currentTimeMillis()}.png"
+    val resolver = context.contentResolver
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/TakimiSU")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@withContext null
+        try {
+            resolver.openOutputStream(uri)?.use { stream ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            }
+            val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+            resolver.update(uri, done, null, null)
+            uri
+        } catch (_: Throwable) {
+            runCatching { resolver.delete(uri, null, null) }
+            null
+        }
+    } else {
+        @Suppress("DEPRECATION")
+        val path = MediaStore.Images.Media.insertImage(resolver, bitmap, fileName, "TakimiSU panel")
+        path?.let { Uri.parse(it) }
+    }
+}
+
 @Composable
 fun BoxScope.TakimiReaderOverlay(
+    mangaId: Long = -1L,
     window: Window,
     viewer: Viewer?,
     menuVisible: Boolean,
@@ -344,6 +416,13 @@ fun BoxScope.TakimiReaderOverlay(
     val nightWarmPref = remember { prefStore.getBoolean(TakimiReaderSession.NIGHT_WARM_PREF_KEY, true) }
     val ocrLangPref = remember { prefStore.getString(TakimiOcrEngine.OCR_LANG_PREF_KEY, OcrSourceLang.EN.code) }
 
+    val gapTrimPref = remember { prefStore.getBoolean(TakimiScanEnhancer.GAP_TRIM_PREF_KEY, false) }
+    val seamTrimPref = remember { prefStore.getBoolean(TakimiScanEnhancer.SEAM_TRIM_PREF_KEY, false) }
+    val smartAmoledPref = remember { prefStore.getBoolean(TakimiScanEnhancer.SMART_AMOLED_BW_PREF_KEY, false) }
+    val sharpenPref = remember { prefStore.getBoolean(TakimiScanEnhancer.SHARPEN_PREF_KEY, false) }
+    val floatingOcrPref = remember { prefStore.getBoolean(TakimiScanEnhancer.FLOATING_OCR_BTN_PREF_KEY, false) }
+    val chapterBarPref = remember { prefStore.getBoolean(TakimiScanEnhancer.CHAPTER_PROGRESS_BAR_PREF_KEY, false) }
+
     val showEta by showEtaPref.changes().collectAsState(initial = showEtaPref.get())
     val nightEnabled by nightEnabledPref.changes().collectAsState(initial = nightEnabledPref.get())
     val nightStart by nightStartPref.changes().collectAsState(initial = nightStartPref.get())
@@ -352,6 +431,14 @@ fun BoxScope.TakimiReaderOverlay(
     val nightWarm by nightWarmPref.changes().collectAsState(initial = nightWarmPref.get())
     val ocrLangCode by ocrLangPref.changes().collectAsState(initial = ocrLangPref.get())
 
+    val gapTrim by gapTrimPref.changes().collectAsState(initial = gapTrimPref.get())
+    val seamTrim by seamTrimPref.changes().collectAsState(initial = seamTrimPref.get())
+    val smartAmoled by smartAmoledPref.changes().collectAsState(initial = smartAmoledPref.get())
+    val sharpen by sharpenPref.changes().collectAsState(initial = sharpenPref.get())
+    val floatingOcrEnabled by floatingOcrPref.changes().collectAsState(initial = floatingOcrPref.get())
+    val chapterBarEnabled by chapterBarPref.changes().collectAsState(initial = chapterBarPref.get())
+
+    val activeScanPreset by TakimiScanEnhancer.activeGpuPreset.collectAsState()
     val dialogOpen by TakimiReaderSession.dialogOpen.collectAsState()
     val timerMode by TakimiReaderSession.mode.collectAsState()
     val remainingSec by TakimiReaderSession.remainingSeconds.collectAsState()
@@ -360,14 +447,22 @@ fun BoxScope.TakimiReaderOverlay(
     val autoScrollPaused by TakimiReaderSession.autoScrollPausedByButton.collectAsState()
     val autoScrollSpeed by TakimiReaderSession.autoScrollSpeed.collectAsState()
     val ocrActive by TakimiReaderSession.ocrActive.collectAsState()
+    val ocrHistory by TakimiReaderSession.ocrHistory.collectAsState()
 
     var currentHour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
 
+    LaunchedEffect(mangaId) {
+        if (mangaId > 0L) {
+            TakimiScanEnhancer.setCurrentManga(mangaId, prefStore)
+            TakimiReaderSession.loadSpeedPref(mangaId, prefStore)
+        }
+    }
+
     DisposableEffect(Unit) {
-        TakimiReaderSession.loadSpeedPref(prefStore)
         onDispose {
             TakimiReaderSession.cancel()
             TakimiReaderSession.closeDialog()
+            TakimiScanEnhancer.clearCurrentManga()
         }
     }
 
@@ -481,6 +576,54 @@ fun BoxScope.TakimiReaderOverlay(
         lastPageTimestamp = now
     }
 
+    if (chapterBarEnabled && !menuVisible && !ocrActive && totalPages > 1) {
+        val progress = (parsedPage.toFloat() / totalPages.toFloat()).coerceIn(0f, 1f)
+        val barColor = MaterialTheme.colorScheme.primary
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .align(Alignment.BottomStart)
+                .navigationBarsPadding()
+                .drawBehind {
+                    drawRect(color = Color.Black.copy(alpha = 0.28f))
+                    drawRect(
+                        color = barColor.copy(alpha = 0.85f),
+                        topLeft = Offset.Zero,
+                        size = Size(size.width * progress, size.height),
+                    )
+                },
+        )
+    }
+
+    if (floatingOcrEnabled && !menuVisible && !ocrActive) {
+        var fabOffsetY by remember { mutableFloatStateOf(0f) }
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .offset { IntOffset(0, fabOffsetY.roundToInt()) }
+                .padding(end = 8.dp)
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.48f))
+                .pointerInput(Unit) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        fabOffsetY = (fabOffsetY + dragAmount.y).coerceIn(-450f, 450f)
+                    }
+                }
+                .clickable { TakimiReaderSession.openOcrMode() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Translate,
+                contentDescription = "OCR",
+                tint = Color.White.copy(alpha = 0.9f),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+
     val etaLabel = remember(showEta, parsedPage, totalPages, avgSecPerPage) {
         if (!showEta || totalPages <= 1) return@remember null
         val remPages = (totalPages - parsedPage).coerceAtLeast(0)
@@ -568,6 +711,7 @@ fun BoxScope.TakimiReaderOverlay(
 
     if (ocrActive) {
         val currentOcrLang = OcrSourceLang.entries.firstOrNull { it.code == ocrLangCode } ?: OcrSourceLang.EN
+        var overlayMode by remember { mutableStateOf(CaptureOverlayMode.OCR) }
         var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
         var dragStart by remember { mutableStateOf<Offset?>(null) }
         var dragEnd by remember { mutableStateOf<Offset?>(null) }
@@ -575,17 +719,44 @@ fun BoxScope.TakimiReaderOverlay(
         var isProcessing by remember { mutableStateOf(false) }
         var ocrResult by remember { mutableStateOf<OcrTranslationResult?>(null) }
         var ocrError by remember { mutableStateOf<String?>(null) }
+        var lastCapturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+        var showHistoryDialog by remember { mutableStateOf(false) }
+
+        DisposableEffect(Unit) {
+            onDispose {
+                lastCapturedBitmap?.recycle()
+                lastCapturedBitmap = null
+            }
+        }
+
+        fun runOcrOnBitmap(bitmap: Bitmap, lang: OcrSourceLang) {
+            scope.launch {
+                isProcessing = true
+                ocrError = null
+                try {
+                    val res = TakimiOcrEngine.recognizeAndTranslate(bitmap, lang)
+                    ocrResult = res
+                    TakimiReaderSession.recordOcrHistory(res)
+                } catch (err: Throwable) {
+                    ocrError = err.message ?: "Ошибка распознавания"
+                } finally {
+                    isProcessing = false
+                }
+            }
+        }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .onGloballyPositioned { coords -> overlayOrigin = coords.positionInWindow() }
-                .pointerInput(currentOcrLang, isProcessing) {
+                .pointerInput(currentOcrLang, overlayMode, isProcessing) {
                     detectDragGestures(
                         onDragStart = { offset ->
                             if (isProcessing) return@detectDragGestures
                             ocrResult = null
                             ocrError = null
+                            lastCapturedBitmap?.recycle()
+                            lastCapturedBitmap = null
                             dragStart = offset
                             dragEnd = offset
                         },
@@ -639,15 +810,15 @@ fun BoxScope.TakimiReaderOverlay(
                                     return@launch
                                 }
                                 isCapturing = false
-                                try {
-                                    ocrResult = TakimiOcrEngine.recognizeAndTranslate(bitmap, currentOcrLang)
-                                } catch (err: Throwable) {
-                                    ocrError = err.message ?: "Ошибка распознавания"
-                                } finally {
-                                    bitmap.recycle()
+                                dragStart = null
+                                dragEnd = null
+                                lastCapturedBitmap?.recycle()
+                                lastCapturedBitmap = bitmap
+
+                                if (overlayMode == CaptureOverlayMode.OCR) {
+                                    runOcrOnBitmap(bitmap, currentOcrLang)
+                                } else {
                                     isProcessing = false
-                                    dragStart = null
-                                    dragEnd = null
                                 }
                             }
                         },
@@ -663,17 +834,8 @@ fun BoxScope.TakimiReaderOverlay(
                     if (s != null && e != null) {
                         val tl = Offset(min(s.x, e.x), min(s.y, e.y))
                         val sz = Size(kotlin.math.abs(e.x - s.x), kotlin.math.abs(e.y - s.y))
-                        drawRect(
-                            color = borderColor.copy(alpha = 0.14f),
-                            topLeft = tl,
-                            size = sz,
-                        )
-                        drawRect(
-                            color = borderColor,
-                            topLeft = tl,
-                            size = sz,
-                            style = Stroke(width = 3.dp.toPx()),
-                        )
+                        drawRect(color = borderColor.copy(alpha = 0.14f), topLeft = tl, size = sz)
+                        drawRect(color = borderColor, topLeft = tl, size = sz, style = Stroke(width = 3.dp.toPx()))
                     }
                 }
 
@@ -681,35 +843,67 @@ fun BoxScope.TakimiReaderOverlay(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Text(
-                            text = "OCR:",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
+                        FilterChip(
+                            selected = overlayMode == CaptureOverlayMode.OCR,
+                            onClick = {
+                                overlayMode = CaptureOverlayMode.OCR
+                                ocrResult = null
+                                ocrError = null
+                            },
+                            label = { Text("OCR") },
                         )
-                        OcrSourceLang.entries.forEach { lang ->
-                            FilterChip(
-                                selected = currentOcrLang == lang,
-                                onClick = { ocrLangPref.set(lang.code) },
-                                label = { Text(lang.label) },
-                            )
+                        FilterChip(
+                            selected = overlayMode == CaptureOverlayMode.CROP_PANEL,
+                            onClick = {
+                                overlayMode = CaptureOverlayMode.CROP_PANEL
+                                ocrResult = null
+                                ocrError = null
+                            },
+                            leadingIcon = { Icon(Icons.Outlined.Crop, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("Кадр") },
+                        )
+                        if (overlayMode == CaptureOverlayMode.OCR) {
+                            OcrSourceLang.entries.forEach { lang ->
+                                FilterChip(
+                                    selected = currentOcrLang == lang,
+                                    onClick = {
+                                        ocrLangPref.set(lang.code)
+                                        val bmp = lastCapturedBitmap
+                                        if (bmp != null && !bmp.isRecycled && !isProcessing) {
+                                            runOcrOnBitmap(bmp, lang)
+                                        }
+                                    },
+                                    label = { Text(lang.label) },
+                                )
+                            }
+                            if (ocrHistory.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { showHistoryDialog = true },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(Icons.Outlined.History, contentDescription = "История OCR")
+                                }
+                            }
                         }
                         IconButton(
                             onClick = { TakimiReaderSession.closeOcrMode() },
                             modifier = Modifier.size(32.dp),
                         ) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Закрыть OCR")
+                            Icon(Icons.Outlined.Close, contentDescription = "Закрыть")
                         }
                     }
                 }
 
-                if (dragStart == null && ocrResult == null && ocrError == null && !isProcessing) {
+                if (dragStart == null && ocrResult == null && ocrError == null && !isProcessing && (overlayMode == CaptureOverlayMode.OCR || lastCapturedBitmap == null)) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -720,7 +914,11 @@ fun BoxScope.TakimiReaderOverlay(
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     ) {
                         Text(
-                            text = "Обведи бабл пальцем (${currentOcrLang.label} → RU)",
+                            text = if (overlayMode == CaptureOverlayMode.OCR) {
+                                "Обведи бабл пальцем (${currentOcrLang.label} → RU)"
+                            } else {
+                                "Обведи нужный кадр или арт для сохранения"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White,
                         )
@@ -753,26 +951,41 @@ fun BoxScope.TakimiReaderOverlay(
                             .padding(16.dp)
                             .fillMaxWidth(),
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
                                 text = ocrError.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.weight(1f),
                             )
-                            TextButton(onClick = { ocrError = null }) {
-                                Text("Ок")
+                            val retryBmp = lastCapturedBitmap
+                            if (retryBmp != null && !retryBmp.isRecycled) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("Другой язык:", style = MaterialTheme.typography.labelSmall)
+                                    OcrSourceLang.entries.forEach { lang ->
+                                        TextButton(
+                                            onClick = {
+                                                ocrLangPref.set(lang.code)
+                                                runOcrOnBitmap(retryBmp, lang)
+                                            },
+                                        ) {
+                                            Text(lang.label)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
                 val res = ocrResult
-                if (res != null && !isProcessing) {
+                if (overlayMode == CaptureOverlayMode.OCR && res != null && !isProcessing) {
                     ElevatedCard(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -784,11 +997,32 @@ fun BoxScope.TakimiReaderOverlay(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(
-                                text = "Перевод (${res.lang.label} → RU)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Перевод (${res.lang.label} → RU)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                val retryBmp = lastCapturedBitmap
+                                if (retryBmp != null && !retryBmp.isRecycled) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        OcrSourceLang.entries.filter { it != res.lang }.forEach { otherLang ->
+                                            TextButton(
+                                                onClick = {
+                                                    ocrLangPref.set(otherLang.code)
+                                                    runOcrOnBitmap(retryBmp, otherLang)
+                                                },
+                                            ) {
+                                                Text("Как ${otherLang.label}", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             Text(
                                 text = res.translatedText,
                                 style = MaterialTheme.typography.bodyLarge,
@@ -825,7 +1059,132 @@ fun BoxScope.TakimiReaderOverlay(
                         }
                     }
                 }
+
+                val panelBmp = lastCapturedBitmap
+                if (overlayMode == CaptureOverlayMode.CROP_PANEL && panelBmp != null && !panelBmp.isRecycled && !isProcessing) {
+                    val imgBmp = remember(panelBmp) { panelBmp.asImageBitmap() }
+                    ElevatedCard(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(14.dp)
+                            .fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Image(
+                                bitmap = imgBmp,
+                                contentDescription = "Вырезанный кадр",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 220.dp)
+                                    .clip(RoundedCornerShape(8.dp)),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        lastCapturedBitmap?.recycle()
+                                        lastCapturedBitmap = null
+                                    },
+                                ) {
+                                    Text("Заново")
+                                }
+                                TextButton(
+                                    onClick = {
+                                        scope.launch {
+                                            val uri = savePanelBitmapToGallery(context, panelBmp)
+                                            if (uri != null) {
+                                                context.toast("Сохранено в Pictures/TakimiSU")
+                                                TakimiReaderSession.closeOcrMode()
+                                            } else {
+                                                context.toast("Не удалось сохранить кадр")
+                                            }
+                                        }
+                                    },
+                                ) {
+                                    Icon(Icons.Outlined.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text(" Сохранить")
+                                }
+                                TextButton(
+                                    onClick = {
+                                        scope.launch {
+                                            val uri = savePanelBitmapToGallery(context, panelBmp)
+                                            if (uri != null) {
+                                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "image/png"
+                                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                                context.startActivity(Intent.createChooser(shareIntent, "Поделиться кадром"))
+                                                TakimiReaderSession.closeOcrMode()
+                                            } else {
+                                                context.toast("Не удалось подготовить кадр")
+                                            }
+                                        }
+                                    },
+                                ) {
+                                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text(" Поделиться")
+                                }
+                            }
+                        }
+                    }
+                }
             }
+        }
+
+        if (showHistoryDialog) {
+            AlertDialog(
+                onDismissRequest = { showHistoryDialog = false },
+                title = { Text("История переводов OCR") },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ocrHistory.forEach { item ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("OCR", item.translatedText))
+                                        context.toast("Скопировано")
+                                    },
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "[${item.lang.label}] ${item.translatedText}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = item.originalText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                )
+                                HorizontalDivider()
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showHistoryDialog = false }) {
+                        Text("Закрыть")
+                    }
+                },
+            )
         }
     }
 
@@ -837,9 +1196,73 @@ fun BoxScope.TakimiReaderOverlay(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(max = 460.dp)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    Text(
+                        text = "Улучшение сканов для тайтла (GPU)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ScanGpuPreset.entries.forEach { preset ->
+                            FilterChip(
+                                selected = activeScanPreset == preset,
+                                onClick = { TakimiScanEnhancer.setPresetForManga(mangaId, preset, prefStore) },
+                                label = { Text(preset.label) },
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Обработка сканов и вебтунов (при загрузке)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Сжимать пустые полосы вебтуна", style = MaterialTheme.typography.bodyMedium)
+                            Text("Убирает длинные белые/чёрные пустоты между фреймами", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = gapTrim, onCheckedChange = { gapTrimPref.set(it) })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Умный AMOLED для ч/б (цвет не трогает)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(checked = smartAmoled, onCheckedChange = { smartAmoledPref.set(it) })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Срез швов вебтуна (1–3 px)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(checked = seamTrim, onCheckedChange = { seamTrimPref.set(it) })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Резкость мыльных сканов", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(checked = sharpen, onCheckedChange = { sharpenPref.set(it) })
+                    }
+
+                    HorizontalDivider()
+
                     Text(
                         text = "Плавный автоскролл (пауза при касании)",
                         style = MaterialTheme.typography.titleSmall,
@@ -850,13 +1273,13 @@ fun BoxScope.TakimiReaderOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("Скорость: %.1fx".format(autoScrollSpeed), style = MaterialTheme.typography.bodyMedium)
+                        Text("Скорость тайтла: %.1fx".format(autoScrollSpeed), style = MaterialTheme.typography.bodyMedium)
                         TextButton(
                             onClick = {
                                 if (autoScrollActive) {
                                     TakimiReaderSession.stopAutoScroll()
                                 } else {
-                                    TakimiReaderSession.startAutoScroll(prefStore)
+                                    TakimiReaderSession.startAutoScroll(mangaId, prefStore)
                                     onHideMenu()
                                 }
                             },
@@ -873,7 +1296,39 @@ fun BoxScope.TakimiReaderOverlay(
                     HorizontalDivider()
 
                     Text(
-                        text = "Таймер сна и ETA",
+                        text = "Удобство чтения",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Плавающая кнопка OCR сбоку", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(checked = floatingOcrEnabled, onCheckedChange = { floatingOcrPref.set(it) })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Микро-полоска прогресса главы", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(checked = chapterBarEnabled, onCheckedChange = { chapterBarPref.set(it) })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Показывать ETA главы", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(checked = showEta, onCheckedChange = { showEtaPref.set(it) })
+                    }
+
+                    HorizontalDivider()
+
+                    Text(
+                        text = "Таймер сна",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -904,14 +1359,6 @@ fun BoxScope.TakimiReaderOverlay(
                         onClick = { TakimiReaderSession.startEndOfChapter() },
                         label = { Text("До конца текущей главы") },
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Показывать ETA главы", style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = showEta, onCheckedChange = { showEtaPref.set(it) })
-                    }
 
                     HorizontalDivider()
 

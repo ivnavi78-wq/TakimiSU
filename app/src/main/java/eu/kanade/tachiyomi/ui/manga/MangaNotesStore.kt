@@ -74,4 +74,20 @@ object MangaNotesStore {
             .map { it.key }
             .toSet()
     }
+
+    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean, preferenceStore: PreferenceStore = Injekt.get()) {
+        if (fromId <= 0L || toId <= 0L || fromId == toId) return
+        ensureLoaded(preferenceStore)
+        val note = _notesMap.value[fromId] ?: return
+        val updated = _notesMap.value.toMutableMap()
+        if (updated[toId].isNullOrBlank()) {
+            updated[toId] = note
+        }
+        if (replace) {
+            updated.remove(fromId)
+        }
+        _notesMap.value = updated
+        val serialized = json.encodeToString(updated.mapKeys { it.key.toString() })
+        preferenceStore.getString(NOTES_PREF_KEY, "{}").set(serialized)
+    }
 }

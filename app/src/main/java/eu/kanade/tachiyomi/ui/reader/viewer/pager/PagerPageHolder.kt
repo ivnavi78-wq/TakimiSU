@@ -242,7 +242,7 @@ class PagerPageHolder(
         }
 
         if (!viewer.config.dualPageSplit) {
-            return imageSource
+            return eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.processImageSource(imageSource, isWebtoon = false)
         }
 
         if (page is InsertPage) {

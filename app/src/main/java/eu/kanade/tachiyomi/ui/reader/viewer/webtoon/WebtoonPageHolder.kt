@@ -195,8 +195,13 @@ class WebtoonPageHolder(
 
         try {
             val (source, isAnimated) = withIOContext {
-                val source = streamFn().use { process(Buffer().readFrom(it)) }
-                val isAnimated = ImageUtil.isAnimatedAndSupported(source)
+                val rawSource = streamFn().use { process(Buffer().readFrom(it)) }
+                val isAnimated = ImageUtil.isAnimatedAndSupported(rawSource)
+                val source = if (!isAnimated) {
+                    eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.processImageSource(rawSource, isWebtoon = true)
+                } else {
+                    rawSource
+                }
                 Pair(source, isAnimated)
             }
             withUIContext {

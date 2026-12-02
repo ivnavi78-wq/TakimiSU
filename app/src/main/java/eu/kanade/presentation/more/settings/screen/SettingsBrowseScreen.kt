@@ -1,5 +1,14 @@
 package eu.kanade.presentation.more.settings.screen
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Modifier
+
 import androidx.compose.runtime.collectAsState as collectFlowAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -94,6 +103,74 @@ object SettingsBrowseScreen : SearchableSettings {
         val radarIgnoredSourcesSet by radarIgnoredSourcesPref.collectAsState()
         val clipboardManager = LocalClipboardManager.current
         var takimiSuBackupStatus by remember { mutableStateOf<String?>(null) }
+        val prioritySourcesPref = remember {
+            preferenceStore.getString(SourceRadar.PRIORITY_SOURCES_PREF_KEY, "")
+        }
+        val prioritySourcesVal by prioritySourcesPref.collectAsState()
+        var showPrioritySourcesDialog by remember { mutableStateOf(false) }
+
+        val exportFileLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("application/json"),
+        ) { uri ->
+            if (uri != null) {
+                val ok = runCatching {
+                    val json = SourceRadar.exportTakimiSuConfig(preferenceStore)
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                    true
+                }.getOrDefault(false)
+                takimiSuBackupStatus = if (ok) "Конфиг сохранён в файл" else "Ошибка сохранения файла"
+            }
+        }
+
+        val importFileLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri != null) {
+                val raw = runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                }.getOrNull()?.trim().orEmpty()
+                takimiSuBackupStatus = if (raw.startsWith("{") && SourceRadar.importTakimiSuConfig(raw, preferenceStore)) {
+                    "Конфиг TakimiSU восстановлен из файла"
+                } else {
+                    "Выбранный файл не является конфигом TakimiSU"
+                }
+            }
+        }
+
+        if (showPrioritySourcesDialog) {
+            var draft by remember(prioritySourcesVal) { mutableStateOf(prioritySourcesVal) }
+            AlertDialog(
+                onDismissRequest = { showPrioritySourcesDialog = false },
+                title = { Text("Приоритетные источники Радара") },
+                text = {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 4,
+                        placeholder = { Text("Например: Senkuro, MangaLib, Remanga") },
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            prioritySourcesPref.set(draft.trim())
+                            showPrioritySourcesDialog = false
+                        },
+                    ) {
+                        Text("Сохранить")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showPrioritySourcesDialog = false }) {
+                        Text("Отмена")
+                    }
+                },
+            )
+        }
         val radarCachePref = remember {
             preferenceStore.getString(SourceRadar.CACHE_PREF_KEY, "{}")
         }
@@ -185,6 +262,21 @@ object SettingsBrowseScreen : SearchableSettings {
                         onClick = {
                             SourceRadar.clearIgnoredSources(preferenceStore)
                         },
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = "Приоритетные источники Радара",
+                        subtitle = prioritySourcesVal.ifBlank { "Не заданы (нажмите, чтобы указать любимые источники)" },
+                        onClick = { showPrioritySourcesDialog = true },
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = "Сохранить конфиг TakimiSU в файл (.json)",
+                        subtitle = takimiSuBackupStatus ?: "Полки, заметки, оценки, закрепы, пресеты сканов и Радар",
+                        onClick = { exportFileLauncher.launch("takimisu_config.json") },
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = "Загрузить конфиг TakimiSU из файла (.json)",
+                        subtitle = "Восстановить все настройки TakimiSU из выбранного файла",
+                        onClick = { importFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                     ),
                     Preference.PreferenceItem.TextPreference(
                         title = "Экспорт конфига TakimiSU",

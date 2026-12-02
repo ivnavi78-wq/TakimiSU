@@ -1,0 +1,544 @@
+package eu.kanade.tachiyomi.ui.reader
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.Rect
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import okio.Buffer
+import okio.BufferedSource
+import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.util.system.ImageUtil
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+enum class ScanGpuPreset(val code: String, val label: String) {
+    OFF("off", "Обычный"),
+    CRISP_BW("crisp_bw", "Чёткий Ч/Б"),
+    VIVID_MANHWA("vivid", "Сочная манхва"),
+    DEYELLOW("deyellow", "Отбеливание"),
+    SOFT_NIGHT("soft", "Мягкий"),
+    ;
+
+    companion object {
+        fun fromCode(code: String?): ScanGpuPreset = entries.firstOrNull { it.code == code } ?: OFF
+    }
+}
+
+object TakimiScanEnhancer {
+    const val SCAN_PRESETS_MAP_KEY = "takimisu_scan_gpu_presets_v1"
+    const val GAP_TRIM_PREF_KEY = "takimisu_webtoon_gap_trim_v1"
+    const val SEAM_TRIM_PREF_KEY = "takimisu_webtoon_seam_trim_v1"
+    const val SMART_AMOLED_BW_PREF_KEY = "takimisu_scan_smart_amoled_bw_v1"
+    const val SHARPEN_PREF_KEY = "takimisu_scan_sharpen_v1"
+    const val MANGA_AUTOSCROLL_SPEEDS_KEY = "takimisu_manga_autoscroll_speeds_v1"
+    const val FLOATING_OCR_BTN_PREF_KEY = "takimisu_reader_floating_ocr_btn_v1"
+    const val CHAPTER_PROGRESS_BAR_PREF_KEY = "takimisu_reader_chapter_progress_bar_v1"
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private val _activeGpuPreset = MutableStateFlow(ScanGpuPreset.OFF)
+    val activeGpuPreset: StateFlow<ScanGpuPreset> = _activeGpuPreset.asStateFlow()
+
+    private val _presetsMap = MutableStateFlow<Map<Long, ScanGpuPreset>>(emptyMap())
+    private val _mangaSpeedsMap = MutableStateFlow<Map<Long, Float>>(emptyMap())
+
+    @Volatile
+    private var loaded = false
+
+    @Volatile
+    var currentMangaId: Long = -1L
+        private set
+
+    fun ensureLoaded(preferenceStore: PreferenceStore = Injekt.get()) {
+        if (loaded) return
+        loaded = true
+
+        val rawPresets = preferenceStore.getString(SCAN_PRESETS_MAP_KEY, "{}").get()
+        val parsedPresets = runCatching {
+            json.decodeFromString<Map<String, String>>(rawPresets)
+        }.getOrDefault(emptyMap())
+        _presetsMap.value = parsedPresets.mapNotNull { (k, v) ->
+            val id = k.toLongOrNull() ?: return@mapNotNull null
+            val preset = ScanGpuPreset.fromCode(v)
+            if (preset == ScanGpuPreset.OFF) null else id to preset
+        }.toMap()
+
+        val rawSpeeds = preferenceStore.getString(MANGA_AUTOSCROLL_SPEEDS_KEY, "{}").get()
+        val parsedSpeeds = runCatching {
+            json.decodeFromString<Map<String, Float>>(rawSpeeds)
+        }.getOrDefault(emptyMap())
+        _mangaSpeedsMap.value = parsedSpeeds.mapNotNull { (k, v) ->
+            val id = k.toLongOrNull() ?: return@mapNotNull null
+            if (v in 0.4f..6.0f) id to v else null
+        }.toMap()
+    }
+
+    fun setCurrentManga(mangaId: Long, preferenceStore: PreferenceStore = Injekt.get()) {
+        ensureLoaded(preferenceStore)
+        currentMangaId = mangaId
+        _activeGpuPreset.value = _presetsMap.value[mangaId] ?: ScanGpuPreset.OFF
+    }
+
+    fun clearCurrentManga() {
+        currentMangaId = -1L
+        _activeGpuPreset.value = ScanGpuPreset.OFF
+    }
+
+    fun getPresetForManga(mangaId: Long): ScanGpuPreset {
+        ensureLoaded()
+        return _presetsMap.value[mangaId] ?: ScanGpuPreset.OFF
+    }
+
+    fun setPresetForManga(
+        mangaId: Long,
+        preset: ScanGpuPreset,
+        preferenceStore: PreferenceStore = Injekt.get(),
+    ) {
+        ensureLoaded(preferenceStore)
+        if (mangaId > 0L) {
+            val updated = if (preset == ScanGpuPreset.OFF) {
+                _presetsMap.value - mangaId
+            } else {
+                _presetsMap.value + (mangaId to preset)
+            }
+            _presetsMap.value = updated
+            val serialized = json.encodeToString(updated.mapKeys { it.key.toString() }.mapValues { it.value.code })
+            preferenceStore.getString(SCAN_PRESETS_MAP_KEY, "{}").set(serialized)
+        }
+        if (mangaId == currentMangaId || mangaId <= 0L) {
+            _activeGpuPreset.value = preset
+        }
+    }
+
+    fun getAutoScrollSpeedForManga(mangaId: Long, defaultSpeed: Float): Float {
+        ensureLoaded()
+        return if (mangaId > 0L) _mangaSpeedsMap.value[mangaId] ?: defaultSpeed else defaultSpeed
+    }
+
+    fun setAutoScrollSpeedForManga(
+        mangaId: Long,
+        speed: Float,
+        preferenceStore: PreferenceStore = Injekt.get(),
+    ) {
+        ensureLoaded(preferenceStore)
+        if (mangaId <= 0L) return
+        val clamped = speed.coerceIn(0.4f, 6.0f)
+        val updated = _mangaSpeedsMap.value + (mangaId to clamped)
+        _mangaSpeedsMap.value = updated
+        val serialized = json.encodeToString(updated.mapKeys { it.key.toString() })
+        preferenceStore.getString(MANGA_AUTOSCROLL_SPEEDS_KEY, "{}").set(serialized)
+    }
+
+    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean, preferenceStore: PreferenceStore = Injekt.get()) {
+        if (fromId <= 0L || toId <= 0L || fromId == toId) return
+        ensureLoaded(preferenceStore)
+
+        val oldPreset = _presetsMap.value[fromId]
+        if (oldPreset != null) {
+            val updated = _presetsMap.value.toMutableMap()
+            updated[toId] = oldPreset
+            if (replace) updated.remove(fromId)
+            _presetsMap.value = updated
+            val serialized = json.encodeToString(updated.mapKeys { it.key.toString() }.mapValues { it.value.code })
+            preferenceStore.getString(SCAN_PRESETS_MAP_KEY, "{}").set(serialized)
+        }
+
+        val oldSpeed = _mangaSpeedsMap.value[fromId]
+        if (oldSpeed != null) {
+            val updated = _mangaSpeedsMap.value.toMutableMap()
+            updated[toId] = oldSpeed
+            if (replace) updated.remove(fromId)
+            _mangaSpeedsMap.value = updated
+            val serialized = json.encodeToString(updated.mapKeys { it.key.toString() })
+            preferenceStore.getString(MANGA_AUTOSCROLL_SPEEDS_KEY, "{}").set(serialized)
+        }
+    }
+
+    fun exportPresets(preferenceStore: PreferenceStore = Injekt.get()): Map<String, String> {
+        ensureLoaded(preferenceStore)
+        return _presetsMap.value.mapKeys { it.key.toString() }.mapValues { it.value.code }
+    }
+
+    fun importPresets(map: Map<String, String>, preferenceStore: PreferenceStore = Injekt.get()) {
+        ensureLoaded(preferenceStore)
+        val merged = _presetsMap.value.toMutableMap()
+        map.forEach { (k, v) ->
+            val id = k.toLongOrNull() ?: return@forEach
+            val p = ScanGpuPreset.fromCode(v)
+            if (p != ScanGpuPreset.OFF) merged[id] = p
+        }
+        _presetsMap.value = merged
+        val serialized = json.encodeToString(merged.mapKeys { it.key.toString() }.mapValues { it.value.code })
+        preferenceStore.getString(SCAN_PRESETS_MAP_KEY, "{}").set(serialized)
+    }
+
+    fun exportSpeeds(preferenceStore: PreferenceStore = Injekt.get()): Map<String, Float> {
+        ensureLoaded(preferenceStore)
+        return _mangaSpeedsMap.value.mapKeys { it.key.toString() }
+    }
+
+    fun importSpeeds(map: Map<String, Float>, preferenceStore: PreferenceStore = Injekt.get()) {
+        ensureLoaded(preferenceStore)
+        val merged = _mangaSpeedsMap.value.toMutableMap()
+        map.forEach { (k, v) ->
+            val id = k.toLongOrNull() ?: return@forEach
+            if (v in 0.4f..6.0f) merged[id] = v
+        }
+        _mangaSpeedsMap.value = merged
+        val serialized = json.encodeToString(merged.mapKeys { it.key.toString() })
+        preferenceStore.getString(MANGA_AUTOSCROLL_SPEEDS_KEY, "{}").set(serialized)
+    }
+
+    fun buildColorMatrix(preset: ScanGpuPreset): ColorMatrix? = when (preset) {
+        ScanGpuPreset.OFF -> null
+        ScanGpuPreset.CRISP_BW -> ColorMatrix(
+            floatArrayOf(
+                1.24f, 0f, 0f, 0f, -24f,
+                0f, 1.24f, 0f, 0f, -24f,
+                0f, 0f, 1.24f, 0f, -24f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        )
+        ScanGpuPreset.VIVID_MANHWA -> {
+            val sat = ColorMatrix().apply { setSaturation(1.22f) }
+            val contrast = ColorMatrix(
+                floatArrayOf(
+                    1.08f, 0f, 0f, 0f, -8f,
+                    0f, 1.08f, 0f, 0f, -8f,
+                    0f, 0f, 1.08f, 0f, -8f,
+                    0f, 0f, 0f, 1f, 0f,
+                ),
+            )
+            sat.apply { postConcat(contrast) }
+        }
+        ScanGpuPreset.DEYELLOW -> ColorMatrix(
+            floatArrayOf(
+                1.08f, 0f, 0f, 0f, -6f,
+                0f, 1.11f, 0f, 0f, -4f,
+                0f, 0f, 1.24f, 0f, 8f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        )
+        ScanGpuPreset.SOFT_NIGHT -> ColorMatrix(
+            floatArrayOf(
+                0.86f, 0f, 0f, 0f, 6f,
+                0f, 0.85f, 0f, 0f, 5f,
+                0f, 0f, 0.82f, 0f, 4f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        )
+    }
+
+    fun processImageSource(
+        imageSource: BufferedSource,
+        isWebtoon: Boolean,
+        preferenceStore: PreferenceStore = Injekt.get(),
+    ): BufferedSource {
+        val gapTrim = isWebtoon && preferenceStore.getBoolean(GAP_TRIM_PREF_KEY, false).get()
+        val seamTrim = isWebtoon && preferenceStore.getBoolean(SEAM_TRIM_PREF_KEY, false).get()
+        val smartAmoled = preferenceStore.getBoolean(SMART_AMOLED_BW_PREF_KEY, false).get()
+        val sharpen = preferenceStore.getBoolean(SHARPEN_PREF_KEY, false).get()
+
+        if (!gapTrim && !seamTrim && !smartAmoled && !sharpen) {
+            return imageSource
+        }
+
+        if (runCatching { ImageUtil.isAnimatedAndSupported(imageSource) }.getOrDefault(false)) {
+            return imageSource
+        }
+
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeStream(imageSource.peek().inputStream(), null, bounds)
+            val w = bounds.outWidth
+            val h = bounds.outHeight
+            if (w <= 0 || h <= 0 || w.toLong() * h.toLong() > 28_000_000L) {
+                return imageSource
+            }
+
+            val opts = BitmapFactory.Options().apply {
+                inMutable = true
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            var bmp = BitmapFactory.decodeStream(imageSource.peek().inputStream(), null, opts)
+                ?: return imageSource
+
+            var modified = false
+
+            if (seamTrim && bmp.height > 40) {
+                val trimmed = trimArtifactSeams(bmp)
+                if (trimmed !== bmp) {
+                    bmp.recycle()
+                    bmp = trimmed
+                    modified = true
+                }
+            }
+
+            if (gapTrim && bmp.height > 320) {
+                val collapsed = collapseWebtoonGaps(bmp)
+                if (collapsed !== bmp) {
+                    bmp.recycle()
+                    bmp = collapsed
+                    modified = true
+                }
+            }
+
+            if (smartAmoled && isGrayscalePage(bmp)) {
+                applySmartAmoledBw(bmp)
+                modified = true
+            }
+
+            if (sharpen && bmp.width in 120..1600 && bmp.height <= 9000) {
+                applyLightSharpen(bmp)
+                modified = true
+            }
+
+            if (!modified) {
+                bmp.recycle()
+                return imageSource
+            }
+
+            val out = Buffer()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 92, out.outputStream())
+            bmp.recycle()
+            runCatching { imageSource.close() }
+            out
+        } catch (_: Throwable) {
+            imageSource
+        }
+    }
+
+    private fun isRowUniform(pixels: IntArray, width: Int, row: Int, tolerance: Int): Int? {
+        val base = row * width
+        val step = (width / 48).coerceAtLeast(1)
+        val first = pixels[base]
+        val r0 = Color.red(first)
+        val g0 = Color.green(first)
+        val b0 = Color.blue(first)
+        val chroma = max(r0, max(g0, b0)) - min(r0, min(g0, b0))
+        if (chroma > 22) return null
+
+        var x = step
+        while (x < width) {
+            val c = pixels[base + x]
+            if (abs(Color.red(c) - r0) > tolerance ||
+                abs(Color.green(c) - g0) > tolerance ||
+                abs(Color.blue(c) - b0) > tolerance
+            ) {
+                return null
+            }
+            x += step
+        }
+        return (r0 + g0 + b0) / 3
+    }
+
+    private fun trimArtifactSeams(bmp: Bitmap): Bitmap {
+        val w = bmp.width
+        val h = bmp.height
+        val band = min(6, h / 8)
+        if (band < 2) return bmp
+
+        val topPixels = IntArray(w * band)
+        bmp.getPixels(topPixels, 0, w, 0, 0, w, band)
+        var topCut = 0
+        val topRef = isRowUniform(topPixels, w, band - 1, 18)
+        for (r in 0 until min(3, band - 1)) {
+            val lum = isRowUniform(topPixels, w, r, 16)
+            if (lum != null && topRef != null && abs(lum - topRef) > 45) {
+                topCut = r + 1
+            } else {
+                break
+            }
+        }
+
+        val botPixels = IntArray(w * band)
+        bmp.getPixels(botPixels, 0, w, 0, h - band, w, band)
+        var botCut = 0
+        val botRef = isRowUniform(botPixels, w, 0, 18)
+        for (r in (band - 1) downTo max(1, band - 3)) {
+            val lum = isRowUniform(botPixels, w, r, 16)
+            if (lum != null && botRef != null && abs(lum - botRef) > 45) {
+                botCut = band - r
+            } else {
+                break
+            }
+        }
+
+        val newH = h - topCut - botCut
+        if ((topCut == 0 && botCut == 0) || newH < 24) return bmp
+        return Bitmap.createBitmap(bmp, 0, topCut, w, newH)
+    }
+
+    private fun collapseWebtoonGaps(bmp: Bitmap): Bitmap {
+        val w = bmp.width
+        val h = bmp.height
+        val minGapPx = 190
+        val keepGapPx = 38
+
+        val sampleStepX = (w / 44).coerceAtLeast(1)
+        val rowBuf = IntArray(w)
+
+        val rowUniformLum = IntArray(h) { -1 }
+        for (y in 0 until h) {
+            bmp.getPixels(rowBuf, 0, w, 0, y, w, 1)
+            val first = rowBuf[0]
+            val r0 = Color.red(first)
+            val g0 = Color.green(first)
+            val b0 = Color.blue(first)
+            val chroma = max(r0, max(g0, b0)) - min(r0, min(g0, b0))
+            if (chroma > 22) continue
+
+            var ok = true
+            var x = sampleStepX
+            while (x < w) {
+                val c = rowBuf[x]
+                if (abs(Color.red(c) - r0) > 14 ||
+                    abs(Color.green(c) - g0) > 14 ||
+                    abs(Color.blue(c) - b0) > 14
+                ) {
+                    ok = false
+                    break
+                }
+                x += sampleStepX
+            }
+            if (ok) {
+                rowUniformLum[y] = (r0 + g0 + b0) / 3
+            }
+        }
+
+        val keepSegments = ArrayList<IntRange>()
+        var y = 0
+        var savedPx = 0
+        while (y < h) {
+            val lum = rowUniformLum[y]
+            if (lum >= 0) {
+                var end = y + 1
+                while (end < h && rowUniformLum[end] >= 0 && abs(rowUniformLum[end] - lum) <= 12) {
+                    end++
+                }
+                val runLen = end - y
+                if (runLen >= minGapPx) {
+                    val halfKeep = keepGapPx / 2
+                    keepSegments.add(y until (y + halfKeep))
+                    keepSegments.add((end - (keepGapPx - halfKeep)) until end)
+                    savedPx += (runLen - keepGapPx)
+                } else {
+                    keepSegments.add(y until end)
+                }
+                y = end
+            } else {
+                var end = y + 1
+                while (end < h && rowUniformLum[end] < 0) {
+                    end++
+                }
+                keepSegments.add(y until end)
+                y = end
+            }
+        }
+
+        if (savedPx < 120) return bmp
+        val newH = (h - savedPx).coerceAtLeast(32)
+        val result = Bitmap.createBitmap(w, newH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+        var dstY = 0
+        for (seg in keepSegments) {
+            val segH = seg.last - seg.first + 1
+            if (segH <= 0) continue
+            val srcRect = Rect(0, seg.first, w, seg.last + 1)
+            val dstRect = Rect(0, dstY, w, dstY + segH)
+            canvas.drawBitmap(bmp, srcRect, dstRect, null)
+            dstY += segH
+        }
+        return result
+    }
+
+    private fun isGrayscalePage(bmp: Bitmap): Boolean {
+        val w = bmp.width
+        val h = bmp.height
+        val stepX = (w / 32).coerceAtLeast(1)
+        val stepY = (h / 48).coerceAtLeast(1)
+        var sampled = 0
+        var colored = 0
+        var y = 0
+        while (y < h) {
+            var x = 0
+            while (x < w) {
+                val c = bmp.getPixel(x, y)
+                val r = Color.red(c)
+                val g = Color.green(c)
+                val b = Color.blue(c)
+                val diff = max(r, max(g, b)) - min(r, min(g, b))
+                sampled++
+                if (diff > 28) colored++
+                x += stepX
+            }
+            y += stepY
+        }
+        if (sampled == 0) return false
+        return (colored.toDouble() / sampled.toDouble()) < 0.055
+    }
+
+    private fun applySmartAmoledBw(bmp: Bitmap) {
+        val w = bmp.width
+        val h = bmp.height
+        val row = IntArray(w)
+        for (y in 0 until h) {
+            bmp.getPixels(row, 0, w, 0, y, w, 1)
+            for (x in 0 until w) {
+                val c = row[x]
+                val lum = (Color.red(c) * 77 + Color.green(c) * 150 + Color.blue(c) * 29) shr 8
+                val inv = 255 - lum
+                val mapped = when {
+                    inv < 18 -> 0
+                    inv > 235 -> 228
+                    else -> ((inv - 18) * 228 / 217).coerceIn(0, 228)
+                }
+                row[x] = (0xFF shl 24) or (mapped shl 16) or (mapped shl 8) or mapped
+            }
+            bmp.setPixels(row, 0, w, 0, y, w, 1)
+        }
+    }
+
+    private fun applyLightSharpen(bmp: Bitmap) {
+        val w = bmp.width
+        val h = bmp.height
+        if (w < 4 || h < 4) return
+        val src = IntArray(w * h)
+        bmp.getPixels(src, 0, w, 0, 0, w, h)
+        val dst = src.copyOf()
+
+        for (y in 1 until h - 1) {
+            val rowOff = y * w
+            val upOff = rowOff - w
+            val dnOff = rowOff + w
+            for (x in 1 until w - 1) {
+                val idx = rowOff + x
+                val c = src[idx]
+                val u = src[upOff + x]
+                val d = src[dnOff + x]
+                val l = src[idx - 1]
+                val r = src[idx + 1]
+
+                val rr = (((c shr 16) and 0xFF) * 32 - (((u shr 16) and 0xFF) + ((d shr 16) and 0xFF) + ((l shr 16) and 0xFF) + ((r shr 16) and 0xFF)) * 3) / 20
+                val gg = (((c shr 8) and 0xFF) * 32 - (((u shr 8) and 0xFF) + ((d shr 8) and 0xFF) + ((l shr 8) and 0xFF) + ((r shr 8) and 0xFF)) * 3) / 20
+                val bb = ((c and 0xFF) * 32 - ((u and 0xFF) + (d and 0xFF) + (l and 0xFF) + (r and 0xFF)) * 3) / 20
+
+                dst[idx] = (0xFF shl 24) or
+                    (rr.coerceIn(0, 255) shl 16) or
+                    (gg.coerceIn(0, 255) shl 8) or
+                    bb.coerceIn(0, 255)
+            }
+        }
+        bmp.setPixels(dst, 0, w, 0, 0, w, h)
+    }
+}

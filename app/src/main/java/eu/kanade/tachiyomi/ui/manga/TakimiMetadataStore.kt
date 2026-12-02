@@ -154,4 +154,35 @@ object TakimiMetadataStore {
         val serialized = json.encodeToString(merged.mapKeys { it.key.toString() })
         preferenceStore.getString(RADAR_QUERIES_PREF_KEY, "{}").set(serialized)
     }
+
+    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean, preferenceStore: PreferenceStore = Injekt.get()) {
+        if (fromId <= 0L || toId <= 0L || fromId == toId) return
+        ensureLoaded(preferenceStore)
+
+        if (fromId in _pinnedIds.value) {
+            val updated = _pinnedIds.value.toMutableSet()
+            updated.add(toId)
+            if (replace) updated.remove(fromId)
+            _pinnedIds.value = updated
+            preferenceStore.getStringSet(PINNED_PREF_KEY, emptySet()).set(updated.map { it.toString() }.toSet())
+        }
+
+        val rating = _ratingsMap.value[fromId]
+        if (rating != null) {
+            val updated = _ratingsMap.value.toMutableMap()
+            updated[toId] = rating
+            if (replace) updated.remove(fromId)
+            _ratingsMap.value = updated
+            preferenceStore.getString(RATINGS_PREF_KEY, "{}").set(json.encodeToString(updated.mapKeys { it.key.toString() }))
+        }
+
+        val query = _radarQueriesMap.value[fromId]
+        if (!query.isNullOrBlank()) {
+            val updated = _radarQueriesMap.value.toMutableMap()
+            updated[toId] = query
+            if (replace) updated.remove(fromId)
+            _radarQueriesMap.value = updated
+            preferenceStore.getString(RADAR_QUERIES_PREF_KEY, "{}").set(json.encodeToString(updated.mapKeys { it.key.toString() }))
+        }
+    }
 }
