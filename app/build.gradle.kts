@@ -28,7 +28,7 @@ android {
     defaultConfig {
         applicationId = "app.takimisu"
 
-        versionCode = 82
+        versionCode = 82 + (System.getenv("TAKIMISU_BUILD_NUMBER")?.toIntOrNull() ?: 0)
         versionName = "1.14.2"
 
         buildConfigField("String", "COMMIT_COUNT", "\"${getCommitCount()}\"")
