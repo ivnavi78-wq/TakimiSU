@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.data.download
 
-import eu.kanade.tachiyomi.source.SourceManager
+import tachiyomi.domain.source.service.SourceManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

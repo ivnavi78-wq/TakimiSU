@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.ui.stats
 
-import eu.kanade.tachiyomi.source.SourceManager
+import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.history.interactor.GetHistory
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
