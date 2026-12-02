@@ -1,5 +1,10 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import eu.kanade.tachiyomi.source.model.SChapter
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -413,7 +418,20 @@ class SourceRadar(
         }
 
         val targetManga = matchedSManga ?: return null
-        val chapters = source.getChapterList(targetManga)
+        val chapters = suspendCancellableCoroutine<List<SChapter>> { cont ->
+            val sub = source.fetchChapterList(targetManga).subscribe(
+                { list ->
+                    if (cont.isActive) cont.resume(list.orEmpty())
+                },
+                { err ->
+                    if (cont.isActive) cont.resumeWithException(err ?: RuntimeException("Chapter fetch error"))
+                },
+                {
+                    if (cont.isActive) cont.resume(emptyList())
+                },
+            )
+            cont.invokeOnCancellation { sub.unsubscribe() }
+        }
         if (chapters.isEmpty()) return null
 
         val titleForParse = targetManga.title.ifBlank { matchedQuery }
