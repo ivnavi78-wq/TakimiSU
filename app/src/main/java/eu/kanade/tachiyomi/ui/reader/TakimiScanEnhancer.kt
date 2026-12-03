@@ -505,7 +505,7 @@ object TakimiScanEnhancer {
             BitmapFactory.decodeStream(imageSource.peek().inputStream(), null, bounds)
             val w = bounds.outWidth
             val h = bounds.outHeight
-            if (w <= 0 || h <= 0 || w.toLong() * h.toLong() > 28_000_000L) {
+            if (w <= 0 || h <= 0 || w.toLong() * h.toLong() > 48_000_000L) {
                 return null
             }
 
@@ -527,7 +527,7 @@ object TakimiScanEnhancer {
                 }
             }
 
-            if (gapTrim && bmp.height > 320) {
+            if (gapTrim && bmp.height > 180) {
                 val collapsed = collapseWebtoonGaps(bmp)
                 if (collapsed !== bmp) {
                     bmp.recycle()
@@ -541,7 +541,7 @@ object TakimiScanEnhancer {
                 modified = true
             }
 
-            if (sharpen && bmp.width in 120..1600 && bmp.height <= 9000) {
+            if (sharpen && bmp.width in 120..3000 && bmp.height <= 20000) {
                 applyLightSharpenStreaming(bmp)
                 modified = true
             }
@@ -620,29 +620,32 @@ object TakimiScanEnhancer {
     private fun collapseWebtoonGaps(bmp: Bitmap): Bitmap {
         val w = bmp.width
         val h = bmp.height
-        val minGapPx = 190
-        val keepGapPx = 38
+        val minMiddleGapPx = 110
+        val keepMiddleGapPx = 28
+        val minEdgeGapPx = 60
+        val keepEdgeGapPx = 14
 
-        val sampleStepX = (w / 44).coerceAtLeast(1)
+        val marginX = (w * 0.04f).toInt().coerceIn(2, 32)
+        val scanStartX = marginX.coerceAtMost((w - 2).coerceAtLeast(0))
+        val scanEndX = (w - marginX).coerceAtLeast(scanStartX + 1)
+        val sampleStepX = ((scanEndX - scanStartX) / 40).coerceAtLeast(1)
         val rowBuf = IntArray(w)
 
-        val rowUniformLum = IntArray(h) { -1 }
+        val rowUniformRgb = IntArray(h) { -1 }
         for (y in 0 until h) {
             bmp.getPixels(rowBuf, 0, w, 0, y, w, 1)
-            val first = rowBuf[0]
-            val r0 = Color.red(first)
-            val g0 = Color.green(first)
-            val b0 = Color.blue(first)
-            val chroma = max(r0, max(g0, b0)) - min(r0, min(g0, b0))
-            if (chroma > 22) continue
+            val ref = rowBuf[scanStartX]
+            val r0 = (ref shr 16) and 0xFF
+            val g0 = (ref shr 8) and 0xFF
+            val b0 = ref and 0xFF
 
             var ok = true
-            var x = sampleStepX
-            while (x < w) {
+            var x = scanStartX + sampleStepX
+            while (x < scanEndX) {
                 val c = rowBuf[x]
-                if (abs(Color.red(c) - r0) > 14 ||
-                    abs(Color.green(c) - g0) > 14 ||
-                    abs(Color.blue(c) - b0) > 14
+                if (abs(((c shr 16) and 0xFF) - r0) > 16 ||
+                    abs(((c shr 8) and 0xFF) - g0) > 16 ||
+                    abs((c and 0xFF) - b0) > 16
                 ) {
                     ok = false
                     break
@@ -650,7 +653,7 @@ object TakimiScanEnhancer {
                 x += sampleStepX
             }
             if (ok) {
-                rowUniformLum[y] = (r0 + g0 + b0) / 3
+                rowUniformRgb[y] = (r0 shl 16) or (g0 shl 8) or b0
             }
         }
 
@@ -658,25 +661,49 @@ object TakimiScanEnhancer {
         var y = 0
         var savedPx = 0
         while (y < h) {
-            val lum = rowUniformLum[y]
-            if (lum >= 0) {
+            val rgb = rowUniformRgb[y]
+            if (rgb >= 0) {
+                val r0 = (rgb shr 16) and 0xFF
+                val g0 = (rgb shr 8) and 0xFF
+                val b0 = rgb and 0xFF
                 var end = y + 1
-                while (end < h && rowUniformLum[end] >= 0 && abs(rowUniformLum[end] - lum) <= 12) {
+                while (end < h && rowUniformRgb[end] >= 0) {
+                    val c = rowUniformRgb[end]
+                    if (abs(((c shr 16) and 0xFF) - r0) > 16 ||
+                        abs(((c shr 8) and 0xFF) - g0) > 16 ||
+                        abs((c and 0xFF) - b0) > 16
+                    ) {
+                        break
+                    }
                     end++
                 }
                 val runLen = end - y
-                if (runLen >= minGapPx) {
-                    val halfKeep = keepGapPx / 2
-                    keepSegments.add(y until (y + halfKeep))
-                    keepSegments.add((end - (keepGapPx - halfKeep)) until end)
-                    savedPx += (runLen - keepGapPx)
-                } else {
-                    keepSegments.add(y until end)
+                val isTopEdge = y == 0
+                val isBottomEdge = end == h
+
+                when {
+                    (isTopEdge || isBottomEdge) && runLen >= minEdgeGapPx && runLen < h -> {
+                        if (isTopEdge) {
+                            keepSegments.add((end - keepEdgeGapPx) until end)
+                        } else {
+                            keepSegments.add(y until (y + keepEdgeGapPx))
+                        }
+                        savedPx += (runLen - keepEdgeGapPx)
+                    }
+                    !isTopEdge && !isBottomEdge && runLen >= minMiddleGapPx -> {
+                        val halfKeep = keepMiddleGapPx / 2
+                        keepSegments.add(y until (y + halfKeep))
+                        keepSegments.add((end - (keepMiddleGapPx - halfKeep)) until end)
+                        savedPx += (runLen - keepMiddleGapPx)
+                    }
+                    else -> {
+                        keepSegments.add(y until end)
+                    }
                 }
                 y = end
             } else {
                 var end = y + 1
-                while (end < h && rowUniformLum[end] < 0) {
+                while (end < h && rowUniformRgb[end] < 0) {
                     end++
                 }
                 keepSegments.add(y until end)
@@ -684,7 +711,7 @@ object TakimiScanEnhancer {
             }
         }
 
-        if (savedPx < 120) return bmp
+        if (savedPx < 40) return bmp
         val newH = (h - savedPx).coerceAtLeast(32)
         val result = Bitmap.createBitmap(w, newH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
@@ -775,9 +802,9 @@ object TakimiScanEnhancer {
                 val l = currRow[x - 1]
                 val r = currRow[x + 1]
 
-                val rr = (((c shr 16) and 0xFF) * 32 - (((u shr 16) and 0xFF) + ((d shr 16) and 0xFF) + ((l shr 16) and 0xFF) + ((r shr 16) and 0xFF)) * 3) / 20
-                val gg = (((c shr 8) and 0xFF) * 32 - (((u shr 8) and 0xFF) + ((d shr 8) and 0xFF) + ((l shr 8) and 0xFF) + ((r shr 8) and 0xFF)) * 3) / 20
-                val bb = ((c and 0xFF) * 32 - ((u and 0xFF) + (d and 0xFF) + (l and 0xFF) + (r and 0xFF)) * 3) / 20
+                val rr = (((c shr 16) and 0xFF) * 44 - (((u shr 16) and 0xFF) + ((d shr 16) and 0xFF) + ((l shr 16) and 0xFF) + ((r shr 16) and 0xFF)) * 6) / 20
+                val gg = (((c shr 8) and 0xFF) * 44 - (((u shr 8) and 0xFF) + ((d shr 8) and 0xFF) + ((l shr 8) and 0xFF) + ((r shr 8) and 0xFF)) * 6) / 20
+                val bb = ((c and 0xFF) * 44 - ((u and 0xFF) + (d and 0xFF) + (l and 0xFF) + (r and 0xFF)) * 6) / 20
 
                 outRow[x] = (0xFF shl 24) or
                     (rr.coerceIn(0, 255) shl 16) or

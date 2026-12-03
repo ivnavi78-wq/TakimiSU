@@ -468,6 +468,7 @@ fun BoxScope.TakimiReaderOverlay(
     if (showFpsHud && !menuVisible) {
         var measuredFps by remember { mutableIntStateOf(0) }
         var displayHz by remember { mutableIntStateOf(60) }
+        var maxDisplayHz by remember { mutableIntStateOf(60) }
         DisposableEffect(Unit) {
             val choreographer = Choreographer.getInstance()
             var active = true
@@ -488,6 +489,7 @@ fun BoxScope.TakimiReaderOverlay(
                             window.windowManager?.defaultDisplay
                         }
                         displayHz = disp?.refreshRate?.roundToInt() ?: displayHz
+                        maxDisplayHz = disp?.supportedModes?.maxOfOrNull { it.refreshRate }?.roundToInt() ?: displayHz
                         frames = 0
                         windowStartNs = frameTimeNanos
                     }
@@ -511,7 +513,7 @@ fun BoxScope.TakimiReaderOverlay(
                 .padding(horizontal = 7.dp, vertical = 2.dp),
         ) {
             Text(
-                text = "${displayHz}Hz • ${measuredFps}fps",
+                text = if (maxDisplayHz > displayHz) "${displayHz}/${maxDisplayHz}Hz • ${measuredFps}fps" else "${displayHz}Hz • ${measuredFps}fps",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFF8CFF98),
             )

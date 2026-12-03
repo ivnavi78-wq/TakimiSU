@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more.settings.screen
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -760,7 +761,7 @@ object SettingsTakimiBackupScreen : Screen() {
         val context = LocalContext.current
         val clipboardManager = LocalClipboardManager.current
         val prefStore = remember { Injekt.get<PreferenceStore>() }
-        var statusText by remember { mutableStateOf<String?>(null) }
+        var statusText by rememberSaveable { mutableStateOf<String?>(null) }
 
         val exportLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -773,7 +774,9 @@ object SettingsTakimiBackupScreen : Screen() {
                     }
                     true
                 }.getOrDefault(false)
-                statusText = if (ok) "Бэкап v2 сохранён в файл" else "Ошибка сохранения файла"
+                val msg = if (ok) "Бэкап v2 сохранён в файл" else "Ошибка сохранения файла"
+                statusText = msg
+                context.toast(msg)
             }
         }
 
@@ -786,6 +789,7 @@ object SettingsTakimiBackupScreen : Screen() {
                 }.getOrNull().orEmpty()
                 val res = TakimiBackupManager.importFromJson(raw, prefStore)
                 statusText = res.message
+                context.toast(res.message)
             }
         }
 
@@ -794,34 +798,49 @@ object SettingsTakimiBackupScreen : Screen() {
             onBack = navigator::pop,
             items = listOf(
                 Preference.PreferenceGroup(
-                    title = "Резервная копия TakimiSU v2",
+                    title = "Встроенный бэкап .tachibk (рекомендуется)",
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.TextPreference(
-                            title = "Сохранить бэкап в файл (.json)",
+                            title = "Интеграция со штатным .tachibk активна",
+                            subtitle = "Штатный бэкап (Данные и хранилище) теперь автоматически включает настройки TakimiSU, заметки, оценки ★, закрепы 📌 и пресеты сканов с переносом на другой телефон",
+                            onClick = {
+                                context.toast("Используйте Настройки → Данные и хранилище → Создать резервную копию")
+                            },
+                        ),
+                    ),
+                ),
+                Preference.PreferenceGroup(
+                    title = "Отдельный JSON-бэкап TakimiSU",
+                    preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Сохранить конфиг в файл (.json)",
                             subtitle = statusText ?: "Все настройки, полки, заметки, оценки, закрепы, пресеты и Радар",
                             onClick = { exportLauncher.launch("takimisu_backup_v2.json") },
                         ),
                         Preference.PreferenceItem.TextPreference(
-                            title = "Восстановить из файла (.json)",
-                            subtitle = "Поддерживает формат v2 и старые конфиги v1.x",
+                            title = "Восстановить конфиг из файла (.json)",
+                            subtitle = statusText ?: "Поддерживает формат v2 и старые конфиги v1.x",
                             onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                         ),
                         Preference.PreferenceItem.TextPreference(
-                            title = "Скопировать бэкап в буфер обмена",
+                            title = "Скопировать конфиг в буфер обмена",
                             subtitle = "Быстрый перенос текстом",
                             onClick = {
                                 val json = TakimiBackupManager.exportToJson(prefStore)
                                 clipboardManager.setText(AnnotatedString(json))
-                                statusText = "Бэкап v2 скопирован в буфер обмена"
+                                val msg = "Бэкап v2 скопирован в буфер обмена"
+                                statusText = msg
+                                context.toast(msg)
                             },
                         ),
                         Preference.PreferenceItem.TextPreference(
-                            title = "Восстановить из буфера обмена",
+                            title = "Восстановить конфиг из буфера обмена",
                             subtitle = "Импортировать JSON из буфера",
                             onClick = {
                                 val raw = clipboardManager.getText()?.text.orEmpty()
                                 val res = TakimiBackupManager.importFromJson(raw, prefStore)
                                 statusText = res.message
+                                context.toast(res.message)
                             },
                         ),
                     ),

@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.data.backup.restore
 
+import tachiyomi.domain.manga.interactor.GetFavorites
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import android.content.Context
 import android.net.Uri
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
@@ -61,6 +64,12 @@ class BackupRestorer(
         val startTime = System.currentTimeMillis()
 
         restoreFromFile(uri, options)
+        // TakimiSU --> Restore portable (sourceId, url) metadata from .tachibk
+        runCatching {
+            val restoredMangas = Injekt.get<GetFavorites>().await()
+            eu.kanade.tachiyomi.ui.manga.TakimiBackupManager.restorePortableSnapshotFromTachibk(restoredMangas)
+        }
+        // TakimiSU <--
 
         val time = System.currentTimeMillis() - startTime
 

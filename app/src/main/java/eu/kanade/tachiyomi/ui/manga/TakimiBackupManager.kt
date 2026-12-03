@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import kotlinx.serialization.decodeFromString
+import tachiyomi.domain.manga.model.Manga
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -62,9 +64,33 @@ data class TakimiBackupImportResult(
     val schemaVersion: Int = 0,
 )
 
+@Serializable
+data class PortableMangaMeta(
+    val sourceId: Long,
+    val url: String,
+    val note: String? = null,
+    val pinned: Boolean = false,
+    val rating: Int = 0,
+    val radarQuery: String? = null,
+    val scanPreset: String? = null,
+    val autoScrollSpeed: Float? = null,
+    val scanlatorPin: String? = null,
+    val scanlatorManual: Boolean = false,
+)
+
+@Serializable
+data class TakimiPortableTachibkSnapshot(
+    val schemaVersion: Int = TakimiBackupManager.CURRENT_SCHEMA_VERSION,
+    val app: String = TakimiBackupManager.APP_SIGNATURE,
+    val exportedAtMillis: Long = System.currentTimeMillis(),
+    val prefs: TakimiPrefBundle = TakimiPrefBundle(),
+    val mangaMeta: List<PortableMangaMeta> = emptyList(),
+)
+
 object TakimiBackupManager {
     const val CURRENT_SCHEMA_VERSION = 2
     const val APP_SIGNATURE = "TakimiSU"
+    const val PORTABLE_SNAPSHOT_PREF_KEY = "takimisu_portable_tachibk_v2"
 
     private val prettyJson = Json {
         ignoreUnknownKeys = true
@@ -264,5 +290,163 @@ object TakimiBackupManager {
             "Восстановлено (${stats.joinToString(", ")})"
         }
         return TakimiBackupImportResult(true, summary, schemaVersion = backup.schemaVersion)
+    }
+
+    private val compactJson = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = false
+    }
+
+    private fun buildPrefBundle(preferenceStore: PreferenceStore): TakimiPrefBundle {
+        return TakimiPrefBundle(
+            booleans = booleanKeys.mapValues { (k, def) -> preferenceStore.getBoolean(k, def).get() },
+            ints = intKeys.mapValues { (k, def) -> preferenceStore.getInt(k, def).get() },
+            floats = floatKeys.mapValues { (k, def) -> preferenceStore.getFloat(k, def).get() },
+            strings = stringKeys.mapValues { (k, def) -> preferenceStore.getString(k, def).get() },
+            stringSets = stringSetKeys.mapValues { (k, def) -> preferenceStore.getStringSet(k, def).get() },
+        )
+    }
+
+    fun preparePortableSnapshotForTachibk(
+        mangas: List<Manga>,
+        preferenceStore: PreferenceStore = Injekt.get(),
+    ) {
+        runCatching {
+            val currentAdapters = adapters
+            val notes = currentAdapters.exportNotes(preferenceStore)
+            val pinned = currentAdapters.exportPinnedIds(preferenceStore)
+            val ratings = currentAdapters.exportRatings(preferenceStore)
+            val queries = currentAdapters.exportRadarQueries(preferenceStore)
+            val presets = currentAdapters.exportScanPresets(preferenceStore)
+            val speeds = currentAdapters.exportAutoScrollSpeeds(preferenceStore)
+            val scanlators = TakimiScanlatorPinStore.exportPins().associateBy { it.mangaId }
+
+            val entries = mangas.distinctBy { it.id }.mapNotNull { manga ->
+                val idStr = manga.id.toString()
+                val note = notes[idStr]
+                val isPinned = idStr in pinned
+                val rating = ratings[idStr] ?: 0
+                val query = queries[idStr]
+                val preset = presets[idStr]
+                val speed = speeds[idStr]
+                val scPin = scanlators[manga.id]
+
+                val hasMeta = !note.isNullOrBlank() ||
+                    isPinned ||
+                    rating > 0 ||
+                    !query.isNullOrBlank() ||
+                    !preset.isNullOrBlank() ||
+                    speed != null ||
+                    scPin != null
+
+                if (!hasMeta) {
+                    null
+                } else {
+                    PortableMangaMeta(
+                        sourceId = manga.source,
+                        url = manga.url,
+                        note = note,
+                        pinned = isPinned,
+                        rating = rating,
+                        radarQuery = query,
+                        scanPreset = preset,
+                        autoScrollSpeed = speed,
+                        scanlatorPin = scPin?.scanlator,
+                        scanlatorManual = scPin?.isManualPin ?: false,
+                    )
+                }
+            }
+
+            val snapshot = TakimiPortableTachibkSnapshot(
+                schemaVersion = CURRENT_SCHEMA_VERSION,
+                app = APP_SIGNATURE,
+                exportedAtMillis = System.currentTimeMillis(),
+                prefs = buildPrefBundle(preferenceStore),
+                mangaMeta = entries,
+            )
+            val payload = compactJson.encodeToString(snapshot)
+            preferenceStore.getString(PORTABLE_SNAPSHOT_PREF_KEY, "").set(payload)
+        }
+    }
+
+    fun clearPortableSnapshotPref(preferenceStore: PreferenceStore = Injekt.get()) {
+        runCatching {
+            preferenceStore.getString(PORTABLE_SNAPSHOT_PREF_KEY, "").set("")
+        }
+    }
+
+    fun restorePortableSnapshotFromTachibk(
+        restoredMangas: List<Manga>,
+        preferenceStore: PreferenceStore = Injekt.get(),
+    ): Int {
+        val raw = preferenceStore.getString(PORTABLE_SNAPSHOT_PREF_KEY, "").get().trim()
+        if (raw.isBlank()) return 0
+
+        val snapshot = runCatching {
+            parseJson.decodeFromString<TakimiPortableTachibkSnapshot>(raw)
+        }.getOrNull() ?: run {
+            clearPortableSnapshotPref(preferenceStore)
+            return 0
+        }
+
+        snapshot.prefs.booleans.forEach { (k, v) ->
+            if (k.startsWith("takimisu_")) preferenceStore.getBoolean(k, v).set(v)
+        }
+        snapshot.prefs.ints.forEach { (k, v) ->
+            if (k.startsWith("takimisu_")) preferenceStore.getInt(k, v).set(v)
+        }
+        snapshot.prefs.floats.forEach { (k, v) ->
+            if (k.startsWith("takimisu_")) preferenceStore.getFloat(k, v).set(v)
+        }
+        snapshot.prefs.strings.forEach { (k, v) ->
+            if (k.startsWith("takimisu_") && k != PORTABLE_SNAPSHOT_PREF_KEY) {
+                preferenceStore.getString(k, v).set(v)
+            }
+        }
+        snapshot.prefs.stringSets.forEach { (k, v) ->
+            if (k.startsWith("takimisu_")) preferenceStore.getStringSet(k, v).set(v)
+        }
+
+        val idByKey = restoredMangas.associate { (it.source to it.url) to it.id }
+
+        val notesMap = mutableMapOf<String, String>()
+        val pinnedSet = mutableSetOf<String>()
+        val ratingsMap = mutableMapOf<String, Int>()
+        val queriesMap = mutableMapOf<String, String>()
+        val presetsMap = mutableMapOf<String, String>()
+        val speedsMap = mutableMapOf<String, Float>()
+        val scanlatorPins = mutableListOf<ScanlatorPinEntry>()
+
+        var matchedCount = 0
+        snapshot.mangaMeta.forEach { item ->
+            val newId = idByKey[item.sourceId to item.url] ?: return@forEach
+            matchedCount++
+            val idStr = newId.toString()
+            if (!item.note.isNullOrBlank()) notesMap[idStr] = item.note
+            if (item.pinned) pinnedSet += idStr
+            if (item.rating in 1..10) ratingsMap[idStr] = item.rating
+            if (!item.radarQuery.isNullOrBlank()) queriesMap[idStr] = item.radarQuery
+            if (!item.scanPreset.isNullOrBlank()) presetsMap[idStr] = item.scanPreset
+            if (item.autoScrollSpeed != null) speedsMap[idStr] = item.autoScrollSpeed
+            if (!item.scanlatorPin.isNullOrBlank()) {
+                scanlatorPins += ScanlatorPinEntry(
+                    mangaId = newId,
+                    scanlator = item.scanlatorPin,
+                    isManualPin = item.scanlatorManual,
+                )
+            }
+        }
+
+        val currentAdapters = adapters
+        if (notesMap.isNotEmpty()) currentAdapters.importNotes(notesMap, preferenceStore)
+        if (pinnedSet.isNotEmpty()) currentAdapters.importPinnedIds(pinnedSet, preferenceStore)
+        if (ratingsMap.isNotEmpty()) currentAdapters.importRatings(ratingsMap, preferenceStore)
+        if (queriesMap.isNotEmpty()) currentAdapters.importRadarQueries(queriesMap, preferenceStore)
+        if (presetsMap.isNotEmpty()) currentAdapters.importScanPresets(presetsMap, preferenceStore)
+        if (speedsMap.isNotEmpty()) currentAdapters.importAutoScrollSpeeds(speedsMap, preferenceStore)
+        if (scanlatorPins.isNotEmpty()) TakimiScanlatorPinStore.importPins(scanlatorPins)
+
+        clearPortableSnapshotPref(preferenceStore)
+        return matchedCount
     }
 }

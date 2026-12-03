@@ -289,7 +289,17 @@ class ReaderActivity : BaseActivity() {
         TakimiScanEnhancer.reloadTrigger
             .drop(1)
             .onEach {
-                viewModel.state.value.viewerChapters?.let(::setChapters)
+                val currentViewer = viewModel.state.value.viewer
+                if (currentViewer is eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer) {
+                    currentViewer.forceReloadPages()
+                } else {
+                    viewModel.state.value.viewerChapters?.let(::setChapters)
+                }
+                android.widget.Toast.makeText(
+                    this@ReaderActivity,
+                    "Обработка применена к главе",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
             }
             .launchIn(lifecycleScope)
 

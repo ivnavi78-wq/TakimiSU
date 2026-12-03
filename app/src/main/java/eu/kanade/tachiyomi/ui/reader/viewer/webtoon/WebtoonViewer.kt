@@ -461,6 +461,22 @@ class WebtoonViewer(
             min(position + 3, adapter.itemCount - 1),
         )
     }
+
+    fun forceReloadPages() {
+        val firstPos = layoutManager.findFirstVisibleItemPosition()
+        val firstView = if (firstPos >= 0) layoutManager.findViewByPosition(firstPos) else null
+        val offset = firstView?.top ?: 0
+
+        recycler.recycledViewPool.clear()
+        recycler.setItemViewCacheSize(0)
+        adapter.refresh()
+        adapter.notifyDataSetChanged()
+        recycler.setItemViewCacheSize(RECYCLER_VIEW_CACHE_SIZE)
+
+        if (firstPos >= 0) {
+            layoutManager.scrollToPositionWithOffset(firstPos, offset)
+        }
+    }
 }
 
 // Double the cache size to reduce rebinds/recycles incurred by the extra layout space on scroll direction changes

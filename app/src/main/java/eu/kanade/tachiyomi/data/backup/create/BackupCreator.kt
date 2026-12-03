@@ -93,14 +93,24 @@ class BackupCreator(
             // SY -->
             val mergedManga = getMergedManga.await()
             // SY <--
-            val backupManga =
-                backupMangas(getFavorites.await() + nonFavoriteManga /* SY --> */ + mergedManga /* SY <-- */, options)
+            val allMangasForBackup =
+                getFavorites.await() + nonFavoriteManga /* SY --> */ + mergedManga /* SY <-- */
+            val backupManga = backupMangas(allMangasForBackup, options)
+
+            // TakimiSU --> Pack portable (sourceId, url) metadata into native .tachibk
+            eu.kanade.tachiyomi.ui.manga.TakimiBackupManager.preparePortableSnapshotForTachibk(allMangasForBackup)
+            val backupAppPrefs = try {
+                backupAppPreferences(options)
+            } finally {
+                eu.kanade.tachiyomi.ui.manga.TakimiBackupManager.clearPortableSnapshotPref()
+            }
+            // TakimiSU <--
 
             val backup = Backup(
                 backupManga = backupManga,
                 backupCategories = backupCategories(options),
                 backupSources = backupSources(backupManga),
-                backupPreferences = backupAppPreferences(options),
+                backupPreferences = backupAppPrefs,
                 backupExtensionStores = backupExtensionStores(options),
                 backupSourcePreferences = backupSourcePreferences(options),
 
