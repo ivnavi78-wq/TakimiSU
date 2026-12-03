@@ -409,6 +409,18 @@ open class BrowseSourceScreenModel(
             val defaultCategoryId = libraryPreferences.defaultCategory().get()
             val defaultCategory = categories.find { it.id == defaultCategoryId.toLong() }
 
+            // TakimiSU v2.1 --> Silent auto-category rule match
+            val takimiAutoCatIds = eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.evaluateSilentAddCategories(
+                manga = manga,
+                validCategories = categories,
+            )
+            if (takimiAutoCatIds != null) {
+                eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.setCategoriesForManga(manga.id, takimiAutoCatIds)
+                changeMangaFavorite(manga)
+                return@launch
+            }
+            // TakimiSU v2.1 <--
+
             when {
                 // Default category set
                 defaultCategory != null -> {

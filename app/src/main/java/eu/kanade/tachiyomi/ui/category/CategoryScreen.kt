@@ -1,5 +1,14 @@
 package eu.kanade.tachiyomi.ui.category
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import eu.kanade.tachiyomi.ui.library.CategoryRuleEditorDialog
+import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
+import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
+import kotlinx.coroutines.launch
+import tachiyomi.domain.category.model.Category
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -35,6 +44,12 @@ class CategoryScreen : Screen() {
         }
 
         val successState = state as CategoryScreenState.Success
+        val scope = rememberCoroutineScope()
+        val rulesByCat by TakimiCategoryRuleEngine.rulesByCategoryId.collectAsState()
+        val activeRuleIds = remember(rulesByCat) {
+            rulesByCat.filterValues { it.enabled }.keys
+        }
+        var editingRuleCategory by remember { mutableStateOf<Category?>(null) }
 
         CategoryScreen(
             state = successState,
@@ -45,6 +60,14 @@ class CategoryScreen : Screen() {
             // KMK -->
             onClickHide = screenModel::hideCategory,
             // KMK <--
+            activeRuleCategoryIds = activeRuleIds,
+            onClickEditRule = { editingRuleCategory = it },
+            onClickBulkSort = {
+                scope.launch {
+                    val (moved, total) = TakimiV21Coordinator.runBulkCategorySort()
+                    context.toast("Рассортировано: $moved из $total")
+                }
+            },
             navigateUp = navigator::pop,
         )
 
@@ -72,6 +95,14 @@ class CategoryScreen : Screen() {
                     category = dialog.category.name,
                 )
             }
+        }
+
+        editingRuleCategory?.let { cat ->
+            CategoryRuleEditorDialog(
+                category = cat,
+                onDismiss = { editingRuleCategory = null },
+                onSaved = { msg -> context.toast(msg) },
+            )
         }
 
         LaunchedEffect(Unit) {

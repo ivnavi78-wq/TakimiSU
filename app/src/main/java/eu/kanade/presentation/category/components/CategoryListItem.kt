@@ -1,5 +1,6 @@
 package eu.kanade.presentation.category.components
 
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +36,10 @@ fun ReorderableCollectionItemScope.CategoryListItem(
     // KMK -->
     onHide: () -> Unit,
     // KMK <--
+    // TakimiSU -->
+    hasActiveRule: Boolean = false,
+    onEditRule: (() -> Unit)? = null,
+    // TakimiSU <--
     modifier: Modifier = Modifier,
 ) {
     ElevatedCard(modifier = modifier) {
@@ -64,6 +69,15 @@ fun ReorderableCollectionItemScope.CategoryListItem(
                 // KMK <--
                 modifier = Modifier.weight(1f),
             )
+            if (onEditRule != null) {
+                IconButton(onClick = onEditRule) {
+                    Icon(
+                        imageVector = Icons.Outlined.Tune,
+                        contentDescription = "Автоправило категории",
+                        tint = if (hasActiveRule) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                    )
+                }
+            }
             IconButton(onClick = onRename) {
                 Icon(
                     imageVector = Icons.Outlined.Edit,

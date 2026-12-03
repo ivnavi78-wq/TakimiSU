@@ -421,6 +421,9 @@ class ReaderViewModel @JvmOverloads constructor(
             try {
                 val manga = getManga.await(mangaId)
                 if (manga != null) {
+                    // TakimiSU v2.1 -->
+                    eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner.recordMangaOpened(manga.id)
+                    // TakimiSU v2.1 <--
                     // SY -->
                     sourceManager.isInitialized.first { it }
                     val source = sourceManager.getOrStub(manga.source)
@@ -569,6 +572,15 @@ class ReaderViewModel @JvmOverloads constructor(
 
         viewModelScope.launchIO {
             logcat { "Loading ${chapter.chapter.url}" }
+            // TakimiSU v2.1 --> Auto-pin scanlator on chapter open
+            val mId = manga?.id ?: -1L
+            if (mId > 0L && Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
+                    .getBoolean(eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.AUTO_PIN_ENABLED_PREF_KEY, true)
+                    .get()
+            ) {
+                eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.recordLastReadScanlator(mId, chapter.chapter.scanlator)
+            }
+            // TakimiSU v2.1 <--
 
             updateHistory()
             restartReadTimer()
@@ -876,6 +888,21 @@ class ReaderViewModel @JvmOverloads constructor(
 
     private suspend fun updateChapterProgressOnComplete(readerChapter: ReaderChapter) {
         readerChapter.chapter.read = true
+        // TakimiSU v2.1 --> Track bridge progress & scanlator pin
+        val mId = manga?.id ?: -1L
+        if (mId > 0L) {
+            eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.onBridgeChapterRead(
+                bridgeMangaId = mId,
+                chapterNumber = readerChapter.chapter.chapter_number.toDouble(),
+            )
+            if (Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
+                    .getBoolean(eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.AUTO_PIN_ENABLED_PREF_KEY, true)
+                    .get()
+            ) {
+                eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.recordLastReadScanlator(mId, readerChapter.chapter.scanlator)
+            }
+        }
+        // TakimiSU v2.1 <--
         // SY -->
         if (manga?.isEhBasedManga() == true) {
             viewModelScope.launchNonCancellable {

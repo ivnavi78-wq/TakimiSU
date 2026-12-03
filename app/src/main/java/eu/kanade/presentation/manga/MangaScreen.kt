@@ -1,5 +1,9 @@
 package eu.kanade.presentation.manga
 
+import eu.kanade.tachiyomi.ui.library.TakimiMangaV21Chips
+import eu.kanade.tachiyomi.ui.library.TakimiTagActionDialog
+import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
+import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.PushPin
@@ -254,10 +258,18 @@ fun MangaScreen(
     // TakimiSU <--
 ) {
     val context = LocalContext.current
+    var pendingTagForRuleDialog by remember { mutableStateOf<String?>(null) }
     val onCopyTagToClipboard: (tag: String) -> Unit = {
         if (it.isNotEmpty()) {
-            context.copyToClipboard(it, it)
+            pendingTagForRuleDialog = it
         }
+    }
+    pendingTagForRuleDialog?.let { selectedTag ->
+        TakimiTagActionDialog(
+            tag = selectedTag,
+            onDismiss = { pendingTagForRuleDialog = null },
+            onCopy = { context.copyToClipboard(selectedTag, selectedTag) },
+        )
     }
 
     if (!isTabletUi) {
@@ -724,6 +736,18 @@ private fun MangaScreenSmallImpl(
                         }
                     }
                     // TakimiSU <--
+
+                    // TakimiSU v2.1 -->
+                    item(key = "takimisu_v21_chips") {
+                        TakimiMangaV21Chips(
+                            mangaId = state.manga.id,
+                            modifier = Modifier.padding(
+                                horizontal = MaterialTheme.padding.medium,
+                                vertical = 2.dp,
+                            ),
+                        )
+                    }
+                    // TakimiSU v2.1 <--
 
                     // TakimiSU -->
                     item(key = "takimisu_manga_note") {
@@ -1633,6 +1657,37 @@ private fun SourceRadarSection(
                         }
                     }
                     if (activeMatch.remoteUrl.isNotBlank() && onOpenSource != null) {
+                        val bridgeScope = rememberCoroutineScope()
+                        TextButton(
+                            onClick = {
+                                bridgeScope.launch {
+                                    val localDonor = runCatching {
+                                        Injekt.get<NetworkToLocalManga>().invoke(
+                                            manga = Manga.create().copy(
+                                                source = activeMatch.sourceId,
+                                                url = activeMatch.remoteUrl,
+                                                ogTitle = activeMatch.remoteTitle.ifBlank { activeMatch.queryTitle },
+                                                ogThumbnailUrl = activeMatch.remoteThumbnailUrl,
+                                            ),
+                                            updateInfo = false,
+                                        )
+                                    }.getOrNull()
+                                    if (localDonor != null && mangaId > 0L) {
+                                        TakimiChapterBridgeStore.registerBridge(
+                                            primaryMangaId = mangaId,
+                                            bridgeMangaId = localDonor.id,
+                                            bridgeSourceId = activeMatch.sourceId,
+                                            bridgeSourceName = activeMatch.sourceName,
+                                            bridgeUrl = activeMatch.remoteUrl,
+                                            initialReadChapter = activeMatch.currentMaxChapter,
+                                        )
+                                    }
+                                    onOpenSource(activeMatch)
+                                }
+                            },
+                        ) {
+                            Text("Мост")
+                        }
                         TextButton(onClick = { onOpenSource(activeMatch) }) {
                             Text("Открыть")
                         }

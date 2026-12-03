@@ -208,12 +208,19 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         // SY <--
                     }
                     // TakimiSU -->
-                    if (target == Target.CHAPTERS &&
-                        Injekt.get<PreferenceStore>()
-                            .getBoolean(SourceRadar.AUTO_AFTER_UPDATE_PREF_KEY, false)
-                            .get()
-                    ) {
-                        SourceRadar.startBatchScan()
+                    if (target == Target.CHAPTERS) {
+                        runCatching {
+                            eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.runAutoFreezeAudit(force = false)
+                        }
+                        runCatching {
+                            eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.runSmartAheadDownloads(context, ignoreConstraints = false)
+                        }
+                        if (Injekt.get<PreferenceStore>()
+                                .getBoolean(SourceRadar.AUTO_AFTER_UPDATE_PREF_KEY, false)
+                                .get()
+                        ) {
+                            SourceRadar.startBatchScan()
+                        }
                     }
                     // TakimiSU <--
                     Result.success()
@@ -298,8 +305,16 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             (groupLibraryUpdateType == GroupLibraryMode.ALL_BUT_UNGROUPED && group == LibraryGroup.UNGROUPED)
         ) {
             // SY <--
-            val includedCategories = libraryPreferences.updateCategories().get().map { it.toLong() }.toSet()
+            val rawIncluded = libraryPreferences.updateCategories().get().map { it.toLong() }.toSet()
             val excludedCategories = libraryPreferences.updateCategoriesExclude().get().map { it.toLong() }.toSet()
+            val frozenCatId = Injekt.get<PreferenceStore>()
+                .getLong(eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1L)
+                .get()
+            val includedCategories = if (rawIncluded.isNotEmpty() && frozenCatId > 0L && frozenCatId !in excludedCategories) {
+                rawIncluded + frozenCatId
+            } else {
+                rawIncluded
+            }
 
             libraryManga.filter {
                 val included = includedCategories.isEmpty() || it.categories.intersect(includedCategories).isNotEmpty()
@@ -501,6 +516,14 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
                                             // Convert to the manga that contains new chapters
                                             newUpdates.add(manga to newChapters.toTypedArray())
+                                            // TakimiSU v2.1 --> Auto-restore from pause + reconcile Chapter Bridge
+                                            runCatching {
+                                                eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.onMangaChaptersUpdated(
+                                                    manga = manga,
+                                                    addedChaptersCount = newChapters.size,
+                                                )
+                                            }
+                                            // TakimiSU v2.1 <--
                                         }
                                         clearErrorFromDB(mangaId = manga.id)
                                     } catch (e: Throwable) {

@@ -1,5 +1,11 @@
 package eu.kanade.tachiyomi.ui.reader
 
+import android.content.Intent
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.platform.LocalContext
+import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
+import eu.kanade.tachiyomi.util.system.toast
 import android.os.Build
 import android.view.Choreographer
 import android.view.KeyEvent
@@ -132,6 +138,24 @@ object TakimiReaderSession {
 
     @Volatile
     private var activeMangaId = -1L
+
+    @Volatile
+    var activeRawMangaId: Long = -1L
+
+    @Volatile
+    var activeChapterId: Long = -1L
+
+    @Volatile
+    var activeChapterName: String = ""
+
+    @Volatile
+    var activeChapterNumber: Double = -1.0
+
+    @Volatile
+    var activePageIndex: Int = 0
+
+    @Volatile
+    var jumpToPageInCurrentChapter: ((Int) -> Unit)? = null
 
     @Volatile
     private var fingerDown = false
@@ -322,6 +346,10 @@ fun BoxScope.TakimiReaderOverlay(
     currentPageText: String,
     totalPages: Int,
     currentChapterId: Long?,
+    currentChapterName: String = "",
+    currentChapterNumber: Double = -1.0,
+    currentPageIndex: Int = 0,
+    onJumpToPageIndex: (Int) -> Unit = {},
     onShowMenu: () -> Unit,
     onHideMenu: () -> Unit,
     onExitReader: () -> Unit,
@@ -361,9 +389,27 @@ fun BoxScope.TakimiReaderOverlay(
     var currentHour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
 
     LaunchedEffect(mangaId) {
+        TakimiReaderSession.activeRawMangaId = mangaId
         if (mangaId > 0L) {
-            TakimiScanEnhancer.setCurrentManga(mangaId, prefStore)
-            TakimiReaderSession.loadSpeedPref(mangaId, prefStore)
+            val effectiveId = TakimiChapterBridgeStore.resolvePrimaryMangaId(mangaId)
+            TakimiScanEnhancer.setCurrentManga(effectiveId, prefStore)
+            TakimiReaderSession.loadSpeedPref(effectiveId, prefStore)
+        }
+    }
+
+    LaunchedEffect(currentChapterId, currentChapterName, currentChapterNumber, currentPageIndex) {
+        TakimiReaderSession.activeChapterId = currentChapterId ?: -1L
+        TakimiReaderSession.activeChapterName = currentChapterName
+        TakimiReaderSession.activeChapterNumber = currentChapterNumber
+        TakimiReaderSession.activePageIndex = currentPageIndex
+    }
+
+    DisposableEffect(onJumpToPageIndex) {
+        TakimiReaderSession.jumpToPageInCurrentChapter = onJumpToPageIndex
+        onDispose {
+            if (TakimiReaderSession.jumpToPageInCurrentChapter === onJumpToPageIndex) {
+                TakimiReaderSession.jumpToPageInCurrentChapter = null
+            }
         }
     }
 
@@ -901,6 +947,111 @@ fun TakimiControlsPage(
             checked = showFps,
             onCheckedChange = { showFpsPref.set(it) },
         )
+
+        HorizontalDivider()
+
+        val context = LocalContext.current
+        val allBookmarks by TakimiPageBookmarkStore.bookmarks.collectAsState()
+        val rawMangaId = TakimiReaderSession.activeRawMangaId.takeIf { it > 0L } ?: mangaId
+        val mangaBookmarks = remember(allBookmarks, rawMangaId) {
+            allBookmarks
+                .filter { it.mangaId == rawMangaId }
+                .sortedWith(compareByDescending<PageBookmarkEntry> { it.chapterNumber }.thenBy { it.pageIndex })
+        }
+        var showAddBookmarkDialog by remember { mutableStateOf(false) }
+
+        Text(
+            text = "Закладки на страницы (${mangaBookmarks.size})",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        OutlinedButton(
+            onClick = { showAddBookmarkDialog = true },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            val curPage = TakimiReaderSession.activePageIndex + 1
+            Text("Добавить закладку на стр. $curPage")
+        }
+
+        mangaBookmarks.take(6).forEach { bm ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        onDismissSheet()
+                        if (bm.chapterId == TakimiReaderSession.activeChapterId) {
+                            TakimiReaderSession.jumpToPageInCurrentChapter?.invoke(bm.pageIndex)
+                        } else {
+                            val intent = Intent(context, ReaderActivity::class.java).apply {
+                                putExtra("manga", rawMangaId)
+                                putExtra("chapter", bm.chapterId)
+                                putExtra("page", bm.pageIndex)
+                            }
+                            context.startActivity(intent)
+                        }
+                    }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${bm.chapterName.ifBlank { "Гл. ${bm.chapterNumber}" }} • стр. ${bm.pageIndex + 1}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    if (bm.label.isNotBlank()) {
+                        Text(
+                            text = bm.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { TakimiPageBookmarkStore.remove(bm.id) },
+                    modifier = Modifier.size(30.dp),
+                ) {
+                    Icon(Icons.Outlined.Delete, contentDescription = "Удалить", modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+
+        if (showAddBookmarkDialog) {
+            var bmLabel by remember { mutableStateOf("") }
+            val curChId = TakimiReaderSession.activeChapterId
+            val curPageIdx = TakimiReaderSession.activePageIndex
+            AlertDialog(
+                onDismissRequest = { showAddBookmarkDialog = false },
+                title = { Text("Закладка: стр. ${curPageIdx + 1}") },
+                text = {
+                    OutlinedTextField(
+                        value = bmLabel,
+                        onValueChange = { bmLabel = it },
+                        label = { Text("Подпись (необязательно)") },
+                        singleLine = true,
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            TakimiPageBookmarkStore.addOrUpdate(
+                                mangaId = rawMangaId,
+                                chapterId = curChId,
+                                chapterNumber = TakimiReaderSession.activeChapterNumber,
+                                chapterName = TakimiReaderSession.activeChapterName,
+                                pageIndex = curPageIdx,
+                                label = bmLabel,
+                            )
+                            showAddBookmarkDialog = false
+                            context.toast("Закладка на стр. ${curPageIdx + 1} сохранена")
+                        },
+                    ) { Text("Сохранить") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAddBookmarkDialog = false }) { Text("Отмена") }
+                },
+            )
+        }
     }
 }
 

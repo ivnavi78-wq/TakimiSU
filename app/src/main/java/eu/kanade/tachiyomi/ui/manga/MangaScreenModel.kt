@@ -857,7 +857,18 @@ class MangaScreenModel(
                 val categories = getCategories()
                 val defaultCategoryId = libraryPreferences.defaultCategory().get().toLong()
                 val defaultCategory = categories.find { it.id == defaultCategoryId }
+                val takimiAutoCatIds = eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.evaluateSilentAddCategories(
+                    manga = manga,
+                    validCategories = categories,
+                )
                 when {
+                    // TakimiSU v2.1 --> Silent auto-category rule match
+                    takimiAutoCatIds != null -> {
+                        val result = updateManga.awaitUpdateFavorite(manga.id, true)
+                        if (!result) return@launchIO
+                        moveMangaToCategory(takimiAutoCatIds)
+                    }
+                    // TakimiSU v2.1 <--
                     // Default category set
                     defaultCategory != null -> {
                         val result = updateManga.awaitUpdateFavorite(manga.id, true)
@@ -989,6 +1000,9 @@ class MangaScreenModel(
     }
 
     fun moveMangaToCategoriesAndAddToLibrary(manga: Manga, categories: List<Long>) {
+        if (manga.favorite) {
+            eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.onManualCategoryChange(manga.id, categories)
+        }
         moveMangaToCategory(categories)
         if (manga.favorite) return
 

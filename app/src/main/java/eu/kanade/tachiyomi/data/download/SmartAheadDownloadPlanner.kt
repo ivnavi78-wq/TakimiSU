@@ -1,0 +1,176 @@
+package eu.kanade.tachiyomi.data.download
+
+import android.content.Context
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+@Serializable
+private data class SmartAheadStateFile(
+    val recentReadAtByMangaId: Map<Long, Long> = emptyMap(),
+    val autoDownloadedChapterIds: Set<Long> = emptySet(),
+)
+
+data class SmartAheadChapterItem(
+    val chapterId: Long,
+    val chapterNumber: Double,
+    val isRead: Boolean,
+    val isDownloaded: Boolean,
+)
+
+data class SmartAheadPlan(
+    val chapterIdsToDownload: List<Long>,
+    val chapterIdsToDelete: List<Long>,
+)
+
+object SmartAheadDownloadPlanner {
+    const val ENABLED_PREF_KEY = "takimisu_smart_ahead_enabled_v1"
+    const val AHEAD_COUNT_PREF_KEY = "takimisu_smart_ahead_count_v1"
+    const val ACTIVE_WINDOW_DAYS_PREF_KEY = "takimisu_smart_ahead_days_v1"
+    const val WIFI_ONLY_PREF_KEY = "takimisu_smart_ahead_wifi_only_v1"
+    const val MIN_BATTERY_PREF_KEY = "takimisu_smart_ahead_min_battery_v1"
+    const val CLEANUP_READ_PREF_KEY = "takimisu_smart_ahead_cleanup_read_v1"
+
+    private const val FILE_NAME = "takimisu_smart_ahead_state.json"
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val lock = Any()
+
+    @Volatile
+    private var storageFile: File? = null
+
+    @Volatile
+    private var loaded = false
+
+    private var recentReadMap: Map<Long, Long> = emptyMap()
+    private var autoDownloadedIds: Set<Long> = emptySet()
+
+    fun init(context: Context) {
+        synchronized(lock) {
+            if (storageFile == null) {
+                storageFile = File(context.applicationContext.filesDir, FILE_NAME)
+            }
+            if (!loaded) {
+                loadFromDiskLocked()
+            }
+        }
+    }
+
+    fun recordMangaOpened(mangaId: Long, nowMillis: Long = System.currentTimeMillis()) {
+        if (mangaId <= 0L) return
+        synchronized(lock) {
+            val cutoff = nowMillis - TimeUnit.DAYS.toMillis(30)
+            val pruned = recentReadMap.filterValues { it >= cutoff } + (mangaId to nowMillis)
+            recentReadMap = pruned
+            saveToDiskLocked()
+        }
+    }
+
+    fun getActiveMangaIds(activeWindowDays: Int = 5, nowMillis: Long = System.currentTimeMillis()): Set<Long> {
+        val cutoff = nowMillis - TimeUnit.DAYS.toMillis(activeWindowDays.coerceIn(1, 30).toLong())
+        return synchronized(lock) {
+            recentReadMap.filterValues { it >= cutoff }.keys.toSet()
+        }
+    }
+
+    fun canRunNow(
+        isOnWifi: Boolean,
+        batteryPercent: Int,
+        wifiOnly: Boolean = true,
+        minBatteryPercent: Int = 30,
+    ): Boolean {
+        if (wifiOnly && !isOnWifi) return false
+        if (batteryPercent in 0..100 && batteryPercent < minBatteryPercent) return false
+        return true
+    }
+
+    /**
+     * По упорядоченному списку глав (от старых к новым) вычисляет:
+     * 1) какие следующие [aheadCount] непрочитанных глав нужно докачать;
+     * 2) какие прочитанные авто-скачанные главы можно безопасно удалить.
+     */
+    fun buildPlanForManga(
+        orderedChapters: List<SmartAheadChapterItem>,
+        aheadCount: Int = 2,
+        cleanupRead: Boolean = true,
+    ): SmartAheadPlan {
+        if (orderedChapters.isEmpty()) return SmartAheadPlan(emptyList(), emptyList())
+
+        val trackedAuto = synchronized(lock) { autoDownloadedIds }
+        val toDelete = if (cleanupRead) {
+            orderedChapters
+                .filter { it.isRead && it.isDownloaded && it.chapterId in trackedAuto }
+                .map { it.chapterId }
+        } else {
+            emptyList()
+        }
+
+        // Берём хвост после последней прочитанной главы (или с начала, если ещё не читали)
+        val lastReadIdx = orderedChapters.indexOfLast { it.isRead }
+        val startIdx = (lastReadIdx + 1).coerceAtLeast(0)
+        val upcoming = orderedChapters
+            .drop(startIdx)
+            .filter { !it.isRead }
+            .take(aheadCount.coerceIn(1, 5))
+
+        val toDownload = upcoming
+            .filter { !it.isDownloaded }
+            .map { it.chapterId }
+
+        return SmartAheadPlan(
+            chapterIdsToDownload = toDownload,
+            chapterIdsToDelete = toDelete,
+        )
+    }
+
+    fun markAutoDownloaded(chapterIds: Collection<Long>) {
+        if (chapterIds.isEmpty()) return
+        synchronized(lock) {
+            autoDownloadedIds = autoDownloadedIds + chapterIds
+            saveToDiskLocked()
+        }
+    }
+
+    fun unmarkAutoDownloaded(chapterIds: Collection<Long>) {
+        if (chapterIds.isEmpty()) return
+        synchronized(lock) {
+            autoDownloadedIds = autoDownloadedIds - chapterIds.toSet()
+            saveToDiskLocked()
+        }
+    }
+
+    private fun loadFromDiskLocked() {
+        loaded = true
+        val file = storageFile ?: return
+        if (!file.exists()) return
+        val parsed = runCatching {
+            json.decodeFromString<SmartAheadStateFile>(file.readText(Charsets.UTF_8))
+        }.getOrNull() ?: return
+        recentReadMap = parsed.recentReadAtByMangaId
+        autoDownloadedIds = parsed.autoDownloadedChapterIds
+    }
+
+    private fun saveToDiskLocked() {
+        val file = storageFile ?: return
+        runCatching {
+            val payload = json.encodeToString(
+                SmartAheadStateFile(
+                    recentReadAtByMangaId = recentReadMap,
+                    autoDownloadedChapterIds = autoDownloadedIds,
+                ),
+            )
+            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
+            tmp.writeText(payload, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(payload, Charsets.UTF_8)
+                tmp.delete()
+            }
+        }
+    }
+}

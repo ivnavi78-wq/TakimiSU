@@ -1,5 +1,9 @@
 package eu.kanade.presentation.category
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Sync
+import eu.kanade.presentation.components.AppBarActions
+import kotlinx.collections.immutable.persistentListOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,6 +44,11 @@ fun CategoryScreen(
     // KMK -->
     onClickHide: (Category) -> Unit,
     // KMK <--
+    // TakimiSU -->
+    activeRuleCategoryIds: Set<Long> = emptySet(),
+    onClickEditRule: ((Category) -> Unit)? = null,
+    onClickBulkSort: (() -> Unit)? = null,
+    // TakimiSU <--
     navigateUp: () -> Unit,
 ) {
     val lazyListState = rememberLazyListState()
@@ -48,6 +57,19 @@ fun CategoryScreen(
             AppBar(
                 title = stringResource(MR.strings.action_edit_categories),
                 navigateUp = navigateUp,
+                actions = {
+                    if (onClickBulkSort != null) {
+                        AppBarActions(
+                            persistentListOf(
+                                AppBar.Action(
+                                    title = "Рассортировать библиотеку по правилам",
+                                    icon = Icons.Outlined.Sync,
+                                    onClick = onClickBulkSort,
+                                ),
+                            ),
+                        )
+                    }
+                },
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -76,6 +98,8 @@ fun CategoryScreen(
             // KMK -->
             onClickHide = onClickHide,
             // KMK <--
+            activeRuleCategoryIds = activeRuleCategoryIds,
+            onClickEditRule = onClickEditRule,
         )
     }
 }
@@ -91,6 +115,8 @@ private fun CategoryContent(
     // KMK -->
     onClickHide: (Category) -> Unit,
     // KMK <--
+    activeRuleCategoryIds: Set<Long> = emptySet(),
+    onClickEditRule: ((Category) -> Unit)? = null,
 ) {
     val categoriesState = remember { categories.toMutableStateList() }
     val reorderableState = rememberReorderableLazyListState(lazyListState, paddingValues) { from, to ->
@@ -127,6 +153,8 @@ private fun CategoryContent(
                     // KMK -->
                     onHide = { onClickHide(category) },
                     // KMK <--
+                    hasActiveRule = category.id in activeRuleCategoryIds,
+                    onEditRule = onClickEditRule?.let { cb -> { cb(category) } },
                 )
             }
         }

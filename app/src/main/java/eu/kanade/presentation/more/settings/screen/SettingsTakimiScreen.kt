@@ -1,5 +1,11 @@
 package eu.kanade.presentation.more.settings.screen
 
+import eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner
+import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
+import eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit
+import eu.kanade.tachiyomi.ui.library.TakimiLibraryDuplicatesDialog
+import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
+import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -83,6 +89,10 @@ object TakimiBootstrap {
         RadarSourceHealth.init(context)
         TakimiChapterBridgeStore.init(context)
         TakimiScanlatorPinStore.init(context)
+        TakimiLibraryAudit.init(context)
+        TakimiCategoryRuleEngine.init(context)
+        SmartAheadDownloadPlanner.init(context)
+        TakimiPageBookmarkStore.init(context)
         TakimiMetadataStore.ensureLoaded(prefStore)
         MangaNotesStore.ensureLoaded(prefStore)
         TakimiScanEnhancer.ensureLoaded(prefStore)
@@ -116,6 +126,13 @@ object TakimiBootstrap {
                 TakimiScanEnhancer.SMART_AMOLED_BW_PREF_KEY to false,
                 TakimiScanEnhancer.SHARPEN_PREF_KEY to false,
                 TakimiScanEnhancer.CHAPTER_PROGRESS_BAR_PREF_KEY to false,
+                TakimiCategoryRuleEngine.SILENT_ADD_ENABLED_PREF_KEY to true,
+                TakimiLibraryAudit.AUTO_FREEZE_ENABLED_PREF_KEY to false,
+                TakimiLibraryAudit.SKIP_PINNED_PREF_KEY to true,
+                TakimiScanlatorPinStore.AUTO_PIN_ENABLED_PREF_KEY to true,
+                SmartAheadDownloadPlanner.ENABLED_PREF_KEY to false,
+                SmartAheadDownloadPlanner.WIFI_ONLY_PREF_KEY to true,
+                SmartAheadDownloadPlanner.CLEANUP_READ_PREF_KEY to true,
             ),
             ints = mapOf(
                 SourceRadar.MAX_SOURCES_PREF_KEY to 12,
@@ -124,6 +141,10 @@ object TakimiBootstrap {
                 TakimiReaderSession.AUTO_RETRY_COUNT_PREF_KEY to 2,
                 TakimiDownloadCleaner.CLEANUP_DAYS_PREF_KEY to 0,
                 TakimiDownloadCleaner.KEEP_LAST_PREF_KEY to 2,
+                TakimiLibraryAudit.STALE_DAYS_PREF_KEY to 90,
+                SmartAheadDownloadPlanner.AHEAD_COUNT_PREF_KEY to 2,
+                SmartAheadDownloadPlanner.ACTIVE_WINDOW_DAYS_PREF_KEY to 5,
+                SmartAheadDownloadPlanner.MIN_BATTERY_PREF_KEY to 30,
             ),
             floats = mapOf(
                 TakimiReaderSession.AUTOSCROLL_SPEED_PREF_KEY to 1.8f,
@@ -221,7 +242,7 @@ object SettingsTakimiScreen : Screen() {
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = "TakimiSU v2.0",
+                                text = "TakimiSU v2.1",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -243,8 +264,8 @@ object SettingsTakimiScreen : Screen() {
                 }
                 item {
                     TextPreferenceWidget(
-                        title = "Библиотека и обложки",
-                        subtitle = "Полоска прогресса, бейджи ⚡+N / 📌 / ★ / ✎, компактный режим",
+                        title = "Библиотека, автоправила и аудит",
+                        subtitle = "Автоправила полок, авто-заморозка, поиск дублей, бейджи обложек",
                         icon = Icons.Outlined.CollectionsBookmark,
                         onPreferenceClick = { navigator.push(SettingsTakimiLibraryScreen) },
                     )
@@ -511,12 +532,98 @@ object SettingsTakimiLibraryScreen : Screen() {
     @Composable
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
         val prefStore = remember { Injekt.get<PreferenceStore>() }
+        val frozenMap by TakimiLibraryAudit.frozenByMangaId.collectAsState()
+        val exemptSet by TakimiLibraryAudit.exemptIds.collectAsState()
+        val rulesMap by TakimiCategoryRuleEngine.rulesByCategoryId.collectAsState()
+        val lockedSet by TakimiCategoryRuleEngine.manualLockedIds.collectAsState()
+        var showDuplicatesDialog by remember { mutableStateOf(false) }
+
+        if (showDuplicatesDialog) {
+            TakimiLibraryDuplicatesDialog(onDismiss = { showDuplicatesDialog = false })
+        }
 
         TakimiPrefScaffold(
-            title = "Библиотека и обложки",
+            title = "Библиотека, правила и аудит",
             onBack = navigator::pop,
             items = listOf(
+                Preference.PreferenceGroup(
+                    title = "Автоправила категорий",
+                    preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiCategoryRuleEngine.SILENT_ADD_ENABLED_PREF_KEY, true),
+                            title = "Тихое добавление по автоправилам",
+                            subtitle = "Сразу раскладывать новые тайтлы по полкам без диалога выбора категории",
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Рассортировать библиотеку по правилам",
+                            subtitle = "Активных правил: ${rulesMap.values.count { it.enabled }} (настройка правил — в Настройки → Библиотека → Категории)",
+                            onClick = {
+                                scope.launch {
+                                    val (moved, total) = TakimiV21Coordinator.runBulkCategorySort()
+                                    context.toast("Переложено тайтлов: $moved из $total")
+                                }
+                            },
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Сбросить защиту ручных переносов",
+                            subtitle = "Защищено тайтлов: ${lockedSet.size}",
+                            onClick = {
+                                TakimiCategoryRuleEngine.clearManualLocks()
+                                context.toast("Защита ручных переносов сброшена")
+                            },
+                        ),
+                    ),
+                ),
+                Preference.PreferenceGroup(
+                    title = "Авто-заморозка онгоингов и аудит",
+                    preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiLibraryAudit.AUTO_FREEZE_ENABLED_PREF_KEY, false),
+                            title = "Авто-заморозка заброшенных онгоингов",
+                            subtitle = "Переносить онгоинги без новых глав в «На паузе» и возвращать при выходе главы",
+                        ),
+                        Preference.PreferenceItem.ListPreference(
+                            preference = prefStore.getInt(TakimiLibraryAudit.STALE_DAYS_PREF_KEY, 90),
+                            entries = persistentMapOf(
+                                30 to "30 дней без глав",
+                                60 to "60 дней без глав",
+                                90 to "90 дней (по умолчанию)",
+                                180 to "180 дней без глав",
+                            ),
+                            title = "Срок неактивности для заморозки",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiLibraryAudit.SKIP_PINNED_PREF_KEY, true),
+                            title = "Не замораживать закреплённые (📌)",
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Запустить авто-заморозку сейчас",
+                            subtitle = "Сейчас на паузе: ${frozenMap.size}",
+                            onClick = {
+                                scope.launch {
+                                    val (cnt, total) = TakimiV21Coordinator.runAutoFreezeAudit(force = true)
+                                    context.toast("Перенесено на паузу: $cnt из $total")
+                                }
+                            },
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Сбросить исключения заморозки",
+                            subtitle = "Вручную разморожено: ${exemptSet.size}",
+                            onClick = {
+                                TakimiLibraryAudit.clearExemptions()
+                                context.toast("Исключения заморозки сброшены")
+                            },
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Найти скрытые дубли в библиотеке",
+                            subtitle = "Находит одинаковые тайтлы, добавленные с разных источников",
+                            onClick = { showDuplicatesDialog = true },
+                        ),
+                    ),
+                ),
                 Preference.PreferenceGroup(
                     title = "Бейджи на обложках",
                     preferenceItems = persistentListOf(
@@ -654,6 +761,11 @@ object SettingsTakimiReaderScreen : Screen() {
                             preference = prefStore.getBoolean(TakimiScanEnhancer.CHAPTER_PROGRESS_BAR_PREF_KEY, false),
                             title = "Тонкая полоска прогресса главы (2 dp)",
                         ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiScanlatorPinStore.AUTO_PIN_ENABLED_PREF_KEY, true),
+                            title = "Авто-закреп команды переводчика",
+                            subtitle = "Запоминает последнего переводчика тайтла при чтении",
+                        ),
                     ),
                 ),
             ),
@@ -702,6 +814,54 @@ object SettingsTakimiNetworkScreen : Screen() {
                             preference = prefStore.getBoolean(TakimiReaderSession.PRELOAD_NEXT_CHAPTER_PREF_KEY, true),
                             title = "Фоновая предзагрузка следующей главы",
                             subtitle = "Подгружает список страниц следующей главы за 3 страницы до конца текущей",
+                        ),
+                    ),
+                ),
+                Preference.PreferenceGroup(
+                    title = "Умная авто-докачка активных тайтлов",
+                    preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(SmartAheadDownloadPlanner.ENABLED_PREF_KEY, false),
+                            title = "Авто-докачка активных тайтлов",
+                            subtitle = "Держать скачанными следующие главы только для тайтлов, которые вы сейчас читаете",
+                        ),
+                        Preference.PreferenceItem.ListPreference(
+                            preference = prefStore.getInt(SmartAheadDownloadPlanner.AHEAD_COUNT_PREF_KEY, 2),
+                            entries = persistentMapOf(
+                                1 to "1 глава вперёд",
+                                2 to "2 главы вперёд (по умолчанию)",
+                                3 to "3 главы вперёд",
+                                5 to "5 глав вперёд",
+                            ),
+                            title = "Запас глав вперёд",
+                        ),
+                        Preference.PreferenceItem.ListPreference(
+                            preference = prefStore.getInt(SmartAheadDownloadPlanner.ACTIVE_WINDOW_DAYS_PREF_KEY, 5),
+                            entries = persistentMapOf(
+                                3 to "Читались за 3 дня",
+                                5 to "Читались за 5 дней",
+                                7 to "Читались за 7 дней",
+                                14 to "Читались за 14 дней",
+                            ),
+                            title = "Окно активности тайтлов",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(SmartAheadDownloadPlanner.WIFI_ONLY_PREF_KEY, true),
+                            title = "Докачивать только по Wi-Fi",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(SmartAheadDownloadPlanner.CLEANUP_READ_PREF_KEY, true),
+                            title = "Удалять прочитанные авто-загрузки",
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Запустить умную докачку сейчас",
+                            subtitle = "Поставить в очередь главы для недавно читавшихся тайтлов",
+                            onClick = {
+                                scope.launch {
+                                    val (dl, del) = TakimiV21Coordinator.runSmartAheadDownloads(context, ignoreConstraints = true)
+                                    context.toast("В очередь: $dl гл. • Удалено прочитанных: $del")
+                                }
+                            },
                         ),
                     ),
                 ),
