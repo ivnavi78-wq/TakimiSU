@@ -333,7 +333,26 @@ class MangaScreen(
             onTagSearch = { scope.launch { performGenreSearch(navigator, it, screenModel.source!!) } },
             onFilterButtonClicked = screenModel::showSettingsDialog,
             onRefresh = screenModel::fetchAllFromSource,
-            onContinueReading = { continueReading(context, screenModel.getNextUnreadChapter()) },
+            onContinueReading = {
+                val nextUnread = screenModel.getNextUnreadChapter()
+                if (nextUnread != null) {
+                    continueReading(context, nextUnread)
+                } else {
+                    val activeBridge = eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.getLinkForPrimary(mangaId)
+                    if (activeBridge != null) {
+                        scope.launch {
+                            context.toast("Мост: открываю главу на ${activeBridge.bridgeSourceName}...")
+                            val opened = eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.openNextChapterViaBridgeLink(
+                                context = context,
+                                link = activeBridge,
+                            )
+                            if (!opened) {
+                                navigator.push(MangaScreen(activeBridge.bridgeMangaId))
+                            }
+                        }
+                    }
+                }
+            },
             onSearch = { query, global -> scope.launch { performSearch(navigator, query, global) } },
             // KMK -->
             librarySearch = { query ->

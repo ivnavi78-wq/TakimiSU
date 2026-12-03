@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.library
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -525,6 +527,7 @@ fun TakimiMangaV21Chips(
     }
 
     if (showBridgeDialog && bridge != null) {
+        val dialogScope = rememberCoroutineScope()
         AlertDialog(
             onDismissRequest = { showBridgeDialog = false },
             title = { Text("Мост глав активен") },
@@ -539,20 +542,31 @@ fun TakimiMangaV21Chips(
                 TextButton(
                     onClick = {
                         showBridgeDialog = false
-                        navigator?.push(MangaScreen(bridge.bridgeMangaId))
+                        dialogScope.launch {
+                            context.toast("Мост: загружаю главу...")
+                            val opened = TakimiV21Coordinator.openNextChapterViaBridgeLink(context, bridge)
+                            if (!opened) {
+                                navigator?.push(MangaScreen(bridge.bridgeMangaId))
+                            }
+                        }
                     },
-                ) { Text("Открыть донора") }
+                ) { Text("Читать след.") }
             },
             dismissButton = {
                 Row {
+                    TextButton(
+                        onClick = {
+                            showBridgeDialog = false
+                            navigator?.push(MangaScreen(bridge.bridgeMangaId))
+                        },
+                    ) { Text("Донор") }
                     TextButton(
                         onClick = {
                             TakimiChapterBridgeStore.removeBridge(mangaId)
                             showBridgeDialog = false
                             context.toast("Мост закрыт")
                         },
-                    ) { Text("Закрыть мост") }
-                    TextButton(onClick = { showBridgeDialog = false }) { Text("Отмена") }
+                    ) { Text("Закрыть") }
                 }
             },
         )

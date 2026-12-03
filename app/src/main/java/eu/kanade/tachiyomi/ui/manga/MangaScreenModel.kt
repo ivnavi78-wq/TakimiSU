@@ -635,6 +635,19 @@ class MangaScreenModel(
                 )
                     .getOrThrow()
 
+                // TakimiSU v2.1.1 --> Auto-categorize once tags load + reconcile active bridge
+                if (fetchDetails && update.manga.favorite) {
+                    runCatching {
+                        eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.applyAutoRulesAfterDetailsLoaded(update.manga)
+                    }
+                }
+                if (fetchChapters) {
+                    runCatching {
+                        eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.reconcileBridgeForPrimary(update.manga.id)
+                    }
+                }
+                // TakimiSU v2.1.1 <--
+
                 // KMK -->
                 clearErrorFromDB(state.manga.id)
                 // KMK <--

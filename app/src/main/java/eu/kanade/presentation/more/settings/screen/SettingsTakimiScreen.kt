@@ -1,5 +1,9 @@
 package eu.kanade.presentation.more.settings.screen
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner
 import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
 import eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit
@@ -101,6 +105,21 @@ object TakimiBootstrap {
         safeInit("Metadata") { TakimiMetadataStore.ensureLoaded(prefStore) }
         safeInit("MangaNotes") { MangaNotesStore.ensureLoaded(prefStore) }
         safeInit("ScanEnhancer") { TakimiScanEnhancer.ensureLoaded(prefStore) }
+
+        // TakimiSU v2.1.1 --> Periodic background auto-freeze (every 24h when enabled)
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            delay(15_000L)
+            runCatching {
+                val enabled = prefStore.getBoolean(TakimiLibraryAudit.AUTO_FREEZE_ENABLED_PREF_KEY, false).get()
+                if (!enabled) return@runCatching
+                val lastRunPref = prefStore.getLong("takimisu_audit_last_auto_run_v1", 0L)
+                val now = System.currentTimeMillis()
+                if (now - lastRunPref.get() >= 24L * 60L * 60L * 1000L) {
+                    TakimiV21Coordinator.runAutoFreezeAudit(force = false, preferenceStore = prefStore)
+                    lastRunPref.set(now)
+                }
+            }
+        }
 
         TakimiBackupManager.registerPrefKeys(
             booleans = mapOf(
@@ -247,7 +266,7 @@ object SettingsTakimiScreen : Screen() {
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = "TakimiSU v2.1",
+                                text = "TakimiSU v2.1.1",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )

@@ -233,7 +233,8 @@ internal class HttpPageLoader(
                 }
                 val imageUrl = page.imageUrl!!
 
-                if (!chapterCache.isImageInCache(imageUrl)) {
+                val cachedFile = chapterCache.getImageFile(imageUrl)
+                if (!chapterCache.isImageInCache(imageUrl) || !cachedFile.exists() || cachedFile.length() == 0L) {
                     page.status = Page.State.DownloadImage
                     val imageResponse = if (useLimiter) {
                         SourceRateLimiter.withPermit(source.id, SourceRequestPriority.READER) {
@@ -243,6 +244,11 @@ internal class HttpPageLoader(
                         source.getImage(page, dataSaver)
                     }
                     chapterCache.putImageToCache(imageUrl, imageResponse)
+                }
+
+                val verifiedFile = chapterCache.getImageFile(imageUrl)
+                if (!verifiedFile.exists() || verifiedFile.length() == 0L) {
+                    throw java.io.IOException("Cache file missing after write")
                 }
 
                 if (useLimiter) {

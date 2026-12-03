@@ -95,6 +95,8 @@ class WebtoonPageHolder(
     /**
      * Binds the given [page] with this view holder, subscribing to its state.
      */
+    private var enoentRetriedUrl: String? = null
+
     fun bind(page: ReaderPage) {
         this.page = page
         loadJob?.cancel()
@@ -195,7 +197,18 @@ class WebtoonPageHolder(
 
         try {
             val (displayData, isAnimated) = withIOContext {
-                val rawSource = streamFn().use { process(Buffer().readFrom(it)) }
+                val rawSource = try {
+                    streamFn().use { process(Buffer().readFrom(it)) }
+                } catch (e: java.io.FileNotFoundException) {
+                    val curPage = page
+                    if (curPage != null && !curPage.imageUrl.isNullOrBlank() && enoentRetriedUrl != curPage.imageUrl) {
+                        enoentRetriedUrl = curPage.imageUrl
+                        curPage.status = Page.State.Queue
+                        curPage.chapter.pageLoader?.retryPage(curPage)
+                        return@withIOContext Pair(Unit, false)
+                    }
+                    throw e
+                }
                 val isAnimated = ImageUtil.isAnimatedAndSupported(rawSource)
                 val data: Any = if (!isAnimated) {
                     eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.processImageForDisplay(
@@ -208,6 +221,7 @@ class WebtoonPageHolder(
                 }
                 Pair(data, isAnimated)
             }
+            if (displayData === Unit) return
             withUIContext {
                 val imgConfig = ReaderPageImageView.Config(
                     zoomDuration = viewer.config.doubleTapAnimDuration,

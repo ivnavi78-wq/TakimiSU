@@ -1,5 +1,12 @@
 package eu.kanade.tachiyomi.ui.library
 
+import mihon.domain.source.interactor.UpdateMangaFromRemote
+import eu.kanade.tachiyomi.ui.manga.ChapterBridgeLink
+import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.lang.withUIContext
+import tachiyomi.domain.manga.interactor.GetManga
+import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import android.content.Context
 import android.os.BatteryManager
 import eu.kanade.tachiyomi.data.download.DownloadManager
@@ -411,5 +418,124 @@ object TakimiV21Coordinator {
         }
 
         return queuedCount to deletedCount
+    }
+
+    suspend fun applyAutoRulesAfterDetailsLoaded(
+        manga: Manga,
+        preferenceStore: PreferenceStore = Injekt.get(),
+    ): Boolean {
+        if (!manga.favorite) return false
+        if (manga.genre.isNullOrEmpty()) return false
+        if (!preferenceStore.getBoolean(TakimiCategoryRuleEngine.SILENT_ADD_ENABLED_PREF_KEY, true).get()) {
+            return false
+        }
+        if (manga.id in TakimiCategoryRuleEngine.manualLockedIds.value) return false
+        if (TakimiLibraryAudit.isFrozen(manga.id)) return false
+
+        val getCategories = Injekt.get<GetCategories>()
+        val currentCats = runCatching { getCategories.await(manga.id) }
+            .getOrDefault(emptyList())
+            .filterNot(Category::isSystemCategory)
+        if (currentCats.isNotEmpty()) return false
+
+        val allCategories = runCatching { getCategories.await() }
+            .getOrDefault(emptyList())
+            .filterNot(Category::isSystemCategory)
+        val autoCatIds = evaluateSilentAddCategories(manga, allCategories, preferenceStore) ?: return false
+        if (autoCatIds.isEmpty()) return false
+
+        Injekt.get<SetMangaCategories>().await(manga.id, autoCatIds)
+        return true
+    }
+
+    suspend fun openBridgeNextChapter(
+        context: Context,
+        primaryMangaId: Long,
+        bridgeSourceId: Long,
+        bridgeUrl: String,
+        bridgeTitle: String,
+        bridgeThumbnailUrl: String?,
+        bridgeSourceName: String,
+        afterChapterNumber: Double,
+    ): Boolean {
+        if (bridgeUrl.isBlank()) return false
+        val donorManga = withIOContext {
+            runCatching {
+                Injekt.get<NetworkToLocalManga>().invoke(
+                    manga = Manga.create().copy(
+                        source = bridgeSourceId,
+                        url = bridgeUrl,
+                        ogTitle = bridgeTitle,
+                        ogThumbnailUrl = bridgeThumbnailUrl,
+                    ),
+                    updateInfo = false,
+                )
+            }.getOrNull()
+        } ?: return false
+
+        if (primaryMangaId > 0L) {
+            TakimiChapterBridgeStore.registerBridge(
+                primaryMangaId = primaryMangaId,
+                bridgeMangaId = donorManga.id,
+                bridgeSourceId = bridgeSourceId,
+                bridgeSourceName = bridgeSourceName,
+                bridgeUrl = bridgeUrl,
+                initialReadChapter = afterChapterNumber,
+            )
+        }
+
+        val link = ChapterBridgeLink(
+            primaryMangaId = primaryMangaId,
+            bridgeMangaId = donorManga.id,
+            bridgeSourceId = bridgeSourceId,
+            bridgeSourceName = bridgeSourceName,
+            bridgeUrl = bridgeUrl,
+            maxBridgedChapter = afterChapterNumber,
+        )
+        return openNextChapterViaBridgeLink(context, link)
+    }
+
+    suspend fun openNextChapterViaBridgeLink(
+        context: Context,
+        link: ChapterBridgeLink,
+    ): Boolean {
+        val targetChapter = withIOContext {
+            val getManga = Injekt.get<GetManga>()
+            val getChapters = Injekt.get<GetChaptersByMangaId>()
+            val sourceManager = Injekt.get<SourceManager>()
+            val updateFromRemote = Injekt.get<UpdateMangaFromRemote>()
+
+            val donor = getManga.await(link.bridgeMangaId) ?: return@withIOContext null
+            var chapters = runCatching { getChapters.await(donor.id, applyFilter = false) }.getOrDefault(emptyList())
+
+            val hasCandidate = chapters.any { it.chapterNumber > link.maxBridgedChapter + 0.001 && !it.read }
+            if (!hasCandidate) {
+                val source = sourceManager.get(donor.source)
+                if (source != null) {
+                    runCatching {
+                        updateFromRemote(
+                            source = source,
+                            manga = donor,
+                            fetchDetails = false,
+                            fetchChapters = true,
+                            manualFetch = true,
+                        )
+                    }
+                    chapters = runCatching { getChapters.await(donor.id, applyFilter = false) }.getOrDefault(emptyList())
+                }
+            }
+
+            chapters
+                .filter { it.chapterNumber > link.maxBridgedChapter + 0.001 && !it.read }
+                .minByOrNull { it.chapterNumber }
+                ?: chapters
+                    .filter { it.chapterNumber > link.maxBridgedChapter + 0.001 }
+                    .minByOrNull { it.chapterNumber }
+        } ?: return false
+
+        withUIContext {
+            context.startActivity(ReaderActivity.newIntent(context, link.bridgeMangaId, targetChapter.id))
+        }
+        return true
     }
 }

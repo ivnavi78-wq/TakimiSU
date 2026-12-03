@@ -1,5 +1,7 @@
 package eu.kanade.presentation.manga
 
+import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
+import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.ui.library.TakimiMangaV21Chips
 import eu.kanade.tachiyomi.ui.library.TakimiTagActionDialog
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
@@ -1658,31 +1660,24 @@ private fun SourceRadarSection(
                     }
                     if (activeMatch.remoteUrl.isNotBlank() && onOpenSource != null) {
                         val bridgeScope = rememberCoroutineScope()
+                        val bridgeContext = LocalContext.current
                         TextButton(
                             onClick = {
                                 bridgeScope.launch {
-                                    val localDonor = runCatching {
-                                        Injekt.get<NetworkToLocalManga>().invoke(
-                                            manga = Manga.create().copy(
-                                                source = activeMatch.sourceId,
-                                                url = activeMatch.remoteUrl,
-                                                ogTitle = activeMatch.remoteTitle.ifBlank { activeMatch.queryTitle },
-                                                ogThumbnailUrl = activeMatch.remoteThumbnailUrl,
-                                            ),
-                                            updateInfo = false,
-                                        )
-                                    }.getOrNull()
-                                    if (localDonor != null && mangaId > 0L) {
-                                        TakimiChapterBridgeStore.registerBridge(
-                                            primaryMangaId = mangaId,
-                                            bridgeMangaId = localDonor.id,
-                                            bridgeSourceId = activeMatch.sourceId,
-                                            bridgeSourceName = activeMatch.sourceName,
-                                            bridgeUrl = activeMatch.remoteUrl,
-                                            initialReadChapter = activeMatch.currentMaxChapter,
-                                        )
+                                    bridgeContext.toast("Мост: открываю след. главу на ${activeMatch.sourceName}...")
+                                    val opened = TakimiV21Coordinator.openBridgeNextChapter(
+                                        context = bridgeContext,
+                                        primaryMangaId = mangaId,
+                                        bridgeSourceId = activeMatch.sourceId,
+                                        bridgeUrl = activeMatch.remoteUrl,
+                                        bridgeTitle = activeMatch.remoteTitle.ifBlank { activeMatch.queryTitle },
+                                        bridgeThumbnailUrl = activeMatch.remoteThumbnailUrl,
+                                        bridgeSourceName = activeMatch.sourceName,
+                                        afterChapterNumber = activeMatch.currentMaxChapter,
+                                    )
+                                    if (!opened) {
+                                        onOpenSource(activeMatch)
                                     }
-                                    onOpenSource(activeMatch)
                                 }
                             },
                         ) {

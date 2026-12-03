@@ -8,14 +8,14 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 enum class SourceRequestPriority(val baseDelayMs: Long) {
-    READER(120L),
+    READER(0L),
     USER_ACTION(200L),
     BACKGROUND(650L),
 }
 
 object SourceRateLimiter {
     private const val MAX_INTERVAL_MS = 6_000L
-    private const val READER_CAP_MS = 1_200L
+    private const val READER_CAP_MS = 450L
 
     private class Bucket {
         val mutex = Mutex()
@@ -44,17 +44,21 @@ object SourceRateLimiter {
                 delay(450L)
             }
 
-            val waitMs = bucket.mutex.withLock {
-                val now = SystemClock.elapsedRealtime()
-                val effectiveStep = when (priority) {
-                    SourceRequestPriority.READER -> (priority.baseDelayMs + bucket.dynamicPenaltyMs / 3L)
-                        .coerceAtMost(READER_CAP_MS)
-                    else -> (priority.baseDelayMs + bucket.dynamicPenaltyMs)
-                        .coerceAtMost(MAX_INTERVAL_MS)
+            val waitMs = if (priority == SourceRequestPriority.READER && bucket.dynamicPenaltyMs == 0L) {
+                0L
+            } else {
+                bucket.mutex.withLock {
+                    val now = SystemClock.elapsedRealtime()
+                    val effectiveStep = when (priority) {
+                        SourceRequestPriority.READER -> (bucket.dynamicPenaltyMs / 4L)
+                            .coerceAtMost(READER_CAP_MS)
+                        else -> (priority.baseDelayMs + bucket.dynamicPenaltyMs)
+                            .coerceAtMost(MAX_INTERVAL_MS)
+                    }
+                    val scheduled = maxOf(now, bucket.nextAllowedElapsedMs)
+                    bucket.nextAllowedElapsedMs = scheduled + effectiveStep
+                    (scheduled - now).coerceAtLeast(0L)
                 }
-                val scheduled = maxOf(now, bucket.nextAllowedElapsedMs)
-                bucket.nextAllowedElapsedMs = scheduled + effectiveStep
-                (scheduled - now).coerceAtLeast(0L)
             }
 
             if (waitMs > 0L) {
@@ -87,7 +91,7 @@ object SourceRateLimiter {
             in 200..299 -> {
                 if (bucket.dynamicPenaltyMs > 0L) {
                     bucket.successStreak++
-                    if (bucket.successStreak >= 4) {
+                    if (bucket.successStreak >= 2) {
                         bucket.dynamicPenaltyMs = (bucket.dynamicPenaltyMs / 2L).let { if (it < 150L) 0L else it }
                         bucket.successStreak = 0
                     }
