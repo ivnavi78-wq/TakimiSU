@@ -1,11 +1,15 @@
 package eu.kanade.tachiyomi.ui.reader
 
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.drawable.BitmapDrawable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,11 +26,13 @@ import kotlin.math.max
 import kotlin.math.min
 
 enum class ScanGpuPreset(val code: String, val label: String) {
-    OFF("off", "Обычный"),
+    OFF("off", "Оригинал"),
     CRISP_BW("crisp_bw", "Чёткий Ч/Б"),
+    CONTRAST_COMIC("contrast_comic", "Контрастный"),
     VIVID_MANHWA("vivid", "Сочная манхва"),
     DEYELLOW("deyellow", "Отбеливание"),
-    SOFT_NIGHT("soft", "Мягкий"),
+    WARM_PAPER("warm_paper", "Пергамент"),
+    SOFT_NIGHT("soft", "Мягкая ночь"),
     ;
 
     companion object {
@@ -34,23 +40,50 @@ enum class ScanGpuPreset(val code: String, val label: String) {
     }
 }
 
+data class ScanManualAdjustments(
+    val contrast: Float = 1.0f,    // 0.70f .. 1.50f
+    val saturation: Float = 1.0f,  // 0.00f .. 1.80f
+    val warmth: Float = 0.0f,      // -30f .. +30f
+) {
+    val isIdentity: Boolean
+        get() = abs(contrast - 1.0f) < 0.01f &&
+            abs(saturation - 1.0f) < 0.01f &&
+            abs(warmth) < 0.5f
+}
+
 object TakimiScanEnhancer {
     const val SCAN_PRESETS_MAP_KEY = "takimisu_scan_gpu_presets_v1"
+    const val DEFAULT_PRESET_PREF_KEY = "takimisu_scan_default_preset_v1"
+    const val MANUAL_CONTRAST_PREF_KEY = "takimisu_scan_manual_contrast_v1"
+    const val MANUAL_SATURATION_PREF_KEY = "takimisu_scan_manual_saturation_v1"
+    const val MANUAL_WARMTH_PREF_KEY = "takimisu_scan_manual_warmth_v1"
+
     const val GAP_TRIM_PREF_KEY = "takimisu_webtoon_gap_trim_v1"
     const val SEAM_TRIM_PREF_KEY = "takimisu_webtoon_seam_trim_v1"
     const val SMART_AMOLED_BW_PREF_KEY = "takimisu_scan_smart_amoled_bw_v1"
     const val SHARPEN_PREF_KEY = "takimisu_scan_sharpen_v1"
     const val MANGA_AUTOSCROLL_SPEEDS_KEY = "takimisu_manga_autoscroll_speeds_v1"
-    const val FLOATING_OCR_BTN_PREF_KEY = "takimisu_reader_floating_ocr_btn_v1"
     const val CHAPTER_PROGRESS_BAR_PREF_KEY = "takimisu_reader_chapter_progress_bar_v1"
+
+    private const val DIRECT_DRAWABLE_MAX_WIDTH = 4096
+    private const val DIRECT_DRAWABLE_MAX_HEIGHT = 8192
 
     private val json = Json { ignoreUnknownKeys = true }
 
     private val _activeGpuPreset = MutableStateFlow(ScanGpuPreset.OFF)
     val activeGpuPreset: StateFlow<ScanGpuPreset> = _activeGpuPreset.asStateFlow()
 
-    private val _presetsMap = MutableStateFlow<Map<Long, ScanGpuPreset>>(emptyMap())
-    private val _mangaSpeedsMap = MutableStateFlow<Map<Long, Float>>(emptyMap())
+    private val _defaultGpuPreset = MutableStateFlow(ScanGpuPreset.OFF)
+    val defaultGpuPreset: StateFlow<ScanGpuPreset> = _defaultGpuPreset.asStateFlow()
+
+    private val _manualAdjustments = MutableStateFlow(ScanManualAdjustments())
+    val manualAdjustments: StateFlow<ScanManualAdjustments> = _manualAdjustments.asStateFlow()
+
+    private val _reloadTrigger = MutableStateFlow(0)
+    val reloadTrigger: StateFlow<Int> = _reloadTrigger.asStateFlow()
+
+    private val _presetsMap = MutableStateFlow>(emptyMap())
+    private val _mangaSpeedsMap = MutableStateFlow>(emptyMap())
 
     @Volatile
     private var loaded = false
@@ -59,23 +92,36 @@ object TakimiScanEnhancer {
     var currentMangaId: Long = -1L
         private set
 
+    fun requestChapterReload() {
+        _reloadTrigger.value = _reloadTrigger.value + 1
+    }
+
     fun ensureLoaded(preferenceStore: PreferenceStore = Injekt.get()) {
         if (loaded) return
         loaded = true
 
+        _defaultGpuPreset.value = ScanGpuPreset.fromCode(
+            preferenceStore.getString(DEFAULT_PRESET_PREF_KEY, ScanGpuPreset.OFF.code).get(),
+        )
+
+        _manualAdjustments.value = ScanManualAdjustments(
+            contrast = preferenceStore.getFloat(MANUAL_CONTRAST_PREF_KEY, 1.0f).get().coerceIn(0.70f, 1.50f),
+            saturation = preferenceStore.getFloat(MANUAL_SATURATION_PREF_KEY, 1.0f).get().coerceIn(0.0f, 1.80f),
+            warmth = preferenceStore.getFloat(MANUAL_WARMTH_PREF_KEY, 0.0f).get().coerceIn(-30f, 30f),
+        )
+
         val rawPresets = preferenceStore.getString(SCAN_PRESETS_MAP_KEY, "{}").get()
         val parsedPresets = runCatching {
-            json.decodeFromString<Map<String, String>>(rawPresets)
+            json.decodeFromString>(rawPresets)
         }.getOrDefault(emptyMap())
         _presetsMap.value = parsedPresets.mapNotNull { (k, v) ->
             val id = k.toLongOrNull() ?: return@mapNotNull null
-            val preset = ScanGpuPreset.fromCode(v)
-            if (preset == ScanGpuPreset.OFF) null else id to preset
+            id to ScanGpuPreset.fromCode(v)
         }.toMap()
 
         val rawSpeeds = preferenceStore.getString(MANGA_AUTOSCROLL_SPEEDS_KEY, "{}").get()
         val parsedSpeeds = runCatching {
-            json.decodeFromString<Map<String, Float>>(rawSpeeds)
+            json.decodeFromString>(rawSpeeds)
         }.getOrDefault(emptyMap())
         _mangaSpeedsMap.value = parsedSpeeds.mapNotNull { (k, v) ->
             val id = k.toLongOrNull() ?: return@mapNotNull null
@@ -86,17 +132,52 @@ object TakimiScanEnhancer {
     fun setCurrentManga(mangaId: Long, preferenceStore: PreferenceStore = Injekt.get()) {
         ensureLoaded(preferenceStore)
         currentMangaId = mangaId
-        _activeGpuPreset.value = _presetsMap.value[mangaId] ?: ScanGpuPreset.OFF
+        _activeGpuPreset.value = _presetsMap.value[mangaId] ?: _defaultGpuPreset.value
     }
 
     fun clearCurrentManga() {
         currentMangaId = -1L
-        _activeGpuPreset.value = ScanGpuPreset.OFF
+        _activeGpuPreset.value = _defaultGpuPreset.value
+    }
+
+    fun getDefaultPreset(preferenceStore: PreferenceStore = Injekt.get()): ScanGpuPreset {
+        ensureLoaded(preferenceStore)
+        return _defaultGpuPreset.value
+    }
+
+    fun setDefaultPreset(preset: ScanGpuPreset, preferenceStore: PreferenceStore = Injekt.get()) {
+        ensureLoaded(preferenceStore)
+        _defaultGpuPreset.value = preset
+        preferenceStore.getString(DEFAULT_PRESET_PREF_KEY, ScanGpuPreset.OFF.code).set(preset.code)
+        if (currentMangaId <= 0L || !_presetsMap.value.containsKey(currentMangaId)) {
+            _activeGpuPreset.value = preset
+        }
+    }
+
+    fun hasExplicitPresetForManga(mangaId: Long): Boolean {
+        ensureLoaded()
+        return mangaId > 0L && _presetsMap.value.containsKey(mangaId)
     }
 
     fun getPresetForManga(mangaId: Long): ScanGpuPreset {
         ensureLoaded()
-        return _presetsMap.value[mangaId] ?: ScanGpuPreset.OFF
+        return _presetsMap.value[mangaId] ?: _defaultGpuPreset.value
+    }
+
+    fun clearPresetOverrideForManga(
+        mangaId: Long,
+        preferenceStore: PreferenceStore = Injekt.get(),
+    ) {
+        ensureLoaded(preferenceStore)
+        if (mangaId > 0L && _presetsMap.value.containsKey(mangaId)) {
+            val updated = _presetsMap.value - mangaId
+            _presetsMap.value = updated
+            val serialized = json.encodeToString(updated.mapKeys { it.key.toString() }.mapValues { it.value.code })
+            preferenceStore.getString(SCAN_PRESETS_MAP_KEY, "{}").set(serialized)
+        }
+        if (mangaId == currentMangaId || mangaId <= 0L) {
+            _activeGpuPreset.value = _defaultGpuPreset.value
+        }
     }
 
     fun setPresetForManga(
@@ -106,7 +187,7 @@ object TakimiScanEnhancer {
     ) {
         ensureLoaded(preferenceStore)
         if (mangaId > 0L) {
-            val updated = if (preset == ScanGpuPreset.OFF) {
+            val updated = if (preset == _defaultGpuPreset.value) {
                 _presetsMap.value - mangaId
             } else {
                 _presetsMap.value + (mangaId to preset)
@@ -118,6 +199,28 @@ object TakimiScanEnhancer {
         if (mangaId == currentMangaId || mangaId <= 0L) {
             _activeGpuPreset.value = preset
         }
+    }
+
+    fun setManualAdjustments(
+        contrast: Float = _manualAdjustments.value.contrast,
+        saturation: Float = _manualAdjustments.value.saturation,
+        warmth: Float = _manualAdjustments.value.warmth,
+        preferenceStore: PreferenceStore = Injekt.get(),
+    ) {
+        ensureLoaded(preferenceStore)
+        val next = ScanManualAdjustments(
+            contrast = contrast.coerceIn(0.70f, 1.50f),
+            saturation = saturation.coerceIn(0.0f, 1.80f),
+            warmth = warmth.coerceIn(-30f, 30f),
+        )
+        _manualAdjustments.value = next
+        preferenceStore.getFloat(MANUAL_CONTRAST_PREF_KEY, 1.0f).set(next.contrast)
+        preferenceStore.getFloat(MANUAL_SATURATION_PREF_KEY, 1.0f).set(next.saturation)
+        preferenceStore.getFloat(MANUAL_WARMTH_PREF_KEY, 0.0f).set(next.warmth)
+    }
+
+    fun resetManualAdjustments(preferenceStore: PreferenceStore = Injekt.get()) {
+        setManualAdjustments(1.0f, 1.0f, 0.0f, preferenceStore)
     }
 
     fun getAutoScrollSpeedForManga(mangaId: Long, defaultSpeed: Float): Float {
@@ -174,8 +277,7 @@ object TakimiScanEnhancer {
         val merged = _presetsMap.value.toMutableMap()
         map.forEach { (k, v) ->
             val id = k.toLongOrNull() ?: return@forEach
-            val p = ScanGpuPreset.fromCode(v)
-            if (p != ScanGpuPreset.OFF) merged[id] = p
+            merged[id] = ScanGpuPreset.fromCode(v)
         }
         _presetsMap.value = merged
         val serialized = json.encodeToString(merged.mapKeys { it.key.toString() }.mapValues { it.value.code })
@@ -209,6 +311,18 @@ object TakimiScanEnhancer {
                 0f, 0f, 0f, 1f, 0f,
             ),
         )
+        ScanGpuPreset.CONTRAST_COMIC -> {
+            val sat = ColorMatrix().apply { setSaturation(1.08f) }
+            val contrast = ColorMatrix(
+                floatArrayOf(
+                    1.18f, 0f, 0f, 0f, -18f,
+                    0f, 1.18f, 0f, 0f, -18f,
+                    0f, 0f, 1.18f, 0f, -18f,
+                    0f, 0f, 0f, 1f, 0f,
+                ),
+            )
+            sat.apply { postConcat(contrast) }
+        }
         ScanGpuPreset.VIVID_MANHWA -> {
             val sat = ColorMatrix().apply { setSaturation(1.22f) }
             val contrast = ColorMatrix(
@@ -229,6 +343,14 @@ object TakimiScanEnhancer {
                 0f, 0f, 0f, 1f, 0f,
             ),
         )
+        ScanGpuPreset.WARM_PAPER -> ColorMatrix(
+            floatArrayOf(
+                1.02f, 0f, 0f, 0f, 6f,
+                0f, 0.96f, 0f, 0f, 2f,
+                0f, 0f, 0.85f, 0f, -4f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        )
         ScanGpuPreset.SOFT_NIGHT -> ColorMatrix(
             floatArrayOf(
                 0.86f, 0f, 0f, 0f, 6f,
@@ -239,22 +361,143 @@ object TakimiScanEnhancer {
         )
     }
 
+    fun buildCombinedPaint(
+        grayscale: Boolean,
+        invertedColors: Boolean,
+        preset: ScanGpuPreset,
+        manual: ScanManualAdjustments = _manualAdjustments.value,
+    ): Paint? {
+        if (!grayscale && !invertedColors && preset == ScanGpuPreset.OFF && manual.isIdentity) {
+            return null
+        }
+
+        val combined = ColorMatrix()
+
+        buildColorMatrix(preset)?.let { combined.postConcat(it) }
+
+        if (!manual.isIdentity) {
+            if (abs(manual.saturation - 1.0f) >= 0.01f) {
+                combined.postConcat(ColorMatrix().apply { setSaturation(manual.saturation) })
+            }
+            if (abs(manual.contrast - 1.0f) >= 0.01f) {
+                val c = manual.contrast
+                val t = (-0.5f * c + 0.5f) * 255f
+                combined.postConcat(
+                    ColorMatrix(
+                        floatArrayOf(
+                            c, 0f, 0f, 0f, t,
+                            0f, c, 0f, 0f, t,
+                            0f, 0f, c, 0f, t,
+                            0f, 0f, 0f, 1f, 0f,
+                        ),
+                    ),
+                )
+            }
+            if (abs(manual.warmth) >= 0.5f) {
+                val w = manual.warmth
+                combined.postConcat(
+                    ColorMatrix(
+                        floatArrayOf(
+                            1f, 0f, 0f, 0f, w * 0.7f,
+                            0f, 1f, 0f, 0f, w * 0.2f,
+                            0f, 0f, 1f, 0f, -w * 0.8f,
+                            0f, 0f, 0f, 1f, 0f,
+                        ),
+                    ),
+                )
+            }
+        }
+
+        if (grayscale) {
+            combined.postConcat(ColorMatrix().apply { setSaturation(0f) })
+        }
+
+        if (invertedColors) {
+            combined.postConcat(
+                ColorMatrix(
+                    floatArrayOf(
+                        -1f, 0f, 0f, 0f, 255f,
+                        0f, -1f, 0f, 0f, 255f,
+                        0f, 0f, -1f, 0f, 255f,
+                        0f, 0f, 0f, 1f, 0f,
+                    ),
+                ),
+            )
+        }
+
+        return Paint().apply {
+            colorFilter = ColorMatrixColorFilter(combined)
+        }
+    }
+
+    /**
+     * Direct BitmapDrawable return path: skips double JPEG encode/decode whenever
+     * bitmap dimensions safely fit GPU texture limits.
+     */
+    fun processImageForDisplay(
+        resources: Resources,
+        imageSource: BufferedSource,
+        isWebtoon: Boolean,
+        preferenceStore: PreferenceStore = Injekt.get(),
+    ): Any {
+        val modifiedBmp = runPixelPipeline(imageSource, isWebtoon, preferenceStore)
+            ?: return imageSource
+
+        if (modifiedBmp.width <= DIRECT_DRAWABLE_MAX_WIDTH &&
+            modifiedBmp.height <= DIRECT_DRAWABLE_MAX_HEIGHT
+        ) {
+            runCatching { imageSource.close() }
+            return BitmapDrawable(resources, modifiedBmp)
+        }
+
+        return try {
+            val out = Buffer()
+            modifiedBmp.compress(Bitmap.CompressFormat.JPEG, 94, out.outputStream())
+            modifiedBmp.recycle()
+            runCatching { imageSource.close() }
+            out
+        } catch (_: Throwable) {
+            modifiedBmp.recycle()
+            imageSource
+        }
+    }
+
     fun processImageSource(
         imageSource: BufferedSource,
         isWebtoon: Boolean,
         preferenceStore: PreferenceStore = Injekt.get(),
     ): BufferedSource {
+        val modifiedBmp = runPixelPipeline(imageSource, isWebtoon, preferenceStore)
+            ?: return imageSource
+
+        return try {
+            val out = Buffer()
+            modifiedBmp.compress(Bitmap.CompressFormat.JPEG, 92, out.outputStream())
+            modifiedBmp.recycle()
+            runCatching { imageSource.close() }
+            out
+        } catch (_: Throwable) {
+            modifiedBmp.recycle()
+            imageSource
+        }
+    }
+
+    private fun runPixelPipeline(
+        imageSource: BufferedSource,
+        isWebtoon: Boolean,
+        preferenceStore: PreferenceStore,
+    ): Bitmap? {
         val gapTrim = isWebtoon && preferenceStore.getBoolean(GAP_TRIM_PREF_KEY, false).get()
         val seamTrim = isWebtoon && preferenceStore.getBoolean(SEAM_TRIM_PREF_KEY, false).get()
         val smartAmoled = preferenceStore.getBoolean(SMART_AMOLED_BW_PREF_KEY, false).get()
         val sharpen = preferenceStore.getBoolean(SHARPEN_PREF_KEY, false).get()
 
         if (!gapTrim && !seamTrim && !smartAmoled && !sharpen) {
-            return imageSource
+            return null
         }
 
         if (runCatching { ImageUtil.isAnimatedAndSupported(imageSource) }.getOrDefault(false)) {
-            return imageSource
+            return null
         }
 
         return try {
@@ -263,7 +506,7 @@ object TakimiScanEnhancer {
             val w = bounds.outWidth
             val h = bounds.outHeight
             if (w <= 0 || h <= 0 || w.toLong() * h.toLong() > 28_000_000L) {
-                return imageSource
+                return null
             }
 
             val opts = BitmapFactory.Options().apply {
@@ -271,7 +514,7 @@ object TakimiScanEnhancer {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             var bmp = BitmapFactory.decodeStream(imageSource.peek().inputStream(), null, opts)
-                ?: return imageSource
+                ?: return null
 
             var modified = false
 
@@ -299,22 +542,17 @@ object TakimiScanEnhancer {
             }
 
             if (sharpen && bmp.width in 120..1600 && bmp.height <= 9000) {
-                applyLightSharpen(bmp)
+                applyLightSharpenStreaming(bmp)
                 modified = true
             }
 
             if (!modified) {
                 bmp.recycle()
-                return imageSource
+                return null
             }
-
-            val out = Buffer()
-            bmp.compress(Bitmap.CompressFormat.JPEG, 92, out.outputStream())
-            bmp.recycle()
-            runCatching { imageSource.close() }
-            out
+            bmp
         } catch (_: Throwable) {
-            imageSource
+            null
         }
     }
 
@@ -509,36 +747,49 @@ object TakimiScanEnhancer {
         }
     }
 
-    private fun applyLightSharpen(bmp: Bitmap) {
+    /**
+     * Streaming 3-row sliding buffer sharpen (~16 KB RAM instead of ~60 MB on long strips).
+     */
+    private fun applyLightSharpenStreaming(bmp: Bitmap) {
         val w = bmp.width
         val h = bmp.height
         if (w < 4 || h < 4) return
-        val src = IntArray(w * h)
-        bmp.getPixels(src, 0, w, 0, 0, w, h)
-        val dst = src.copyOf()
+
+        var prevRow = IntArray(w)
+        var currRow = IntArray(w)
+        var nextRow = IntArray(w)
+        val outRow = IntArray(w)
+
+        bmp.getPixels(prevRow, 0, w, 0, 0, w, 1)
+        bmp.getPixels(currRow, 0, w, 0, 1, w, 1)
 
         for (y in 1 until h - 1) {
-            val rowOff = y * w
-            val upOff = rowOff - w
-            val dnOff = rowOff + w
+            bmp.getPixels(nextRow, 0, w, 0, y + 1, w, 1)
+            outRow[0] = currRow[0]
+            outRow[w - 1] = currRow[w - 1]
+
             for (x in 1 until w - 1) {
-                val idx = rowOff + x
-                val c = src[idx]
-                val u = src[upOff + x]
-                val d = src[dnOff + x]
-                val l = src[idx - 1]
-                val r = src[idx + 1]
+                val c = currRow[x]
+                val u = prevRow[x]
+                val d = nextRow[x]
+                val l = currRow[x - 1]
+                val r = currRow[x + 1]
 
                 val rr = (((c shr 16) and 0xFF) * 32 - (((u shr 16) and 0xFF) + ((d shr 16) and 0xFF) + ((l shr 16) and 0xFF) + ((r shr 16) and 0xFF)) * 3) / 20
                 val gg = (((c shr 8) and 0xFF) * 32 - (((u shr 8) and 0xFF) + ((d shr 8) and 0xFF) + ((l shr 8) and 0xFF) + ((r shr 8) and 0xFF)) * 3) / 20
                 val bb = ((c and 0xFF) * 32 - ((u and 0xFF) + (d and 0xFF) + (l and 0xFF) + (r and 0xFF)) * 3) / 20
 
-                dst[idx] = (0xFF shl 24) or
+                outRow[x] = (0xFF shl 24) or
                     (rr.coerceIn(0, 255) shl 16) or
                     (gg.coerceIn(0, 255) shl 8) or
                     bb.coerceIn(0, 255)
             }
+            bmp.setPixels(outRow, 0, w, 0, y, w, 1)
+
+            val recycled = prevRow
+            prevRow = currRow
+            currRow = nextRow
+            nextRow = recycled
         }
-        bmp.setPixels(dst, 0, w, 0, 0, w, h)
     }
 }

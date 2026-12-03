@@ -224,6 +224,7 @@ class ReaderActivity : BaseActivity() {
         windowInsetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
 
         super.onCreate(savedInstanceState)
+        applyPreferredHighRefreshRate()
 
         binding = ReaderActivityBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -283,6 +284,13 @@ class ReaderActivity : BaseActivity() {
             .distinctUntilChanged()
             .filterNotNull()
             .onEach(::setChapters)
+            .launchIn(lifecycleScope)
+
+        TakimiScanEnhancer.reloadTrigger
+            .drop(1)
+            .onEach {
+                viewModel.state.value.viewerChapters?.let(::setChapters)
+            }
             .launchIn(lifecycleScope)
 
         viewModel.eventFlow
@@ -362,6 +370,7 @@ class ReaderActivity : BaseActivity() {
                     onShowMenu = { setMenuVisibility(true) },
                     onHideMenu = { setMenuVisibility(false) },
                     onExitReader = { finish() },
+                    onOpenSettings = viewModel::openSettingsDialog,
                 )
                 // TakimiSU <--
 
@@ -620,7 +629,36 @@ class ReaderActivity : BaseActivity() {
     /**
      * Dispatches a key event. If the viewer doesn't handle it, call the default implementation.
      */
+    private fun applyPreferredHighRefreshRate() {
+        val prefStore = uy.kohesive.injekt.Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
+        if (!prefStore.getBoolean(TakimiReaderSession.FORCE_HIGH_HZ_PREF_KEY, true).get()) return
+        runCatching {
+            val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            } ?: return
+            val currentMode = currentDisplay.mode
+            val bestMode = currentDisplay.supportedModes
+                .filter {
+                    it.physicalWidth == currentMode.physicalWidth &&
+                        it.physicalHeight == currentMode.physicalHeight
+                }
+                .maxByOrNull { it.refreshRate }
+            if (bestMode != null) {
+                window.attributes = window.attributes.apply {
+                    preferredDisplayModeId = bestMode.modeId
+                    preferredRefreshRate = bestMode.refreshRate
+                }
+            }
+        }
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (TakimiReaderSession.handleVolumeKeyForAutoScroll(event)) {
+            return true
+        }
         val handled = viewModel.state.value.viewer?.handleKeyEvent(event) ?: false
         return handled || super.dispatchKeyEvent(event)
     }
@@ -1400,7 +1438,14 @@ class ReaderActivity : BaseActivity() {
                 .onEach { setDisplayProfile(it) }
                 .launchIn(lifecycleScope)
 
-            readerPreferences.keepScreenOn().changes()
+            combine(
+                readerPreferences.keepScreenOn().changes(),
+                TakimiReaderSession.autoScrollActive,
+                TakimiReaderSession.autoScrollPausedByButton,
+            ) { keepPref, autoActive, autoPaused ->
+                keepPref || (autoActive && !autoPaused)
+            }
+                .distinctUntilChanged()
                 .onEach(::setKeepScreenOn)
                 .launchIn(lifecycleScope)
 
@@ -1412,10 +1457,10 @@ class ReaderActivity : BaseActivity() {
                 readerPreferences.grayscale().changes(),
                 readerPreferences.invertedColors().changes(),
                 TakimiScanEnhancer.activeGpuPreset,
-            ) { grayscale, invertedColors, scanPreset -> Triple(grayscale, invertedColors, scanPreset) }
-                .onEach { (grayscale, invertedColors, scanPreset) ->
-                    setLayerPaint(grayscale, invertedColors, scanPreset)
-                }
+                TakimiScanEnhancer.manualAdjustments,
+            ) { grayscale, invertedColors, scanPreset, manual ->
+                setLayerPaint(grayscale, invertedColors, scanPreset, manual)
+            }
                 .launchIn(lifecycleScope)
 
             combine(
@@ -1504,9 +1549,13 @@ class ReaderActivity : BaseActivity() {
         /**
          * Sets the custom brightness overlay according to [enabled].
          */
+        private var customBrightnessJob: kotlinx.coroutines.Job? = null
+
         private fun setCustomBrightness(enabled: Boolean) {
+            customBrightnessJob?.cancel()
+            customBrightnessJob = null
             if (enabled) {
-                readerPreferences.customBrightnessValue().changes()
+                customBrightnessJob = readerPreferences.customBrightnessValue().changes()
                     .sample(100)
                     .onEach(::setCustomBrightnessValue)
                     .launchIn(lifecycleScope)
@@ -1540,13 +1589,20 @@ class ReaderActivity : BaseActivity() {
             grayscale: Boolean,
             invertedColors: Boolean,
             scanPreset: ScanGpuPreset = ScanGpuPreset.OFF,
+            manual: ScanManualAdjustments = TakimiScanEnhancer.manualAdjustments.value,
         ) {
-            val paint = if (grayscale || invertedColors || scanPreset != ScanGpuPreset.OFF) {
-                getCombinedPaint(grayscale, invertedColors, scanPreset)
+            val paint = TakimiScanEnhancer.buildCombinedPaint(
+                grayscale = grayscale,
+                invertedColors = invertedColors,
+                preset = scanPreset,
+                manual = manual,
+            )
+            val layerType = if (paint != null) {
+                android.view.View.LAYER_TYPE_HARDWARE
             } else {
-                null
+                android.view.View.LAYER_TYPE_NONE
             }
-            binding.viewerContainer.setLayerType(LAYER_TYPE_HARDWARE, paint)
+            binding.viewerContainer.setLayerType(layerType, paint)
         }
     }
 

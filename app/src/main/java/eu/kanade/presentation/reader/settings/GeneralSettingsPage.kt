@@ -64,18 +64,18 @@ internal fun GeneralPage(screenModel: ReaderSettingsScreenModel) {
     // SY -->
     val forceHorizontalSeekbar by screenModel.preferences.forceHorizontalSeekbar().collectAsState()
     CheckboxItem(
-        label = stringResource(SYMR.strings.pref_force_horz_seekbar),
+        label = "Горизонтальный ползунок страниц",
         pref = screenModel.preferences.forceHorizontalSeekbar(),
     )
 
     if (!forceHorizontalSeekbar) {
         CheckboxItem(
-            label = stringResource(SYMR.strings.pref_show_vert_seekbar_landscape),
+            label = "Вертикальный ползунок в альбомном режиме",
             pref = screenModel.preferences.landscapeVerticalSeekbar(),
         )
 
         CheckboxItem(
-            label = stringResource(SYMR.strings.pref_left_handed_vertical_seekbar),
+            label = "Вертикальный ползунок слева",
             pref = screenModel.preferences.leftVerticalSeekbar(),
         )
     }

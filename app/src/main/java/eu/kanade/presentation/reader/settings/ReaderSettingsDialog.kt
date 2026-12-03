@@ -14,10 +14,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 import eu.kanade.presentation.components.TabbedDialog
 import eu.kanade.presentation.components.TabbedDialogPaddings
+import eu.kanade.tachiyomi.ui.reader.TakimiControlsPage
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
 import kotlinx.collections.immutable.persistentListOf
-import tachiyomi.i18n.MR
-import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable
 fun ReaderSettingsDialog(
@@ -27,15 +26,16 @@ fun ReaderSettingsDialog(
     screenModel: ReaderSettingsScreenModel,
 ) {
     val tabTitles = persistentListOf(
-        stringResource(MR.strings.pref_category_reading_mode),
-        stringResource(MR.strings.pref_category_general),
-        stringResource(MR.strings.custom_filter),
+        "Режим",
+        "Общие",
+        "Сканы",
+        "Пульт",
     )
     val pagerState = rememberPagerState { tabTitles.size }
 
     BoxWithConstraints {
         TabbedDialog(
-            modifier = Modifier.heightIn(max = maxHeight * 0.75f),
+            modifier = Modifier.heightIn(max = maxHeight * 0.78f),
             onDismissRequest = {
                 onDismissRequest()
                 onShowMenus()
@@ -64,6 +64,13 @@ fun ReaderSettingsDialog(
                     0 -> ReadingModePage(screenModel)
                     1 -> GeneralPage(screenModel)
                     2 -> ColorFilterPage(screenModel)
+                    3 -> TakimiControlsPage(
+                        screenModel = screenModel,
+                        onDismissSheet = {
+                            onDismissRequest()
+                            onHideMenus()
+                        },
+                    )
                 }
             }
         }

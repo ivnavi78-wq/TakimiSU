@@ -1741,59 +1741,34 @@ private fun SourceRadarSection(
             )
         }
     } else {
-        ElevatedCard(modifier = modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        if (isChecking) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Outlined.Radar,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        Text(
-                            text = when {
-                                isChecking -> "Радар: поиск свежих глав..."
-                                checkedEmpty -> "Радар: опережений не найдено"
-                                else -> "Радар источников"
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                    }
-                    TextButton(
-                        enabled = !isChecking,
-                        onClick = onCheckRadar,
-                    ) {
-                        Text(if (checkedEmpty) "Повторить" else "Проверить")
-                    }
-                }
-                if (!statusText.isNullOrBlank() && (isChecking || checkedEmpty)) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = isChecking,
+                enabled = !isChecking,
+                onClick = onCheckRadar,
+                label = {
                     Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        when {
+                            isChecking -> "Радар: поиск..."
+                            checkedEmpty -> "Радар: актуально • Повторить"
+                            else -> "Радар источников"
+                        },
                     )
-                }
+                },
+            )
+            if (!statusText.isNullOrBlank()) {
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
             }
         }
     }

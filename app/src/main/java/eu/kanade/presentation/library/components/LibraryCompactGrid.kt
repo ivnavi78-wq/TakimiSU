@@ -61,6 +61,7 @@ internal fun LibraryCompactGrid(
                     TakimiCoverMetaBadges(mangaId = manga.id, uiState = takimiUiState)
                 },
                 coverBadgeEnd = {
+                    TakimiCoverMetaBadges(mangaId = manga.id, uiState = takimiUiState, inEndSlot = true)
                     LanguageBadge(
                         isLocal = libraryItem.isLocal,
                         sourceLanguage = libraryItem.sourceLanguage,

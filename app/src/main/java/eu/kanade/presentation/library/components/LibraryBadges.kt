@@ -60,6 +60,10 @@ internal data class TakimiLibraryUiState(
     val noteIds: Set<Long>,
     val showProgressBar: Boolean,
     val showRatingBadge: Boolean,
+    val showPinBadge: Boolean = true,
+    val showNoteBadge: Boolean = true,
+    val compactMetaBadges: Boolean = true,
+    val metaBadgesOnEnd: Boolean = true,
 )
 
 @Composable
@@ -68,10 +72,18 @@ internal fun rememberTakimiLibraryUiState(): TakimiLibraryUiState {
     val showRadarPref = remember { prefStore.getBoolean(SourceRadar.SHOW_BADGE_PREF_KEY, true) }
     val showProgressPref = remember { prefStore.getBoolean(TakimiMetadataStore.SHOW_PROGRESS_BAR_PREF_KEY, true) }
     val showRatingPref = remember { prefStore.getBoolean(TakimiMetadataStore.SHOW_RATING_BADGE_PREF_KEY, true) }
+    val showPinPref = remember { prefStore.getBoolean(TakimiMetadataStore.SHOW_PIN_BADGE_PREF_KEY, true) }
+    val showNotePref = remember { prefStore.getBoolean(TakimiMetadataStore.SHOW_NOTE_BADGE_PREF_KEY, true) }
+    val compactMetaPref = remember { prefStore.getBoolean(TakimiMetadataStore.META_BADGES_COMPACT_PREF_KEY, true) }
+    val metaEndPref = remember { prefStore.getBoolean(TakimiMetadataStore.META_BADGES_END_PREF_KEY, true) }
 
     val showRadar by showRadarPref.changes().collectAsState(initial = showRadarPref.get())
     val showProgress by showProgressPref.changes().collectAsState(initial = showProgressPref.get())
     val showRating by showRatingPref.changes().collectAsState(initial = showRatingPref.get())
+    val showPin by showPinPref.changes().collectAsState(initial = showPinPref.get())
+    val showNote by showNotePref.changes().collectAsState(initial = showNotePref.get())
+    val compactMeta by compactMetaPref.changes().collectAsState(initial = compactMetaPref.get())
+    val metaEnd by metaEndPref.changes().collectAsState(initial = metaEndPref.get())
 
     remember {
         SourceRadar.ensureAheadMapLoaded(prefStore)
@@ -86,7 +98,10 @@ internal fun rememberTakimiLibraryUiState(): TakimiLibraryUiState {
     val notesMap by MangaNotesStore.notesMap.collectAsState()
     val noteIds = remember(notesMap) { notesMap.keys }
 
-    return remember(showRadar, aheadMap, pinnedIds, ratingsMap, noteIds, showProgress, showRating) {
+    return remember(
+        showRadar, aheadMap, pinnedIds, ratingsMap, noteIds,
+        showProgress, showRating, showPin, showNote, compactMeta, metaEnd,
+    ) {
         TakimiLibraryUiState(
             showRadarBadge = showRadar,
             aheadMap = aheadMap,
@@ -95,6 +110,10 @@ internal fun rememberTakimiLibraryUiState(): TakimiLibraryUiState {
             noteIds = noteIds,
             showProgressBar = showProgress,
             showRatingBadge = showRating,
+            showPinBadge = showPin,
+            showNoteBadge = showNote,
+            compactMetaBadges = compactMeta,
+            metaBadgesOnEnd = metaEnd,
         )
     }
 }
@@ -121,22 +140,42 @@ internal fun RadarAheadBadge(mangaId: Long) {
 internal fun TakimiCoverMetaBadges(
     mangaId: Long,
     uiState: TakimiLibraryUiState,
+    inEndSlot: Boolean = false,
 ) {
-    if (mangaId in uiState.pinnedIds) {
-        Badge(
-            text = "📌",
-            color = MaterialTheme.colorScheme.primaryContainer,
-            textColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        )
-    }
-    if (uiState.showRadarBadge) {
+    if (!inEndSlot && uiState.showRadarBadge) {
         val aheadBy = uiState.aheadMap[mangaId] ?: 0
         if (aheadBy > 0) {
             RadarAheadBadge(aheadBy = aheadBy)
         }
     }
-    if (uiState.showRatingBadge) {
-        val rating = uiState.ratingsMap[mangaId] ?: 0
+    val renderMetaHere = if (uiState.metaBadgesOnEnd) inEndSlot else !inEndSlot
+    if (!renderMetaHere) return
+
+    val showPin = uiState.showPinBadge && mangaId in uiState.pinnedIds
+    val rating = if (uiState.showRatingBadge) uiState.ratingsMap[mangaId] ?: 0 else 0
+    val showNote = uiState.showNoteBadge && mangaId in uiState.noteIds
+
+    if (uiState.compactMetaBadges) {
+        val parts = buildList {
+            if (showPin) add("📌")
+            if (rating > 0) add("★$rating")
+            if (showNote) add("✎")
+        }
+        if (parts.isNotEmpty()) {
+            Badge(
+                text = parts.joinToString(" "),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f),
+                textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    } else {
+        if (showPin) {
+            Badge(
+                text = "📌",
+                color = MaterialTheme.colorScheme.primaryContainer,
+                textColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+        }
         if (rating > 0) {
             Badge(
                 text = "★$rating",
@@ -144,13 +183,13 @@ internal fun TakimiCoverMetaBadges(
                 textColor = MaterialTheme.colorScheme.onTertiaryContainer,
             )
         }
-    }
-    if (mangaId in uiState.noteIds) {
-        Badge(
-            text = "✎",
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            textColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (showNote) {
+            Badge(
+                text = "✎",
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 // TakimiSU <--

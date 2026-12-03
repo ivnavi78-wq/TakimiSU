@@ -1,5 +1,10 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
+import eu.kanade.tachiyomi.network.SourceRateLimiter
+import eu.kanade.tachiyomi.network.SourceRequestPriority
+import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
+import kotlinx.coroutines.delay
+import tachiyomi.core.common.preference.PreferenceStore
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.database.models.toDomainChapter
@@ -210,25 +215,64 @@ internal class HttpPageLoader(
      * @param page the page whose source image has to be downloaded.
      */
     private suspend fun internalLoadPage(page: ReaderPage) {
-        try {
-            if (page.imageUrl.isNullOrEmpty()) {
-                page.status = Page.State.LoadPage
-                page.imageUrl = source.getImageUrl(page)
-            }
-            val imageUrl = page.imageUrl!!
+        val prefStore = Injekt.get<PreferenceStore>()
+        val maxRetries = prefStore.getInt(TakimiReaderSession.AUTO_RETRY_COUNT_PREF_KEY, 2).get().coerceIn(0, 3)
+        val useLimiter = prefStore.getBoolean(TakimiReaderSession.RATE_LIMITER_ENABLED_PREF_KEY, true).get()
 
-            if (!chapterCache.isImageInCache(imageUrl)) {
-                page.status = Page.State.DownloadImage
-                val imageResponse = source.getImage(page, dataSaver)
-                chapterCache.putImageToCache(imageUrl, imageResponse)
-            }
+        for (attempt in 0..maxRetries) {
+            try {
+                if (page.imageUrl.isNullOrEmpty()) {
+                    page.status = Page.State.LoadPage
+                    page.imageUrl = if (useLimiter) {
+                        SourceRateLimiter.withPermit(source.id, SourceRequestPriority.READER) {
+                            source.getImageUrl(page)
+                        }
+                    } else {
+                        source.getImageUrl(page)
+                    }
+                }
+                val imageUrl = page.imageUrl!!
 
-            page.stream = { chapterCache.getImageFile(imageUrl).inputStream() }
-            page.status = Page.State.Ready
-        } catch (e: Throwable) {
-            page.status = Page.State.Error(e)
-            if (e is CancellationException) {
-                throw e
+                if (!chapterCache.isImageInCache(imageUrl)) {
+                    page.status = Page.State.DownloadImage
+                    val imageResponse = if (useLimiter) {
+                        SourceRateLimiter.withPermit(source.id, SourceRequestPriority.READER) {
+                            source.getImage(page, dataSaver)
+                        }
+                    } else {
+                        source.getImage(page, dataSaver)
+                    }
+                    chapterCache.putImageToCache(imageUrl, imageResponse)
+                }
+
+                if (useLimiter) {
+                    SourceRateLimiter.onResponseCode(source.id, 200)
+                }
+                page.stream = { chapterCache.getImageFile(imageUrl).inputStream() }
+                page.status = Page.State.Ready
+                return
+            } catch (e: Throwable) {
+                if (e is CancellationException) {
+                    page.status = Page.State.Error(e)
+                    throw e
+                }
+                val msg = e.message.orEmpty()
+                val detectedCode = when {
+                    "429" in msg -> 429
+                    "503" in msg -> 503
+                    "502" in msg -> 502
+                    "504" in msg -> 504
+                    "404" in msg -> 404
+                    else -> null
+                }
+                if (useLimiter && detectedCode != null) {
+                    SourceRateLimiter.onResponseCode(source.id, detectedCode)
+                }
+                if (detectedCode == 404 || attempt >= maxRetries) {
+                    page.status = Page.State.Error(e)
+                    return
+                }
+                delay(600L * (1L shl attempt))
             }
         }
     }

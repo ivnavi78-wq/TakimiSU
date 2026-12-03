@@ -87,9 +87,6 @@ object SettingsDownloadScreen : SearchableSettings {
             getDownloadAheadGroup(downloadPreferences = downloadPreferences),
             // KMK -->
             getDownloadCacheRenewInterval(downloadPreferences = downloadPreferences),
-            // TakimiSU -->
-            getTakimiAutoCleanupGroup(),
-            // TakimiSU <--
             // KMK <--
         )
     }
@@ -253,57 +250,4 @@ object SettingsDownloadScreen : SearchableSettings {
     }
     // KMK <--
 
-    // TakimiSU -->
-    @Composable
-    private fun getTakimiAutoCleanupGroup(): Preference.PreferenceGroup {
-        val context = LocalContext.current
-        val scope = rememberCoroutineScope()
-        val preferenceStore = remember { Injekt.get<PreferenceStore>() }
-        val daysPref = remember { preferenceStore.getInt(TakimiDownloadCleaner.CLEANUP_DAYS_PREF_KEY, 0) }
-        val keepLastPref = remember { preferenceStore.getInt(TakimiDownloadCleaner.KEEP_LAST_PREF_KEY, 2) }
-
-        return Preference.PreferenceGroup(
-            title = "Автоочистка старых глав (TakimiSU)",
-            preferenceItems = persistentListOf(
-                Preference.PreferenceItem.ListPreference(
-                    preference = daysPref,
-                    entries = persistentMapOf(
-                        0 to "Выключено",
-                        3 to "Старше 3 дней",
-                        7 to "Старше 7 дней",
-                        14 to "Старше 14 дней",
-                        30 to "Старше 30 дней",
-                    ),
-                    title = "Удалять прочитанные скачанные",
-                ),
-                Preference.PreferenceItem.ListPreference(
-                    preference = keepLastPref,
-                    entries = persistentMapOf(
-                        0 to "Не оставлять",
-                        1 to "1 последнюю главу",
-                        2 to "2 последние главы",
-                        3 to "3 последние главы",
-                        5 to "5 последних глав",
-                    ),
-                    title = "Оставлять на мангу",
-                ),
-                Preference.PreferenceItem.TextPreference(
-                    title = "Очистить старые главы сейчас",
-                    subtitle = "Удалит прочитанные скачанные главы старше выбранного срока (закладки защищены)",
-                    onClick = {
-                        scope.launch {
-                            val res = TakimiDownloadCleaner.cleanOldReadDownloads(force = true)
-                            val msg = if (res.deletedChapters > 0) {
-                                "Удалено глав: ${res.deletedChapters} (манг: ${res.affectedMangas})"
-                            } else {
-                                "Устаревших прочитанных глав не найдено"
-                            }
-                            context.toast(msg)
-                        }
-                    },
-                ),
-            ),
-        )
-    }
-    // TakimiSU <--
 }

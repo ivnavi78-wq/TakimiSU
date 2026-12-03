@@ -15,6 +15,10 @@ object TakimiMetadataStore {
     const val RADAR_QUERIES_PREF_KEY = "takimisu_radar_custom_queries_json_v1"
     const val SHOW_PROGRESS_BAR_PREF_KEY = "takimisu_show_cover_progress_v1"
     const val SHOW_RATING_BADGE_PREF_KEY = "takimisu_show_rating_badge_v1"
+    const val SHOW_PIN_BADGE_PREF_KEY = "takimisu_show_pin_badge_v1"
+    const val SHOW_NOTE_BADGE_PREF_KEY = "takimisu_show_note_badge_v1"
+    const val META_BADGES_COMPACT_PREF_KEY = "takimisu_meta_badges_compact_v1"
+    const val META_BADGES_END_PREF_KEY = "takimisu_meta_badges_end_v1"
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -71,6 +75,17 @@ object TakimiMetadataStore {
         _pinnedIds.value = updated
         preferenceStore.getStringSet(PINNED_PREF_KEY, emptySet()).set(updated.map { it.toString() }.toSet())
         return nowPinned
+    }
+
+    fun togglePinBatch(mangaIds: Collection<Long>, preferenceStore: PreferenceStore = Injekt.get()): Boolean {
+        if (mangaIds.isEmpty()) return false
+        ensureLoaded(preferenceStore)
+        val current = _pinnedIds.value
+        val allPinned = mangaIds.all { it in current }
+        val updated = if (allPinned) current - mangaIds.toSet() else current + mangaIds
+        _pinnedIds.value = updated
+        preferenceStore.getStringSet(PINNED_PREF_KEY, emptySet()).set(updated.map { it.toString() }.toSet())
+        return !allPinned
     }
 
     fun getRating(mangaId: Long): Int {

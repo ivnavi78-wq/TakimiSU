@@ -1,0 +1,254 @@
+package eu.kanade.tachiyomi.ui.manga
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+
+@Serializable
+data class ChapterBridgeLink(
+    val primaryMangaId: Long,
+    val bridgeMangaId: Long,
+    val bridgeSourceId: Long,
+    val bridgeSourceName: String,
+    val bridgeUrl: String,
+    val maxBridgedChapter: Double,
+    val updatedAtMillis: Long = System.currentTimeMillis(),
+)
+
+data class BridgeChapterCandidate(
+    val chapterId: Long,
+    val chapterNumber: Double,
+    val isRead: Boolean,
+)
+
+data class BridgeReconcileResult(
+    val chapterIdsToMarkRead: List<Long>,
+    val bridgeCompleted: Boolean,
+)
+
+object TakimiChapterBridgeStore {
+    private const val FILE_NAME = "takimisu_chapter_bridge.json"
+    private const val EPS = 0.001
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val lock = Any()
+
+    @Volatile
+    private var storageFile: File? = null
+
+    @Volatile
+    private var loaded = false
+
+    // primaryMangaId -> ChapterBridgeLink
+    private val _linksByPrimary = MutableStateFlow>(emptyMap())
+    val linksByPrimary: StateFlow> = _linksByPrimary.asStateFlow()
+
+    // Быстрый обратный индекс: bridgeMangaId -> primaryMangaId
+    @Volatile
+    private var primaryByBridge: Map<Long, Long> = emptyMap()
+
+    fun init(context: Context) {
+        synchronized(lock) {
+            if (storageFile == null) {
+                storageFile = File(context.applicationContext.filesDir, FILE_NAME)
+            }
+            if (!loaded) {
+                loadFromDiskLocked()
+            }
+        }
+    }
+
+    /**
+     * Если читалка открыта на теневом тайтле моста — возвращает ID основного тайтла,
+     * чтобы подхватить его GPU-пресет сканов и скорость автоскролла.
+     */
+    fun resolvePrimaryMangaId(mangaId: Long): Long {
+        if (mangaId <= 0L) return mangaId
+        return primaryByBridge[mangaId] ?: mangaId
+    }
+
+    fun isBridgeManga(mangaId: Long): Boolean = mangaId > 0L && primaryByBridge.containsKey(mangaId)
+
+    fun getLinkForPrimary(primaryMangaId: Long): ChapterBridgeLink? = _linksByPrimary.value[primaryMangaId]
+
+    fun getLinkForBridge(bridgeMangaId: Long): ChapterBridgeLink? {
+        val primaryId = primaryByBridge[bridgeMangaId] ?: return null
+        return _linksByPrimary.value[primaryId]
+    }
+
+    /**
+     * Регистрирует или обновляет мост перед открытием глав с источника-донора.
+     */
+    fun registerBridge(
+        primaryMangaId: Long,
+        bridgeMangaId: Long,
+        bridgeSourceId: Long,
+        bridgeSourceName: String,
+        bridgeUrl: String,
+        initialReadChapter: Double,
+    ) {
+        if (primaryMangaId <= 0L || bridgeMangaId <= 0L || primaryMangaId == bridgeMangaId) return
+        synchronized(lock) {
+            val existing = _linksByPrimary.value[primaryMangaId]
+            val keptMax = maxOf(existing?.maxBridgedChapter ?: -1.0, initialReadChapter)
+            val link = ChapterBridgeLink(
+                primaryMangaId = primaryMangaId,
+                bridgeMangaId = bridgeMangaId,
+                bridgeSourceId = bridgeSourceId,
+                bridgeSourceName = bridgeSourceName,
+                bridgeUrl = bridgeUrl,
+                maxBridgedChapter = keptMax,
+                updatedAtMillis = System.currentTimeMillis(),
+            )
+            updateStateLocked(_linksByPrimary.value + (primaryMangaId to link))
+        }
+    }
+
+    /**
+     * Вызывается из ReaderViewModel, когда глава помечена прочитанной.
+     * Если это теневой тайтл моста — продвигает maxBridgedChapter у основного тайтла.
+     */
+    fun onBridgeChapterRead(bridgeMangaId: Long, chapterNumber: Double) {
+        if (bridgeMangaId <= 0L || chapterNumber < 0.0) return
+        synchronized(lock) {
+            val primaryId = primaryByBridge[bridgeMangaId] ?: return
+            val link = _linksByPrimary.value[primaryId] ?: return
+            if (chapterNumber <= link.maxBridgedChapter + EPS) return
+
+            val updated = link.copy(
+                maxBridgedChapter = chapterNumber,
+                updatedAtMillis = System.currentTimeMillis(),
+            )
+            updateStateLocked(_linksByPrimary.value + (primaryId to updated))
+        }
+    }
+
+    /**
+     * Вызывается после обновления глав основного тайтла:
+     * 1) Возвращает ID глав, которые уже были прочитаны через мост (нужно пометить read = true).
+     * 2) Если основной источник догнал/перегнал maxBridgedChapter — автоматически закрывает мост.
+     */
+    fun reconcilePrimaryChapters(
+        primaryMangaId: Long,
+        primaryChapters: List<BridgeChapterCandidate>,
+    ): BridgeReconcileResult {
+        val link = _linksByPrimary.value[primaryMangaId]
+            ?: return BridgeReconcileResult(emptyList(), bridgeCompleted = false)
+
+        if (link.maxBridgedChapter < 0.0 || primaryChapters.isEmpty()) {
+            return BridgeReconcileResult(emptyList(), bridgeCompleted = false)
+        }
+
+        val toMarkRead = primaryChapters
+            .filter { !it.isRead && it.chapterNumber >= 0.0 && it.chapterNumber <= link.maxBridgedChapter + EPS }
+            .map { it.chapterId }
+
+        val primaryMax = primaryChapters.maxOfOrNull { it.chapterNumber } ?: -1.0
+        val caughtUp = primaryMax >= link.maxBridgedChapter - EPS
+
+        if (caughtUp) {
+            removeBridge(primaryMangaId)
+        }
+        return BridgeReconcileResult(
+            chapterIdsToMarkRead = toMarkRead,
+            bridgeCompleted = caughtUp,
+        )
+    }
+
+    /**
+     * Подбирает стартовую главу на доноре (первая глава строго выше текущего максимума).
+     */
+    fun pickNextBridgeChapterId(
+        bridgeChapters: List<BridgeChapterCandidate>,
+        afterChapterNumber: Double,
+    ): Long? {
+        return bridgeChapters
+            .asSequence()
+            .filter { it.chapterNumber > afterChapterNumber + EPS }
+            .sortedBy { it.chapterNumber }
+            .firstOrNull()
+            ?.chapterId
+    }
+
+    fun removeBridge(primaryMangaId: Long) {
+        synchronized(lock) {
+            if (!_linksByPrimary.value.containsKey(primaryMangaId)) return
+            updateStateLocked(_linksByPrimary.value - primaryMangaId)
+        }
+    }
+
+    fun migratePrimaryMangaId(fromId: Long, toId: Long, replace: Boolean) {
+        if (fromId <= 0L || toId <= 0L || fromId == toId) return
+        synchronized(lock) {
+            val link = _linksByPrimary.value[fromId] ?: return
+            val map = _linksByPrimary.value.toMutableMap()
+            if (replace) map.remove(fromId)
+            // Если мигрировали прямо на источник-донор — мост больше не нужен
+            if (link.bridgeMangaId != toId) {
+                map[toId] = link.copy(primaryMangaId = toId)
+            }
+            updateStateLocked(map)
+        }
+    }
+
+    fun exportLinks(): List<ChapterBridgeLink> = _linksByPrimary.value.values.toList()
+
+    fun importLinks(links: List<ChapterBridgeLink>) {
+        if (links.isEmpty()) return
+        synchronized(lock) {
+            val merged = _linksByPrimary.value.toMutableMap()
+            links.forEach { link ->
+                if (link.primaryMangaId > 0L && link.bridgeMangaId > 0L && link.primaryMangaId != link.bridgeMangaId) {
+                    val prev = merged[link.primaryMangaId]
+                    if (prev == null || link.updatedAtMillis >= prev.updatedAtMillis) {
+                        merged[link.primaryMangaId] = link
+                    }
+                }
+            }
+            updateStateLocked(merged)
+        }
+    }
+
+    private fun updateStateLocked(next: Map<Long, ChapterBridgeLink>) {
+        _linksByPrimary.value = next
+        primaryByBridge = next.values.associate { it.bridgeMangaId to it.primaryMangaId }
+        saveToDiskLocked(next)
+    }
+
+    private fun loadFromDiskLocked() {
+        loaded = true
+        val file = storageFile ?: return
+        if (!file.exists()) return
+        val parsed = runCatching {
+            val raw = file.readText(Charsets.UTF_8)
+            json.decodeFromString<List<ChapterBridgeLink>>(raw)
+        }.getOrDefault(emptyList())
+        val map = parsed
+            .filter { it.primaryMangaId > 0L && it.bridgeMangaId > 0L && it.primaryMangaId != it.bridgeMangaId }
+            .associateBy { it.primaryMangaId }
+        _linksByPrimary.value = map
+        primaryByBridge = map.values.associate { it.bridgeMangaId to it.primaryMangaId }
+    }
+
+    private fun saveToDiskLocked(map: Map<Long, ChapterBridgeLink>) {
+        val file = storageFile ?: return
+        runCatching {
+            val payload = json.encodeToString(map.values.toList())
+            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
+            tmp.writeText(payload, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(payload, Charsets.UTF_8)
+                tmp.delete()
+            }
+        }
+    }
+}

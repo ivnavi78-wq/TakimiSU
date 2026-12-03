@@ -1,16 +1,42 @@
 package eu.kanade.presentation.reader.settings
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.alpha
 import androidx.core.graphics.blue
 import androidx.core.graphics.green
 import androidx.core.graphics.red
+import eu.kanade.tachiyomi.ui.reader.ScanGpuPreset
+import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
+import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
+import eu.kanade.tachiyomi.ui.reader.TakimiSheetSwitchRow
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences.Companion.ColorFilterMode
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
+import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.CheckboxItem
@@ -18,21 +44,210 @@ import tachiyomi.presentation.core.components.SettingsChipRow
 import tachiyomi.presentation.core.components.SliderItem
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 @Composable
 internal fun ColorFilterPage(screenModel: ReaderSettingsScreenModel) {
+    val prefStore = remember { Injekt.get<PreferenceStore>() }
+    val manga by screenModel.mangaFlow.collectAsState()
+    val mangaId = manga?.id ?: -1L
+
+    val activePreset by TakimiScanEnhancer.activeGpuPreset.collectAsState()
+    val defaultPreset by TakimiScanEnhancer.defaultGpuPreset.collectAsState()
+    val manualAdj by TakimiScanEnhancer.manualAdjustments.collectAsState()
+
+    val gapTrimPref = remember { prefStore.getBoolean(TakimiScanEnhancer.GAP_TRIM_PREF_KEY, false) }
+    val seamTrimPref = remember { prefStore.getBoolean(TakimiScanEnhancer.SEAM_TRIM_PREF_KEY, false) }
+    val smartAmoledPref = remember { prefStore.getBoolean(TakimiScanEnhancer.SMART_AMOLED_BW_PREF_KEY, false) }
+    val sharpenPref = remember { prefStore.getBoolean(TakimiScanEnhancer.SHARPEN_PREF_KEY, false) }
+
+    val nightEnabledPref = remember { prefStore.getBoolean(TakimiReaderSession.NIGHT_ENABLED_PREF_KEY, false) }
+    val nightStartPref = remember { prefStore.getInt(TakimiReaderSession.NIGHT_START_HOUR_PREF_KEY, 23) }
+    val nightEndPref = remember { prefStore.getInt(TakimiReaderSession.NIGHT_END_HOUR_PREF_KEY, 7) }
+    val nightAlphaPref = remember { prefStore.getFloat(TakimiReaderSession.NIGHT_ALPHA_PREF_KEY, 0.25f) }
+    val nightWarmPref = remember { prefStore.getBoolean(TakimiReaderSession.NIGHT_WARM_PREF_KEY, true) }
+
+    val gapTrim by gapTrimPref.changes().collectAsState(initial = gapTrimPref.get())
+    val seamTrim by seamTrimPref.changes().collectAsState(initial = seamTrimPref.get())
+    val smartAmoled by smartAmoledPref.changes().collectAsState(initial = smartAmoledPref.get())
+    val sharpen by sharpenPref.changes().collectAsState(initial = sharpenPref.get())
+
+    val nightEnabled by nightEnabledPref.changes().collectAsState(initial = nightEnabledPref.get())
+    val nightStart by nightStartPref.changes().collectAsState(initial = nightStartPref.get())
+    val nightEnd by nightEndPref.changes().collectAsState(initial = nightEndPref.get())
+    val nightAlpha by nightAlphaPref.changes().collectAsState(initial = nightAlphaPref.get())
+    val nightWarm by nightWarmPref.changes().collectAsState(initial = nightWarmPref.get())
+
+    var showManualTuning by remember { mutableStateOf(!manualAdj.isIdentity) }
+    var hasOverride by remember(mangaId, activePreset, defaultPreset) {
+        mutableStateOf(TakimiScanEnhancer.hasExplicitPresetForManga(mangaId))
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "GPU-пресет сканов (мгновенно)",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (mangaId > 0L) {
+                FilterChip(
+                    selected = !hasOverride,
+                    onClick = {
+                        TakimiScanEnhancer.clearPresetOverrideForManga(mangaId, prefStore)
+                        hasOverride = false
+                    },
+                    label = { Text("По умолч. (${defaultPreset.label})") },
+                )
+            }
+            ScanGpuPreset.entries.forEach { preset ->
+                FilterChip(
+                    selected = hasOverride && activePreset == preset || (mangaId <= 0L && activePreset == preset),
+                    onClick = {
+                        TakimiScanEnhancer.setPresetForManga(mangaId, preset, prefStore)
+                        hasOverride = TakimiScanEnhancer.hasExplicitPresetForManga(mangaId)
+                    },
+                    label = { Text(preset.label) },
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showManualTuning = !showManualTuning }
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = if (showManualTuning) "Скрыть тонкую подстройку" else "Тонкая подстройка (Контраст / Цвет / Теплота)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            if (!manualAdj.isIdentity) {
+                TextButton(onClick = { TakimiScanEnhancer.resetManualAdjustments(prefStore) }) {
+                    Text("Сброс")
+                }
+            }
+        }
+
+        if (showManualTuning) {
+            Text(
+                text = "Контраст: %.2fx".format(manualAdj.contrast),
+                style = MaterialTheme.typography.labelSmall,
+            )
+            Slider(
+                value = manualAdj.contrast,
+                onValueChange = { TakimiScanEnhancer.setManualAdjustments(contrast = it, preferenceStore = prefStore) },
+                valueRange = 0.70f..1.50f,
+            )
+            Text(
+                text = "Насыщенность: %.2fx".format(manualAdj.saturation),
+                style = MaterialTheme.typography.labelSmall,
+            )
+            Slider(
+                value = manualAdj.saturation,
+                onValueChange = { TakimiScanEnhancer.setManualAdjustments(saturation = it, preferenceStore = prefStore) },
+                valueRange = 0.0f..1.80f,
+            )
+            Text(
+                text = "Теплота: %+.0f".format(manualAdj.warmth),
+                style = MaterialTheme.typography.labelSmall,
+            )
+            Slider(
+                value = manualAdj.warmth,
+                onValueChange = { TakimiScanEnhancer.setManualAdjustments(warmth = it, preferenceStore = prefStore) },
+                valueRange = -30f..30f,
+            )
+        }
+
+        HorizontalDivider()
+
+        Text(
+            text = "Обработка страниц (вебтун / сканы)",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        TakimiSheetSwitchRow(
+            title = "Сжатие длинных пустых полос",
+            checked = gapTrim,
+            onCheckedChange = { gapTrimPref.set(it) },
+        )
+        TakimiSheetSwitchRow(
+            title = "Срез артефактных швов (1–3 px)",
+            checked = seamTrim,
+            onCheckedChange = { seamTrimPref.set(it) },
+        )
+        TakimiSheetSwitchRow(
+            title = "Умный AMOLED Ч/Б (только для Ч/Б)",
+            checked = smartAmoled,
+            onCheckedChange = { smartAmoledPref.set(it) },
+        )
+        TakimiSheetSwitchRow(
+            title = "Лёгкая резкость сканов",
+            checked = sharpen,
+            onCheckedChange = { sharpenPref.set(it) },
+        )
+        OutlinedButton(
+            onClick = { TakimiScanEnhancer.requestChapterReload() },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Применить обработку к текущей главе")
+        }
+
+        HorizontalDivider()
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Ночной фильтр по часам ($nightStart:00–$nightEnd:00)",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(checked = nightEnabled, onCheckedChange = { nightEnabledPref.set(it) })
+        }
+        if (nightEnabled) {
+            Text(
+                text = "Сила фильтра: ${(nightAlpha * 100).toInt()}%",
+                style = MaterialTheme.typography.labelSmall,
+            )
+            Slider(
+                value = nightAlpha,
+                onValueChange = { nightAlphaPref.set(it.coerceIn(0.05f, 0.65f)) },
+                valueRange = 0.05f..0.65f,
+            )
+            TakimiSheetSwitchRow(
+                title = "Тёплый янтарный оттенок",
+                checked = nightWarm,
+                onCheckedChange = { nightWarmPref.set(it) },
+            )
+        }
+
+        HorizontalDivider()
+    }
+
     val customBrightness by screenModel.preferences.customBrightness().collectAsState()
     CheckboxItem(
         label = stringResource(MR.strings.pref_custom_brightness),
         pref = screenModel.preferences.customBrightness(),
     )
 
-    /*
-     * Sets the brightness of the screen. Range is [-75, 100].
-     * From -75 to -1 a semi-transparent black view is shown at the top with the minimum brightness.
-     * From 1 to 100 it sets that value as brightness.
-     * 0 sets system brightness and hides the overlay.
-     */
     if (customBrightness) {
         val customBrightnessValue by screenModel.preferences.customBrightnessValue().collectAsState()
         SliderItem(

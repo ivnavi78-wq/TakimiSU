@@ -701,6 +701,24 @@ class ReaderViewModel @JvmOverloads constructor(
             downloadNextChapters()
         }
 
+        // TakimiSU --> Preload next chapter early so transition is seamless
+        val nearEnd = pages.size >= 3 && (
+            (pages.size - page.number) <= 3 ||
+                page.number.toDouble() / pages.size >= 0.75
+            )
+        if (nearEnd) {
+            val nextChapter = state.value.viewerChapters?.nextChapter
+            if (nextChapter != null && nextChapter.state is ReaderChapter.State.Wait) {
+                val prefStore = Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
+                if (prefStore.getBoolean(TakimiReaderSession.PRELOAD_NEXT_CHAPTER_PREF_KEY, true).get()) {
+                    viewModelScope.launchIO {
+                        preload(nextChapter)
+                    }
+                }
+            }
+        }
+        // TakimiSU <--
+
         eventChannel.trySend(Event.PageChanged)
     }
 
@@ -1008,8 +1026,19 @@ class ReaderViewModel @JvmOverloads constructor(
         // SY -->
         return when {
             resolveDefault && readingMode == ReadingMode.DEFAULT && readerPreferences.useAutoWebtoon().get() -> {
-                manga.defaultReaderType(manga.mangaType(sourceName = sourceManager.get(manga.source)?.name))
-                    ?: default
+                val hasWebtoonGenre = manga.genre.orEmpty().any { g ->
+                    val low = g.lowercase()
+                    "вебтун" in low || "webtoon" in low ||
+                        "манхва" in low || "manhwa" in low ||
+                        "маньхуа" in low || "manhua" in low ||
+                        "long strip" in low
+                }
+                if (hasWebtoonGenre) {
+                    ReadingMode.WEBTOON.flagValue
+                } else {
+                    manga.defaultReaderType(manga.mangaType(sourceName = sourceManager.get(manga.source)?.name))
+                        ?: default
+                }
             }
             resolveDefault && readingMode == ReadingMode.DEFAULT -> default
             else -> manga.readingMode.toInt()

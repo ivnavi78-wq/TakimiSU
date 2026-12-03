@@ -78,19 +78,19 @@ object SettingsReaderScreen : SearchableSettings {
             // SY -->
             Preference.PreferenceItem.SwitchPreference(
                 preference = readerPref.forceHorizontalSeekbar(),
-                title = stringResource(SYMR.strings.pref_force_horz_seekbar),
-                subtitle = stringResource(SYMR.strings.pref_force_horz_seekbar_summary),
+                title = "Горизонтальный ползунок страниц",
+                subtitle = "Всегда использовать горизонтальный ползунок вместо вертикального",
             ),
             Preference.PreferenceItem.SwitchPreference(
                 preference = readerPref.landscapeVerticalSeekbar(),
-                title = stringResource(SYMR.strings.pref_show_vert_seekbar_landscape),
-                subtitle = stringResource(SYMR.strings.pref_show_vert_seekbar_landscape_summary),
+                title = "Вертикальный ползунок в альбомном режиме",
+                subtitle = "Включать вертикальный ползунок при горизонтальной ориентации",
                 enabled = !forceHorizontalSeekbar,
             ),
             Preference.PreferenceItem.SwitchPreference(
                 preference = readerPref.leftVerticalSeekbar(),
-                title = stringResource(SYMR.strings.pref_left_handed_vertical_seekbar),
-                subtitle = stringResource(SYMR.strings.pref_left_handed_vertical_seekbar_summary),
+                title = "Вертикальный ползунок слева",
+                subtitle = "Перенести вертикальный ползунок на левую сторону экрана",
                 enabled = !forceHorizontalSeekbar,
             ),
             // SY <--

@@ -274,6 +274,7 @@ fun LibraryBottomActionMenu(
     onClickAddToMangaDex: (() -> Unit)?,
     onClickResetInfo: (() -> Unit)?,
     onRadarScanClicked: (() -> Unit)? = null,
+    onTogglePinClicked: (() -> Unit)? = null,
     // SY <--
     modifier: Modifier = Modifier,
 ) {
@@ -428,6 +429,12 @@ fun LibraryBottomActionMenu(
                             DropdownMenuItem(
                                 text = { Text(text = stringResource(SYMR.strings.reset_info)) },
                                 onClick = onClickResetInfo,
+                            )
+                        }
+                        if (onTogglePinClicked != null) {
+                            DropdownMenuItem(
+                                text = { Text("Закрепить / Открепить (📌)") },
+                                onClick = onTogglePinClicked,
                             )
                         }
                         if (onRadarScanClicked != null) {

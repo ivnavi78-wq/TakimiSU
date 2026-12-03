@@ -274,6 +274,14 @@ data object LibraryTab : Tab {
                             SourceRadar.startBatchScanForMangaIds(selection)
                         }
                     },
+                    onTogglePinClicked = {
+                        val ids = state.selectedManga.map { it.id }
+                        screenModel.clearSelection()
+                        if (ids.isNotEmpty()) {
+                            val pinned = eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.togglePinBatch(ids)
+                            context.toast(if (pinned) "Закреплено: ${ids.size}" else "Откреплено: ${ids.size}")
+                        }
+                    },
                     // TakimiSU <--
                     // KMK -->
                     onMergeClicked = {

@@ -1,0 +1,413 @@
+package eu.kanade.tachiyomi.ui.library
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+
+@Serializable
+enum class CategoryRuleStatusFilter {
+    ANY,
+    ONGOING,
+    COMPLETED,
+    HIATUS,
+}
+
+@Serializable
+data class CategoryAutoRule(
+    val categoryId: Long,
+    val enabled: Boolean = true,
+    val includeTags: List<String> = emptyList(),
+    val excludeTags: List<String> = emptyList(),
+    val includeSourceKeywords: List<String> = emptyList(),
+    val statusFilter: CategoryRuleStatusFilter = CategoryRuleStatusFilter.ANY,
+    val minRating: Int = 0,
+    val removeFromDefault: Boolean = true,
+    val exclusive: Boolean = false,
+    val applyOnAdd: Boolean = true,
+    val applyOnBulkSort: Boolean = true,
+)
+
+@Serializable
+private data class CategoryRuleStateFile(
+    val rules: List<CategoryAutoRule> = emptyList(),
+    val manualLockedMangaIds: Set<Long> = emptySet(),
+)
+
+data class CategoryMangaCandidate(
+    val mangaId: Long,
+    val sourceId: Long,
+    val sourceName: String,
+    val title: String,
+    val genres: List<String>,
+    val status: CategoryRuleStatusFilter,
+    val rating: Int = 0,
+    val isPinned: Boolean = false,
+    val currentCategoryIds: List<Long> = emptyList(),
+)
+
+data class CategoryRouteDecision(
+    val mangaId: Long,
+    val targetCategoryIds: List<Long>,
+    val matchedCategoryIds: List<Long>,
+    val changed: Boolean,
+)
+
+data class CategoryRuleTemplate(
+    val id: String,
+    val displayName: String,
+    val defaultTags: List<String>,
+    val defaultSources: List<String> = emptyList(),
+    val statusFilter: CategoryRuleStatusFilter = CategoryRuleStatusFilter.ANY,
+    val exclusive: Boolean = false,
+)
+
+object TakimiCategoryRuleEngine {
+    const val SILENT_ADD_ENABLED_PREF_KEY = "takimisu_category_silent_add_v1"
+    private const val FILE_NAME = "takimisu_category_rules.json"
+
+    val BUILTIN_TEMPLATES: List<CategoryRuleTemplate> = listOf(
+        CategoryRuleTemplate(
+            id = "nsfw",
+            displayName = "18+ / Хентай / Эротика",
+            defaultTags = listOf(
+                "хентай", "hentai", "эротика", "erotica", "18+", "adult",
+                "smut", "додзинси", "doujinshi", "порно", "nsfw", "ecchi 18+",
+            ),
+            defaultSources = listOf("nhentai", "pururin", "8muses", "hitomi", "e-hentai", "hentai"),
+            exclusive = true,
+        ),
+        CategoryRuleTemplate(
+            id = "webtoon",
+            displayName = "Вебтуны / Манхва / Маньхуа",
+            defaultTags = listOf("вебтун", "webtoon", "манхва", "manhwa", "маньхуа", "manhua", "long strip", "веб"),
+        ),
+        CategoryRuleTemplate(
+            id = "murim",
+            displayName = "Мурим / Культивация / Боевые искусства",
+            defaultTags = listOf("мурим", "murim", "культивация", "cultivation", "сянься", "уся", "wuxia", "xianxia", "боевые искусства", "martial arts"),
+        ),
+        CategoryRuleTemplate(
+            id = "completed",
+            displayName = "Завершённые тайтлы",
+            defaultTags = emptyList(),
+            statusFilter = CategoryRuleStatusFilter.COMPLETED,
+        ),
+    )
+
+    // Двуязычные эквиваленты (любой тег из группы матчит остальные из этой же группы)
+    private val BILINGUAL_SYNONYMS: List<Set<String>> = listOf(
+        setOf("хентай", "hentai", "nsfw", "18+", "adult", "порно"),
+        setOf("эротика", "erotica", "smut", "этти", "ecchi"),
+        setOf("додзинси", "doujinshi"),
+        setOf("вебтун", "webtoon", "long strip", "веб", "web"),
+        setOf("манхва", "manhwa"),
+        setOf("маньхуа", "manhua"),
+        setOf("манга", "manga"),
+        setOf("мурим", "murim", "уся", "wuxia"),
+        setOf("культивация", "cultivation", "сянься", "xianxia"),
+        setOf("боевые искусства", "martial arts"),
+        setOf("система", "system", "игровые элементы", "video games"),
+        setOf("реинкарнация", "reincarnation", "перерождение", "исекай", "isekai"),
+        setOf("фэнтези", "fantasy"),
+        setOf("экшен", "action", "боевик"),
+        setOf("приключения", "adventure"),
+        setOf("романтика", "romance"),
+        setOf("комедия", "comedy"),
+        setOf("драма", "drama"),
+        setOf("сёнен", "сенен", "shounen", "shonen"),
+        setOf("сэйнэн", "сейнен", "seinen"),
+    )
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val lock = Any()
+    private val multiSpaceRegex = Regex("""\s+""")
+    private val tagPartSplitRegex = Regex("""[/,:|]+""")
+
+    @Volatile
+    private var storageFile: File? = null
+
+    @Volatile
+    private var loaded = false
+
+    private val _rulesByCategoryId = MutableStateFlow>(emptyMap())
+    val rulesByCategoryId: StateFlow> = _rulesByCategoryId.asStateFlow()
+
+    private val _manualLockedIds = MutableStateFlow<Set<Long>>(emptySet())
+    val manualLockedIds: StateFlow<Set<Long>> = _manualLockedIds.asStateFlow()
+
+    fun init(context: Context) {
+        synchronized(lock) {
+            if (storageFile == null) {
+                storageFile = File(context.applicationContext.filesDir, FILE_NAME)
+            }
+            if (!loaded) {
+                loadFromDiskLocked()
+            }
+        }
+    }
+
+    fun getRule(categoryId: Long): CategoryAutoRule? = _rulesByCategoryId.value[categoryId]
+
+    fun saveRule(rule: CategoryAutoRule) {
+        if (rule.categoryId <= 0L) return
+        val cleaned = rule.copy(
+            includeTags = rule.includeTags.mapNotNull { it.trim().takeIf(String::isNotEmpty) }.distinct(),
+            excludeTags = rule.excludeTags.mapNotNull { it.trim().takeIf(String::isNotEmpty) }.distinct(),
+            includeSourceKeywords = rule.includeSourceKeywords.mapNotNull { it.trim().takeIf(String::isNotEmpty) }.distinct(),
+            minRating = rule.minRating.coerceIn(0, 10),
+        )
+        synchronized(lock) {
+            updateStateLocked(
+                rules = _rulesByCategoryId.value + (cleaned.categoryId to cleaned),
+                locked = _manualLockedIds.value,
+            )
+        }
+    }
+
+    fun applyTemplate(categoryId: Long, templateId: String) {
+        val tpl = BUILTIN_TEMPLATES.firstOrNull { it.id == templateId } ?: return
+        saveRule(
+            CategoryAutoRule(
+                categoryId = categoryId,
+                enabled = true,
+                includeTags = tpl.defaultTags,
+                includeSourceKeywords = tpl.defaultSources,
+                statusFilter = tpl.statusFilter,
+                removeFromDefault = true,
+                exclusive = tpl.exclusive,
+                applyOnAdd = true,
+                applyOnBulkSort = true,
+            ),
+        )
+    }
+
+    fun removeRule(categoryId: Long) {
+        synchronized(lock) {
+            if (!_rulesByCategoryId.value.containsKey(categoryId)) return
+            updateStateLocked(
+                rules = _rulesByCategoryId.value - categoryId,
+                locked = _manualLockedIds.value,
+            )
+        }
+    }
+
+    fun evaluateOnAdd(
+        candidate: CategoryMangaCandidate,
+        validCategoryIds: Set<Long>,
+    ): CategoryRouteDecision {
+        val activeRules = _rulesByCategoryId.value.values.filter {
+            it.enabled && it.applyOnAdd && it.categoryId in validCategoryIds
+        }
+        return evaluateCandidate(candidate, activeRules, preserveExisting = false)
+    }
+
+    fun planBulkSort(
+        library: List<CategoryMangaCandidate>,
+        validCategoryIds: Set<Long>,
+        frozenMangaIds: Set<Long> = emptySet(),
+        respectManualLocks: Boolean = true,
+    ): List<CategoryRouteDecision> {
+        val activeRules = _rulesByCategoryId.value.values.filter {
+            it.enabled && it.applyOnBulkSort && it.categoryId in validCategoryIds
+        }
+        if (activeRules.isEmpty()) return emptyList()
+
+        val locked = if (respectManualLocks) _manualLockedIds.value else emptySet()
+
+        return library.mapNotNull { candidate ->
+            if (candidate.mangaId in frozenMangaIds) return@mapNotNull null
+            if (candidate.mangaId in locked) return@mapNotNull null
+            val decision = evaluateCandidate(candidate, activeRules, preserveExisting = true)
+            if (decision.changed) decision else null
+        }
+    }
+
+    fun markManuallyCategorized(mangaId: Long) {
+        if (mangaId <= 0L) return
+        synchronized(lock) {
+            updateStateLocked(_rulesByCategoryId.value, _manualLockedIds.value + mangaId)
+        }
+    }
+
+    fun unlockManual(mangaId: Long) {
+        synchronized(lock) {
+            if (mangaId !in _manualLockedIds.value) return
+            updateStateLocked(_rulesByCategoryId.value, _manualLockedIds.value - mangaId)
+        }
+    }
+
+    fun clearManualLocks() {
+        synchronized(lock) {
+            if (_manualLockedIds.value.isEmpty()) return
+            updateStateLocked(_rulesByCategoryId.value, emptySet())
+        }
+    }
+
+    fun exportRules(): List<CategoryAutoRule> = _rulesByCategoryId.value.values.toList()
+
+    fun importRules(rules: List<CategoryAutoRule>) {
+        if (rules.isEmpty()) return
+        synchronized(lock) {
+            val merged = _rulesByCategoryId.value.toMutableMap()
+            rules.forEach { rule ->
+                if (rule.categoryId > 0L) {
+                    merged[rule.categoryId] = rule
+                }
+            }
+            updateStateLocked(merged, _manualLockedIds.value)
+        }
+    }
+
+    private fun evaluateCandidate(
+        candidate: CategoryMangaCandidate,
+        rules: List<CategoryAutoRule>,
+        preserveExisting: Boolean,
+    ): CategoryRouteDecision {
+        val matched = rules.filter { matchesRule(candidate, it) }
+        if (matched.isEmpty()) {
+            return CategoryRouteDecision(
+                mangaId = candidate.mangaId,
+                targetCategoryIds = candidate.currentCategoryIds,
+                matchedCategoryIds = emptyList(),
+                changed = false,
+            )
+        }
+
+        val matchedIds = matched.map { it.categoryId }.distinct()
+        val hasExclusive = matched.any { it.exclusive }
+
+        val target = when {
+            hasExclusive -> matched.filter { it.exclusive }.map { it.categoryId }.distinct()
+            preserveExisting -> (candidate.currentCategoryIds.filter { it > 0L } + matchedIds).distinct()
+            else -> matchedIds
+        }
+
+        val currentClean = candidate.currentCategoryIds.filter { it > 0L }.distinct().sorted()
+        val targetSorted = target.sorted()
+
+        return CategoryRouteDecision(
+            mangaId = candidate.mangaId,
+            targetCategoryIds = targetSorted,
+            matchedCategoryIds = matchedIds,
+            changed = currentClean != targetSorted,
+        )
+    }
+
+    private fun matchesRule(candidate: CategoryMangaCandidate, rule: CategoryAutoRule): Boolean {
+        val hasAnyCondition = rule.includeTags.isNotEmpty() ||
+            rule.includeSourceKeywords.isNotEmpty() ||
+            rule.statusFilter != CategoryRuleStatusFilter.ANY ||
+            rule.minRating > 0
+        if (!hasAnyCondition) return false
+
+        // Запрещающие теги имеют абсолютный приоритет
+        if (rule.excludeTags.isNotEmpty() && matchesTagList(candidate.genres, rule.excludeTags)) {
+            return false
+        }
+
+        // Проверка статуса
+        if (rule.statusFilter != CategoryRuleStatusFilter.ANY && candidate.status != rule.statusFilter) {
+            return false
+        }
+
+        // Проверка оценки
+        if (rule.minRating > 0 && candidate.rating < rule.minRating) {
+            return false
+        }
+
+        // Если заданы и теги, и источники — достаточно совпадения по одному из них
+        val needTagOrSource = rule.includeTags.isNotEmpty() || rule.includeSourceKeywords.isNotEmpty()
+        if (needTagOrSource) {
+            val tagMatched = matchesTagList(candidate.genres, rule.includeTags)
+            val normSource = normalize(candidate.sourceName)
+            val sourceMatched = rule.includeSourceKeywords.any { kw ->
+                val needle = normalize(kw)
+                needle.isNotEmpty() && normSource.contains(needle)
+            }
+            if (!tagMatched && !sourceMatched) return false
+        }
+
+        return true
+    }
+
+    private fun expandWithSynonyms(rawTag: String): Set<String> {
+        val norm = normalize(rawTag)
+        if (norm.isEmpty()) return emptySet()
+        val result = LinkedHashSet<String>()
+        result += norm
+        BILINGUAL_SYNONYMS.forEach { group ->
+            if (norm in group) result += group
+        }
+        return result
+    }
+
+    private fun matchesTagList(mangaGenres: List<String>, ruleTags: List<String>): Boolean {
+        if (ruleTags.isEmpty() || mangaGenres.isEmpty()) return false
+        // Разбираем "Навыки / Способности" и "genre:action" на чистые части + целиком
+        val mangaTokens = HashSet<String>()
+        mangaGenres.forEach { raw ->
+            val full = normalize(raw)
+            if (full.isNotEmpty()) mangaTokens += full
+            raw.split(tagPartSplitRegex).forEach { part ->
+                val p = normalize(part)
+                if (p.isNotEmpty()) mangaTokens += p
+            }
+        }
+        return ruleTags.any { ruleTag ->
+            expandWithSynonyms(ruleTag).any { candidate -> candidate in mangaTokens }
+        }
+    }
+
+    private fun normalize(raw: String): String {
+        return raw.trim()
+            .lowercase()
+            .replace('ё', 'е')
+            .replace(multiSpaceRegex, " ")
+    }
+
+    private fun updateStateLocked(rules: Map<Long, CategoryAutoRule>, locked: Set<Long>) {
+        _rulesByCategoryId.value = rules
+        _manualLockedIds.value = locked
+        saveToDiskLocked(rules, locked)
+    }
+
+    private fun loadFromDiskLocked() {
+        loaded = true
+        val file = storageFile ?: return
+        if (!file.exists()) return
+        val parsed = runCatching {
+            json.decodeFromString<CategoryRuleStateFile>(file.readText(Charsets.UTF_8))
+        }.getOrNull() ?: return
+        _rulesByCategoryId.value = parsed.rules
+            .filter { it.categoryId > 0L }
+            .associateBy { it.categoryId }
+        _manualLockedIds.value = parsed.manualLockedMangaIds
+    }
+
+    private fun saveToDiskLocked(rules: Map<Long, CategoryAutoRule>, locked: Set<Long>) {
+        val file = storageFile ?: return
+        runCatching {
+            val payload = json.encodeToString(
+                CategoryRuleStateFile(
+                    rules = rules.values.toList(),
+                    manualLockedMangaIds = locked,
+                ),
+            )
+            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
+            tmp.writeText(payload, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(payload, Charsets.UTF_8)
+                tmp.delete()
+            }
+        }
+    }
+}

@@ -194,28 +194,32 @@ class WebtoonPageHolder(
         val streamFn = page?.stream ?: return
 
         try {
-            val (source, isAnimated) = withIOContext {
+            val (displayData, isAnimated) = withIOContext {
                 val rawSource = streamFn().use { process(Buffer().readFrom(it)) }
                 val isAnimated = ImageUtil.isAnimatedAndSupported(rawSource)
-                val source = if (!isAnimated) {
-                    eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.processImageSource(rawSource, isWebtoon = true)
+                val data: Any = if (!isAnimated) {
+                    eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.processImageForDisplay(
+                        resources = context.resources,
+                        imageSource = rawSource,
+                        isWebtoon = true,
+                    )
                 } else {
                     rawSource
                 }
-                Pair(source, isAnimated)
+                Pair(data, isAnimated)
             }
             withUIContext {
-                frame.setImage(
-                    source,
-                    isAnimated,
-                    ReaderPageImageView.Config(
-                        zoomDuration = viewer.config.doubleTapAnimDuration,
-                        minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH,
-                        cropBorders =
-                        (viewer.config.imageCropBorders && viewer.isContinuous) ||
-                            (viewer.config.continuousCropBorders && !viewer.isContinuous),
-                    ),
+                val imgConfig = ReaderPageImageView.Config(
+                    zoomDuration = viewer.config.doubleTapAnimDuration,
+                    minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH,
+                    cropBorders =
+                    (viewer.config.imageCropBorders && viewer.isContinuous) ||
+                        (viewer.config.continuousCropBorders && !viewer.isContinuous),
                 )
+                when (displayData) {
+                    is android.graphics.drawable.BitmapDrawable -> frame.setImage(displayData, imgConfig)
+                    is BufferedSource -> frame.setImage(displayData, isAnimated, imgConfig)
+                }
                 removeErrorLayout()
             }
         } catch (e: Throwable) {

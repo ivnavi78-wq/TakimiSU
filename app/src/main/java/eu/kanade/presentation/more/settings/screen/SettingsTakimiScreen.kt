@@ -1,0 +1,832 @@
+package eu.kanade.presentation.more.settings.screen
+
+import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
+import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.currentOrThrow
+import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.more.settings.Preference
+import eu.kanade.presentation.more.settings.PreferenceScreen
+import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
+import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.data.download.TakimiDownloadCleaner
+import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
+import eu.kanade.tachiyomi.ui.manga.RadarSourceHealth
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import eu.kanade.tachiyomi.ui.manga.TakimiBackupAdapters
+import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
+import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
+import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
+import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
+import eu.kanade.tachiyomi.ui.reader.ScanGpuPreset
+import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
+import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
+import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toPersistentMap
+import kotlinx.coroutines.launch
+import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.domain.category.interactor.GetCategories
+import tachiyomi.domain.category.model.Category
+import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.util.collectAsState as collectPrefAsState
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
+object TakimiBootstrap {
+    @Volatile
+    private var initialized = false
+
+    fun init(context: Context) {
+        if (initialized) return
+        initialized = true
+        val prefStore = Injekt.get<PreferenceStore>()
+        SourceRadar.initCacheDir(context, prefStore)
+        RadarSourceHealth.init(context)
+        TakimiChapterBridgeStore.init(context)
+        TakimiScanlatorPinStore.init(context)
+        TakimiMetadataStore.ensureLoaded(prefStore)
+        MangaNotesStore.ensureLoaded(prefStore)
+        TakimiScanEnhancer.ensureLoaded(prefStore)
+
+        TakimiBackupManager.registerPrefKeys(
+            booleans = mapOf(
+                SourceRadar.AUTO_SCAN_PREF_KEY to true,
+                SourceRadar.SAME_LANG_ONLY_PREF_KEY to true,
+                SourceRadar.AUTO_AFTER_UPDATE_PREF_KEY to false,
+                SourceRadar.NOTIFY_BATCH_PREF_KEY to true,
+                SourceRadar.SHOW_BADGE_PREF_KEY to true,
+                TakimiMetadataStore.SHOW_PROGRESS_BAR_PREF_KEY to true,
+                TakimiMetadataStore.SHOW_RATING_BADGE_PREF_KEY to true,
+                TakimiMetadataStore.SHOW_PIN_BADGE_PREF_KEY to true,
+                TakimiMetadataStore.SHOW_NOTE_BADGE_PREF_KEY to true,
+                TakimiMetadataStore.META_BADGES_COMPACT_PREF_KEY to true,
+                TakimiMetadataStore.META_BADGES_END_PREF_KEY to true,
+                TakimiReaderSession.SHOW_ETA_PREF_KEY to true,
+                TakimiReaderSession.NIGHT_ENABLED_PREF_KEY to false,
+                TakimiReaderSession.NIGHT_WARM_PREF_KEY to true,
+                TakimiReaderSession.FORCE_HIGH_HZ_PREF_KEY to true,
+                TakimiReaderSession.COMPACT_TRANSITION_PREF_KEY to true,
+                TakimiReaderSession.VOL_KEYS_SPEED_PREF_KEY to true,
+                TakimiReaderSession.AUTOFADE_BAR_PREF_KEY to true,
+                TakimiReaderSession.SOFT_CHAPTER_STOP_PREF_KEY to false,
+                TakimiReaderSession.SHOW_FPS_HUD_PREF_KEY to false,
+                TakimiReaderSession.PRELOAD_NEXT_CHAPTER_PREF_KEY to true,
+                TakimiReaderSession.RATE_LIMITER_ENABLED_PREF_KEY to true,
+                TakimiScanEnhancer.GAP_TRIM_PREF_KEY to false,
+                TakimiScanEnhancer.SEAM_TRIM_PREF_KEY to false,
+                TakimiScanEnhancer.SMART_AMOLED_BW_PREF_KEY to false,
+                TakimiScanEnhancer.SHARPEN_PREF_KEY to false,
+                TakimiScanEnhancer.CHAPTER_PROGRESS_BAR_PREF_KEY to false,
+            ),
+            ints = mapOf(
+                SourceRadar.MAX_SOURCES_PREF_KEY to 12,
+                TakimiReaderSession.NIGHT_START_HOUR_PREF_KEY to 23,
+                TakimiReaderSession.NIGHT_END_HOUR_PREF_KEY to 7,
+                TakimiReaderSession.AUTO_RETRY_COUNT_PREF_KEY to 2,
+                TakimiDownloadCleaner.CLEANUP_DAYS_PREF_KEY to 0,
+                TakimiDownloadCleaner.KEEP_LAST_PREF_KEY to 2,
+            ),
+            floats = mapOf(
+                TakimiReaderSession.AUTOSCROLL_SPEED_PREF_KEY to 1.8f,
+                TakimiReaderSession.NIGHT_ALPHA_PREF_KEY to 0.25f,
+                TakimiReaderSession.SPEED_SLOT_1_PREF_KEY to 1.0f,
+                TakimiReaderSession.SPEED_SLOT_2_PREF_KEY to 1.8f,
+                TakimiReaderSession.SPEED_SLOT_3_PREF_KEY to 3.2f,
+                TakimiScanEnhancer.MANUAL_CONTRAST_PREF_KEY to 1.0f,
+                TakimiScanEnhancer.MANUAL_SATURATION_PREF_KEY to 1.0f,
+                TakimiScanEnhancer.MANUAL_WARMTH_PREF_KEY to 0.0f,
+            ),
+            strings = mapOf(
+                SourceRadar.PRIORITY_SOURCES_PREF_KEY to "",
+                SourceRadar.SMART_SHELVES_BACKUP_KEY to "",
+                TakimiScanEnhancer.DEFAULT_PRESET_PREF_KEY to ScanGpuPreset.OFF.code,
+            ),
+            stringSets = mapOf(
+                SourceRadar.IGNORED_MANGA_PREF_KEY to emptySet(),
+                SourceRadar.IGNORED_SOURCES_PREF_KEY to emptySet(),
+                SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY to emptySet(),
+            ),
+        )
+
+        TakimiBackupManager.adapters = TakimiBackupAdapters(
+            exportNotes = { MangaNotesStore.exportMap(it) },
+            importNotes = { map, store -> MangaNotesStore.importMap(map, store) },
+            exportPinnedIds = { TakimiMetadataStore.exportPinned(it) },
+            importPinnedIds = { ids, store -> TakimiMetadataStore.importPinned(ids, store) },
+            exportRatings = { TakimiMetadataStore.exportRatings(it) },
+            importRatings = { map, store -> TakimiMetadataStore.importRatings(map, store) },
+            exportRadarQueries = { TakimiMetadataStore.exportRadarQueries(it) },
+            importRadarQueries = { map, store -> TakimiMetadataStore.importRadarQueries(map, store) },
+            exportScanPresets = { TakimiScanEnhancer.exportPresets(it) },
+            importScanPresets = { map, store -> TakimiScanEnhancer.importPresets(map, store) },
+            exportAutoScrollSpeeds = { TakimiScanEnhancer.exportSpeeds(it) },
+            importAutoScrollSpeeds = { map, store -> TakimiScanEnhancer.importSpeeds(map, store) },
+            importLegacyV1 = { raw, store -> SourceRadar.importTakimiSuConfig(raw, store) },
+        )
+    }
+}
+
+@Composable
+private fun TakimiPrefScaffold(
+    title: String,
+    onBack: () -> Unit,
+    items: List<Preference>,
+) {
+    Scaffold(
+        topBar = { scrollBehavior ->
+            AppBar(
+                title = title,
+                navigateUp = onBack,
+                scrollBehavior = scrollBehavior,
+            )
+        },
+    ) { contentPadding ->
+        PreferenceScreen(
+            items = items,
+            contentPadding = contentPadding,
+        )
+    }
+}
+
+object SettingsTakimiScreen : Screen() {
+    @Suppress("unused")
+    private fun readResolve(): Any = SettingsTakimiScreen
+
+    @Composable
+    override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        val prefStore = remember { Injekt.get<PreferenceStore>() }
+        val cacheRev by SourceRadar.cacheRevision.collectAsState()
+        val healthEntries by RadarSourceHealth.entries.collectAsState()
+        val (cachedTotal, cachedAhead) = remember(cacheRev) { SourceRadar.getCacheStats(prefStore) }
+        val activeCooldowns = remember(healthEntries) { RadarSourceHealth.getActiveCooldowns().size }
+
+        Scaffold(
+            topBar = { scrollBehavior ->
+                AppBar(
+                    title = "TakimiSU",
+                    navigateUp = navigator::pop,
+                    scrollBehavior = scrollBehavior,
+                )
+            },
+        ) { contentPadding ->
+            LazyColumn(contentPadding = contentPadding) {
+                item {
+                    ElevatedCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "TakimiSU v2.0",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "Радар: +$cachedAhead опережений (кэш: $cachedTotal) • В cooldown: $activeCooldowns",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                item {
+                    TextPreferenceWidget(
+                        title = "Радар и здоровье источников",
+                        subtitle = "Автоскан, фильтр категорий, приоритетные источники, cooldown",
+                        icon = Icons.Outlined.Explore,
+                        onPreferenceClick = { navigator.push(SettingsTakimiRadarScreen) },
+                    )
+                }
+                item {
+                    TextPreferenceWidget(
+                        title = "Библиотека и обложки",
+                        subtitle = "Полоска прогресса, бейджи ⚡+N / 📌 / ★ / ✎, компактный режим",
+                        icon = Icons.Outlined.CollectionsBookmark,
+                        onPreferenceClick = { navigator.push(SettingsTakimiLibraryScreen) },
+                    )
+                }
+                item {
+                    TextPreferenceWidget(
+                        title = "Читалка, 144 Гц и сканы",
+                        subtitle = "Герцовка, пресет сканов по умолчанию, слоты автоскролла, лента",
+                        icon = Icons.AutoMirrored.Outlined.ChromeReaderMode,
+                        onPreferenceClick = { navigator.push(SettingsTakimiReaderScreen) },
+                    )
+                }
+                item {
+                    TextPreferenceWidget(
+                        title = "Сеть, предзагрузка и очистка",
+                        subtitle = "Тихий автоповтор, троттлинг, предзагрузка следующей главы, автоочистка",
+                        icon = Icons.Outlined.Sync,
+                        onPreferenceClick = { navigator.push(SettingsTakimiNetworkScreen) },
+                    )
+                }
+                item {
+                    TextPreferenceWidget(
+                        title = "Бэкап и данные (v2)",
+                        subtitle = "Экспорт и восстановление конфига TakimiSU (.json / буфер)",
+                        icon = Icons.Outlined.Storage,
+                        onPreferenceClick = { navigator.push(SettingsTakimiBackupScreen) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+object SettingsTakimiRadarScreen : Screen() {
+    @Suppress("unused")
+    private fun readResolve(): Any = SettingsTakimiRadarScreen
+
+    @Composable
+    override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        val prefStore = remember { Injekt.get<PreferenceStore>() }
+        val context = LocalContext.current
+
+        val radarAutoScanPref = remember { prefStore.getBoolean(SourceRadar.AUTO_SCAN_PREF_KEY, true) }
+        val radarSameLangPref = remember { prefStore.getBoolean(SourceRadar.SAME_LANG_ONLY_PREF_KEY, true) }
+        val radarAutoAfterUpdatePref = remember { prefStore.getBoolean(SourceRadar.AUTO_AFTER_UPDATE_PREF_KEY, false) }
+        val radarNotifyBatchPref = remember { prefStore.getBoolean(SourceRadar.NOTIFY_BATCH_PREF_KEY, true) }
+        val radarMaxSourcesPref = remember { prefStore.getInt(SourceRadar.MAX_SOURCES_PREF_KEY, 12) }
+        val radarIgnoredPref = remember { prefStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()) }
+        val radarIgnoredSourcesPref = remember { prefStore.getStringSet(SourceRadar.IGNORED_SOURCES_PREF_KEY, emptySet()) }
+        val prioritySourcesPref = remember { prefStore.getString(SourceRadar.PRIORITY_SOURCES_PREF_KEY, "") }
+        val batchCatIdsPref = remember { prefStore.getStringSet(SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY, emptySet()) }
+
+        val radarIgnoredSet by radarIgnoredPref.collectPrefAsState()
+        val radarIgnoredSourcesSet by radarIgnoredSourcesPref.collectPrefAsState()
+        val prioritySourcesVal by prioritySourcesPref.collectPrefAsState()
+        val batchCatIds by batchCatIdsPref.collectPrefAsState()
+        val radarBatchState by SourceRadar.batchState.collectAsState()
+        val cacheRev by SourceRadar.cacheRevision.collectAsState()
+        val healthEntries by RadarSourceHealth.entries.collectAsState()
+
+        val (cachedTotal, cachedAhead) = remember(cacheRev) { SourceRadar.getCacheStats(prefStore) }
+        val activeCooldowns = remember(healthEntries) { RadarSourceHealth.getActiveCooldowns() }
+
+        var showPriorityDialog by remember { mutableStateOf(false) }
+        var showCategoryDialog by remember { mutableStateOf(false) }
+        var allCategories by remember { mutableStateOf<List<Category>>(emptyList()) }
+
+        LaunchedEffect(showCategoryDialog) {
+            if (showCategoryDialog) {
+                allCategories = runCatching { Injekt.get<GetCategories>().await() }
+                    .getOrDefault(emptyList())
+                    .filterNot(Category::isSystemCategory)
+            }
+        }
+
+        if (showPriorityDialog) {
+            var draft by remember(prioritySourcesVal) { mutableStateOf(prioritySourcesVal) }
+            AlertDialog(
+                onDismissRequest = { showPriorityDialog = false },
+                title = { Text("Приоритетные источники Радара") },
+                text = {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        label = { Text("Через запятую (например: MangaLib, Senkuro)") },
+                        singleLine = false,
+                        maxLines = 4,
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            prioritySourcesPref.set(draft.trim())
+                            showPriorityDialog = false
+                        },
+                    ) { Text("Сохранить") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showPriorityDialog = false }) { Text("Отмена") }
+                },
+            )
+        }
+
+        if (showCategoryDialog) {
+            var selected by remember(batchCatIds) { mutableStateOf(batchCatIds) }
+            AlertDialog(
+                onDismissRequest = { showCategoryDialog = false },
+                title = { Text("Категории для пакетного Радара") },
+                text = {
+                    Column {
+                        Text(
+                            text = "Если ничего не выбрано — проверяется вся библиотека.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                        val options = listOf("0" to "По умолчанию") + allCategories.map { it.id.toString() to it.name }
+                        options.forEach { (idStr, name) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selected = if (idStr in selected) selected - idStr else selected + idStr
+                                    }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = idStr in selected,
+                                    onCheckedChange = {
+                                        selected = if (idStr in selected) selected - idStr else selected + idStr
+                                    },
+                                )
+                                Text(text = name, modifier = Modifier.padding(start = 8.dp))
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            batchCatIdsPref.set(selected)
+                            showCategoryDialog = false
+                        },
+                    ) { Text("Применить") }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            batchCatIdsPref.set(emptySet())
+                            showCategoryDialog = false
+                        },
+                    ) { Text("Все категории") }
+                },
+            )
+        }
+
+        TakimiPrefScaffold(
+            title = "Радар и источники",
+            onBack = navigator::pop,
+            items = listOf(
+                Preference.PreferenceGroup(
+                    title = "Поиск и пакетный скан",
+                    preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = radarAutoScanPref,
+                            title = "Автоскан в карточке тайтла",
+                            subtitle = "Искать новые главы на других источниках при 0–1 непрочитанной",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = radarSameLangPref,
+                            title = "Только язык текущего источника",
+                            subtitle = "Не тратить запросы на каталоги других языков",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = radarAutoAfterUpdatePref,
+                            title = "Автоскан после обновления библиотеки",
+                            subtitle = "Запускать фоновый Радар по завершении глобального обновления",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = radarNotifyBatchPref,
+                            title = "Уведомлять после пакетного скана",
+                            subtitle = "Показывать системное уведомление о найденных опережениях",
+                        ),
+                        Preference.PreferenceItem.ListPreference(
+                            preference = radarMaxSourcesPref,
+                            entries = persistentMapOf(
+                                4 to "4 источника (быстро)",
+                                8 to "8 источников",
+                                12 to "12 источников (по умолчанию)",
+                                20 to "20 источников (глубокий поиск)",
+                            ),
+                            title = "Лимит источников за проверку",
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Фильтр категорий пакетного Радара",
+                            subtitle = if (batchCatIds.isEmpty()) "Вся библиотека" else "Выбрано категорий: ${batchCatIds.size}",
+                            onClick = { showCategoryDialog = true },
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Приоритетные источники",
+                            subtitle = prioritySourcesVal.ifBlank { "Не заданы" },
+                            onClick = { showPriorityDialog = true },
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = if (radarBatchState.isRunning) "Остановить пакетный скан" else "Запустить пакетный скан",
+                            subtitle = when {
+                                radarBatchState.isRunning -> "Проверка: ${radarBatchState.processed}/${radarBatchState.total} (найдено: ${radarBatchState.foundAhead})"
+                                radarBatchState.total > 0 -> "Последний скан: ${radarBatchState.processed}, найдено: ${radarBatchState.foundAhead}"
+                                else -> "Проверить тайтлы с 0–1 непрочитанной главой"
+                            },
+                            onClick = {
+                                if (radarBatchState.isRunning) SourceRadar.stopBatchScan() else SourceRadar.startBatchScan()
+                            },
+                        ),
+                    ),
+                ),
+                Preference.PreferenceGroup(
+                    title = "Кэш и здоровье источников",
+                    preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Источники на паузе (cooldown)",
+                            subtitle = if (activeCooldowns.isEmpty()) {
+                                "Проблемных источников нет"
+                            } else {
+                                activeCooldowns.take(3).joinToString { "${it.sourceName} (${it.remainingMinutes()}м)" } +
+                                    " — нажмите, чтобы сбросить"
+                            },
+                            onClick = {
+                                RadarSourceHealth.clearAll()
+                                context.toast("Cooldown источников сброшен")
+                            },
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Очистить файловый кэш Радара",
+                            subtitle = "Записей: $cachedTotal, с опережением: $cachedAhead",
+                            onClick = {
+                                SourceRadar.clearCache(prefStore)
+                                context.toast("Кэш Радара очищен")
+                            },
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Сбросить игнор-лист тайтлов",
+                            subtitle = "Исключено тайтлов: ${radarIgnoredSet.size}",
+                            onClick = { SourceRadar.clearIgnored(prefStore) },
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Сбросить чёрный список источников",
+                            subtitle = "Исключено источников: ${radarIgnoredSourcesSet.size}",
+                            onClick = { SourceRadar.clearIgnoredSources(prefStore) },
+                        ),
+                    ),
+                ),
+            ),
+        )
+    }
+}
+
+object SettingsTakimiLibraryScreen : Screen() {
+    @Suppress("unused")
+    private fun readResolve(): Any = SettingsTakimiLibraryScreen
+
+    @Composable
+    override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        val prefStore = remember { Injekt.get<PreferenceStore>() }
+
+        TakimiPrefScaffold(
+            title = "Библиотека и обложки",
+            onBack = navigator::pop,
+            items = listOf(
+                Preference.PreferenceGroup(
+                    title = "Бейджи на обложках",
+                    preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiMetadataStore.SHOW_PROGRESS_BAR_PREF_KEY, true),
+                            title = "Полоска прогресса внизу обложки",
+                            subtitle = "Тонкая линия показывает процент прочитанных глав",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(SourceRadar.SHOW_BADGE_PREF_KEY, true),
+                            title = "Бейдж опережения Радара (⚡+N)",
+                            subtitle = "Показывать количество новых глав на другом источнике",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiMetadataStore.SHOW_PIN_BADGE_PREF_KEY, true),
+                            title = "Бейдж закрепления (📌)",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiMetadataStore.SHOW_RATING_BADGE_PREF_KEY, true),
+                            title = "Бейдж локальной оценки (★)",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiMetadataStore.SHOW_NOTE_BADGE_PREF_KEY, true),
+                            title = "Бейдж заметки (✎)",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiMetadataStore.META_BADGES_COMPACT_PREF_KEY, true),
+                            title = "Объединять 📌 ★ ✎ в один компактный бейдж",
+                            subtitle = "Убирает «ёлку» из 4–5 отдельных плашек на маленькой обложке",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiMetadataStore.META_BADGES_END_PREF_KEY, true),
+                            title = "Выносить 📌 ★ ✎ в правый угол обложки",
+                            subtitle = "Разделяет счётчик непрочитанных и ваши мета-метки",
+                        ),
+                    ),
+                ),
+            ),
+        )
+    }
+}
+
+object SettingsTakimiReaderScreen : Screen() {
+    @Suppress("unused")
+    private fun readResolve(): Any = SettingsTakimiReaderScreen
+
+    @Composable
+    override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        val prefStore = remember { Injekt.get<PreferenceStore>() }
+        val defaultPresetPref = remember {
+            prefStore.getString(TakimiScanEnhancer.DEFAULT_PRESET_PREF_KEY, ScanGpuPreset.OFF.code)
+        }
+        val presetEntries = remember {
+            ScanGpuPreset.entries.associate { it.code to it.label }.toPersistentMap()
+        }
+
+        TakimiPrefScaffold(
+            title = "Читалка, 144 Гц и сканы",
+            onBack = navigator::pop,
+            items = listOf(
+                Preference.PreferenceGroup(
+                    title = "Движок и плавность",
+                    preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiReaderSession.FORCE_HIGH_HZ_PREF_KEY, true),
+                            title = "Форсировать макс. герцовку (120/144 Гц)",
+                            subtitle = "Удерживает высокий режим дисплея в читалке и при автоскролле",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiReaderSession.COMPACT_TRANSITION_PREF_KEY, true),
+                            title = "Компактный разделитель глав в вебтуне",
+                            subtitle = "Уменьшает огромную пустую плашку между главами",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiReaderSession.SOFT_CHAPTER_STOP_PREF_KEY, false),
+                            title = "Мягкий стоп на стыке глав",
+                            subtitle = "Останавливает инерцию свайпа на границе главы",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiReaderSession.SHOW_FPS_HUD_PREF_KEY, false),
+                            title = "Мини-счётчик Hz / FPS в читалке",
+                            subtitle = "Для быстрой проверки частоты обновления экрана",
+                        ),
+                    ),
+                ),
+                Preference.PreferenceGroup(
+                    title = "Пресеты сканов по умолчанию",
+                    preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.ListPreference(
+                            preference = defaultPresetPref,
+                            entries = presetEntries,
+                            title = "Глобальный GPU-пресет сканов",
+                            onValueChanged = { code ->
+                                TakimiScanEnhancer.setDefaultPreset(ScanGpuPreset.fromCode(code), prefStore)
+                                true
+                            },
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiScanEnhancer.GAP_TRIM_PREF_KEY, false),
+                            title = "Сжатие длинных пустых полос (вебтун)",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiScanEnhancer.SEAM_TRIM_PREF_KEY, false),
+                            title = "Срез артефактных швов (1–3 px)",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiScanEnhancer.SMART_AMOLED_BW_PREF_KEY, false),
+                            title = "Умный AMOLED Ч/Б",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiScanEnhancer.SHARPEN_PREF_KEY, false),
+                            title = "Лёгкая резкость сканов (потоковый буфер)",
+                        ),
+                    ),
+                ),
+                Preference.PreferenceGroup(
+                    title = "Автоскролл и индикаторы",
+                    preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiReaderSession.VOL_KEYS_SPEED_PREF_KEY, true),
+                            title = "Регулировка скорости кнопками громкости",
+                            subtitle = "Во время активного автоскролла меняет скорость шагом ±0.2x",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiReaderSession.AUTOFADE_BAR_PREF_KEY, true),
+                            title = "Авто-затухание мини-пульта",
+                            subtitle = "Приглушает пульт до 22% через 3 секунды без нажатий",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiReaderSession.SHOW_ETA_PREF_KEY, true),
+                            title = "Показывать время до конца главы (ETA)",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiScanEnhancer.CHAPTER_PROGRESS_BAR_PREF_KEY, false),
+                            title = "Тонкая полоска прогресса главы (2 dp)",
+                        ),
+                    ),
+                ),
+            ),
+        )
+    }
+}
+
+object SettingsTakimiNetworkScreen : Screen() {
+    @Suppress("unused")
+    private fun readResolve(): Any = SettingsTakimiNetworkScreen
+
+    @Composable
+    override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val prefStore = remember { Injekt.get<PreferenceStore>() }
+
+        val retryPref = remember { prefStore.getInt(TakimiReaderSession.AUTO_RETRY_COUNT_PREF_KEY, 2) }
+        val daysPref = remember { prefStore.getInt(TakimiDownloadCleaner.CLEANUP_DAYS_PREF_KEY, 0) }
+        val keepLastPref = remember { prefStore.getInt(TakimiDownloadCleaner.KEEP_LAST_PREF_KEY, 2) }
+
+        TakimiPrefScaffold(
+            title = "Сеть и автоочистка",
+            onBack = navigator::pop,
+            items = listOf(
+                Preference.PreferenceGroup(
+                    title = "Устойчивость загрузки в читалке",
+                    preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.ListPreference(
+                            preference = retryPref,
+                            entries = persistentMapOf(
+                                0 to "Выключено",
+                                1 to "1 повтор",
+                                2 to "2 повтора (по умолчанию)",
+                                3 to "3 повтора",
+                            ),
+                            title = "Тихий автоповтор битых страниц",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiReaderSession.RATE_LIMITER_ENABLED_PREF_KEY, true),
+                            title = "Адаптивный троттлинг запросов",
+                            subtitle = "Смягчает нагрузку на источник при ошибках 429/503 с приоритетом читалки",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiReaderSession.PRELOAD_NEXT_CHAPTER_PREF_KEY, true),
+                            title = "Фоновая предзагрузка следующей главы",
+                            subtitle = "Подгружает список страниц следующей главы за 3 страницы до конца текущей",
+                        ),
+                    ),
+                ),
+                Preference.PreferenceGroup(
+                    title = "Автоочистка старых скачанных глав",
+                    preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.ListPreference(
+                            preference = daysPref,
+                            entries = persistentMapOf(
+                                0 to "Выключено",
+                                3 to "Старше 3 дней",
+                                7 to "Старше 7 дней",
+                                14 to "Старше 14 дней",
+                                30 to "Старше 30 дней",
+                            ),
+                            title = "Удалять прочитанные скачанные главы",
+                        ),
+                        Preference.PreferenceItem.ListPreference(
+                            preference = keepLastPref,
+                            entries = persistentMapOf(
+                                0 to "Не оставлять",
+                                1 to "Оставлять 1 главу",
+                                2 to "Оставлять 2 главы",
+                                5 to "Оставлять 5 глав",
+                            ),
+                            title = "Сколько последних прочитанных сохранять",
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Очистить старые главы сейчас",
+                            subtitle = "Принудительно удалить устаревшие прочитанные загрузки",
+                            onClick = {
+                                scope.launch {
+                                    val res = TakimiDownloadCleaner.cleanOldReadDownloads(force = true)
+                                    val msg = if (res.deletedChapters > 0) {
+                                        "Удалено глав: ${res.deletedChapters} (манг: ${res.affectedMangas})"
+                                    } else {
+                                        "Устаревших прочитанных глав не найдено"
+                                    }
+                                    context.toast(msg)
+                                }
+                            },
+                        ),
+                    ),
+                ),
+            ),
+        )
+    }
+}
+
+object SettingsTakimiBackupScreen : Screen() {
+    @Suppress("unused")
+    private fun readResolve(): Any = SettingsTakimiBackupScreen
+
+    @Composable
+    override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        val context = LocalContext.current
+        val clipboardManager = LocalClipboardManager.current
+        val prefStore = remember { Injekt.get<PreferenceStore>() }
+        var statusText by remember { mutableStateOf<String?>(null) }
+
+        val exportLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("application/json"),
+        ) { uri ->
+            if (uri != null) {
+                val ok = runCatching {
+                    val json = TakimiBackupManager.exportToJson(prefStore)
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                    true
+                }.getOrDefault(false)
+                statusText = if (ok) "Бэкап v2 сохранён в файл" else "Ошибка сохранения файла"
+            }
+        }
+
+        val importLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri != null) {
+                val raw = runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                }.getOrNull().orEmpty()
+                val res = TakimiBackupManager.importFromJson(raw, prefStore)
+                statusText = res.message
+            }
+        }
+
+        TakimiPrefScaffold(
+            title = "Бэкап и данные (v2)",
+            onBack = navigator::pop,
+            items = listOf(
+                Preference.PreferenceGroup(
+                    title = "Резервная копия TakimiSU v2",
+                    preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Сохранить бэкап в файл (.json)",
+                            subtitle = statusText ?: "Все настройки, полки, заметки, оценки, закрепы, пресеты и Радар",
+                            onClick = { exportLauncher.launch("takimisu_backup_v2.json") },
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Восстановить из файла (.json)",
+                            subtitle = "Поддерживает формат v2 и старые конфиги v1.x",
+                            onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Скопировать бэкап в буфер обмена",
+                            subtitle = "Быстрый перенос текстом",
+                            onClick = {
+                                val json = TakimiBackupManager.exportToJson(prefStore)
+                                clipboardManager.setText(AnnotatedString(json))
+                                statusText = "Бэкап v2 скопирован в буфер обмена"
+                            },
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Восстановить из буфера обмена",
+                            subtitle = "Импортировать JSON из буфера",
+                            onClick = {
+                                val raw = clipboardManager.getText()?.text.orEmpty()
+                                val res = TakimiBackupManager.importFromJson(raw, prefStore)
+                                statusText = res.message
+                            },
+                        ),
+                    ),
+                ),
+            ),
+        )
+    }
+}

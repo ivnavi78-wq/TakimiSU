@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import android.content.Context
+import java.io.File
 import java.io.IOException
 
 import kotlinx.coroutines.CancellationException
@@ -142,25 +144,15 @@ class SourceRadar(
     }
 
     private fun readCache(): MutableMap<String, RadarCacheEntry> {
-        val raw = cachePref.get()
-        if (raw.isBlank()) return mutableMapOf()
-        return try {
-            json.decodeFromString<MutableMap<String, RadarCacheEntry>>(raw)
-        } catch (_: Exception) {
-            mutableMapOf()
-        }
+        return readCacheEntries(preferenceStore).toMutableMap()
     }
 
     private fun writeCache(map: Map<String, RadarCacheEntry>) {
         val pruned = map.entries
             .sortedByDescending { it.value.checkedAtMillis }
-            .take(300)
+            .take(350)
             .associate { it.key to it.value }
-        try {
-            cachePref.set(json.encodeToString(pruned))
-        } catch (_: Exception) {
-            // Игнорируем ошибку сериализации
-        }
+        writeCacheEntries(pruned, preferenceStore)
     }
 
     fun getCachedMatch(mangaId: Long, maxAgeMillis: Long = RADAR_CACHE_TTL_MILLIS): RadarMatch? {
@@ -929,16 +921,86 @@ class SourceRadar(
             )
         }
 
+        const val BATCH_CATEGORY_IDS_PREF_KEY = "takimisu_radar_batch_category_ids_v1"
+        private const val CACHE_FILE_NAME = "takimisu_radar_cache.json"
+
+        private val cacheFileLock = Any()
+
+        @Volatile
+        private var cacheFile: File? = null
+
+        private val _cacheRevision = MutableStateFlow(0)
+        val cacheRevision: StateFlow<Int> = _cacheRevision.asStateFlow()
+
+        fun initCacheDir(context: Context, preferenceStore: PreferenceStore = Injekt.get()) {
+            synchronized(cacheFileLock) {
+                if (cacheFile == null) {
+                    cacheFile = File(context.applicationContext.filesDir, CACHE_FILE_NAME)
+                }
+                val file = cacheFile!!
+                if (!file.exists()) {
+                    val legacyRaw = preferenceStore.getString(CACHE_PREF_KEY, "").get()
+                    if (legacyRaw.length > 2) {
+                        runCatching {
+                            file.writeText(legacyRaw, Charsets.UTF_8)
+                            preferenceStore.getString(CACHE_PREF_KEY, "{}").set("{}")
+                        }
+                    }
+                }
+            }
+        }
+
+        private fun readCacheEntries(preferenceStore: PreferenceStore): Map<String, RadarCacheEntry> {
+            synchronized(cacheFileLock) {
+                val file = cacheFile
+                val raw = if (file != null && file.exists()) {
+                    runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
+                } else {
+                    preferenceStore.getString(CACHE_PREF_KEY, "{}").get()
+                }
+                if (raw.isBlank() || raw == "{}") return emptyMap()
+                return runCatching {
+                    cacheJson.decodeFromString>(raw)
+                }.getOrDefault(emptyMap())
+            }
+        }
+
+        private fun writeCacheEntries(
+            entries: Map<String, RadarCacheEntry>,
+            preferenceStore: PreferenceStore,
+        ) {
+            synchronized(cacheFileLock) {
+                val payload = runCatching { cacheJson.encodeToString(entries) }.getOrNull() ?: return
+                val file = cacheFile
+                if (file != null) {
+                    runCatching {
+                        val tmp = File(file.parentFile, "$CACHE_FILE_NAME.tmp")
+                        tmp.writeText(payload, Charsets.UTF_8)
+                        if (!tmp.renameTo(file)) {
+                            file.writeText(payload, Charsets.UTF_8)
+                            tmp.delete()
+                        }
+                    }
+                } else {
+                    runCatching { preferenceStore.getString(CACHE_PREF_KEY, "{}").set(payload) }
+                }
+                _cacheRevision.value = _cacheRevision.value + 1
+            }
+        }
+
+        fun getCacheStats(preferenceStore: PreferenceStore = Injekt.get()): Pair<Int, Int> {
+            val parsed = readCacheEntries(preferenceStore)
+            val total = parsed.size
+            val ahead = parsed.values.count { (it.match?.aheadBy ?: 0) >= 1 }
+            return total to ahead
+        }
+
         fun clearCacheForManga(mangaId: Long, preferenceStore: PreferenceStore = Injekt.get()) {
-            val cachePref = preferenceStore.getString(CACHE_PREF_KEY, "{}")
-            val raw = cachePref.get()
-            val parsed: Map<String, RadarCacheEntry> = runCatching {
-                cacheJson.decodeFromString<Map<String, RadarCacheEntry>>(raw)
-            }.getOrDefault(emptyMap())
+            val parsed = readCacheEntries(preferenceStore)
             val key = mangaId.toString()
             if (key in parsed) {
                 val updated = parsed - key
-                runCatching { cachePref.set(cacheJson.encodeToString(updated)) }
+                writeCacheEntries(updated, preferenceStore)
                 refreshAheadMapFromEntries(updated)
             } else {
                 _aheadMap.value = _aheadMap.value - mangaId
@@ -953,6 +1015,7 @@ class SourceRadar(
         private val sourceCooldownUntil = ConcurrentHashMap<Long, Long>()
 
         private fun isSourceInCooldown(sourceId: Long): Boolean {
+            if (RadarSourceHealth.shouldSkipInBatch(sourceId)) return true
             val until = sourceCooldownUntil[sourceId] ?: return false
             if (System.currentTimeMillis() >= until) {
                 sourceCooldownUntil.remove(sourceId)
@@ -1042,17 +1105,7 @@ class SourceRadar(
         fun ensureAheadMapLoaded(preferenceStore: PreferenceStore = Injekt.get()) {
             if (aheadMapLoaded) return
             aheadMapLoaded = true
-            val raw = preferenceStore.getString(CACHE_PREF_KEY, "{}").get()
-            if (raw.isBlank()) {
-                _aheadMap.value = emptyMap()
-                return
-            }
-            val parsed: Map<String, RadarCacheEntry> = try {
-                cacheJson.decodeFromString(raw)
-            } catch (_: Exception) {
-                _aheadMap.value = emptyMap()
-                return
-            }
+            val parsed = readCacheEntries(preferenceStore)
             refreshAheadMapFromEntries(parsed)
         }
 
@@ -1074,6 +1127,7 @@ class SourceRadar(
         }
 
         fun clearCache(preferenceStore: PreferenceStore = Injekt.get()) {
+            writeCacheEntries(emptyMap(), preferenceStore)
             preferenceStore.getString(CACHE_PREF_KEY, "{}").set("{}")
             _aheadMap.value = emptyMap()
             _matchMap.value = emptyMap()
@@ -1084,19 +1138,10 @@ class SourceRadar(
             val next: Set<String> = pref.get() + mangaId.toString()
             pref.set(next)
 
-            val cachePref = preferenceStore.getString(CACHE_PREF_KEY, "{}")
-            val raw = cachePref.get()
-            val parsed: Map<String, RadarCacheEntry> = try {
-                cacheJson.decodeFromString(raw)
-            } catch (_: Exception) {
-                emptyMap()
-            }
+            val parsed = readCacheEntries(preferenceStore)
             if (parsed.containsKey(mangaId.toString())) {
-                val updated = parsed.toMutableMap()
-                updated.remove(mangaId.toString())
-                runCatching {
-                    cachePref.set(cacheJson.encodeToString(updated))
-                }
+                val updated = parsed - mangaId.toString()
+                writeCacheEntries(updated, preferenceStore)
                 refreshAheadMapFromEntries(updated)
             } else {
                 _aheadMap.value = _aheadMap.value - mangaId
@@ -1351,11 +1396,19 @@ class SourceRadar(
                     sourceManager = sourceManager,
                 )
 
+                val allowedCatIds = preferenceStore.getStringSet(BATCH_CATEGORY_IDS_PREF_KEY, emptySet()).get()
+                    .mapNotNull { it.toLongOrNull() }
+                    .toSet()
+
                 val candidates = runCatching { getLibraryManga.await() }
                     .getOrDefault(emptyList())
                     .distinctBy { it.manga.id }
                     .filter { libManga ->
-                        libManga.unreadCount <= 1L &&
+                        val inAllowedCategory = allowedCatIds.isEmpty() ||
+                            libManga.categories.any { it in allowedCatIds } ||
+                            (0L in allowedCatIds && libManga.categories.isEmpty())
+                        inAllowedCategory &&
+                            libManga.unreadCount <= 1L &&
                             libManga.manga.source != 0L &&
                             !radar.isMangaIgnored(libManga.manga.id) &&
                             !radar.hasFreshCache(libManga.manga.id)

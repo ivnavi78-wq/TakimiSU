@@ -362,11 +362,6 @@ dependencies {
 
     // ZXing Android Embedded
     implementation(sylibs.zxing.android.embedded)
-    // TakimiSU OCR (EN, JP, KR) -->
-    implementation("com.google.mlkit:text-recognition:16.0.1")
-    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
-    implementation("com.google.mlkit:text-recognition-korean:16.0.1")
-    // TakimiSU OCR <--
 }
 
 androidComponents {

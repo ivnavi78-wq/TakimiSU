@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more.settings.screen
 
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
@@ -158,7 +159,7 @@ object SettingsMainScreen : Screen() {
                         CompositionLocalProvider(LocalContentColor provides contentColor) {
                             TextPreferenceWidget(
                                 modifier = modifier,
-                                title = stringResource(item.titleRes),
+                                title = item.titleText ?: stringResource(item.titleRes),
                                 subtitle = item.formatSubtitle(),
                                 icon = item.icon,
                                 onPreferenceClick = { navigator.navigate(item.screen, twoPane) },
@@ -177,12 +178,21 @@ object SettingsMainScreen : Screen() {
     private data class Item(
         val titleRes: StringResource,
         val subtitleRes: StringResource,
+        val titleText: String? = null,
         val formatSubtitle: @Composable () -> String = { stringResource(subtitleRes) },
         val icon: ImageVector,
         val screen: VoyagerScreen,
     )
 
     private val items = listOf(
+        Item(
+            titleRes = StringResource(0),
+            subtitleRes = StringResource(0),
+            titleText = "TakimiSU",
+            formatSubtitle = { "Радар, 144 Гц, сканы, обложки и бэкап v2" },
+            icon = Icons.Outlined.Tune,
+            screen = SettingsTakimiScreen,
+        ),
         Item(
             titleRes = MR.strings.pref_category_appearance,
             subtitleRes = MR.strings.pref_appearance_summary,

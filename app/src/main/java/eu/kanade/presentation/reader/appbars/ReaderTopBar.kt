@@ -1,16 +1,5 @@
 package eu.kanade.presentation.reader.appbars
 
-import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material.icons.outlined.Tune
-
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import eu.kanade.tachiyomi.ui.reader.SleepTimerMode
-import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
-
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -42,33 +31,9 @@ fun ReaderTopBar(
         subtitle = chapterTitle,
         navigateUp = navigateUp,
         actions = {
-            val sleepMode by TakimiReaderSession.mode.collectAsState()
-            val autoScrollActive by TakimiReaderSession.autoScrollActive.collectAsState()
-            val ocrActive by TakimiReaderSession.ocrActive.collectAsState()
-            val toolsActive = sleepMode != SleepTimerMode.OFF || autoScrollActive
-            val timerTint = if (toolsActive) MaterialTheme.colorScheme.primary else LocalContentColor.current
-            val ocrTint = if (ocrActive) MaterialTheme.colorScheme.primary else LocalContentColor.current
             AppBarActions(
                 actions = persistentListOf<AppBar.AppBarAction>().builder()
                     .apply {
-                        // TakimiSU -->
-                        add(
-                            AppBar.Action(
-                                title = "OCR перевод бабла (EN/KR/JP)",
-                                icon = Icons.Outlined.Translate,
-                                iconTint = ocrTint,
-                                onClick = { TakimiReaderSession.openOcrMode() },
-                            ),
-                        )
-                        add(
-                            AppBar.Action(
-                                title = "Инструменты TakimiSU",
-                                icon = Icons.Outlined.Tune,
-                                iconTint = timerTint,
-                                onClick = { TakimiReaderSession.openDialog() },
-                            ),
-                        )
-                        // TakimiSU <--
                         add(
                             AppBar.Action(
                                 title = stringResource(

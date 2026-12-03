@@ -67,7 +67,7 @@ class WebtoonViewer(
     /**
      * Layout manager of the recycler view.
      */
-    private val layoutManager = WebtoonLayoutManager(activity, scrollDistance)
+    private val layoutManager = WebtoonLayoutManager(activity, (activity.resources.displayMetrics.heightPixels * 1.5f).toInt())
 
     /**
      * Configuration used by this viewer, like allow taps, or crop image borders.
@@ -89,6 +89,7 @@ class WebtoonViewer(
      */
     /* [EXH] private */
     var currentPage: Any? = null
+    private var lastSoftStoppedTransition: ChapterTransition? = null
 
     private val threshold: Int =
         // KMK -->
@@ -100,6 +101,7 @@ class WebtoonViewer(
 
     init {
         recycler.setItemViewCacheSize(RECYCLER_VIEW_CACHE_SIZE)
+        recycler.recycledViewPool.setMaxRecycledViews(0, 12)
         recycler.isVisible = false // Don't let the recycler layout yet
         recycler.layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
         recycler.isFocusable = false
@@ -127,6 +129,18 @@ class WebtoonViewer(
                     val lastItem = adapter.items.getOrNull(lastIndex)
                     if (lastItem is ChapterTransition.Next && lastItem.to == null) {
                         activity.showMenu()
+                    }
+                    if (dy > 0 &&
+                        recyclerView.scrollState == RecyclerView.SCROLL_STATE_SETTLING &&
+                        lastItem is ChapterTransition.Next &&
+                        lastItem.to != null &&
+                        lastItem != lastSoftStoppedTransition
+                    ) {
+                        val prefStore = Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
+                        if (prefStore.getBoolean(eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.SOFT_CHAPTER_STOP_PREF_KEY, false).get()) {
+                            lastSoftStoppedTransition = lastItem
+                            recyclerView.stopScroll()
+                        }
                     }
                 }
             },
@@ -450,4 +464,4 @@ class WebtoonViewer(
 }
 
 // Double the cache size to reduce rebinds/recycles incurred by the extra layout space on scroll direction changes
-private const val RECYCLER_VIEW_CACHE_SIZE = 4
+private const val RECYCLER_VIEW_CACHE_SIZE = 8

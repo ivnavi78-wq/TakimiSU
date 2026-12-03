@@ -145,6 +145,9 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         Injekt.importModule(SYPreferenceModule(this))
         Injekt.importModule(SYDomainModule())
         // SY <--
+        // TakimiSU -->
+        eu.kanade.presentation.more.settings.screen.TakimiBootstrap.init(applicationContext)
+        // TakimiSU <--
 
         setupExhLogging() // EXH logging
         if (!LogcatLogger.isInstalled) {

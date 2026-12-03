@@ -56,11 +56,16 @@ class WebtoonTransitionHolder(
         layout.orientation = LinearLayout.VERTICAL
         layout.gravity = Gravity.CENTER
 
-        val paddingVertical = 128.dpToPx
-        val paddingHorizontal = 32.dpToPx
+        val isCompact = runCatching {
+            uy.kohesive.injekt.Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
+                .getBoolean(eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.COMPACT_TRANSITION_PREF_KEY, true)
+                .get()
+        }.getOrDefault(true)
+        val paddingVertical = if (isCompact) 20.dpToPx else 128.dpToPx
+        val paddingHorizontal = if (isCompact) 16.dpToPx else 32.dpToPx
         layout.setPadding(paddingHorizontal, paddingVertical, paddingHorizontal, paddingVertical)
 
-        val childMargins = 16.dpToPx
+        val childMargins = if (isCompact) 6.dpToPx else 16.dpToPx
         val childParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             setMargins(0, childMargins, 0, childMargins)
         }
