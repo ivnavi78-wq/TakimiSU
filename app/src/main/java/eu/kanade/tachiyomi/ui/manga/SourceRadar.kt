@@ -960,7 +960,7 @@ class SourceRadar(
                 }
                 if (raw.isBlank() || raw == "{}") return emptyMap()
                 return runCatching {
-                    cacheJson.decodeFromString>(raw)
+                    cacheJson.decodeFromString<Map<String, RadarCacheEntry>>(raw)
                 }.getOrDefault(emptyMap())
             }
         }

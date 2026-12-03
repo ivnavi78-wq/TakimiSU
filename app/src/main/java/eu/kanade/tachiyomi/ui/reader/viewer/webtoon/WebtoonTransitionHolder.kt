@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
+import uy.kohesive.injekt.api.get
+import uy.kohesive.injekt.Injekt
+import tachiyomi.core.common.preference.PreferenceStore
 
 /**
  * Holder of the webtoon viewer that contains a chapter transition.
@@ -57,7 +60,7 @@ class WebtoonTransitionHolder(
         layout.gravity = Gravity.CENTER
 
         val isCompact = runCatching {
-            uy.kohesive.injekt.Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
+            Injekt.get<PreferenceStore>()
                 .getBoolean(eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.COMPACT_TRANSITION_PREF_KEY, true)
                 .get()
         }.getOrDefault(true)

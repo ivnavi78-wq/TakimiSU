@@ -138,8 +138,8 @@ object TakimiCategoryRuleEngine {
     @Volatile
     private var loaded = false
 
-    private val _rulesByCategoryId = MutableStateFlow>(emptyMap())
-    val rulesByCategoryId: StateFlow> = _rulesByCategoryId.asStateFlow()
+    private val _rulesByCategoryId = MutableStateFlow<Map<Long, CategoryAutoRule>>(emptyMap())
+    val rulesByCategoryId: StateFlow<Map<Long, CategoryAutoRule>> = _rulesByCategoryId.asStateFlow()
 
     private val _manualLockedIds = MutableStateFlow<Set<Long>>(emptySet())
     val manualLockedIds: StateFlow<Set<Long>> = _manualLockedIds.asStateFlow()

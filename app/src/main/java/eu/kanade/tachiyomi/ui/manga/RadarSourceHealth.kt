@@ -55,8 +55,8 @@ object RadarSourceHealth {
     @Volatile
     private var loaded = false
 
-    private val _entries = MutableStateFlow>(emptyMap())
-    val entries: StateFlow> = _entries.asStateFlow()
+    private val _entries = MutableStateFlow<Map<Long, SourceHealthEntry>>(emptyMap())
+    val entries: StateFlow<Map<Long, SourceHealthEntry>> = _entries.asStateFlow()
 
     fun init(context: Context) {
         synchronized(lock) {

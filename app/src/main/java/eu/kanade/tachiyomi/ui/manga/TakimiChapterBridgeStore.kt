@@ -49,8 +49,8 @@ object TakimiChapterBridgeStore {
     private var loaded = false
 
     // primaryMangaId -> ChapterBridgeLink
-    private val _linksByPrimary = MutableStateFlow>(emptyMap())
-    val linksByPrimary: StateFlow> = _linksByPrimary.asStateFlow()
+    private val _linksByPrimary = MutableStateFlow<Map<Long, ChapterBridgeLink>>(emptyMap())
+    val linksByPrimary: StateFlow<Map<Long, ChapterBridgeLink>> = _linksByPrimary.asStateFlow()
 
     // Быстрый обратный индекс: bridgeMangaId -> primaryMangaId
     @Volatile

@@ -43,8 +43,8 @@ object TakimiScanlatorPinStore {
     @Volatile
     private var loaded = false
 
-    private val _pinsByManga = MutableStateFlow>(emptyMap())
-    val pinsByManga: StateFlow> = _pinsByManga.asStateFlow()
+    private val _pinsByManga = MutableStateFlow<Map<Long, ScanlatorPinEntry>>(emptyMap())
+    val pinsByManga: StateFlow<Map<Long, ScanlatorPinEntry>> = _pinsByManga.asStateFlow()
 
     fun init(context: Context) {
         synchronized(lock) {

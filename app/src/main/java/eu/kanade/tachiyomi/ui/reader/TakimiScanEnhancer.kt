@@ -82,8 +82,8 @@ object TakimiScanEnhancer {
     private val _reloadTrigger = MutableStateFlow(0)
     val reloadTrigger: StateFlow<Int> = _reloadTrigger.asStateFlow()
 
-    private val _presetsMap = MutableStateFlow>(emptyMap())
-    private val _mangaSpeedsMap = MutableStateFlow>(emptyMap())
+    private val _presetsMap = MutableStateFlow<Map<Long, ScanGpuPreset>>(emptyMap())
+    private val _mangaSpeedsMap = MutableStateFlow<Map<Long, Float>>(emptyMap())
 
     @Volatile
     private var loaded = false
@@ -111,8 +111,8 @@ object TakimiScanEnhancer {
         )
 
         val rawPresets = preferenceStore.getString(SCAN_PRESETS_MAP_KEY, "{}").get()
-        val parsedPresets = runCatching {
-            json.decodeFromString>(rawPresets)
+        val parsedPresets: Map<String, String> = runCatching {
+            json.decodeFromString<Map<String, String>>(rawPresets)
         }.getOrDefault(emptyMap())
         _presetsMap.value = parsedPresets.mapNotNull { (k, v) ->
             val id = k.toLongOrNull() ?: return@mapNotNull null
@@ -120,8 +120,8 @@ object TakimiScanEnhancer {
         }.toMap()
 
         val rawSpeeds = preferenceStore.getString(MANGA_AUTOSCROLL_SPEEDS_KEY, "{}").get()
-        val parsedSpeeds = runCatching {
-            json.decodeFromString>(rawSpeeds)
+        val parsedSpeeds: Map<String, Float> = runCatching {
+            json.decodeFromString<Map<String, Float>>(rawSpeeds)
         }.getOrDefault(emptyMap())
         _mangaSpeedsMap.value = parsedSpeeds.mapNotNull { (k, v) ->
             val id = k.toLongOrNull() ?: return@mapNotNull null
