@@ -85,17 +85,22 @@ object TakimiBootstrap {
         if (initialized) return
         initialized = true
         val prefStore = Injekt.get<PreferenceStore>()
-        SourceRadar.initCacheDir(context, prefStore)
-        RadarSourceHealth.init(context)
-        TakimiChapterBridgeStore.init(context)
-        TakimiScanlatorPinStore.init(context)
-        TakimiLibraryAudit.init(context)
-        TakimiCategoryRuleEngine.init(context)
-        SmartAheadDownloadPlanner.init(context)
-        TakimiPageBookmarkStore.init(context)
-        TakimiMetadataStore.ensureLoaded(prefStore)
-        MangaNotesStore.ensureLoaded(prefStore)
-        TakimiScanEnhancer.ensureLoaded(prefStore)
+        fun safeInit(name: String, block: () -> Unit) {
+            runCatching(block).onFailure {
+                android.util.Log.e("TakimiBootstrap", "Init failed: $name", it)
+            }
+        }
+        safeInit("SourceRadar") { SourceRadar.initCacheDir(context, prefStore) }
+        safeInit("RadarSourceHealth") { RadarSourceHealth.init(context) }
+        safeInit("ChapterBridge") { TakimiChapterBridgeStore.init(context) }
+        safeInit("ScanlatorPin") { TakimiScanlatorPinStore.init(context) }
+        safeInit("LibraryAudit") { TakimiLibraryAudit.init(context) }
+        safeInit("CategoryRules") { TakimiCategoryRuleEngine.init(context) }
+        safeInit("SmartAhead") { SmartAheadDownloadPlanner.init(context) }
+        safeInit("PageBookmarks") { TakimiPageBookmarkStore.init(context) }
+        safeInit("Metadata") { TakimiMetadataStore.ensureLoaded(prefStore) }
+        safeInit("MangaNotes") { MangaNotesStore.ensureLoaded(prefStore) }
+        safeInit("ScanEnhancer") { TakimiScanEnhancer.ensureLoaded(prefStore) }
 
         TakimiBackupManager.registerPrefKeys(
             booleans = mapOf(

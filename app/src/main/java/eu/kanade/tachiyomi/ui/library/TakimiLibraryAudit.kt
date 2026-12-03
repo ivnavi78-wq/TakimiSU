@@ -76,7 +76,7 @@ object TakimiLibraryAudit {
     }
 
     private val lock = Any()
-    private val bracketNoiseRegex = Regex("""\[[^]]*]|\([^)]*\)|\{[^}]*}""")
+    private val bracketNoiseRegex = Regex("""\[[^\]]*\]|\([^)]*\)|\{[^}]*\}""")
     private val nonWordRegex = Regex("""[^\p{L}\p{N}]+""")
     private val multiSpaceRegex = Regex("""\s+""")
 
