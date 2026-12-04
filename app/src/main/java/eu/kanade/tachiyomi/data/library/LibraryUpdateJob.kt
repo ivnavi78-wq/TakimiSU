@@ -1,5 +1,13 @@
 package eu.kanade.tachiyomi.data.library
 
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.atomic.AtomicBoolean as JAtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import tachiyomi.core.common.preference.PreferenceStore
 
@@ -142,6 +150,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     // KMK <--
 
     private var mangaToUpdate: List<LibraryManga> = mutableListOf()
+    private val lastProgressNotifAtMs = AtomicLong(0L)
 
     override suspend fun doWork(): Result {
         if (tags.contains(WORK_NAME_AUTO)) {
@@ -443,7 +452,15 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
      * @return an observable delivering the progress of each update.
      */
     private suspend fun updateChapterList() {
-        val semaphore = Semaphore(5)
+        val prefStore = Injekt.get<PreferenceStore>()
+        val maxConcurrentSources = TakimiUpdateAccelerator.getConcurrentSources(prefStore)
+        val perSourceConcurrency = TakimiUpdateAccelerator.getPerSourceConcurrency(prefStore)
+        val mangaTimeoutMillis = TakimiUpdateAccelerator.getMangaTimeoutMillis(prefStore)
+        val cbEnabled = TakimiUpdateAccelerator.isCircuitBreakerEnabled(prefStore)
+        val cbThreshold = TakimiUpdateAccelerator.getCircuitBreakerThreshold(prefStore)
+
+        lastProgressNotifAtMs.set(0L)
+        val semaphore = Semaphore(maxConcurrentSources)
         val progressCount = AtomicInt(0)
         val currentlyUpdatingManga = CopyOnWriteArrayList<Manga>()
         val newUpdates = CopyOnWriteArrayList<Pair<Manga, Array<Chapter>>>()
@@ -461,6 +478,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 .filterNot { it.key in LIBRARY_UPDATE_EXCLUDED_SOURCES }
                 // SY <--
                 .values
+                // TakimiSU v2.4: LPT scheduling — крупные источники стартуют первыми, без одиночного хвоста в конце
+                .sortedByDescending { it.size }
                 .map { mangaInSource ->
                     async {
                         semaphore.withPermit {
@@ -486,60 +505,137 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                     }
                                 }
                             }
-                            mangaInSource.forEach { libraryManga ->
-                                val manga = libraryManga.manga
-                                ensureActive()
 
-                                // Don't continue to update if manga is not in library
-                                if (getManga.await(manga.id)?.favorite != true) {
-                                    return@forEach
-                                }
+                            val sourceId = mangaInSource.firstOrNull()?.manga?.source ?: -1L
+                            val effectiveConcurrency = if (
+                                sourceId in mangaDexSourceIds ||
+                                sourceId == MERGED_SOURCE_ID
+                            ) {
+                                1
+                            } else {
+                                perSourceConcurrency
+                            }
+                            val sourceSemaphore = Semaphore(effectiveConcurrency)
+                            val throttleMutex = Mutex()
+                            val throttledToSingle = JAtomicBoolean(false)
+                            val consecutiveFailures = AtomicInteger(0)
+                            val circuitTripped = JAtomicBoolean(false)
 
-                                withUpdateNotification(
-                                    currentlyUpdatingManga,
-                                    progressCount,
-                                    manga,
-                                ) {
-                                    try {
-                                        val newChapters = updateManga(manga, fetchWindow)
-                                            .sortedByDescending { it.sourceOrder }
+                            coroutineScope {
+                                mangaInSource.map { libraryManga ->
+                                    launch {
+                                        val manga = libraryManga.manga
+                                        ensureActive()
 
-                                        if (newChapters.isNotEmpty()) {
-                                            val chaptersToDownload = filterChaptersForDownload.await(manga, newChapters)
-
-                                            if (chaptersToDownload.isNotEmpty()) {
-                                                downloadChapters(manga, chaptersToDownload)
-                                                hasDownloads.store(true)
-                                            }
-
-                                            libraryPreferences.newUpdatesCount().getAndSet { it + newChapters.size }
-
-                                            // Convert to the manga that contains new chapters
-                                            newUpdates.add(manga to newChapters.toTypedArray())
-                                            // TakimiSU v2.1 --> Auto-restore from pause + reconcile Chapter Bridge
-                                            runCatching {
-                                                eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.onMangaChaptersUpdated(
-                                                    manga = manga,
-                                                    addedChaptersCount = newChapters.size,
+                                        val executeOne: suspend () -> Unit = executeOne@{
+                                            ensureActive()
+                                            if (cbEnabled && circuitTripped.get()) {
+                                                val skipMsg = TakimiUpdateAccelerator.CIRCUIT_BREAKER_SKIP_MESSAGE
+                                                writeErrorToDB(manga to skipMsg)
+                                                failedUpdates.add(manga to skipMsg)
+                                                val done = progressCount.incrementAndFetch()
+                                                maybeShowProgressNotification(
+                                                    updatingManga = currentlyUpdatingManga,
+                                                    completedCount = done,
+                                                    force = done >= mangaToUpdate.size,
                                                 )
+                                                return@executeOne
                                             }
-                                            // TakimiSU v2.1 <--
-                                        }
-                                        clearErrorFromDB(mangaId = manga.id)
-                                    } catch (e: Throwable) {
-                                        val errorMessage = when (e) {
-                                            is NoChaptersException ->
-                                                context.stringResource(MR.strings.no_chapters_error)
-                                            // failedUpdates will already have the source,
-                                            // don't need to copy it into the message
-                                            is SourceNotInstalledException -> context.stringResource(
-                                                MR.strings.loader_not_implemented_error,
-                                            )
 
-                                            else -> e.message
+                                            // Don't continue to update if manga is not in library
+                                            if (getManga.await(manga.id)?.favorite != true) {
+                                                return@executeOne
+                                            }
+
+                                            if (throttledToSingle.get()) {
+                                                delay(1200L)
+                                            }
+
+                                            withUpdateNotification(
+                                                currentlyUpdatingManga,
+                                                progressCount,
+                                                manga,
+                                            ) {
+                                                try {
+                                                    val newChapters = if (mangaTimeoutMillis > 0L) {
+                                                        withTimeout(mangaTimeoutMillis) {
+                                                            updateManga(manga, fetchWindow)
+                                                        }
+                                                    } else {
+                                                        updateManga(manga, fetchWindow)
+                                                    }.sortedByDescending { it.sourceOrder }
+
+                                                    consecutiveFailures.set(0)
+
+                                                    if (newChapters.isNotEmpty()) {
+                                                        val chaptersToDownload = filterChaptersForDownload.await(manga, newChapters)
+
+                                                        if (chaptersToDownload.isNotEmpty()) {
+                                                            downloadChapters(manga, chaptersToDownload)
+                                                            hasDownloads.store(true)
+                                                        }
+
+                                                        libraryPreferences.newUpdatesCount().getAndSet { it + newChapters.size }
+
+                                                        // Convert to the manga that contains new chapters
+                                                        newUpdates.add(manga to newChapters.toTypedArray())
+                                                        // TakimiSU v2.1 --> Auto-restore from pause + reconcile Chapter Bridge
+                                                        runCatching {
+                                                            eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.onMangaChaptersUpdated(
+                                                                manga = manga,
+                                                                addedChaptersCount = newChapters.size,
+                                                            )
+                                                        }
+                                                        // TakimiSU v2.1 <--
+                                                    }
+                                                    clearErrorFromDB(mangaId = manga.id)
+                                                } catch (e: TimeoutCancellationException) {
+                                                    val sec = (mangaTimeoutMillis / 1000L).coerceAtLeast(1L)
+                                                    val errorMessage = "Таймаут обновления (${sec}с)"
+                                                    writeErrorToDB(manga to errorMessage)
+                                                    failedUpdates.add(manga to errorMessage)
+                                                    if (cbEnabled && consecutiveFailures.incrementAndGet() >= cbThreshold) {
+                                                        circuitTripped.set(true)
+                                                    }
+                                                } catch (e: CancellationException) {
+                                                    throw e
+                                                } catch (e: Throwable) {
+                                                    val errorMessage = when (e) {
+                                                        is NoChaptersException ->
+                                                            context.stringResource(MR.strings.no_chapters_error)
+                                                        // failedUpdates will already have the source,
+                                                        // don't need to copy it into the message
+                                                        is SourceNotInstalledException -> context.stringResource(
+                                                            MR.strings.loader_not_implemented_error,
+                                                        )
+
+                                                        else -> e.message
+                                                    }
+                                                    writeErrorToDB(manga to errorMessage)
+                                                    failedUpdates.add(manga to errorMessage)
+                                                    if (TakimiUpdateAccelerator.isRateLimitOrCloudflareError(e, errorMessage)) {
+                                                        throttledToSingle.set(true)
+                                                    }
+                                                    if (cbEnabled && TakimiUpdateAccelerator.isCircuitBreakerTrippableError(e, errorMessage)) {
+                                                        if (consecutiveFailures.incrementAndGet() >= cbThreshold) {
+                                                            circuitTripped.set(true)
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
-                                        writeErrorToDB(manga to errorMessage)
-                                        failedUpdates.add(manga to errorMessage)
+
+                                        if (effectiveConcurrency <= 1) {
+                                            throttleMutex.withLock { executeOne() }
+                                        } else {
+                                            sourceSemaphore.withPermit {
+                                                if (throttledToSingle.get()) {
+                                                    throttleMutex.withLock { executeOne() }
+                                                } else {
+                                                    executeOne()
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -749,6 +845,26 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     }
     // SY <--
 
+    private suspend fun maybeShowProgressNotification(
+        updatingManga: CopyOnWriteArrayList<Manga>,
+        completedCount: Int,
+        force: Boolean = false,
+    ) {
+        val total = mangaToUpdate.size.coerceAtLeast(1)
+        val now = System.currentTimeMillis()
+        val prev = lastProgressNotifAtMs.get()
+        if (force || now - prev >= 250L) {
+            if (force || lastProgressNotifAtMs.compareAndSet(prev, now)) {
+                if (force) lastProgressNotifAtMs.set(now)
+                notifier.showProgressNotification(
+                    updatingManga.take(6),
+                    completedCount.coerceAtMost(total),
+                    total,
+                )
+            }
+        }
+    }
+
     private suspend fun withUpdateNotification(
         updatingManga: CopyOnWriteArrayList<Manga>,
         completed: AtomicInt,
@@ -758,23 +874,19 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         ensureActive()
 
         updatingManga.add(manga)
-        notifier.showProgressNotification(
-            updatingManga,
-            completed.load(),
-            mangaToUpdate.size,
-        )
+        val cur = completed.load()
+        maybeShowProgressNotification(updatingManga, cur, force = cur == 0 && updatingManga.size == 1)
 
-        block()
+        try {
+            block()
+        } finally {
+            updatingManga.remove(manga)
+        }
 
         ensureActive()
 
-        updatingManga.remove(manga)
-        completed.incrementAndFetch()
-        notifier.showProgressNotification(
-            updatingManga,
-            completed.load(),
-            mangaToUpdate.size,
-        )
+        val done = completed.incrementAndFetch()
+        maybeShowProgressNotification(updatingManga, done, force = done >= mangaToUpdate.size)
     }
 
     // KMK -->

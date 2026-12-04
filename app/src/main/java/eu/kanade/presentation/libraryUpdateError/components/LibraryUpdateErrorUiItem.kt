@@ -1,5 +1,23 @@
 package eu.kanade.presentation.libraryUpdateError.components
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
+import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.webview.WebViewActivity
+import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.launch
+import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.manga.interactor.GetManga
+import tachiyomi.domain.source.service.SourceManager
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -49,18 +67,31 @@ internal fun LazyListScope.libraryUpdateErrorUiItems(
     onClickCover: (LibraryUpdateErrorItem) -> Unit,
     onDelete: (Long) -> Unit,
 ) {
-    uiModels.forEach { uiModel ->
+    uiModels.forEachIndexed { index, uiModel ->
         when (uiModel) {
             is LibraryUpdateErrorUiModel.Header -> {
+                val groupItems = buildList {
+                    var j = index + 1
+                    while (j < uiModels.size) {
+                        val next = uiModels[j]
+                        if (next is LibraryUpdateErrorUiModel.Item) {
+                            add(next.item)
+                            j++
+                        } else {
+                            break
+                        }
+                    }
+                }
                 stickyHeader(
                     key = "$STICKY_HEADER_KEY_PREFIX-errorHeader-${uiModel.hashCode()}",
                     contentType = "header",
                 ) {
-                    ListGroupHeader(
+                    TakimiErrorGroupHeader(
                         modifier = Modifier.animateItemFastScroll(),
-                        text = uiModel.errorMessage,
-                        tonalElevation = 1.dp,
+                        errorMessage = uiModel.errorMessage,
                         count = uiModel.count,
+                        groupItems = groupItems,
+                        selectionMode = selectionMode,
                     )
                 }
             }
@@ -219,6 +250,123 @@ fun DismissBackground(dismissState: SwipeToDismissBoxState) {
             contentDescription = stringResource(MR.strings.action_delete),
             tint = MaterialTheme.colorScheme.onErrorContainer,
         )
+    }
+}
+
+
+@Composable
+private fun TakimiErrorGroupHeader(
+    modifier: Modifier,
+    errorMessage: String,
+    count: Int,
+    groupItems: List<LibraryUpdateErrorItem>,
+    selectionMode: Boolean,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val groupMangaIds = groupItems.map { it.error.mangaId }.distinct()
+    val lowMsg = errorMessage.lowercase()
+    val showWebView = "webview" in lowMsg ||
+        "авториз" in lowMsg ||
+        "войдит" in lowMsg ||
+        "login" in lowMsg ||
+        "logged in" in lowMsg ||
+        "cloudflare" in lowMsg ||
+        "captcha" in lowMsg ||
+        "401" in lowMsg ||
+        "403" in lowMsg ||
+        "502" in lowMsg ||
+        "503" in lowMsg ||
+        "504" in lowMsg ||
+        "таймаут" in lowMsg ||
+        "timeout" in lowMsg ||
+        "предохранител" in lowMsg
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        tonalElevation = 1.dp,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            ListGroupHeader(
+                text = errorMessage,
+                tonalElevation = 1.dp,
+                count = count,
+            )
+            if (!selectionMode && groupMangaIds.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                        modifier = Modifier.clickable {
+                            val ids = groupMangaIds.take(500)
+                            val started = LibraryUpdateJob.startNow(
+                                context = context,
+                                mangaIds = ids,
+                            )
+                            context.toast(
+                                if (started) {
+                                    "Обновляем группу (${ids.size})..."
+                                } else {
+                                    "Обновление библиотеки уже выполняется"
+                                },
+                            )
+                        },
+                    ) {
+                        Text(
+                            text = "↻ Повторить группу (${groupMangaIds.size})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+
+                    if (showWebView) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                            modifier = Modifier.clickable {
+                                val firstId = groupMangaIds.firstOrNull() ?: return@clickable
+                                scope.launch {
+                                    val target = withIOContext {
+                                        val manga = Injekt.get<GetManga>().await(firstId) ?: return@withIOContext null
+                                        val source = Injekt.get<SourceManager>().get(manga.source) as? HttpSource
+                                            ?: return@withIOContext null
+                                        Triple(source.baseUrl, source.id, source.name)
+                                    }
+                                    if (target != null && target.first.isNotBlank()) {
+                                        context.startActivity(
+                                            WebViewActivity.newIntent(
+                                                context = context,
+                                                url = target.first,
+                                                sourceId = target.second,
+                                                title = target.third,
+                                            ),
+                                        )
+                                    } else {
+                                        context.toast("Источник не поддерживает WebView")
+                                    }
+                                }
+                            },
+                        ) {
+                            Text(
+                                text = "WebView",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

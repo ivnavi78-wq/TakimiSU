@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more.settings.screen
 
+import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
 import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -270,7 +271,7 @@ object SettingsTakimiScreen : Screen() {
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = "TakimiSU v2.3.3",
+                                text = "TakimiSU v2.4",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -582,6 +583,45 @@ object SettingsTakimiLibraryScreen : Screen() {
             title = "Библиотека, правила и аудит",
             onBack = navigator::pop,
             items = listOf(
+                Preference.PreferenceGroup(
+                    title = "Ускоритель обновления библиотеки",
+                    preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.ListPreference(
+                            preference = prefStore.getInt(TakimiUpdateAccelerator.CONCURRENT_SOURCES_KEY, 8),
+                            entries = persistentMapOf(
+                                5 to "5 источников (стандарт)",
+                                8 to "8 источников (быстро)",
+                                10 to "10 источников (турбо)",
+                                12 to "12 источников (максимум)",
+                            ),
+                            title = "Параллельных источников",
+                        ),
+                        Preference.PreferenceItem.ListPreference(
+                            preference = prefStore.getInt(TakimiUpdateAccelerator.PER_SOURCE_CONCURRENCY_KEY, 2),
+                            entries = persistentMapOf(
+                                1 to "1 поток (бережно)",
+                                2 to "2 потока + автотормоз по 429",
+                                3 to "3 потока + автотормоз по 429",
+                            ),
+                            title = "Потоков на один источник",
+                        ),
+                        Preference.PreferenceItem.ListPreference(
+                            preference = prefStore.getInt(TakimiUpdateAccelerator.MANGA_TIMEOUT_SEC_KEY, 20),
+                            entries = persistentMapOf(
+                                15 to "15 секунд",
+                                20 to "20 секунд (рекомендуется)",
+                                30 to "30 секунд",
+                                0 to "Без ограничения",
+                            ),
+                            title = "Таймаут на один тайтл",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiUpdateAccelerator.CIRCUIT_BREAKER_ENABLED_KEY, true),
+                            title = "Предохранитель источников (Circuit Breaker)",
+                            subtitle = "После 3 подряд 502/таймаутов пропускать остальные тайтлы сайта до конца прогона (404 не затрагивает)",
+                        ),
+                    ),
+                ),
                 Preference.PreferenceGroup(
                     title = "Автоправила категорий",
                     preferenceItems = persistentListOf(
