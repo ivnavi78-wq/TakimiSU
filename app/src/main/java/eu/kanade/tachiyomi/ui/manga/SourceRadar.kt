@@ -1163,7 +1163,7 @@ class SourceRadar(
             if (description.isNullOrBlank()) return emptyList()
             val lines = description.lines().map { it.trim() }
             val headerRegex = Regex(
-                "^(?:альтернативн\p{L}*\s+названи\p{L}*|други\p{L}*\s+названи\p{L}*|синоним\p{L}*|alternative\s+titles?|alt\.?\s+titles?|also\s+known\s+as|associated\s+names?|other\s+names?)\s*[:：\-]?\s*(.*)$",
+                "^(?:альтернативн\\p{L}*\\s+названи\\p{L}*|други\\p{L}*\\s+названи\\p{L}*|синоним\\p{L}*|alternative\\s+titles?|alt\\.?\\s+titles?|also\\s+known\\s+as|associated\\s+names?|other\\s+names?)\\s*[:：\\-]?\\s*(.*)$",
                 RegexOption.IGNORE_CASE,
             )
             val rawChunks = mutableListOf<String>()
@@ -1211,7 +1211,7 @@ class SourceRadar(
             }
             return rawChunks
                 .flatMap { it.split('/', '|', ';', '•') }
-                .map { it.trim().trim('"', '\'', '«', '»', '-', '–', '—', '*').replace(Regex("\s+"), " ").trim() }
+                .map { it.trim().trim('"', '\'', '«', '»', '-', '–', '—', '*').replace(Regex("\\s+"), " ").trim() }
                 .filter { it.length in 3..85 }
                 .distinct()
         }
