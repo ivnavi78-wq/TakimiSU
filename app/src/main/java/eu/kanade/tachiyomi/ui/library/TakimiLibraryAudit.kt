@@ -36,6 +36,8 @@ data class AuditMangaSnapshot(
     val latestChapterNumber: Double,
     val latestChapterTimestamp: Long, // max(dateUpload, dateFetch), 0 если глав нет
     val unreadCount: Int,
+    val altTitles: List<String> = emptyList(),
+    val coverDHash: Long? = null,
 )
 
 data class FreezeActionPlan(
@@ -231,38 +233,70 @@ object TakimiLibraryAudit {
     /**
      * Поиск скрытых дублей одного тайтла на разных источниках внутри библиотеки.
      */
+    private data class IndexedAuditItem(
+        val item: AuditMangaSnapshot,
+        val mainNorm: String,
+        val mainCompact: String,
+        val allNorms: Set<String>,
+        val allCompacts: Set<String>,
+        val tokens: Set<String>,
+    )
+
     fun findPotentialDuplicates(library: List<AuditMangaSnapshot>): List<DuplicateMangaPair> {
         if (library.size < 2) return emptyList()
-        val normalized = library.map { item ->
-            val norm = normalizeTitle(item.title)
-            val compact = norm.replace(" ", "")
-            Triple(item, norm, compact)
-        }.filter { it.second.length >= 4 }
+        val indexed = library.map { item ->
+            val mainNorm = normalizeTitle(item.title)
+            val mainCompact = mainNorm.replace(" ", "")
+            val allRaw = buildList {
+                add(item.title)
+                addAll(item.altTitles)
+            }
+            val allNorms = allRaw.map { normalizeTitle(it) }.filter { it.length >= 4 }.toSet()
+            val allCompacts = allNorms.map { it.replace(" ", "") }.filter { it.length >= 6 }.toSet()
+            val tokens = mainNorm.split(' ').filter { it.length >= 4 }.toSet()
+            IndexedAuditItem(item, mainNorm, mainCompact, allNorms, allCompacts, tokens)
+        }
 
         val pairs = mutableListOf<DuplicateMangaPair>()
         val seenKeys = HashSet<String>()
 
-        for (i in normalized.indices) {
-            val (a, normA, compactA) = normalized[i]
-            for (j in (i + 1) until normalized.size) {
-                val (b, normB, compactB) = normalized[j]
-                if (a.mangaId == b.mangaId || a.sourceId == b.sourceId) continue
+        for (i in indexed.indices) {
+            val a = indexed[i]
+            for (j in (i + 1) until indexed.size) {
+                val b = indexed[j]
+                if (a.item.mangaId == b.item.mangaId || a.item.sourceId == b.item.sourceId) continue
+
+                val coverDist = if (a.item.coverDHash != null && b.item.coverDHash != null) {
+                    java.lang.Long.bitCount(a.item.coverDHash xor b.item.coverDHash)
+                } else {
+                    Int.MAX_VALUE
+                }
+
+                val sharedAlt = a.allNorms.any { it in b.allNorms } ||
+                    a.allCompacts.any { it in b.allCompacts }
 
                 val reason = when {
-                    normA == normB -> "Точное совпадение названия"
-                    compactA.length >= 6 && compactA == compactB -> "Совпадение без дефисов/пробелов"
+                    a.mainNorm.length >= 4 && a.mainNorm == b.mainNorm -> "Точное совпадение названия"
+                    a.mainCompact.length >= 6 && a.mainCompact == b.mainCompact -> "Совпадение без дефисов/пробелов"
+                    sharedAlt -> "Совпадение альтернативного названия"
+                    coverDist <= 5 -> "Совпадение обложки (dHash)"
+                    coverDist <= 12 && (
+                        a.tokens.intersect(b.tokens).size >= 2 ||
+                            (a.mainCompact.length >= 8 && b.mainCompact.length >= 8 &&
+                                (a.mainCompact.contains(b.mainCompact.take(8)) || b.mainCompact.contains(a.mainCompact.take(8))))
+                        ) -> "Похожее название и обложка"
                     else -> null
                 } ?: continue
 
-                val pairKey = "${minOf(a.mangaId, b.mangaId)}_${maxOf(a.mangaId, b.mangaId)}"
+                val pairKey = "${minOf(a.item.mangaId, b.item.mangaId)}_${maxOf(a.item.mangaId, b.item.mangaId)}"
                 if (seenKeys.add(pairKey)) {
                     pairs += DuplicateMangaPair(
-                        firstMangaId = a.mangaId,
-                        firstTitle = a.title,
-                        firstSourceId = a.sourceId,
-                        secondMangaId = b.mangaId,
-                        secondTitle = b.title,
-                        secondSourceId = b.sourceId,
+                        firstMangaId = a.item.mangaId,
+                        firstTitle = a.item.title,
+                        firstSourceId = a.item.sourceId,
+                        secondMangaId = b.item.mangaId,
+                        secondTitle = b.item.title,
+                        secondSourceId = b.item.sourceId,
                         matchReason = reason,
                     )
                 }

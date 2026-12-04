@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import kotlinx.coroutines.flow.first
+import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrorWithRelations
+import tachiyomi.domain.libraryUpdateErrorMessage.interactor.GetLibraryUpdateErrorMessages
 import android.content.Context
 import java.io.File
 import java.io.IOException
@@ -77,6 +80,23 @@ data class RadarAlternative(
     val remoteUrl: String = "",
     val remoteTitle: String = "",
     val remoteThumbnailUrl: String? = null,
+)
+
+enum class RadarErrorCategory {
+    URL_OR_404,
+    DEAD_OR_MISSING_SOURCE,
+    TEMPORARY_OR_AUTH,
+}
+
+@Immutable
+data class RadarRepairCandidate(
+    val sourceId: Long,
+    val sourceName: String,
+    val remoteUrl: String,
+    val remoteTitle: String,
+    val remoteThumbnailUrl: String?,
+    val remoteMaxChapter: Double,
+    val isSameSourceUrlFix: Boolean,
 )
 
 @Serializable
@@ -183,17 +203,25 @@ class SourceRadar(
         manga: Manga,
         localChapters: List<Chapter>,
         force: Boolean = false,
+        replacementMode: Boolean = false,
     ): RadarMatch? = withIOContext {
         if (manga.isLocal() || manga.source == MERGED_SOURCE_ID) return@withIOContext null
-        if (!force && hasFreshCache(manga.id)) {
+        val detectedErrMsg = detectUpdateErrorForManga(manga.id)
+        val detectedCategory = detectedErrMsg?.let { classifyErrorMessage(it) }
+        val effectiveReplacement = replacementMode ||
+            detectedCategory == RadarErrorCategory.URL_OR_404 ||
+            detectedCategory == RadarErrorCategory.DEAD_OR_MISSING_SOURCE
+        val allowSameSourceFix = detectedCategory == RadarErrorCategory.URL_OR_404
+
+        if (!force && !effectiveReplacement && hasFreshCache(manga.id)) {
             return@withIOContext getCachedMatch(manga.id)
         }
 
-                val isCompletedAndRead = (
+        val isCompletedAndRead = (
             manga.status.toInt() == SManga.COMPLETED ||
                 manga.status.toInt() == SManga.PUBLISHING_FINISHED
             ) && localChapters.isNotEmpty() && localChapters.all { it.read }
-        if (!force && isCompletedAndRead) {
+        if (!force && !effectiveReplacement && isCompletedAndRead) {
             return@withIOContext null
         }
 
@@ -228,17 +256,18 @@ class SourceRadar(
                     src.lang.lowercase() == currentLang ||
                     src.lang.lowercase() == "all"
                 val srcIdStr = src.id.toString()
-                src.id != manga.source &&
+                (allowSameSourceFix || src.id != manga.source) &&
                     src.id != MERGED_SOURCE_ID &&
                     src !is MergedSource &&
                     langMatches &&
                     srcIdStr !in disabledSources &&
                     srcIdStr !in ignoredSources &&
-                    (force || !isSourceInCooldown(src.id))
+                    (force || allowSameSourceFix || !isSourceInCooldown(src.id))
             }
-            // Сначала закреплённые, затем источники из библиотеки пользователя (по частоте), затем остальные
+            // При битом URL сначала тот же сайт, затем закреплённые, затем источники из библиотеки
             .sortedWith(
-                compareBy<CatalogueSource> { src -> if (src.id in pinnedIds) 0 else 1 }
+                compareBy<CatalogueSource> { src -> if (allowSameSourceFix && src.id == manga.source) 0 else 1 }
+                    .thenBy { src -> if (src.id in pinnedIds) 0 else 1 }
                     .thenByDescending { src -> librarySourceCounts[src.id] ?: 0 }
                     .thenBy { src -> src.name.lowercase() },
             )
@@ -298,9 +327,16 @@ class SourceRadar(
         val orderedCandidates = if (priorityTokens.isEmpty()) {
             candidateSources
         } else {
-            candidateSources.sortedBy { priorityRankForSourceName(it.name, priorityTokens) }
+            candidateSources.sortedWith(
+                compareBy<CatalogueSource> { src -> if (allowSameSourceFix && src.id == manga.source) 0 else 1 }
+                    .thenBy { priorityRankForSourceName(it.name, priorityTokens) },
+            )
         }
         for (batch in orderedCandidates.chunked(2)) {
+            if (!effectiveReplacement && priorityTokens.isNotEmpty() && bestMatch != null) {
+                val allNonPriority = batch.all { priorityRankForSourceName(it.name, priorityTokens) == Int.MAX_VALUE }
+                if (allNonPriority) break
+            }
             val batchResults = coroutineScope {
                 batch.map { candidateSource ->
                     async {
@@ -314,6 +350,7 @@ class SourceRadar(
                                     expectedTitles = candidateTitles,
                                     currentMaxChapter = currentMax,
                                     altTitles = altTitles,
+                                    excludeUrl = if (candidateSource.id == manga.source) manga.url else null,
                                 )
                                 completedNormally = true
                                 res
@@ -361,12 +398,24 @@ class SourceRadar(
                 }
 
                 val diff = remoteMax - currentMax
-                if (diff >= 1.0 && isSaneChapterJump(currentMax, remoteMax, localChapters.size)) {
-                    val aheadCount = floor(diff).toInt().coerceAtLeast(1)
+                val isSameSourceFix = allowSameSourceFix && candidateSource.id == manga.source && remoteSManga.url != manga.url
+                val normalAheadHit = diff >= 1.0 && isSaneChapterJump(currentMax, remoteMax, localChapters.size)
+                val replacementHit = effectiveReplacement && remoteMax > 0.0 && (
+                    isSameSourceFix ||
+                        currentMax <= 0.0 ||
+                        (diff >= -0.001 && (diff < 1.0 || isSaneChapterJump(currentMax, remoteMax, localChapters.size)))
+                    )
+                if (normalAheadHit || replacementHit) {
+                    val aheadCount = if (diff >= 1.0) floor(diff).toInt().coerceAtLeast(1) else 0
+                    val displaySourceName = when {
+                        isSameSourceFix -> "${candidateSource.name} (новый URL)"
+                        aheadCount == 0 -> "${candidateSource.name} (замена)"
+                        else -> candidateSource.name
+                    }
                     foundAlternatives.add(
                         RadarAlternative(
                             sourceId = candidateSource.id,
-                            sourceName = candidateSource.name,
+                            sourceName = displaySourceName,
                             remoteMaxChapter = remoteMax,
                             aheadBy = aheadCount,
                             remoteUrl = remoteSManga.url,
@@ -374,12 +423,16 @@ class SourceRadar(
                             remoteThumbnailUrl = remoteSManga.thumbnail_url,
                         ),
                     )
-                    val currentBestAhead = bestMatch?.aheadBy ?: 0
-                    if (aheadCount > currentBestAhead) {
+                    val prevBest = bestMatch
+                    val isBetter = prevBest == null ||
+                        (isSameSourceFix && prevBest.sourceId != manga.source && remoteMax >= currentMax - 0.5) ||
+                        (!isSameSourceFix && prevBest.sourceId != manga.source && aheadCount > prevBest.aheadBy) ||
+                        (aheadCount == prevBest.aheadBy && remoteMax > prevBest.remoteMaxChapter)
+                    if (isBetter) {
                         bestMatch = RadarMatch(
                             mangaId = manga.id,
                             sourceId = candidateSource.id,
-                            sourceName = candidateSource.name,
+                            sourceName = displaySourceName,
                             queryTitle = searchTitle,
                             currentMaxChapter = currentMax,
                             remoteMaxChapter = remoteMax,
@@ -502,6 +555,7 @@ class SourceRadar(
         expectedTitles: List<String>,
         currentMaxChapter: Double,
         altTitles: List<String> = emptyList(),
+        excludeUrl: String? = null,
     ): Pair<Double, SManga>? {
         var matchedSManga: SManga? = null
         var matchedQuery = searchQueries.firstOrNull().orEmpty()
@@ -530,7 +584,7 @@ class SourceRadar(
                 continue
             }
             anyQuerySucceeded = true
-            val validMangas = page.mangas.filterNot { isLikelyWrongEdition(it.title, expectedTitles) }
+            val validMangas = page.mangas.filterNot { (excludeUrl != null && it.url == excludeUrl) || isLikelyWrongEdition(it.title, expectedTitles) }
             if (validMangas.isEmpty()) continue
 
             val directHit = validMangas
@@ -747,6 +801,28 @@ class SourceRadar(
         )
 
         val rawChunks = mutableListOf<String>()
+        val firstNonEmptyIdx = lines.indexOfFirst { it.isNotBlank() }
+        if (firstNonEmptyIdx >= 0) {
+            val firstLine = lines[firstNonEmptyIdx]
+            val secondLine = lines.drop(firstNonEmptyIdx + 1).firstOrNull { it.isNotBlank() }.orEmpty()
+            val looksLikeMetaNext = secondLine.startsWith("★") ||
+                secondLine.startsWith("☆") ||
+                secondLine.lowercase().startsWith("альтернатив") ||
+                secondLine.lowercase().startsWith("другие назван") ||
+                secondLine.lowercase().contains("голосов")
+            val looksLikeTitleLine = firstLine.length in 3..78 &&
+                '★' !in firstLine &&
+                '☆' !in firstLine &&
+                '.' !in firstLine &&
+                '!' !in firstLine &&
+                '?' !in firstLine &&
+                "http" !in firstLine.lowercase() &&
+                firstLine.count { it == ',' } <= 1 &&
+                (looksLikeMetaNext || (firstLine.length <= 55 && firstLine.split(' ').size <= 7))
+            if (looksLikeTitleLine && headerRegex.matchEntire(firstLine) == null) {
+                rawChunks.add(firstLine)
+            }
+        }
         var i = 0
         while (i < lines.size) {
             val match = headerRegex.matchEntire(lines[i])
@@ -842,7 +918,14 @@ class SourceRadar(
                     add(words.take(3).joinToString(" "))
                 }
             }
-            for (alt in altTitles.take(2)) {
+            val prioritizedAlts = altTitles.sortedBy { alt ->
+                when {
+                    alt.any { it in '\u0400'..'\u04FF' } -> 0
+                    alt.any { it in 'a'..'z' || it in 'A'..'Z' } -> 1
+                    else -> 2
+                }
+            }
+            for (alt in prioritizedAlts.take(4)) {
                 val cleanAlt = alt
                     .replace('ё', 'е')
                     .replace('Ё', 'Е')
@@ -878,6 +961,151 @@ class SourceRadar(
         val foundAhead: Int = 0,
     )
 
+
+    suspend fun findRepairCandidate(
+        manga: Manga,
+        localChapters: List<Chapter>,
+        trySameSourceFirst: Boolean,
+    ): RadarRepairCandidate? = withIOContext {
+        if (manga.isLocal() || manga.source == MERGED_SOURCE_ID) return@withIOContext null
+
+        val currentMax = estimateMaxChapter(manga, localChapters)
+        val customRadarQuery = TakimiMetadataStore.getRadarQuery(manga.id)
+        val altTitles = buildList {
+            if (customRadarQuery.isNotBlank()) add(customRadarQuery)
+            addAll(extractAltTitlesFromDescription(manga.description))
+        }.distinct()
+        val searchQueries = buildSearchQueries(manga.ogTitle, manga.title, altTitles)
+        if (searchQueries.isEmpty()) return@withIOContext null
+
+        val candidateTitles = buildList {
+            addAll(searchQueries)
+            addAll(altTitles)
+            add(manga.title.trim())
+            add(manga.ogTitle.trim())
+        }.filter { it.isNotBlank() }.distinct()
+
+        // Step 1: Try repairing broken URL on the SAME source first
+        if (trySameSourceFirst) {
+            val sameSource = sourceManager.get(manga.source) as? CatalogueSource
+            if (sameSource != null) {
+                val sameHit = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
+                    runCatching {
+                        findRemoteMaxChapter(
+                            source = sameSource,
+                            searchQueries = searchQueries,
+                            expectedTitles = candidateTitles,
+                            currentMaxChapter = currentMax,
+                            altTitles = altTitles,
+                            excludeUrl = manga.url,
+                        )
+                    }.getOrNull()
+                }
+                if (sameHit != null && sameHit.second.url.isNotBlank() && sameHit.second.url != manga.url) {
+                    return@withIOContext RadarRepairCandidate(
+                        sourceId = sameSource.id,
+                        sourceName = sameSource.name,
+                        remoteUrl = sameHit.second.url,
+                        remoteTitle = sameHit.second.title.ifBlank { manga.title },
+                        remoteThumbnailUrl = sameHit.second.thumbnail_url,
+                        remoteMaxChapter = sameHit.first,
+                        isSameSourceUrlFix = true,
+                    )
+                }
+            }
+        }
+
+        // Step 2: Search replacement on other online sources
+        val pinnedIds = sourcePreferences.pinnedSources().get()
+            .mapNotNull { it.toLongOrNull() }
+            .toSet()
+        val disabledSources = sourcePreferences.disabledSources().get()
+        val ignoredSources = ignoredSourcesPref.get()
+        val currentLang = sourceManager.get(manga.source)?.lang?.lowercase()?.takeIf { it.isNotBlank() && it != "all" }
+        val sameLangOnly = sameLangOnlyPref.get()
+        val priorityTokens = getPrioritySourceTokens(preferenceStore)
+
+        val candidates = sourceManager.getOnlineSources()
+            .asSequence()
+            .filter { src ->
+                val langMatches = !sameLangOnly ||
+                    currentLang == null ||
+                    src.lang.lowercase() == currentLang ||
+                    src.lang.lowercase() == "all"
+                val srcIdStr = src.id.toString()
+                src.id != manga.source &&
+                    src.id != MERGED_SOURCE_ID &&
+                    src !is MergedSource &&
+                    langMatches &&
+                    srcIdStr !in disabledSources &&
+                    srcIdStr !in ignoredSources &&
+                    !isSourceInCooldown(src.id)
+            }
+            .sortedWith(
+                compareBy<CatalogueSource> { priorityRankForSourceName(it.name, priorityTokens) }
+                    .thenBy { src -> if (src.id in pinnedIds) 0 else 1 }
+                    .thenBy { src -> src.name.lowercase() },
+            )
+            .distinctBy { it.id }
+            .take(maxSourcesPref.get().coerceIn(4, 18))
+            .toList()
+
+        var best: RadarRepairCandidate? = null
+        for (batch in candidates.chunked(2)) {
+            val batchHits = coroutineScope {
+                batch.map { src ->
+                    async {
+                        val hit = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
+                            runCatching {
+                                findRemoteMaxChapter(
+                                    source = src,
+                                    searchQueries = searchQueries,
+                                    expectedTitles = candidateTitles,
+                                    currentMaxChapter = currentMax,
+                                    altTitles = altTitles,
+                                )
+                            }.onFailure {
+                                if (it !is CancellationException) recordSourceFailure(src.id)
+                            }.onSuccess {
+                                recordSourceSuccess(src.id)
+                            }.getOrNull()
+                        }
+                        src to hit
+                    }
+                }.awaitAll()
+            }
+
+            for ((src, hit) in batchHits) {
+                if (hit == null) continue
+                val (remoteMax, remoteSManga) = hit
+                if (remoteSManga.url.isBlank()) continue
+                val sane = currentMax <= 0.0 || remoteMax <= currentMax || isSaneChapterJump(currentMax, remoteMax, localChapters.size)
+                if (!sane) continue
+
+                val candidate = RadarRepairCandidate(
+                    sourceId = src.id,
+                    sourceName = src.name,
+                    remoteUrl = remoteSManga.url,
+                    remoteTitle = remoteSManga.title.ifBlank { manga.title },
+                    remoteThumbnailUrl = remoteSManga.thumbnail_url,
+                    remoteMaxChapter = remoteMax,
+                    isSameSourceUrlFix = false,
+                )
+                if (best == null || candidate.remoteMaxChapter > best.remoteMaxChapter) {
+                    best = candidate
+                }
+            }
+
+            // Early stop if we already found a strong replacement on priority source
+            if (best != null && currentMax > 0.0 && best.remoteMaxChapter >= currentMax) {
+                val allNonPriority = priorityTokens.isNotEmpty() &&
+                    batch.all { priorityRankForSourceName(it.name, priorityTokens) == Int.MAX_VALUE }
+                if (allNonPriority) break
+            }
+        }
+        best
+    }
+
     companion object {
         const val CACHE_PREF_KEY = "takimisu_source_radar_cache_v4"
         const val AUTO_SCAN_PREF_KEY = "takimisu_source_radar_auto_scan_v1"
@@ -890,6 +1118,128 @@ class SourceRadar(
         const val SMART_SHELVES_BACKUP_KEY = "takimisu_smart_shelves_json_v1"
         const val NOTIFY_BATCH_PREF_KEY = "takimisu_source_radar_notify_batch_v1"
         const val PRIORITY_SOURCES_PREF_KEY = "takimisu_source_radar_priority_sources_v1"
+
+        private val brokenErrorsByManga = ConcurrentHashMap<Long, String>()
+
+        fun markBrokenError(mangaId: Long, message: String) {
+            if (mangaId > 0L && message.isNotBlank()) {
+                brokenErrorsByManga[mangaId] = message
+            }
+        }
+
+        fun clearBrokenError(mangaId: Long) {
+            brokenErrorsByManga.remove(mangaId)
+        }
+
+        fun classifyErrorMessage(rawMessage: String): RadarErrorCategory {
+            val msg = rawMessage.lowercase()
+            return when {
+                "404" in msg ||
+                    "url серии изменился" in msg ||
+                    "старого api" in msg ||
+                    "перенесите/мигрируйте" in msg ||
+                    "manga not found" in msg ||
+                    "not found" in msg && "source" !in msg && "источник" !in msg -> RadarErrorCategory.URL_OR_404
+                "источник не найден" in msg ||
+                    "source not found" in msg ||
+                    "451" in msg ||
+                    "нет глав" in msg ||
+                    "no chapters" in msg -> RadarErrorCategory.DEAD_OR_MISSING_SOURCE
+                else -> RadarErrorCategory.TEMPORARY_OR_AUTH
+            }
+        }
+
+        suspend fun detectUpdateErrorForManga(mangaId: Long): String? {
+            brokenErrorsByManga[mangaId]?.let { return it }
+            return runCatching {
+                val errors = Injekt.get<GetLibraryUpdateErrorWithRelations>().subscribeAll().first()
+                val err = errors.firstOrNull { it.mangaId == mangaId } ?: return@runCatching null
+                val msgs = Injekt.get<GetLibraryUpdateErrorMessages>().await()
+                msgs.firstOrNull { it.id == err.messageId }?.message
+            }.getOrNull()
+        }
+
+        fun extractAltTitlesPublic(description: String?): List<String> {
+            if (description.isNullOrBlank()) return emptyList()
+            val lines = description.lines().map { it.trim() }
+            val headerRegex = Regex(
+                "^(?:альтернативн\p{L}*\s+названи\p{L}*|други\p{L}*\s+названи\p{L}*|синоним\p{L}*|alternative\s+titles?|alt\.?\s+titles?|also\s+known\s+as|associated\s+names?|other\s+names?)\s*[:：\-]?\s*(.*)$",
+                RegexOption.IGNORE_CASE,
+            )
+            val rawChunks = mutableListOf<String>()
+            val firstIdx = lines.indexOfFirst { it.isNotBlank() }
+            if (firstIdx >= 0) {
+                val firstLine = lines[firstIdx]
+                val secondLine = lines.drop(firstIdx + 1).firstOrNull { it.isNotBlank() }.orEmpty()
+                val looksLikeMetaNext = secondLine.startsWith("★") ||
+                    secondLine.startsWith("☆") ||
+                    secondLine.lowercase().startsWith("альтернатив") ||
+                    secondLine.lowercase().contains("голосов")
+                val looksLikeTitleLine = firstLine.length in 3..78 &&
+                    '★' !in firstLine &&
+                    '☆' !in firstLine &&
+                    '.' !in firstLine &&
+                    '!' !in firstLine &&
+                    '?' !in firstLine &&
+                    "http" !in firstLine.lowercase() &&
+                    firstLine.count { it == ',' } <= 1 &&
+                    (looksLikeMetaNext || (firstLine.length <= 55 && firstLine.split(' ').size <= 7))
+                if (looksLikeTitleLine && headerRegex.matchEntire(firstLine) == null) {
+                    rawChunks.add(firstLine)
+                }
+            }
+            var i = 0
+            while (i < lines.size) {
+                val m = headerRegex.matchEntire(lines[i])
+                if (m != null) {
+                    val inlineRest = m.groupValues.getOrNull(1).orEmpty().trim()
+                    if (inlineRest.isNotEmpty()) {
+                        rawChunks.add(inlineRest)
+                    } else {
+                        var j = i + 1
+                        while (j < lines.size && j <= i + 4) {
+                            val nextLine = lines[j]
+                            if (nextLine.isBlank()) break
+                            if (nextLine.length > 140 && '/' !in nextLine && '|' !in nextLine && ';' !in nextLine) break
+                            rawChunks.add(nextLine)
+                            j++
+                        }
+                        i = j - 1
+                    }
+                }
+                i++
+            }
+            return rawChunks
+                .flatMap { it.split('/', '|', ';', '•') }
+                .map { it.trim().trim('"', '\'', '«', '»', '-', '–', '—', '*').replace(Regex("\s+"), " ").trim() }
+                .filter { it.length in 3..85 }
+                .distinct()
+        }
+
+        fun extractFallbackQueriesForManga(manga: Manga): List<String> {
+            val custom = TakimiMetadataStore.getRadarQuery(manga.id)
+            val alts = extractAltTitlesPublic(manga.description)
+            val mainLow = manga.title.trim().lowercase()
+            return buildList {
+                if (custom.isNotBlank()) add(custom.trim())
+                if (manga.ogTitle.isNotBlank() && manga.ogTitle.trim().lowercase() != mainLow) {
+                    add(manga.ogTitle.trim())
+                }
+                addAll(
+                    alts.sortedBy { alt ->
+                        when {
+                            alt.any { it in '\u0400'..'\u04FF' } -> 0
+                            alt.any { it in 'a'..'z' || it in 'A'..'Z' } -> 1
+                            else -> 2
+                        }
+                    },
+                )
+            }
+                .map { it.replace('ё', 'е').replace('Ё', 'Е').trim() }
+                .filter { it.length >= 3 && it.lowercase() != mainLow }
+                .distinct()
+                .take(3)
+        }
 
         fun getPrioritySourceTokens(preferenceStore: PreferenceStore = Injekt.get()): List<String> {
             return preferenceStore.getString(PRIORITY_SOURCES_PREF_KEY, "").get()

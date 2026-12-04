@@ -75,9 +75,14 @@ class MigrateMangaUseCase(
                 val prevMangaChapters = getChaptersByMangaId.await(current.id)
                 val mangaChapters = getChaptersByMangaId.await(target.id)
 
-                val maxChapterRead = prevMangaChapters
+                val bridgedMaxRead = eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
+                    .getLinkForPrimary(current.id)
+                    ?.maxBridgedChapter
+                    ?.takeIf { it >= 0.0 }
+                val localMaxChapterRead = prevMangaChapters
                     .filter { it.read }
                     .maxOfOrNull { it.chapterNumber }
+                val maxChapterRead = listOfNotNull(localMaxChapterRead, bridgedMaxRead).maxOrNull()
 
                 // SY -->
                 val historyUpdates = mutableListOf<HistoryUpdate>()
@@ -94,10 +99,12 @@ class MigrateMangaUseCase(
                             .find { it.isRecognizedNumber && it.chapterNumber == updatedChapter.chapterNumber }
 
                         if (prevChapter != null) {
+                            val readViaBridge = bridgedMaxRead != null &&
+                                updatedChapter.chapterNumber <= bridgedMaxRead + 0.001
                             updatedChapter = updatedChapter.copy(
                                 // SY -->
                                 // If chapters match then mark new manga's chapters read/unread as old one
-                                read = prevChapter.read,
+                                read = prevChapter.read || readViaBridge,
                                 // SY <--
                                 dateFetch = prevChapter.dateFetch,
                                 bookmark = prevChapter.bookmark,
@@ -195,8 +202,14 @@ class MigrateMangaUseCase(
                 eu.kanade.tachiyomi.ui.manga.MangaNotesStore.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.migrateMangaId(current.id, target.id, replace)
+                eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.migrateMangaId(current.id, target.id, replace)
+                eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore.migrateMangaId(current.id, target.id, replace)
+                eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.migrateMangaId(current.id, target.id, replace)
+                eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.migratePrimaryMangaId(current.id, target.id, replace)
+                eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.reconcileBridgeForPrimary(target.id)
                 if (replace) {
                     eu.kanade.tachiyomi.ui.manga.SourceRadar.clearCacheForManga(current.id)
+                    eu.kanade.tachiyomi.ui.manga.SourceRadar.clearBrokenError(current.id)
                 }
             }
             // TakimiSU <--

@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.ui.libraryUpdateError
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -18,6 +21,7 @@ class LibraryUpdateErrorScreen : Screen() {
         val navigator = LocalNavigator.currentOrThrow
         val screenModel = rememberScreenModel { LibraryUpdateErrorScreenModel() }
         val state by screenModel.state.collectAsState()
+        var showSmartRepairDialog by remember { mutableStateOf(false) }
 
         LibraryUpdateErrorScreen(
             state = state,
@@ -33,7 +37,17 @@ class LibraryUpdateErrorScreen : Screen() {
             onErrorsDelete = screenModel::deleteSelected,
             onErrorDelete = screenModel::delete,
             onErrorSelected = screenModel::toggleSelection,
+            onSmartRepairClicked = { showSmartRepairDialog = true },
             navigateUp = navigator::pop,
         )
+
+        if (showSmartRepairDialog) {
+            TakimiErrorRepairDialog(
+                items = if (state.selectionMode) state.selected else state.items,
+                messages = state.messages,
+                fromManualSelection = state.selectionMode,
+                onDismiss = { showSmartRepairDialog = false },
+            )
+        }
     }
 }

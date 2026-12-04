@@ -1,0 +1,445 @@
+package eu.kanade.tachiyomi.ui.libraryUpdateError
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.ui.manga.RadarErrorCategory
+import eu.kanade.tachiyomi.ui.manga.RadarRepairCandidate
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
+import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import mihon.domain.migration.usecases.MigrateMangaUseCase
+import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.libraryUpdateError.interactor.DeleteLibraryUpdateErrors
+import tachiyomi.domain.libraryUpdateErrorMessage.model.LibraryUpdateErrorMessage
+import tachiyomi.domain.manga.interactor.GetManga
+import tachiyomi.domain.manga.interactor.NetworkToLocalManga
+import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.service.SourceManager
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
+private data class RepairScanRow(
+    val errorId: Long,
+    val manga: Manga,
+    val oldSourceName: String,
+    val category: RadarErrorCategory,
+    val maxReadChapter: Double,
+    val candidate: RadarRepairCandidate?,
+    val hasProgressWarning: Boolean,
+    val checked: Boolean,
+)
+
+private enum class RepairPhase {
+    CONFIG,
+    SCANNING,
+    REVIEW,
+    APPLYING,
+}
+
+@Composable
+fun TakimiErrorRepairDialog(
+    items: List<LibraryUpdateErrorItem>,
+    messages: List<LibraryUpdateErrorMessage>,
+    fromManualSelection: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val msgById = remember(messages) { messages.associate { it.id to it.message } }
+
+    val classified = remember(items, msgById) {
+        items.distinctBy { it.error.mangaId }.map { item ->
+            val msg = msgById[item.error.messageId].orEmpty()
+            Triple(item, msg, SourceRadar.classifyErrorMessage(msg))
+        }
+    }
+
+    val urlBrokenCount = remember(classified) { classified.count { it.third == RadarErrorCategory.URL_OR_404 } }
+    val deadSourceCount = remember(classified) { classified.count { it.third == RadarErrorCategory.DEAD_OR_MISSING_SOURCE } }
+    val tempCount = remember(classified) { classified.count { it.third == RadarErrorCategory.TEMPORARY_OR_AUTH } }
+
+    var includeTemporary by remember { mutableStateOf(fromManualSelection) }
+    var phase by remember { mutableStateOf(RepairPhase.CONFIG) }
+    var scanJob by remember { mutableStateOf<Job?>(null) }
+
+    var progressDone by remember { mutableIntStateOf(0) }
+    var progressTotal by remember { mutableIntStateOf(0) }
+    var currentTitle by remember { mutableStateOf("") }
+    val results = remember { mutableStateListOf<RepairScanRow>() }
+
+    DisposableEffect(Unit) {
+        onDispose { scanJob?.cancel() }
+    }
+
+    fun fmtCh(v: Double): String {
+        if (v <= 0.0) return "0"
+        return if (v % 1.0 == 0.0) v.toInt().toString() else "%.1f".format(v)
+    }
+
+    val targetsToScan = remember(classified, includeTemporary) {
+        classified.filter { (_, _, cat) ->
+            cat != RadarErrorCategory.TEMPORARY_OR_AUTH || includeTemporary
+        }
+    }
+
+    fun startScanning() {
+        if (targetsToScan.isEmpty()) {
+            context.toast("Нет тайтлов для проверки")
+            return
+        }
+        results.clear()
+        progressDone = 0
+        progressTotal = targetsToScan.size
+        phase = RepairPhase.SCANNING
+
+        scanJob?.cancel()
+        scanJob = scope.launch {
+            val prefStore = Injekt.get<PreferenceStore>()
+            val sourcePrefs = Injekt.get<SourcePreferences>()
+            val sourceManager = Injekt.get<SourceManager>()
+            val getManga = Injekt.get<GetManga>()
+            val getChapters = Injekt.get<GetChaptersByMangaId>()
+            val radar = SourceRadar(prefStore, sourcePrefs, sourceManager)
+
+            for ((errItem, _, cat) in targetsToScan) {
+                if (!isActive) break
+                val manga = withIOContext { getManga.await(errItem.error.mangaId) }
+                if (manga == null || !manga.favorite) {
+                    progressDone++
+                    continue
+                }
+                currentTitle = manga.title
+                val localChapters = withIOContext {
+                    runCatching { getChapters.await(manga.id, applyFilter = false) }.getOrDefault(emptyList())
+                }
+                val bridgedMax = TakimiChapterBridgeStore.getLinkForPrimary(manga.id)?.maxBridgedChapter ?: 0.0
+                val maxRead = maxOf(
+                    localChapters.filter { it.read }.maxOfOrNull { it.chapterNumber } ?: 0.0,
+                    bridgedMax,
+                )
+
+                val candidate = withIOContext {
+                    radar.findRepairCandidate(
+                        manga = manga,
+                        localChapters = localChapters,
+                        trySameSourceFirst = (cat == RadarErrorCategory.URL_OR_404),
+                    )
+                }
+                val progressWarn = candidate != null && maxRead > 0.0 && candidate.remoteMaxChapter + 0.001 < maxRead
+                results += RepairScanRow(
+                    errorId = errItem.error.errorId,
+                    manga = manga,
+                    oldSourceName = errItem.sourceName,
+                    category = cat,
+                    maxReadChapter = maxRead,
+                    candidate = candidate,
+                    hasProgressWarning = progressWarn,
+                    checked = candidate != null && !progressWarn,
+                )
+                progressDone++
+            }
+            phase = RepairPhase.REVIEW
+        }
+    }
+
+    fun applySelected() {
+        val selectedRows = results.filter { it.checked && it.candidate != null }
+        if (selectedRows.isEmpty()) {
+            context.toast("Ничего не выбрано")
+            return
+        }
+        phase = RepairPhase.APPLYING
+        progressDone = 0
+        progressTotal = selectedRows.size
+
+        scanJob?.cancel()
+        scanJob = scope.launch {
+            val networkToLocal = Injekt.get<NetworkToLocalManga>()
+            val migrateUseCase = Injekt.get<MigrateMangaUseCase>()
+            val getManga = Injekt.get<GetManga>()
+            val deleteErrors = Injekt.get<DeleteLibraryUpdateErrors>()
+
+            var okCount = 0
+            var failCount = 0
+            val fixedErrorIds = mutableListOf<Long>()
+
+            for (row in selectedRows) {
+                if (!isActive) break
+                val cand = row.candidate ?: continue
+                currentTitle = row.manga.title
+                val migrated = withIOContext {
+                    runCatching {
+                        val target = networkToLocal.invoke(
+                            manga = Manga.create().copy(
+                                source = cand.sourceId,
+                                url = cand.remoteUrl,
+                                ogTitle = cand.remoteTitle.ifBlank { row.manga.title },
+                                ogThumbnailUrl = cand.remoteThumbnailUrl,
+                            ),
+                            updateInfo = false,
+                        )
+                        migrateUseCase(
+                            current = row.manga,
+                            target = target,
+                            replace = true,
+                        )
+                        val verified = getManga.await(target.id)
+                        verified?.favorite == true
+                    }.getOrDefault(false)
+                }
+                if (migrated) {
+                    okCount++
+                    fixedErrorIds += row.errorId
+                } else {
+                    failCount++
+                }
+                progressDone++
+            }
+
+            if (fixedErrorIds.isNotEmpty()) {
+                withIOContext {
+                    runCatching { deleteErrors.delete(fixedErrorIds) }
+                }
+            }
+
+            val msg = if (failCount > 0) {
+                "Починено: $okCount, ошибок: $failCount (неудачные оставлены на месте)"
+            } else {
+                "Починено тайтлов: $okCount"
+            }
+            context.toast(msg)
+            onDismiss()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (phase != RepairPhase.APPLYING) {
+                scanJob?.cancel()
+                onDismiss()
+            }
+        },
+        title = {
+            Text(
+                when (phase) {
+                    RepairPhase.CONFIG -> "Умная починка ошибок (Радар)"
+                    RepairPhase.SCANNING -> "Поиск живых копий..."
+                    RepairPhase.REVIEW -> "Предпросмотр починки"
+                    RepairPhase.APPLYING -> "Перенос тайтлов..."
+                },
+            )
+        },
+        text = {
+            when (phase) {
+                RepairPhase.CONFIG -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Безопасный режим: сначала только поиск, перенос — только после твоего подтверждения. Недоступные везде тайтлы остаются в библиотеке.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text("• 404 / битый URL (сначала чиним URL на том же сайте): $urlBrokenCount", style = MaterialTheme.typography.bodyMedium)
+                        Text("• Мёртвый источник / 451 / нет глав: $deadSourceCount", style = MaterialTheme.typography.bodyMedium)
+                        Text("• Временные сбои / WebView (502, таймаут): $tempCount", style = MaterialTheme.typography.bodyMedium)
+                        if (tempCount > 0) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { includeTemporary = !includeTemporary }
+                                    .padding(top = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Включить временные сбои (502/таймаут)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                )
+                                Switch(checked = includeTemporary, onCheckedChange = { includeTemporary = it })
+                            }
+                        }
+                        Text(
+                            text = "К проверке: ${targetsToScan.size}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+
+                RepairPhase.SCANNING, RepairPhase.APPLYING -> {
+                    val frac = if (progressTotal > 0) progressDone.toFloat() / progressTotal.toFloat() else 0f
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LinearProgressIndicator(
+                            progress = { frac.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = "$progressDone / $progressTotal — $currentTitle",
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (phase == RepairPhase.SCANNING) {
+                            val foundSoFar = results.count { it.candidate != null }
+                            Text(
+                                text = "Найдено решений: $foundSoFar",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+
+                RepairPhase.REVIEW -> {
+                    val foundCount = results.count { it.candidate != null }
+                    val unmatchedCount = results.size - foundCount
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Найдено: $foundCount • Останутся как есть: $unmatchedCount",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        HorizontalDivider()
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 320.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            items(results.indices.toList()) { idx ->
+                                val row = results[idx]
+                                val cand = row.candidate
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(enabled = cand != null) {
+                                            results[idx] = row.copy(checked = !row.checked)
+                                        }
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(
+                                        checked = row.checked,
+                                        enabled = cand != null,
+                                        onCheckedChange = { checked ->
+                                            results[idx] = row.copy(checked = checked)
+                                        },
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = row.manga.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (cand != null) {
+                                            val actionLabel = if (cand.isSameSourceUrlFix) {
+                                                "Починить URL (${cand.sourceName}, гл. ${fmtCh(cand.remoteMaxChapter)})"
+                                            } else {
+                                                "${row.oldSourceName} → ${cand.sourceName} (гл. ${fmtCh(cand.remoteMaxChapter)})"
+                                            }
+                                            Text(
+                                                text = actionLabel,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                            if (row.hasProgressWarning) {
+                                                Text(
+                                                    text = "⚠ Прочитано до гл. ${fmtCh(row.maxReadChapter)} — на новом сайте меньше глав",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.error,
+                                                )
+                                            }
+                                        } else {
+                                            Text(
+                                                text = "Замен не найдено — останется в библиотеке",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when (phase) {
+                RepairPhase.CONFIG -> {
+                    TextButton(
+                        enabled = targetsToScan.isNotEmpty(),
+                        onClick = { startScanning() },
+                    ) { Text("Найти решения") }
+                }
+                RepairPhase.SCANNING -> {
+                    TextButton(
+                        onClick = {
+                            scanJob?.cancel()
+                            phase = RepairPhase.REVIEW
+                        },
+                    ) { Text("Остановить и показать") }
+                }
+                RepairPhase.REVIEW -> {
+                    val selectedCount = results.count { it.checked && it.candidate != null }
+                    TextButton(
+                        enabled = selectedCount > 0,
+                        onClick = { applySelected() },
+                    ) { Text("Применить ($selectedCount)") }
+                }
+                RepairPhase.APPLYING -> {}
+            }
+        },
+        dismissButton = {
+            if (phase != RepairPhase.APPLYING) {
+                TextButton(
+                    onClick = {
+                        scanJob?.cancel()
+                        onDismiss()
+                    },
+                ) { Text("Закрыть") }
+            }
+        },
+    )
+}

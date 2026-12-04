@@ -1,5 +1,11 @@
 package eu.kanade.tachiyomi.ui.library
 
+import eu.kanade.tachiyomi.data.cache.CoverCache
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
+import eu.kanade.tachiyomi.util.system.toast
+import okio.buffer
+import okio.source
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import eu.kanade.tachiyomi.ui.manga.ChapterBridgeLink
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
@@ -306,9 +312,22 @@ object TakimiV21Coordinator {
     suspend fun findLibraryDuplicates(): List<DuplicateDisplayItem> {
         val getLibraryManga = Injekt.get<GetLibraryManga>()
         val sourceManager = Injekt.get<SourceManager>()
+        val coverCache = Injekt.get<CoverCache>()
         val library = getLibraryManga.await().distinctBy { it.manga.id }
         val snapshots = library.map { lib ->
             val m = lib.manga
+            val altTitles = buildList {
+                if (m.ogTitle.isNotBlank() && m.ogTitle != m.title) add(m.ogTitle)
+                addAll(SourceRadar.extractAltTitlesPublic(m.description))
+            }.distinct()
+            val coverHash = runCatching {
+                val file = coverCache.getCoverFile(m.thumbnailUrl)
+                if (file != null && file.exists() && file.length() > 0L) {
+                    file.source().buffer().use { TakimiBannerFilterStore.computeDHash(it) }
+                } else {
+                    null
+                }
+            }.getOrNull()
             AuditMangaSnapshot(
                 mangaId = m.id,
                 sourceId = m.source,
@@ -319,6 +338,8 @@ object TakimiV21Coordinator {
                 latestChapterNumber = -1.0,
                 latestChapterTimestamp = 0L,
                 unreadCount = lib.unreadCount.toInt(),
+                altTitles = altTitles,
+                coverDHash = coverHash,
             )
         }
         return TakimiLibraryAudit.findPotentialDuplicates(snapshots).map { pair ->
@@ -512,16 +533,22 @@ object TakimiV21Coordinator {
             if (!hasCandidate) {
                 val source = sourceManager.get(donor.source)
                 if (source != null) {
-                    runCatching {
+                    val fetchRes = runCatching {
                         updateFromRemote(
                             source = source,
                             manga = donor,
                             fetchDetails = false,
                             fetchChapters = true,
                             manualFetch = true,
-                        )
+                        ).getOrThrow()
                     }
                     chapters = runCatching { getChapters.await(donor.id, applyFilter = false) }.getOrDefault(emptyList())
+                    if (fetchRes.isFailure && chapters.none { it.chapterNumber > link.maxBridgedChapter + 0.001 }) {
+                        val errMsg = fetchRes.exceptionOrNull()?.message?.take(60) ?: "ошибка"
+                        withUIContext {
+                            context.toast("Донор Моста (${link.bridgeSourceName}) недоступен: $errMsg")
+                        }
+                    }
                 }
             }
 

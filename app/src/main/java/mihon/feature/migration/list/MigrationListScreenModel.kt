@@ -215,10 +215,25 @@ class MigrationListScreenModel(
         deepSearchMode: Boolean,
     ): Pair<Manga, ChapterInfo>? {
         return try {
-            val searchResult = if (deepSearchMode) {
+            var searchResult = if (deepSearchMode) {
                 smartSearchEngine.deepSearch(source, manga.title)
             } else {
                 smartSearchEngine.regularSearch(source, manga.title)
+            }
+
+            if (searchResult == null || (searchResult.url == manga.url && source.id == manga.source)) {
+                val altQueries = eu.kanade.tachiyomi.ui.manga.SourceRadar.extractFallbackQueriesForManga(manga)
+                for (altQuery in altQueries) {
+                    val altHit = if (deepSearchMode) {
+                        smartSearchEngine.deepSearch(source, altQuery)
+                    } else {
+                        smartSearchEngine.regularSearch(source, altQuery)
+                    }
+                    if (altHit != null && !(altHit.url == manga.url && source.id == manga.source)) {
+                        searchResult = altHit
+                        break
+                    }
+                }
             }
 
             if (searchResult == null || (searchResult.url == manga.url && source.id == manga.source)) return null

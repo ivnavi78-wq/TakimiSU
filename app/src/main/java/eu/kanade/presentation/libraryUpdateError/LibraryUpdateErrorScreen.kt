@@ -1,5 +1,6 @@
 package eu.kanade.presentation.libraryUpdateError
 
+import androidx.compose.material.icons.outlined.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Row
@@ -68,6 +69,7 @@ fun LibraryUpdateErrorScreen(
     onErrorsDelete: () -> Unit,
     onErrorDelete: (Long) -> Unit,
     onErrorSelected: (LibraryUpdateErrorItem, Boolean, Boolean) -> Unit,
+    onSmartRepairClicked: () -> Unit = {},
     navigateUp: () -> Unit,
 ) {
     BackHandler(enabled = state.selectionMode, onBack = { onSelectAll(false) })
@@ -119,6 +121,7 @@ fun LibraryUpdateErrorScreen(
                 onClickSelectAll = { onSelectAll(true) },
                 onClickInvertSelection = onInvertSelection,
                 onClickDeleteErrors = onErrorsDelete,
+                onSmartRepairClicked = onSmartRepairClicked,
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -312,6 +315,7 @@ private fun LibraryUpdateErrorAppBar(
     onClickSelectAll: () -> Unit,
     onClickInvertSelection: () -> Unit,
     onClickDeleteErrors: () -> Unit,
+    onSmartRepairClicked: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior,
 ) {
     AppBar(
@@ -321,6 +325,11 @@ private fun LibraryUpdateErrorAppBar(
             if (itemCnt > 0) {
                 AppBarActions(
                     persistentListOf(
+                        AppBar.Action(
+                            title = "Умная починка (Радар)",
+                            icon = Icons.Outlined.Build,
+                            onClick = onSmartRepairClicked,
+                        ),
                         AppBar.Action(
                             title = stringResource(MR.strings.action_select_all),
                             icon = Icons.Outlined.SelectAll,
@@ -335,6 +344,11 @@ private fun LibraryUpdateErrorAppBar(
         actionModeActions = {
             AppBarActions(
                 persistentListOf(
+                    AppBar.Action(
+                        title = "Починить выбранные (Радар)",
+                        icon = Icons.Outlined.Build,
+                        onClick = onSmartRepairClicked,
+                    ),
                     AppBar.Action(
                         title = stringResource(MR.strings.action_delete),
                         icon = Icons.Outlined.DeleteOutline,
