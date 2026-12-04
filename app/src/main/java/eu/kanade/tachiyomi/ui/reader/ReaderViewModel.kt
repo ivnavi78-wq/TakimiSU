@@ -328,10 +328,26 @@ class ReaderViewModel @JvmOverloads constructor(
         chaptersForReader
             .sortedWith(getChapterSort(manga, sortDescending = false))
             .run {
-                if (readerPreferences.skipDupe().get()) {
-                    removeDuplicates(selectedChapter)
+                val skipByPin = Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
+                    .getBoolean(eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.SKIP_DUPE_BY_PIN_PREF_KEY, true)
+                    .get()
+                val preferred = if (skipByPin) {
+                    eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.filterByPinnedScanlator(
+                        mangaId = manga.id,
+                        chapters = this,
+                        selectedChapterId = selectedChapter.id,
+                        chapterId = { it.id },
+                        chapterNumber = { it.chapterNumber },
+                        scanlator = { it.scanlator },
+                        isRead = { it.read },
+                    )
                 } else {
                     this
+                }
+                if (readerPreferences.skipDupe().get()) {
+                    preferred.removeDuplicates(selectedChapter)
+                } else {
+                    preferred
                 }
             }
             .run {
@@ -921,7 +937,12 @@ class ReaderViewModel @JvmOverloads constructor(
 
         val markDuplicateAsRead = libraryPreferences.markDuplicateReadChapterAsRead().get()
             .contains(LibraryPreferences.MARK_DUPLICATE_CHAPTER_READ_EXISTING)
-        if (!markDuplicateAsRead) return
+        val hasScanlatorPinDedupe = manga?.id?.let {
+            eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.getPin(it) != null
+        } == true && Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
+            .getBoolean(eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.SKIP_DUPE_BY_PIN_PREF_KEY, true)
+            .get()
+        if (!markDuplicateAsRead && !hasScanlatorPinDedupe) return
 
         val duplicateUnreadChapters = unfilteredChapterList
             .mapNotNull { chapter ->

@@ -2281,6 +2281,8 @@ class MangaScreenModel(
                             ChapterList.MissingCount(
                                 id = "${lowerChapter?.id}-${higherChapter.id}",
                                 count = missingCount,
+                                lowerChapterNumber = lowerChapter?.chapter?.chapterNumber ?: 0.0,
+                                higherChapterNumber = higherChapter.chapter.chapterNumber,
                             )
                         }
                 }
@@ -2325,6 +2327,8 @@ sealed class ChapterList {
     data class MissingCount(
         val id: String,
         val count: Int,
+        val lowerChapterNumber: Double = -1.0,
+        val higherChapterNumber: Double = -1.0,
     ) : ChapterList()
 
     @Immutable

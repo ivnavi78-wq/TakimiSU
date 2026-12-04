@@ -1,5 +1,6 @@
 package eu.kanade.presentation.manga.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -21,9 +22,11 @@ import tachiyomi.presentation.core.util.secondaryItemAlpha
 fun MissingChapterCountListItem(
     count: Int,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(
                 horizontal = MaterialTheme.padding.medium,
                 vertical = MaterialTheme.padding.small,
@@ -33,8 +36,9 @@ fun MissingChapterCountListItem(
         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.medium),
     ) {
         HorizontalDivider(modifier = Modifier.weight(1f))
+        val baseText = pluralStringResource(MR.plurals.missing_chapters, count = count, count)
         Text(
-            text = pluralStringResource(MR.plurals.missing_chapters, count = count, count),
+            text = if (onClick != null) "$baseText • Найти" else baseText,
             style = MaterialTheme.typography.labelMedium,
         )
         HorizontalDivider(modifier = Modifier.weight(1f))

@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more.settings.screen
 
+import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -102,6 +103,7 @@ object TakimiBootstrap {
         safeInit("CategoryRules") { TakimiCategoryRuleEngine.init(context) }
         safeInit("SmartAhead") { SmartAheadDownloadPlanner.init(context) }
         safeInit("PageBookmarks") { TakimiPageBookmarkStore.init(context) }
+        safeInit("BannerFilter") { TakimiBannerFilterStore.init(context) }
         safeInit("Metadata") { TakimiMetadataStore.ensureLoaded(prefStore) }
         safeInit("MangaNotes") { MangaNotesStore.ensureLoaded(prefStore) }
         safeInit("ScanEnhancer") { TakimiScanEnhancer.ensureLoaded(prefStore) }
@@ -154,6 +156,8 @@ object TakimiBootstrap {
                 TakimiLibraryAudit.AUTO_FREEZE_ENABLED_PREF_KEY to false,
                 TakimiLibraryAudit.SKIP_PINNED_PREF_KEY to true,
                 TakimiScanlatorPinStore.AUTO_PIN_ENABLED_PREF_KEY to true,
+                TakimiScanlatorPinStore.SKIP_DUPE_BY_PIN_PREF_KEY to true,
+                TakimiBannerFilterStore.ENABLED_PREF_KEY to true,
                 SmartAheadDownloadPlanner.ENABLED_PREF_KEY to false,
                 SmartAheadDownloadPlanner.WIFI_ONLY_PREF_KEY to true,
                 SmartAheadDownloadPlanner.CLEANUP_READ_PREF_KEY to true,
@@ -266,7 +270,7 @@ object SettingsTakimiScreen : Screen() {
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = "TakimiSU v2.1.1",
+                                text = "TakimiSU v2.2",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -789,6 +793,16 @@ object SettingsTakimiReaderScreen : Screen() {
                             preference = prefStore.getBoolean(TakimiScanlatorPinStore.AUTO_PIN_ENABLED_PREF_KEY, true),
                             title = "Авто-закреп команды переводчика",
                             subtitle = "Запоминает последнего переводчика тайтла при чтении",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiScanlatorPinStore.SKIP_DUPE_BY_PIN_PREF_KEY, true),
+                            title = "Авто-пропуск дублей глав других команд",
+                            subtitle = "В читалке оставлять главы закреплённого переводчика и отмечать дубли прочитанными",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiBannerFilterStore.ENABLED_PREF_KEY, true),
+                            title = "Скрывать баннеры переводчиков (dHash)",
+                            subtitle = "Автоматически скрывать повторяющиеся кредитки и рекламные страницы",
                         ),
                     ),
                 ),

@@ -26,6 +26,7 @@ data class ScanlatorChapterCandidate(
 
 object TakimiScanlatorPinStore {
     const val AUTO_PIN_ENABLED_PREF_KEY = "takimisu_scanlator_auto_pin_v1"
+    const val SKIP_DUPE_BY_PIN_PREF_KEY = "takimisu_scanlator_skip_dupe_v1"
     private const val FILE_NAME = "takimisu_scanlator_pins.json"
 
     private val json = Json {
@@ -210,5 +211,47 @@ object TakimiScanlatorPinStore {
                 tmp.delete()
             }
         }
+    }
+
+    fun <T> filterByPinnedScanlator(
+        mangaId: Long,
+        chapters: List<T>,
+        selectedChapterId: Long,
+        chapterId: (T) -> Long,
+        chapterNumber: (T) -> Double,
+        scanlator: (T) -> String?,
+        isRead: (T) -> Boolean,
+    ): List<T> {
+        if (chapters.size <= 1 || getPin(mangaId) == null) return chapters
+
+        val grouped = chapters
+            .filter { chapterNumber(it) >= 0.0 }
+            .groupBy { (chapterNumber(it) * 1000.0).toLong() }
+
+        val dropIds = HashSet<Long>()
+        for ((_, group) in grouped) {
+            if (group.size <= 1) continue
+            val chosenId = group.firstOrNull { chapterId(it) == selectedChapterId }?.let(chapterId)
+                ?: pickPreferredDuplicate(
+                    mangaId = mangaId,
+                    duplicates = group.map { ch ->
+                        ScanlatorChapterCandidate(
+                            chapterId = chapterId(ch),
+                            chapterNumber = chapterNumber(ch),
+                            scanlator = scanlator(ch),
+                            isRead = isRead(ch),
+                        )
+                    },
+                )?.chapterId
+
+            if (chosenId != null) {
+                group.forEach { ch ->
+                    val id = chapterId(ch)
+                    if (id != chosenId) dropIds += id
+                }
+            }
+        }
+        if (dropIds.isEmpty()) return chapters
+        return chapters.filterNot { chapterId(it) in dropIds }
     }
 }

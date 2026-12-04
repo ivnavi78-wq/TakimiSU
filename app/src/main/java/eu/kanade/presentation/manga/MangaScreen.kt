@@ -1,5 +1,6 @@
 package eu.kanade.presentation.manga
 
+import eu.kanade.tachiyomi.ui.library.TakimiMissingChaptersDialog
 import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.ui.library.TakimiMangaV21Chips
@@ -931,6 +932,8 @@ private fun MangaScreenSmallImpl(
 
                     sharedChapterItems(
                         manga = state.manga,
+                        radarMatch = state.radarMatch,
+                        onTriggerRadar = onCheckRadarClicked,
                         mergedData = state.mergedData,
                         chapters = listItem,
                         isAnyChapterSelected = chapters.fastAny { it.selected },
@@ -1374,6 +1377,8 @@ private fun MangaScreenLargeImpl(
 
                             sharedChapterItems(
                                 manga = state.manga,
+                        radarMatch = state.radarMatch,
+                        onTriggerRadar = onCheckRadarClicked,
                                 mergedData = state.mergedData,
                                 chapters = listItem,
                                 isAnyChapterSelected = chapters.fastAny { it.selected },
@@ -1451,6 +1456,8 @@ private fun LazyListScope.sharedChapterItems(
     onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
+    radarMatch: RadarMatch? = null,
+    onTriggerRadar: (() -> Unit)? = null,
 ) {
     items(
         items = chapters,
@@ -1468,7 +1475,20 @@ private fun LazyListScope.sharedChapterItems(
 
         when (item) {
             is ChapterList.MissingCount -> {
-                MissingChapterCountListItem(count = item.count)
+                var showMissingDialog by remember(item.id) { mutableStateOf(false) }
+                MissingChapterCountListItem(
+                    count = item.count,
+                    onClick = { showMissingDialog = true },
+                )
+                if (showMissingDialog) {
+                    TakimiMissingChaptersDialog(
+                        manga = manga,
+                        missing = item,
+                        radarMatch = radarMatch,
+                        onTriggerRadar = onTriggerRadar,
+                        onDismiss = { showMissingDialog = false },
+                    )
+                }
             }
             is ChapterList.Item -> {
                 MangaChapterListItem(

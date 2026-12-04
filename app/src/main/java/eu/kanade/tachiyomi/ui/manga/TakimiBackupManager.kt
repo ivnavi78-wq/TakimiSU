@@ -1,5 +1,16 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import eu.kanade.tachiyomi.ui.library.CategoryAutoRule
+import eu.kanade.tachiyomi.ui.library.FrozenMangaRecord
+import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
+import eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit
+import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
+import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
+import tachiyomi.domain.category.interactor.GetCategories
+import tachiyomi.domain.category.model.Category
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.manga.interactor.NetworkToLocalManga
+import kotlin.math.abs
 import kotlinx.serialization.decodeFromString
 import tachiyomi.domain.manga.model.Manga
 import kotlinx.serialization.Serializable
@@ -79,12 +90,55 @@ data class PortableMangaMeta(
 )
 
 @Serializable
+data class PortableCategoryRule(
+    val categoryName: String,
+    val rule: CategoryAutoRule,
+)
+
+@Serializable
+data class PortablePageBookmark(
+    val sourceId: Long,
+    val mangaUrl: String,
+    val chapterNumber: Double,
+    val chapterName: String = "",
+    val pageIndex: Int,
+    val label: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis(),
+)
+
+@Serializable
+data class PortableBridgeLink(
+    val primarySourceId: Long,
+    val primaryUrl: String,
+    val bridgeSourceId: Long,
+    val bridgeSourceName: String,
+    val bridgeUrl: String,
+    val maxBridgedChapter: Double,
+)
+
+@Serializable
+data class PortableFrozenRecord(
+    val sourceId: Long,
+    val url: String,
+    val originalCategoryNames: List<String> = emptyList(),
+    val frozenCategoryName: String = TakimiLibraryAudit.DEFAULT_FROZEN_CATEGORY_NAME,
+    val lastKnownChapterNumber: Double = -1.0,
+    val lastKnownChapterTimestamp: Long = 0L,
+    val frozenAtMillis: Long = System.currentTimeMillis(),
+)
+
+@Serializable
 data class TakimiPortableTachibkSnapshot(
     val schemaVersion: Int = TakimiBackupManager.CURRENT_SCHEMA_VERSION,
     val app: String = TakimiBackupManager.APP_SIGNATURE,
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val prefs: TakimiPrefBundle = TakimiPrefBundle(),
     val mangaMeta: List<PortableMangaMeta> = emptyList(),
+    val categoryRules: List<PortableCategoryRule> = emptyList(),
+    val pageBookmarks: List<PortablePageBookmark> = emptyList(),
+    val bridges: List<PortableBridgeLink> = emptyList(),
+    val frozenRecords: List<PortableFrozenRecord> = emptyList(),
+    val bannerHashes: List<Long> = emptyList(),
 )
 
 object TakimiBackupManager {
@@ -307,7 +361,7 @@ object TakimiBackupManager {
         )
     }
 
-    fun preparePortableSnapshotForTachibk(
+    suspend fun preparePortableSnapshotForTachibk(
         mangas: List<Manga>,
         preferenceStore: PreferenceStore = Injekt.get(),
     ) {
@@ -321,7 +375,10 @@ object TakimiBackupManager {
             val speeds = currentAdapters.exportAutoScrollSpeeds(preferenceStore)
             val scanlators = TakimiScanlatorPinStore.exportPins().associateBy { it.mangaId }
 
-            val entries = mangas.distinctBy { it.id }.mapNotNull { manga ->
+            val distinctMangas = mangas.distinctBy { it.id }
+            val mangaById = distinctMangas.associateBy { it.id }
+
+            val entries = distinctMangas.mapNotNull { manga ->
                 val idStr = manga.id.toString()
                 val note = notes[idStr]
                 val isPinned = idStr in pinned
@@ -357,12 +414,65 @@ object TakimiBackupManager {
                 }
             }
 
+            val categories = runCatching { Injekt.get<GetCategories>().await() }
+                .getOrDefault(emptyList())
+                .filterNot(Category::isSystemCategory)
+            val catNameById = categories.associate { it.id to it.name }
+
+            val portableRules = TakimiCategoryRuleEngine.rulesByCategoryId.value.values.mapNotNull { rule ->
+                val name = catNameById[rule.categoryId] ?: return@mapNotNull null
+                PortableCategoryRule(categoryName = name, rule = rule)
+            }
+
+            val portableBookmarks = TakimiPageBookmarkStore.exportAll().mapNotNull { bm ->
+                val m = mangaById[bm.mangaId] ?: return@mapNotNull null
+                PortablePageBookmark(
+                    sourceId = m.source,
+                    mangaUrl = m.url,
+                    chapterNumber = bm.chapterNumber,
+                    chapterName = bm.chapterName,
+                    pageIndex = bm.pageIndex,
+                    label = bm.label,
+                    createdAtMillis = bm.createdAtMillis,
+                )
+            }
+
+            val portableBridges = TakimiChapterBridgeStore.linksByPrimary.value.values.mapNotNull { link ->
+                val m = mangaById[link.primaryMangaId] ?: return@mapNotNull null
+                PortableBridgeLink(
+                    primarySourceId = m.source,
+                    primaryUrl = m.url,
+                    bridgeSourceId = link.bridgeSourceId,
+                    bridgeSourceName = link.bridgeSourceName,
+                    bridgeUrl = link.bridgeUrl,
+                    maxBridgedChapter = link.maxBridgedChapter,
+                )
+            }
+
+            val portableFrozen = TakimiLibraryAudit.exportFrozenRecords().mapNotNull { rec ->
+                val m = mangaById[rec.mangaId] ?: return@mapNotNull null
+                PortableFrozenRecord(
+                    sourceId = m.source,
+                    url = m.url,
+                    originalCategoryNames = rec.originalCategoryIds.mapNotNull { catNameById[it] },
+                    frozenCategoryName = catNameById[rec.frozenCategoryId] ?: TakimiLibraryAudit.DEFAULT_FROZEN_CATEGORY_NAME,
+                    lastKnownChapterNumber = rec.lastKnownChapterNumber,
+                    lastKnownChapterTimestamp = rec.lastKnownChapterTimestamp,
+                    frozenAtMillis = rec.frozenAtMillis,
+                )
+            }
+
             val snapshot = TakimiPortableTachibkSnapshot(
                 schemaVersion = CURRENT_SCHEMA_VERSION,
                 app = APP_SIGNATURE,
                 exportedAtMillis = System.currentTimeMillis(),
                 prefs = buildPrefBundle(preferenceStore),
                 mangaMeta = entries,
+                categoryRules = portableRules,
+                pageBookmarks = portableBookmarks,
+                bridges = portableBridges,
+                frozenRecords = portableFrozen,
+                bannerHashes = TakimiBannerFilterStore.exportHashes(),
             )
             val payload = compactJson.encodeToString(snapshot)
             preferenceStore.getString(PORTABLE_SNAPSHOT_PREF_KEY, "").set(payload)
@@ -375,7 +485,7 @@ object TakimiBackupManager {
         }
     }
 
-    fun restorePortableSnapshotFromTachibk(
+    suspend fun restorePortableSnapshotFromTachibk(
         restoredMangas: List<Manga>,
         preferenceStore: PreferenceStore = Injekt.get(),
     ): Int {
@@ -445,6 +555,91 @@ object TakimiBackupManager {
         if (presetsMap.isNotEmpty()) currentAdapters.importScanPresets(presetsMap, preferenceStore)
         if (speedsMap.isNotEmpty()) currentAdapters.importAutoScrollSpeeds(speedsMap, preferenceStore)
         if (scanlatorPins.isNotEmpty()) TakimiScanlatorPinStore.importPins(scanlatorPins)
+
+        // Restore category auto-rules matched by category name
+        val categories = runCatching { Injekt.get<GetCategories>().await() }
+            .getOrDefault(emptyList())
+            .filterNot(Category::isSystemCategory)
+        val catIdByLowerName = categories.associate { it.name.trim().lowercase() to it.id }
+
+        snapshot.categoryRules.forEach { item ->
+            val newCatId = catIdByLowerName[item.categoryName.trim().lowercase()] ?: return@forEach
+            TakimiCategoryRuleEngine.saveRule(item.rule.copy(categoryId = newCatId))
+        }
+
+        // Restore page bookmarks matched by (sourceId, url) and chapter number/name
+        if (snapshot.pageBookmarks.isNotEmpty()) {
+            val getChapters = Injekt.get<GetChaptersByMangaId>()
+            val byManga = snapshot.pageBookmarks.groupBy { it.sourceId to it.mangaUrl }
+            for ((key, bms) in byManga) {
+                val newMangaId = idByKey[key] ?: continue
+                val chapters = runCatching { getChapters.await(newMangaId, applyFilter = false) }.getOrDefault(emptyList())
+                if (chapters.isEmpty()) continue
+                for (bm in bms) {
+                    val ch = chapters.firstOrNull { bm.chapterNumber >= 0.0 && abs(it.chapterNumber - bm.chapterNumber) < 0.001 }
+                        ?: chapters.firstOrNull { bm.chapterName.isNotBlank() && it.name.equals(bm.chapterName, ignoreCase = true) }
+                        ?: continue
+                    TakimiPageBookmarkStore.addOrUpdate(
+                        mangaId = newMangaId,
+                        chapterId = ch.id,
+                        chapterNumber = ch.chapterNumber,
+                        chapterName = ch.name,
+                        pageIndex = bm.pageIndex,
+                        label = bm.label,
+                    )
+                }
+            }
+        }
+
+        // Restore active Chapter Bridges
+        if (snapshot.bridges.isNotEmpty()) {
+            val networkToLocal = Injekt.get<NetworkToLocalManga>()
+            for (b in snapshot.bridges) {
+                val newPrimaryId = idByKey[b.primarySourceId to b.primaryUrl] ?: continue
+                val donorId = idByKey[b.bridgeSourceId to b.bridgeUrl] ?: runCatching {
+                    networkToLocal.invoke(
+                        manga = Manga.create().copy(
+                            source = b.bridgeSourceId,
+                            url = b.bridgeUrl,
+                        ),
+                        updateInfo = false,
+                    ).id
+                }.getOrNull() ?: continue
+                TakimiChapterBridgeStore.registerBridge(
+                    primaryMangaId = newPrimaryId,
+                    bridgeMangaId = donorId,
+                    bridgeSourceId = b.bridgeSourceId,
+                    bridgeSourceName = b.bridgeSourceName,
+                    bridgeUrl = b.bridgeUrl,
+                    initialReadChapter = b.maxBridgedChapter,
+                )
+            }
+        }
+
+        // Restore frozen records remapped by manga and category names
+        if (snapshot.frozenRecords.isNotEmpty()) {
+            val remappedFrozen = snapshot.frozenRecords.mapNotNull { rec ->
+                val newMangaId = idByKey[rec.sourceId to rec.url] ?: return@mapNotNull null
+                val frozenCatId = catIdByLowerName[rec.frozenCategoryName.trim().lowercase()] ?: return@mapNotNull null
+                val origCatIds = rec.originalCategoryNames.mapNotNull { catIdByLowerName[it.trim().lowercase()] }
+                FrozenMangaRecord(
+                    mangaId = newMangaId,
+                    originalCategoryIds = origCatIds,
+                    frozenCategoryId = frozenCatId,
+                    lastKnownChapterNumber = rec.lastKnownChapterNumber,
+                    lastKnownChapterTimestamp = rec.lastKnownChapterTimestamp,
+                    frozenAtMillis = rec.frozenAtMillis,
+                )
+            }
+            if (remappedFrozen.isNotEmpty()) {
+                TakimiLibraryAudit.importFrozenRecords(remappedFrozen)
+            }
+        }
+
+        // Restore dHash banner filter list
+        if (snapshot.bannerHashes.isNotEmpty()) {
+            TakimiBannerFilterStore.importHashes(snapshot.bannerHashes)
+        }
 
         clearPortableSnapshotPref(preferenceStore)
         return matchedCount

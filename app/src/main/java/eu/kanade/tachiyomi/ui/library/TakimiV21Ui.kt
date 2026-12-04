@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.ui.library
 
+import eu.kanade.tachiyomi.ui.manga.ChapterList
+import eu.kanade.tachiyomi.ui.manga.RadarMatch
+import tachiyomi.domain.manga.model.Manga
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import android.content.Intent
@@ -682,4 +685,131 @@ fun TakimiMangaV21Chips(
             },
         )
     }
+}
+
+
+@Composable
+fun TakimiMissingChaptersDialog(
+    manga: Manga,
+    missing: ChapterList.MissingCount,
+    radarMatch: RadarMatch? = null,
+    onTriggerRadar: (() -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val navigator = LocalNavigator.current
+    val scope = rememberCoroutineScope()
+    val bridgeMap by TakimiChapterBridgeStore.linksByPrimary.collectAsState()
+    val bridge = bridgeMap[manga.id]
+
+    fun fmtCh(num: Double): String {
+        if (num < 0.0) return "?"
+        return if (num % 1.0 == 0.0) num.toInt().toString() else "%.1f".format(num)
+    }
+
+    val rangeText = if (missing.lowerChapterNumber >= 0.0 && missing.higherChapterNumber > 0.0) {
+        "Пропущено глав: ${missing.count} (между гл. ${fmtCh(missing.lowerChapterNumber)} и гл. ${fmtCh(missing.higherChapterNumber)})"
+    } else {
+        "Пропущено глав: ${missing.count}"
+    }
+    val afterNum = if (missing.lowerChapterNumber >= 0.0) missing.lowerChapterNumber else 0.0
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Пропущенные главы") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(rangeText, style = MaterialTheme.typography.bodyMedium)
+                if (bridge != null) {
+                    Text(
+                        text = "Активный Мост: ${bridge.bridgeSourceName}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else if (radarMatch != null) {
+                    Text(
+                        text = "Найден в Радаре: ${radarMatch.sourceName} (до гл. ${fmtCh(radarMatch.remoteMaxChapter)})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else {
+                    Text(
+                        text = "Можно запустить Радар источников, чтобы найти недостающие главы на другом сайте и прочитать их через Мост.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            when {
+                bridge != null -> {
+                    TextButton(
+                        onClick = {
+                            onDismiss()
+                            scope.launch {
+                                context.toast("Мост: ищу гл. > ${fmtCh(afterNum)} на ${bridge.bridgeSourceName}...")
+                                val opened = TakimiV21Coordinator.openNextChapterViaBridgeLink(
+                                    context = context,
+                                    link = bridge.copy(maxBridgedChapter = afterNum),
+                                )
+                                if (!opened) {
+                                    navigator?.push(MangaScreen(bridge.bridgeMangaId))
+                                }
+                            }
+                        },
+                    ) { Text("Читать через Мост") }
+                }
+                radarMatch != null && radarMatch.remoteUrl.isNotBlank() -> {
+                    TextButton(
+                        onClick = {
+                            onDismiss()
+                            scope.launch {
+                                context.toast("Мост: ищу гл. > ${fmtCh(afterNum)} на ${radarMatch.sourceName}...")
+                                val opened = TakimiV21Coordinator.openBridgeNextChapter(
+                                    context = context,
+                                    primaryMangaId = manga.id,
+                                    bridgeSourceId = radarMatch.sourceId,
+                                    bridgeUrl = radarMatch.remoteUrl,
+                                    bridgeTitle = radarMatch.remoteTitle.ifBlank { manga.title },
+                                    bridgeThumbnailUrl = radarMatch.remoteThumbnailUrl,
+                                    bridgeSourceName = radarMatch.sourceName,
+                                    afterChapterNumber = afterNum,
+                                )
+                                if (!opened) {
+                                    context.toast("Не удалось открыть главу на ${radarMatch.sourceName}")
+                                }
+                            }
+                        },
+                    ) { Text("Открыть на ${radarMatch.sourceName}") }
+                }
+                onTriggerRadar != null -> {
+                    TextButton(
+                        onClick = {
+                            onDismiss()
+                            onTriggerRadar()
+                            context.toast("Радар запущен — проверьте карточку сверху")
+                        },
+                    ) { Text("Найти в Радаре") }
+                }
+                else -> {
+                    TextButton(onClick = onDismiss) { Text("OK") }
+                }
+            }
+        },
+        dismissButton = {
+            Row {
+                if ((bridge != null || radarMatch != null) && onTriggerRadar != null) {
+                    TextButton(
+                        onClick = {
+                            onDismiss()
+                            onTriggerRadar()
+                            context.toast("Обновляю Радар...")
+                        },
+                    ) { Text("Радар") }
+                }
+                TextButton(onClick = onDismiss) { Text("Закрыть") }
+            }
+        },
+    )
 }

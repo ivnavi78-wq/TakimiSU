@@ -1,5 +1,9 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webtoon
 
+import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
+import tachiyomi.core.common.preference.PreferenceStore
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import android.content.res.Resources
 import android.view.LayoutInflater
 import android.view.ViewGroup
@@ -96,6 +100,7 @@ class WebtoonPageHolder(
      * Binds the given [page] with this view holder, subscribing to its state.
      */
     private var enoentRetriedUrl: String? = null
+    private val skipBannerMarker = Any()
 
     fun bind(page: ReaderPage) {
         this.page = page
@@ -210,6 +215,20 @@ class WebtoonPageHolder(
                     throw e
                 }
                 val isAnimated = ImageUtil.isAnimatedAndSupported(rawSource)
+                if (!isAnimated) {
+                    val dHash = TakimiBannerFilterStore.computeDHash(rawSource.peek())
+                    if (dHash != null) {
+                        val curChId = page?.chapter?.chapter?.id ?: -1L
+                        val curPageIdx = page?.index ?: -1
+                        TakimiBannerFilterStore.rememberPageHash(curChId, curPageIdx, dHash)
+                        val bannerFilterOn = Injekt.get<PreferenceStore>()
+                            .getBoolean(TakimiBannerFilterStore.ENABLED_PREF_KEY, true)
+                            .get()
+                        if (bannerFilterOn && TakimiBannerFilterStore.isBlocked(dHash)) {
+                            return@withIOContext Pair(skipBannerMarker, false)
+                        }
+                    }
+                }
                 val data: Any = if (!isAnimated) {
                     eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.processImageForDisplay(
                         resources = context.resources,
@@ -222,7 +241,19 @@ class WebtoonPageHolder(
                 Pair(data, isAnimated)
             }
             if (displayData === Unit) return
+            if (displayData === skipBannerMarker) {
+                withUIContext {
+                    progressContainer.isVisible = false
+                    removeErrorLayout()
+                    frame.recycle()
+                    frame.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, 1)
+                }
+                return
+            }
             withUIContext {
+                if (frame.layoutParams?.height == 1) {
+                    refreshLayoutParams()
+                }
                 val imgConfig = ReaderPageImageView.Config(
                     zoomDuration = viewer.config.doubleTapAnimDuration,
                     minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH,

@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import android.content.Intent
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.OutlinedTextField
@@ -90,6 +92,7 @@ enum class SleepTimerMode {
     OFF,
     MINUTES,
     END_OF_CHAPTER,
+    CHAPTER_LIMIT,
 }
 
 object TakimiReaderSession {
@@ -120,6 +123,9 @@ object TakimiReaderSession {
 
     private val _remainingSeconds = MutableStateFlow(0)
     val remainingSeconds: StateFlow<Int> = _remainingSeconds.asStateFlow()
+
+    private val _remainingChapters = MutableStateFlow(0)
+    val remainingChapters: StateFlow<Int> = _remainingChapters.asStateFlow()
 
     private val _expiredDialogOpen = MutableStateFlow(false)
     val expiredDialogOpen: StateFlow<Boolean> = _expiredDialogOpen.asStateFlow()
@@ -229,18 +235,54 @@ object TakimiReaderSession {
         }
     }
 
+    @Volatile
+    private var volDownHoldConsumed = false
+
     fun handleVolumeKeyForAutoScroll(
         event: KeyEvent,
         prefStore: PreferenceStore = Injekt.get(),
     ): Boolean {
-        if (!_autoScrollActive.value) return false
         if (!prefStore.getBoolean(VOL_KEYS_SPEED_PREF_KEY, true).get()) return false
+
+        if (!_autoScrollActive.value) {
+            if (event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return false
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    if (event.repeatCount == 0) {
+                        volDownHoldConsumed = false
+                        return false
+                    }
+                    if (!volDownHoldConsumed && (event.repeatCount >= 3 || (event.eventTime - event.downTime) >= 350L)) {
+                        volDownHoldConsumed = true
+                        startAutoScroll(activeMangaId, prefStore)
+                        return true
+                    }
+                    return volDownHoldConsumed
+                }
+                KeyEvent.ACTION_UP -> {
+                    if (volDownHoldConsumed) {
+                        volDownHoldConsumed = false
+                        return true
+                    }
+                    return false
+                }
+                else -> return false
+            }
+        }
+
         val delta = when (event.keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP -> 0.2f
             KeyEvent.KEYCODE_VOLUME_DOWN -> -0.2f
             else -> return false
         }
+        if (event.action == KeyEvent.ACTION_UP && volDownHoldConsumed) {
+            volDownHoldConsumed = false
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
+            if (volDownHoldConsumed && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                return true
+            }
             adjustAutoScrollSpeed(delta, prefStore)
         }
         return true
@@ -272,7 +314,39 @@ object TakimiReaderSession {
     fun startEndOfChapter() {
         _mode.value = SleepTimerMode.END_OF_CHAPTER
         _remainingSeconds.value = 0
+        _remainingChapters.value = 1
         _expiredDialogOpen.value = false
+    }
+
+    fun startChapters(count: Int) {
+        val safe = count.coerceIn(1, 20)
+        _mode.value = SleepTimerMode.CHAPTER_LIMIT
+        _remainingSeconds.value = 0
+        _remainingChapters.value = safe
+        _expiredDialogOpen.value = false
+    }
+
+    fun onChapterChangedForTimer(): Boolean {
+        return when (_mode.value) {
+            SleepTimerMode.END_OF_CHAPTER -> {
+                _mode.value = SleepTimerMode.OFF
+                _remainingChapters.value = 0
+                _expiredDialogOpen.value = true
+                true
+            }
+            SleepTimerMode.CHAPTER_LIMIT -> {
+                val next = (_remainingChapters.value - 1).coerceAtLeast(0)
+                _remainingChapters.value = next
+                if (next == 0) {
+                    _mode.value = SleepTimerMode.OFF
+                    _expiredDialogOpen.value = true
+                    true
+                } else {
+                    false
+                }
+            }
+            else -> false
+        }
     }
 
     fun cancelSleepTimer() {
@@ -284,6 +358,7 @@ object TakimiReaderSession {
     fun cancel() {
         _mode.value = SleepTimerMode.OFF
         _remainingSeconds.value = 0
+        _remainingChapters.value = 0
         _expiredDialogOpen.value = false
         _autoScrollActive.value = false
         _autoScrollPausedByButton.value = false
@@ -313,10 +388,11 @@ object TakimiReaderSession {
         _expiredDialogOpen.value = false
     }
 
-    fun formatCompactLabel(mode: SleepTimerMode, remainingSec: Int): String? {
+    fun formatCompactLabel(mode: SleepTimerMode, remainingSec: Int, remainingCh: Int = _remainingChapters.value): String? {
         return when (mode) {
             SleepTimerMode.OFF -> null
             SleepTimerMode.END_OF_CHAPTER -> "до конца гл."
+            SleepTimerMode.CHAPTER_LIMIT -> "${remainingCh} гл."
             SleepTimerMode.MINUTES -> {
                 val mins = remainingSec / 60
                 val secs = remainingSec % 60
@@ -336,6 +412,7 @@ object TakimiReaderSession {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BoxScope.TakimiReaderOverlay(
     mangaId: Long = -1L,
@@ -378,8 +455,10 @@ fun BoxScope.TakimiReaderOverlay(
     val autoFadeEnabled by autoFadePref.changes().collectAsState(initial = autoFadePref.get())
     val showFpsHud by showFpsPref.changes().collectAsState(initial = showFpsPref.get())
 
+    val overlayContext = LocalContext.current
     val timerMode by TakimiReaderSession.mode.collectAsState()
     val remainingSec by TakimiReaderSession.remainingSeconds.collectAsState()
+    val remainingCh by TakimiReaderSession.remainingChapters.collectAsState()
     val expiredOpen by TakimiReaderSession.expiredDialogOpen.collectAsState()
     val autoScrollActive by TakimiReaderSession.autoScrollActive.collectAsState()
     val autoScrollPaused by TakimiReaderSession.autoScrollPausedByButton.collectAsState()
@@ -591,8 +670,7 @@ fun BoxScope.TakimiReaderOverlay(
 
     LaunchedEffect(currentChapterId) {
         if (currentChapterId != null && lastChapterId != null && currentChapterId != lastChapterId) {
-            if (TakimiReaderSession.mode.value == SleepTimerMode.END_OF_CHAPTER) {
-                TakimiReaderSession.triggerEndOfChapter()
+            if (TakimiReaderSession.onChapterChangedForTimer()) {
                 TakimiReaderSession.stopAutoScroll()
                 onShowMenu()
             }
@@ -646,29 +724,55 @@ fun BoxScope.TakimiReaderOverlay(
         if (etaSec < 50) "<1 мин" else "~${ceil(etaSec / 60.0).toInt()} мин"
     }
 
-    val timerLabel = TakimiReaderSession.formatCompactLabel(timerMode, remainingSec)
+    val timerLabel = TakimiReaderSession.formatCompactLabel(timerMode, remainingSec, remainingCh)
 
-    if (!menuVisible && (timerLabel != null || (showPageNumber && etaLabel != null))) {
+    if (!menuVisible && (autoScrollActive || timerLabel != null || (showPageNumber && etaLabel != null) || showEta)) {
         val pillText = buildList {
-            if (showPageNumber && etaLabel != null) add(etaLabel)
+            if (autoScrollActive) {
+                val icon = if (autoScrollPaused) "⏸" else "▶"
+                add("$icon %.1fx".format(autoScrollSpeed))
+            }
+            if (showPageNumber && etaLabel != null) {
+                add(etaLabel)
+            } else if (!autoScrollActive && timerLabel == null) {
+                add("▶")
+            }
             if (timerLabel != null) add("⏱ $timerLabel")
         }.joinToString(" • ")
 
         if (pillText.isNotEmpty()) {
+            val pillBg = if (autoScrollActive && !autoScrollPaused) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.80f)
+            } else {
+                Color.Black.copy(alpha = 0.55f)
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
                     .padding(end = 12.dp, bottom = 8.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable { onOpenSettings() }
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                    .background(pillBg)
+                    .combinedClickable(
+                        onClick = {
+                            if (!autoScrollActive) {
+                                TakimiReaderSession.startAutoScroll(mangaId, prefStore)
+                            } else {
+                                TakimiReaderSession.toggleAutoScrollPause()
+                            }
+                        },
+                        onLongClick = {
+                            TakimiReaderSession.cycleSpeedSlot(prefStore)
+                            val spd = TakimiReaderSession.autoScrollSpeed.value
+                            overlayContext.toast("Скорость автоскролла: %.1fx".format(spd))
+                        },
+                    )
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
             ) {
                 Text(
                     text = pillText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.92f),
+                    color = Color.White.copy(alpha = 0.94f),
                 )
             }
         }
@@ -741,10 +845,15 @@ fun BoxScope.TakimiReaderOverlay(
     }
 
     if (expiredOpen) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.65f)),
+        )
         AlertDialog(
             onDismissRequest = { TakimiReaderSession.dismissExpired() },
             title = { Text("Таймер сна") },
-            text = { Text("Время чтения истекло. Выйти из читалки или продолжить ещё 15 минут?") },
+            text = { Text("Лимит чтения достигнут. Выйти из читалки или продолжить?") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -757,6 +866,9 @@ fun BoxScope.TakimiReaderOverlay(
             },
             dismissButton = {
                 Row {
+                    TextButton(onClick = { TakimiReaderSession.startChapters(1) }) {
+                        Text("+1 гл.")
+                    }
                     TextButton(onClick = { TakimiReaderSession.startMinutes(15) }) {
                         Text("+15 мин")
                     }
@@ -782,6 +894,7 @@ fun TakimiControlsPage(
     val autoScrollSpeed by TakimiReaderSession.autoScrollSpeed.collectAsState()
     val timerMode by TakimiReaderSession.mode.collectAsState()
     val remainingSec by TakimiReaderSession.remainingSeconds.collectAsState()
+    val remainingCh by TakimiReaderSession.remainingChapters.collectAsState()
 
     val showEtaPref = remember { prefStore.getBoolean(TakimiReaderSession.SHOW_ETA_PREF_KEY, true) }
     val chapterBarPref = remember { prefStore.getBoolean(TakimiScanEnhancer.CHAPTER_PROGRESS_BAR_PREF_KEY, false) }
@@ -883,7 +996,7 @@ fun TakimiControlsPage(
 
         HorizontalDivider()
 
-        val activeTimer = TakimiReaderSession.formatCompactLabel(timerMode, remainingSec)
+        val activeTimer = TakimiReaderSession.formatCompactLabel(timerMode, remainingSec, remainingCh)
         Text(
             text = if (activeTimer != null) "Таймер сна ($activeTimer)" else "Таймер сна",
             style = MaterialTheme.typography.titleSmall,
@@ -910,14 +1023,17 @@ fun TakimiControlsPage(
                     label = { Text("${mins}м") },
                 )
             }
-            FilterChip(
-                selected = timerMode == SleepTimerMode.END_OF_CHAPTER,
-                onClick = {
-                    TakimiReaderSession.startEndOfChapter()
-                    onDismissSheet()
-                },
-                label = { Text("До конца гл.") },
-            )
+            listOf(1, 3, 5).forEach { chCount ->
+                FilterChip(
+                    selected = (timerMode == SleepTimerMode.CHAPTER_LIMIT && remainingCh == chCount) ||
+                        (chCount == 1 && timerMode == SleepTimerMode.END_OF_CHAPTER),
+                    onClick = {
+                        TakimiReaderSession.startChapters(chCount)
+                        onDismissSheet()
+                    },
+                    label = { Text("${chCount} гл.") },
+                )
+            }
         }
 
         HorizontalDivider()
@@ -1051,6 +1167,60 @@ fun TakimiControlsPage(
                     TextButton(onClick = { showAddBookmarkDialog = false }) { Text("Отмена") }
                 },
             )
+        }
+
+        HorizontalDivider()
+
+        val bannerEnabledPref = remember { prefStore.getBoolean(TakimiBannerFilterStore.ENABLED_PREF_KEY, true) }
+        val bannerEnabled by bannerEnabledPref.changes().collectAsState(initial = bannerEnabledPref.get())
+        val bannerEntries by TakimiBannerFilterStore.entries.collectAsState()
+
+        Text(
+            text = "Баннеры переводчиков (dHash: ${bannerEntries.size})",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        TakimiSheetSwitchRow(
+            title = "Авто-скрытие совпавших баннеров",
+            checked = bannerEnabled,
+            onCheckedChange = { bannerEnabledPref.set(it) },
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = {
+                    val chId = TakimiReaderSession.activeChapterId
+                    val pIdx = TakimiReaderSession.activePageIndex
+                    val hash = TakimiBannerFilterStore.getRememberedHash(chId, pIdx)
+                    if (hash == null) {
+                        context.toast("Дождитесь загрузки страницы или страница однотонная")
+                    } else {
+                        TakimiBannerFilterStore.addBannerHash(
+                            hash = hash,
+                            label = "Стр. ${pIdx + 1}",
+                        )
+                        TakimiScanEnhancer.requestChapterReload()
+                        onDismissSheet()
+                        context.toast("Баннер добавлен в фильтр (скрывается везде)")
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Скрыть стр. ${TakimiReaderSession.activePageIndex + 1} как баннер")
+            }
+            if (bannerEntries.isNotEmpty()) {
+                TextButton(
+                    onClick = {
+                        TakimiBannerFilterStore.clearAll()
+                        TakimiScanEnhancer.requestChapterReload()
+                        context.toast("Список баннеров очищен")
+                    },
+                ) {
+                    Text("Сброс")
+                }
+            }
         }
     }
 }
