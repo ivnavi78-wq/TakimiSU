@@ -24,6 +24,7 @@ data class FrozenMangaRecord(
 private data class LibraryAuditStateFile(
     val frozenRecords: List<FrozenMangaRecord> = emptyList(),
     val manuallyExemptIds: Set<Long> = emptySet(),
+    val dismissedDuplicatePairs: Set<String> = emptySet(),
 )
 
 data class AuditMangaSnapshot(
@@ -93,6 +94,9 @@ object TakimiLibraryAudit {
 
     private val _exemptIds = MutableStateFlow<Set<Long>>(emptySet())
     val exemptIds: StateFlow<Set<Long>> = _exemptIds.asStateFlow()
+
+    private val _dismissedDuplicatePairs = MutableStateFlow<Set<String>>(emptySet())
+    val dismissedDuplicatePairs: StateFlow<Set<String>> = _dismissedDuplicatePairs.asStateFlow()
 
     fun init(context: Context) {
         synchronized(lock) {
@@ -240,10 +244,55 @@ object TakimiLibraryAudit {
         val allNorms: Set<String>,
         val allCompacts: Set<String>,
         val tokens: Set<String>,
+        val editionTags: Set<String>,
     )
+
+    fun makePairKey(id1: Long, id2: Long): String = "${minOf(id1, id2)}_${maxOf(id1, id2)}"
+
+    fun extractEditionTags(raw: String): Set<String> {
+        val low = raw.lowercase()
+        val tags = mutableSetOf<String>()
+        if (Regex("""(?:\bremake\b|ремейк|римейк)""").containsMatchIn(low)) tags += "remake"
+        if (Regex("""(?:\breboot\b|ребут|перезапуск)""").containsMatchIn(low)) tags += "reboot"
+        if (Regex("""(?:\bnovel\b|\bln\b|новелл|ранобэ)""").containsMatchIn(low)) tags += "novel"
+        if (Regex("""(?:spin[\s-]?off|спин[\s-]?офф|ответвлен)""").containsMatchIn(low)) tags += "spinoff"
+        if (Regex("""(?:one[\s-]?shot|ваншот|сингл)""").containsMatchIn(low)) tags += "oneshot"
+        if (Regex("""(?:\banthology\b|антологи)""").containsMatchIn(low)) tags += "anthology"
+        if (Regex("""(?:\bdoujinshi\b|додзинси|fan[\s-]?comic|фан[\s-]?комикс)""").containsMatchIn(low)) tags += "doujin"
+        if (Regex("""(?:\bcolored\b|\bfull\s*color\b|цветн\p{L}*|в\s+цвете)""").containsMatchIn(low)) tags += "colored"
+        if (Regex("""(?:\bsequel\b|сиквел|\bprequel\b|приквел)""").containsMatchIn(low)) tags += "sequel"
+        return tags
+    }
+
+    fun dismissDuplicatePair(firstMangaId: Long, secondMangaId: Long) {
+        if (firstMangaId <= 0L || secondMangaId <= 0L || firstMangaId == secondMangaId) return
+        synchronized(lock) {
+            val key = makePairKey(firstMangaId, secondMangaId)
+            if (key in _dismissedDuplicatePairs.value) return
+            updateStateLocked(
+                frozen = _frozenByMangaId.value,
+                exempt = _exemptIds.value,
+                dismissedPairs = _dismissedDuplicatePairs.value + key,
+            )
+        }
+    }
+
+    fun clearDismissedDuplicates() {
+        synchronized(lock) {
+            if (_dismissedDuplicatePairs.value.isEmpty()) return
+            updateStateLocked(
+                frozen = _frozenByMangaId.value,
+                exempt = _exemptIds.value,
+                dismissedPairs = emptySet(),
+            )
+        }
+    }
+
+    fun getDismissedDuplicatesCount(): Int = _dismissedDuplicatePairs.value.size
 
     fun findPotentialDuplicates(library: List<AuditMangaSnapshot>): List<DuplicateMangaPair> {
         if (library.size < 2) return emptyList()
+        val dismissed = _dismissedDuplicatePairs.value
         val indexed = library.map { item ->
             val mainNorm = normalizeTitle(item.title)
             val mainCompact = mainNorm.replace(" ", "")
@@ -254,7 +303,8 @@ object TakimiLibraryAudit {
             val allNorms = allRaw.map { normalizeTitle(it) }.filter { it.length >= 4 }.toSet()
             val allCompacts = allNorms.map { it.replace(" ", "") }.filter { it.length >= 6 }.toSet()
             val tokens = mainNorm.split(' ').filter { it.length >= 4 }.toSet()
-            IndexedAuditItem(item, mainNorm, mainCompact, allNorms, allCompacts, tokens)
+            val editionTags = extractEditionTags(item.title)
+            IndexedAuditItem(item, mainNorm, mainCompact, allNorms, allCompacts, tokens, editionTags)
         }
 
         val pairs = mutableListOf<DuplicateMangaPair>()
@@ -265,6 +315,8 @@ object TakimiLibraryAudit {
             for (j in (i + 1) until indexed.size) {
                 val b = indexed[j]
                 if (a.item.mangaId == b.item.mangaId || a.item.sourceId == b.item.sourceId) continue
+                if (a.editionTags != b.editionTags) continue
+                if (makePairKey(a.item.mangaId, b.item.mangaId) in dismissed) continue
 
                 val coverDist = if (a.item.coverDHash != null && b.item.coverDHash != null) {
                     java.lang.Long.bitCount(a.item.coverDHash xor b.item.coverDHash)
@@ -361,10 +413,15 @@ object TakimiLibraryAudit {
         return cleaned
     }
 
-    private fun updateStateLocked(frozen: Map<Long, FrozenMangaRecord>, exempt: Set<Long>) {
+    private fun updateStateLocked(
+        frozen: Map<Long, FrozenMangaRecord>,
+        exempt: Set<Long>,
+        dismissedPairs: Set<String> = _dismissedDuplicatePairs.value,
+    ) {
         _frozenByMangaId.value = frozen
         _exemptIds.value = exempt
-        saveToDiskLocked(frozen, exempt)
+        _dismissedDuplicatePairs.value = dismissedPairs
+        saveToDiskLocked(frozen, exempt, dismissedPairs)
     }
 
     private fun loadFromDiskLocked() {
@@ -378,15 +435,21 @@ object TakimiLibraryAudit {
             .filter { it.mangaId > 0L && it.frozenCategoryId > 0L }
             .associateBy { it.mangaId }
         _exemptIds.value = parsed.manuallyExemptIds
+        _dismissedDuplicatePairs.value = parsed.dismissedDuplicatePairs
     }
 
-    private fun saveToDiskLocked(frozen: Map<Long, FrozenMangaRecord>, exempt: Set<Long>) {
+    private fun saveToDiskLocked(
+        frozen: Map<Long, FrozenMangaRecord>,
+        exempt: Set<Long>,
+        dismissedPairs: Set<String>,
+    ) {
         val file = storageFile ?: return
         runCatching {
             val payload = json.encodeToString(
                 LibraryAuditStateFile(
                     frozenRecords = frozen.values.toList(),
                     manuallyExemptIds = exempt,
+                    dismissedDuplicatePairs = dismissedPairs,
                 ),
             )
             val tmp = File(file.parentFile, "$FILE_NAME.tmp")

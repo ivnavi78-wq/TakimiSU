@@ -215,19 +215,27 @@ class MigrationListScreenModel(
         deepSearchMode: Boolean,
     ): Pair<Manga, ChapterInfo>? {
         return try {
+            val allKnownTitles = buildList {
+                add(manga.title)
+                if (manga.ogTitle.isNotBlank()) add(manga.ogTitle)
+                val custom = eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.getRadarQuery(manga.id)
+                if (custom.isNotBlank()) add(custom)
+                addAll(eu.kanade.tachiyomi.ui.manga.SourceRadar.extractAltTitlesPublic(manga.description))
+            }.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+
             var searchResult = if (deepSearchMode) {
-                smartSearchEngine.deepSearch(source, manga.title)
+                smartSearchEngine.deepSearch(source, manga.title, allKnownTitles)
             } else {
-                smartSearchEngine.regularSearch(source, manga.title)
+                smartSearchEngine.regularSearch(source, manga.title, allKnownTitles)
             }
 
             if (searchResult == null || (searchResult.url == manga.url && source.id == manga.source)) {
                 val altQueries = eu.kanade.tachiyomi.ui.manga.SourceRadar.extractFallbackQueriesForManga(manga)
                 for (altQuery in altQueries) {
                     val altHit = if (deepSearchMode) {
-                        smartSearchEngine.deepSearch(source, altQuery)
+                        smartSearchEngine.deepSearch(source, altQuery, allKnownTitles)
                     } else {
-                        smartSearchEngine.regularSearch(source, altQuery)
+                        smartSearchEngine.regularSearch(source, altQuery, allKnownTitles)
                     }
                     if (altHit != null && !(altHit.url == manga.url && source.id == manga.source)) {
                         searchResult = altHit

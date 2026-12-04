@@ -409,11 +409,14 @@ fun TakimiLibraryDuplicatesDialog(
     onDismiss: () -> Unit,
 ) {
     val navigator = LocalNavigator.current
+    val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(true) }
     var items by remember { mutableStateOf<List<DuplicateDisplayItem>>(emptyList()) }
+    var dismissedCount by remember { mutableIntStateOf(TakimiLibraryAudit.getDismissedDuplicatesCount()) }
 
     LaunchedEffect(Unit) {
         items = runCatching { TakimiV21Coordinator.findLibraryDuplicates() }.getOrDefault(emptyList())
+        dismissedCount = TakimiLibraryAudit.getDismissedDuplicatesCount()
         loading = false
     }
 
@@ -428,16 +431,59 @@ fun TakimiLibraryDuplicatesDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (!loading && dismissedCount > 0) {
+                    Text(
+                        text = "Сбросить скрытые пары ($dismissedCount)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier
+                            .clickable {
+                                TakimiLibraryAudit.clearDismissedDuplicates()
+                                dismissedCount = 0
+                                loading = true
+                                scope.launch {
+                                    items = runCatching { TakimiV21Coordinator.findLibraryDuplicates() }.getOrDefault(emptyList())
+                                    loading = false
+                                }
+                            }
+                            .padding(vertical = 2.dp),
+                    )
+                }
                 when {
                     loading -> Text("Сканирование библиотеки...", style = MaterialTheme.typography.bodySmall)
                     items.isEmpty() -> Text("Скрытых дублей на разных источниках не найдено.", style = MaterialTheme.typography.bodyMedium)
                     else -> items.forEach { item ->
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = item.pair.matchReason,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = item.pair.matchReason,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "Не дубль",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .clickable {
+                                            TakimiLibraryAudit.dismissDuplicatePair(
+                                                item.pair.firstMangaId,
+                                                item.pair.secondMangaId,
+                                            )
+                                            dismissedCount = TakimiLibraryAudit.getDismissedDuplicatesCount()
+                                            items = items.filterNot {
+                                                (it.pair.firstMangaId == item.pair.firstMangaId && it.pair.secondMangaId == item.pair.secondMangaId) ||
+                                                    (it.pair.firstMangaId == item.pair.secondMangaId && it.pair.secondMangaId == item.pair.firstMangaId)
+                                            }
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
                             Text(
                                 text = "• ${item.pair.firstTitle} (${item.firstSourceName})",
                                 style = MaterialTheme.typography.bodySmall,

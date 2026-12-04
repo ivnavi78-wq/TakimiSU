@@ -545,8 +545,13 @@ class SourceRadar(
     private fun isLikelyWrongEdition(candidateTitle: String, expectedTitles: List<String>): Boolean {
         val candLow = candidateTitle.lowercase()
         val expLow = expectedTitles.joinToString(" ").lowercase()
-        val badMarkers = listOf("(manga)", "(манга)", "fan-comic", "fan comic", "фан-комикс", "додзинси", "doujinshi", "(novel)", "(новелла)", "ранобэ")
-        return badMarkers.any { marker -> candLow.contains(marker) && !expLow.contains(marker) }
+        val legacyMarkers = listOf("(manga)", "(манга)", "fan-comic", "fan comic", "фан-комикс", "додзинси", "doujinshi", "(novel)", "(новелла)", "ранобэ")
+        if (legacyMarkers.any { marker -> candLow.contains(marker) && !expLow.contains(marker) }) {
+            return true
+        }
+        val candTags = extractEditionTags(candidateTitle)
+        val expTags = expectedTitles.flatMap { extractEditionTags(it) }.toSet()
+        return candTags != expTags
     }
 
     private suspend fun findRemoteMaxChapter(
@@ -793,87 +798,7 @@ class SourceRadar(
     }
 
     private fun extractAltTitlesFromDescription(description: String?): List<String> {
-        if (description.isNullOrBlank()) return emptyList()
-        val lines = description.lines().map { it.trim() }
-        val headerRegex = Regex(
-            "^(?:альтернативн\\p{L}*\\s+названи\\p{L}*|други\\p{L}*\\s+названи\\p{L}*|синоним\\p{L}*|alternative\\s+titles?|alt\\.?\\s+titles?|also\\s+known\\s+as|associated\\s+names?|other\\s+names?)\\s*[:：\\-]?\\s*(.*)$",
-            RegexOption.IGNORE_CASE,
-        )
-
-        val rawChunks = mutableListOf<String>()
-        val firstNonEmptyIdx = lines.indexOfFirst { it.isNotBlank() }
-        if (firstNonEmptyIdx >= 0) {
-            val firstLine = lines[firstNonEmptyIdx]
-            val secondLine = lines.drop(firstNonEmptyIdx + 1).firstOrNull { it.isNotBlank() }.orEmpty()
-            val looksLikeMetaNext = secondLine.startsWith("★") ||
-                secondLine.startsWith("☆") ||
-                secondLine.lowercase().startsWith("альтернатив") ||
-                secondLine.lowercase().startsWith("другие назван") ||
-                secondLine.lowercase().contains("голосов")
-            val looksLikeTitleLine = firstLine.length in 3..78 &&
-                '★' !in firstLine &&
-                '☆' !in firstLine &&
-                '.' !in firstLine &&
-                '!' !in firstLine &&
-                '?' !in firstLine &&
-                "http" !in firstLine.lowercase() &&
-                firstLine.count { it == ',' } <= 1 &&
-                (looksLikeMetaNext || (firstLine.length <= 55 && firstLine.split(' ').size <= 7))
-            if (looksLikeTitleLine && headerRegex.matchEntire(firstLine) == null) {
-                rawChunks.add(firstLine)
-            }
-        }
-        var i = 0
-        while (i < lines.size) {
-            val match = headerRegex.matchEntire(lines[i])
-            if (match != null) {
-                val inlineRest = match.groupValues.getOrNull(1).orEmpty().trim()
-                if (inlineRest.isNotEmpty()) {
-                    rawChunks.add(inlineRest)
-                } else {
-                    var j = i + 1
-                    while (j < lines.size && j <= i + 4) {
-                        val nextLine = lines[j]
-                        if (nextLine.isBlank()) break
-                        if (nextLine.length > 140 && '/' !in nextLine && '|' !in nextLine && ';' !in nextLine) break
-                        rawChunks.add(nextLine)
-                        j++
-                    }
-                    i = j - 1
-                }
-            }
-            i++
-        }
-
-        if (rawChunks.isEmpty()) return emptyList()
-
-        val candidates = rawChunks
-            .flatMap { chunk -> chunk.split('/', '|', ';', '•') }
-            .map { part ->
-                part.trim()
-                    .trim('"', '\'', '«', '»', '-', '–', '—', '*')
-                    .replace(Regex("\\s+"), " ")
-                    .trim()
-            }
-            .filter { part ->
-                part.length in 3..85 &&
-                    part.any { ch -> ch in 'a'..'z' || ch in 'A'..'Z' || ch in 'а'..'я' || ch in 'А'..'Я' || ch == 'ё' || ch == 'Ё' }
-            }
-            .distinctBy { normalizeTitle(it) }
-
-        return candidates
-            .sortedWith(
-                compareBy<String> { cand ->
-                    val hasCyr = cand.any { it in 'а'..'я' || it in 'А'..'Я' || it == 'ё' || it == 'Ё' }
-                    val wordCount = cand.split(' ').count { it.length >= 2 }
-                    when {
-                        hasCyr -> 0
-                        wordCount in 2..4 -> 1
-                        else -> 2
-                    }
-                }.thenBy { it.length },
-            )
-            .take(4)
+        return extractAltTitlesPublic(description)
     }
 
     private fun buildSearchQueries(
@@ -1159,14 +1084,33 @@ class SourceRadar(
             }.getOrNull()
         }
 
+        fun extractEditionTags(raw: String): Set<String> {
+            val low = raw.lowercase()
+            val tags = mutableSetOf<String>()
+            if (Regex("""(?:\bremake\b|ремейк|римейк)""").containsMatchIn(low)) tags += "remake"
+            if (Regex("""(?:\breboot\b|ребут|перезапуск)""").containsMatchIn(low)) tags += "reboot"
+            if (Regex("""(?:\bnovel\b|\bln\b|новелл|ранобэ)""").containsMatchIn(low)) tags += "novel"
+            if (Regex("""(?:spin[\s-]?off|спин[\s-]?офф|ответвлен)""").containsMatchIn(low)) tags += "spinoff"
+            if (Regex("""(?:one[\s-]?shot|ваншот|сингл)""").containsMatchIn(low)) tags += "oneshot"
+            if (Regex("""(?:\banthology\b|антологи)""").containsMatchIn(low)) tags += "anthology"
+            if (Regex("""(?:\bdoujinshi\b|додзинси|fan[\s-]?comic|фан[\s-]?комикс)""").containsMatchIn(low)) tags += "doujin"
+            return tags
+        }
+
         fun extractAltTitlesPublic(description: String?): List<String> {
             if (description.isNullOrBlank()) return emptyList()
             val lines = description.lines().map { it.trim() }
             val headerRegex = Regex(
-                "^(?:альтернативн\\p{L}*\\s+названи\\p{L}*|други\\p{L}*\\s+названи\\p{L}*|синоним\\p{L}*|alternative\\s+titles?|alt\\.?\\s+titles?|also\\s+known\\s+as|associated\\s+names?|other\\s+names?)\\s*[:：\\-]?\\s*(.*)$",
+                """^(?:альтернативн\p{L}*\s+названи\p{L}*|други\p{L}*\s+названи\p{L}*|синоним\p{L}*|alternative\s+titles?|alt\.?\s+titles?|also\s+known\s+as|associated\s+names?|other\s+names?)\s*[:：\-]?\s*(.*)$""",
                 RegexOption.IGNORE_CASE,
             )
+            val metaLineRegex = Regex(
+                """^(?:original|translated|publication|updated|status|statistics|score|rating|votes|follows|reviews|comments|chapters|description|external\s+links?|uploaders?|author|artist|genres?|tags?|year|type|serialization|publisher|source|статус|автор|художник|жанры?|теги|год|перевод|издатель|описание|ссылки|глав)\s*[:：]""",
+                RegexOption.IGNORE_CASE,
+            )
+            val bulletStartRegex = Regex("""^[•·\-–—*◦▪‣]\s*""")
             val rawChunks = mutableListOf<String>()
+
             val firstIdx = lines.indexOfFirst { it.isNotBlank() }
             if (firstIdx >= 0) {
                 val firstLine = lines[firstIdx]
@@ -1174,6 +1118,7 @@ class SourceRadar(
                 val looksLikeMetaNext = secondLine.startsWith("★") ||
                     secondLine.startsWith("☆") ||
                     secondLine.lowercase().startsWith("альтернатив") ||
+                    secondLine.lowercase().startsWith("другие назван") ||
                     secondLine.lowercase().contains("голосов")
                 val looksLikeTitleLine = firstLine.length in 3..78 &&
                     '★' !in firstLine &&
@@ -1183,11 +1128,13 @@ class SourceRadar(
                     '?' !in firstLine &&
                     "http" !in firstLine.lowercase() &&
                     firstLine.count { it == ',' } <= 1 &&
+                    !metaLineRegex.containsMatchIn(firstLine) &&
                     (looksLikeMetaNext || (firstLine.length <= 55 && firstLine.split(' ').size <= 7))
                 if (looksLikeTitleLine && headerRegex.matchEntire(firstLine) == null) {
                     rawChunks.add(firstLine)
                 }
             }
+
             var i = 0
             while (i < lines.size) {
                 val m = headerRegex.matchEntire(lines[i])
@@ -1197,11 +1144,25 @@ class SourceRadar(
                         rawChunks.add(inlineRest)
                     } else {
                         var j = i + 1
-                        while (j < lines.size && j <= i + 4) {
+                        // Skip up to 1 blank line right after "Alternative Titles:" (XCOMIC/Comick format)
+                        if (j < lines.size && lines[j].isBlank()) {
+                            j++
+                        }
+                        val blockStart = j
+                        var collected = 0
+                        while (j < lines.size && j < blockStart + 40) {
                             val nextLine = lines[j]
-                            if (nextLine.isBlank()) break
-                            if (nextLine.length > 140 && '/' !in nextLine && '|' !in nextLine && ';' !in nextLine) break
+                            if (nextLine.isBlank()) {
+                                if (collected > 0) break
+                                j++
+                                continue
+                            }
+                            if (metaLineRegex.containsMatchIn(nextLine)) break
+                            val isBullet = bulletStartRegex.containsMatchIn(nextLine) || nextLine.endsWith("•")
+                            if (!isBullet && collected >= 4) break
+                            if (!isBullet && nextLine.length > 140 && '/' !in nextLine && '|' !in nextLine && ';' !in nextLine) break
                             rawChunks.add(nextLine)
+                            collected++
                             j++
                         }
                         i = j - 1
@@ -1209,10 +1170,21 @@ class SourceRadar(
                 }
                 i++
             }
+
             return rawChunks
                 .flatMap { it.split('/', '|', ';', '•') }
-                .map { it.trim().trim('"', '\'', '«', '»', '-', '–', '—', '*').replace(Regex("\\s+"), " ").trim() }
-                .filter { it.length in 3..85 }
+                .map { part ->
+                    part.trim()
+                        .replace(bulletStartRegex, "")
+                        .trim('"', '\'', '«', '»', '-', '–', '—', '*', '·', '•')
+                        .replace(Regex("""\s+"""), " ")
+                        .trim()
+                }
+                .filter { part ->
+                    part.length in 3..85 &&
+                        !metaLineRegex.containsMatchIn(part) &&
+                        "http" !in part.lowercase()
+                }
                 .distinct()
         }
 

@@ -17,20 +17,38 @@ abstract class BaseSmartSearchEngine<T>(
 
     protected abstract fun getTitle(result: T): String
 
-    protected suspend fun regularSearch(searchAction: SearchAction<T>, title: String): T? {
-        return baseSearch(searchAction, listOf(title)) {
-            normalizedLevenshtein.similarity(title, getTitle(it))
+    protected suspend fun regularSearch(
+        searchAction: SearchAction<T>,
+        title: String,
+        referenceTitles: List<String> = emptyList(),
+    ): T? {
+        val refs = (listOf(title) + referenceTitles)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+        return baseSearch(searchAction, listOf(title)) { candidate ->
+            val candTitle = getTitle(candidate)
+            refs.maxOf { ref -> normalizedLevenshtein.similarity(ref.lowercase(), candTitle.lowercase()) }
         }
     }
 
-    protected suspend fun deepSearch(searchAction: SearchAction<T>, title: String): T? {
+    protected suspend fun deepSearch(
+        searchAction: SearchAction<T>,
+        title: String,
+        referenceTitles: List<String> = emptyList(),
+    ): T? {
         val cleanedTitle = cleanDeepSearchTitle(title)
+        val cleanedRefs = (listOf(title) + referenceTitles)
+            .map { cleanDeepSearchTitle(it) }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .ifEmpty { listOf(cleanedTitle) }
 
         val queries = getDeepSearchQueries(cleanedTitle)
 
-        return baseSearch(searchAction, queries) {
-            val cleanedMangaTitle = cleanDeepSearchTitle(getTitle(it))
-            normalizedLevenshtein.similarity(cleanedTitle, cleanedMangaTitle)
+        return baseSearch(searchAction, queries) { candidate ->
+            val cleanedMangaTitle = cleanDeepSearchTitle(getTitle(candidate))
+            cleanedRefs.maxOf { ref -> normalizedLevenshtein.similarity(ref, cleanedMangaTitle) }
         }
     }
 
@@ -85,7 +103,10 @@ abstract class BaseSmartSearchEngine<T>(
         cleanedTitle = cleanedTitle.replace(chapterRefCyrillicRegexp, " ").trim()
 
         // Strip non-special characters
-        val cleanedTitleEng = cleanedTitle.replace(titleRegex, " ")
+        val cleanedTitleEng = cleanedTitle
+            .replace(titleRegex, " ")
+            .replace(consecutiveSpacesRegex, " ")
+            .trim()
 
         // Do not strip foreign language letters if cleanedTitle is too short
         cleanedTitle = if (cleanedTitleEng.length <= 5) {
