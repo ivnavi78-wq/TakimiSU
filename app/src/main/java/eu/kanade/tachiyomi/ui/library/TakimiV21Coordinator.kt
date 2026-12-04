@@ -415,6 +415,7 @@ object TakimiV21Coordinator {
                 unreadCount = lib.unreadCount.toInt(),
                 altTitles = altTitles,
                 coverDHash = coverHash,
+                author = m.author,
             )
         }
         val rawPairs = TakimiLibraryAudit.findPotentialDuplicates(snapshots)

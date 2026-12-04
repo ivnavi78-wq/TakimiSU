@@ -75,8 +75,8 @@ object TakimiCategoryRuleEngine {
             id = "nsfw",
             displayName = "18+ / Хентай / Эротика",
             defaultTags = listOf(
-                "хентай", "hentai", "эротика", "erotica", "18+", "adult",
-                "smut", "додзинси", "doujinshi", "порно", "nsfw", "ecchi 18+",
+                "хентай", "hentai", "эротика", "erotica", "smut",
+                "додзинси", "doujinshi", "порно", "nsfw", "ecchi 18+",
             ),
             defaultSources = listOf("nhentai", "pururin", "8muses", "hitomi", "e-hentai", "hentai"),
             exclusive = true,
@@ -101,8 +101,10 @@ object TakimiCategoryRuleEngine {
 
     // Двуязычные эквиваленты (любой тег из группы матчит остальные из этой же группы)
     private val BILINGUAL_SYNONYMS: List<Set<String>> = listOf(
-        setOf("хентай", "hentai", "nsfw", "18+", "adult", "порно"),
-        setOf("эротика", "erotica", "smut", "этти", "ecchi"),
+        setOf("хентай", "hentai", "nsfw", "порно"),
+        setOf("18+", "adult", "взрослое"),
+        setOf("эротика", "erotica", "smut"),
+        setOf("этти", "ecchi"),
         setOf("додзинси", "doujinshi"),
         setOf("вебтун", "webtoon", "long strip", "веб", "web"),
         setOf("манхва", "manhwa"),

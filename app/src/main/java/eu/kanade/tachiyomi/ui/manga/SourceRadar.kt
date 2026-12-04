@@ -1129,7 +1129,7 @@ class SourceRadar(
                     "http" !in firstLine.lowercase() &&
                     firstLine.count { it == ',' } <= 1 &&
                     !metaLineRegex.containsMatchIn(firstLine) &&
-                    (looksLikeMetaNext || (firstLine.length <= 55 && firstLine.split(' ').size <= 7))
+                    looksLikeMetaNext
                 if (looksLikeTitleLine && headerRegex.matchEntire(firstLine) == null) {
                     rawChunks.add(firstLine)
                 }
@@ -1181,9 +1181,11 @@ class SourceRadar(
                         .trim()
                 }
                 .filter { part ->
+                    val low = part.lowercase()
                     part.length in 3..85 &&
                         !metaLineRegex.containsMatchIn(part) &&
-                        "http" !in part.lowercase()
+                        "http" !in low &&
+                        low !in ALT_TITLE_STOP_WORDS
                 }
                 .distinct()
         }

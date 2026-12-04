@@ -85,6 +85,14 @@ class GetDuplicateLibraryManga(
             RegexOption.IGNORE_CASE,
         )
         private val bulletStartRegex = Regex("""^[•·\-–—*◦▪‣]\s*""")
+        private val ALT_STOP_WORDS = setOf(
+            "описание", "нет описания", "описание отсутствует", "синопсис", "сюжет",
+            "манга", "манхва", "маньхуа", "вебтун", "комикс", "ранобэ", "новелла",
+            "от переводчика", "примечание", "перевод", "онгоинг", "завершено", "завершен",
+            "продолжается", "приостановлено", "заморожено", "неизвестно", "отсутствует",
+            "description", "synopsis", "summary", "ongoing", "completed", "hiatus",
+            "manhwa", "manhua", "manga", "webtoon", "comic", "novel", "unknown", "none", "n/a",
+        )
 
         private fun normalizeTitle(raw: String): String {
             val decomposed = Normalizer.normalize(raw.lowercase(), Normalizer.Form.NFD)
@@ -135,7 +143,7 @@ class GetDuplicateLibraryManga(
                     "http" !in firstLine.lowercase() &&
                     firstLine.count { it == ',' } <= 1 &&
                     !metaLineRegex.containsMatchIn(firstLine) &&
-                    (looksLikeMetaNext || (firstLine.length <= 55 && firstLine.split(' ').size <= 7))
+                    looksLikeMetaNext
                 if (looksLikeTitleLine && headerRegex.matchEntire(firstLine) == null) {
                     rawChunks.add(firstLine)
                 }
@@ -184,9 +192,11 @@ class GetDuplicateLibraryManga(
                         .trim()
                 }
                 .filter { part ->
+                    val low = part.lowercase()
                     part.length in 3..85 &&
                         !metaLineRegex.containsMatchIn(part) &&
-                        "http" !in part.lowercase()
+                        "http" !in low &&
+                        low !in ALT_STOP_WORDS
                 }
                 .distinct()
         }
