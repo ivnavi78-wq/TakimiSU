@@ -610,9 +610,7 @@ object TakimiV21Coordinator {
 
         // Переносим все сторы TakimiSU и актуализируем Мост
         runCatching {
-            if (MangaNotesStore.getNote(keepMangaId).isBlank()) {
-                MangaNotesStore.migrateMangaId(dropMangaId, keepMangaId, true)
-            }
+            MangaNotesStore.migrateMangaId(dropMangaId, keepMangaId, true)
             TakimiMetadataStore.migrateMangaId(dropMangaId, keepMangaId, true)
             TakimiScanEnhancer.migrateMangaId(dropMangaId, keepMangaId, true)
             TakimiScanlatorPinStore.migrateMangaId(dropMangaId, keepMangaId, true)
