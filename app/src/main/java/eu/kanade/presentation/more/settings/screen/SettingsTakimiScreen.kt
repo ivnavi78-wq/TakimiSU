@@ -270,7 +270,7 @@ object SettingsTakimiScreen : Screen() {
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = "TakimiSU v2.3.1",
+                                text = "TakimiSU v2.3.2",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -567,10 +567,15 @@ object SettingsTakimiLibraryScreen : Screen() {
         val exemptSet by TakimiLibraryAudit.exemptIds.collectAsState()
         val rulesMap by TakimiCategoryRuleEngine.rulesByCategoryId.collectAsState()
         val lockedSet by TakimiCategoryRuleEngine.manualLockedIds.collectAsState()
-        var showDuplicatesDialog by remember { mutableStateOf(false) }
+        var showDuplicatesDialog by rememberSaveable { mutableStateOf(false) }
 
         if (showDuplicatesDialog) {
-            TakimiLibraryDuplicatesDialog(onDismiss = { showDuplicatesDialog = false })
+            TakimiLibraryDuplicatesDialog(
+                onDismiss = {
+                    showDuplicatesDialog = false
+                    TakimiV21Coordinator.clearCachedDuplicates()
+                },
+            )
         }
 
         TakimiPrefScaffold(

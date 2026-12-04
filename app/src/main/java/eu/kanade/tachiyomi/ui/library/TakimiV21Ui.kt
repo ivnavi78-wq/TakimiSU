@@ -1,5 +1,16 @@
 package eu.kanade.tachiyomi.ui.library
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.text.style.TextOverflow
 import eu.kanade.tachiyomi.ui.manga.ChapterList
 import eu.kanade.tachiyomi.ui.manga.RadarMatch
 import tachiyomi.domain.manga.model.Manga
@@ -408,115 +419,376 @@ fun TakimiTagActionDialog(
 fun TakimiLibraryDuplicatesDialog(
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
-    var loading by remember { mutableStateOf(true) }
-    var items by remember { mutableStateOf<List<DuplicateDisplayItem>>(emptyList()) }
+
+    var items by remember { mutableStateOf(TakimiV21Coordinator.getCachedDuplicates().orEmpty()) }
+    var loading by remember { mutableStateOf(TakimiV21Coordinator.getCachedDuplicates() == null) }
     var dismissedCount by remember { mutableIntStateOf(TakimiLibraryAudit.getDismissedDuplicatesCount()) }
+    var merging by remember { mutableStateOf(false) }
+    var mergeDone by remember { mutableIntStateOf(0) }
+    var mergeTotal by remember { mutableIntStateOf(0) }
+    var confirmBatchMerge by remember { mutableStateOf(false) }
+
+    val checkedMap = remember { mutableStateMapOf<String, Boolean>() }
+
+    fun syncCheckedDefaults(list: List<DuplicateDisplayItem>) {
+        val validKeys = list.map { it.pairKey }.toSet()
+        checkedMap.keys.toList().forEach { k ->
+            if (k !in validKeys) checkedMap.remove(k)
+        }
+        list.forEach { item ->
+            if (item.pairKey !in checkedMap) {
+                checkedMap[item.pairKey] = true
+            }
+        }
+    }
+
+    fun fmtCh(v: Double): String {
+        if (v < 0.0) return "—"
+        return if (v % 1.0 == 0.0) v.toInt().toString() else "%.1f".format(v)
+    }
+
+    fun statsLabel(count: Int, latest: Double, readCount: Int, maxRead: Double): String {
+        val chPart = if (latest >= 0.0) "$count гл. (до #${fmtCh(latest)})" else "$count гл."
+        val readPart = when {
+            maxRead >= 0.0 && readCount > 0 -> "проч. $readCount (до #${fmtCh(maxRead)})"
+            maxRead >= 0.0 -> "проч. до #${fmtCh(maxRead)}"
+            else -> "не читалось"
+        }
+        return "$chPart • $readPart"
+    }
 
     LaunchedEffect(Unit) {
-        items = runCatching { TakimiV21Coordinator.findLibraryDuplicates() }.getOrDefault(emptyList())
+        val cached = TakimiV21Coordinator.getCachedDuplicates()
+        if (cached != null) {
+            items = cached
+            syncCheckedDefaults(cached)
+            loading = false
+            val pruned = runCatching { TakimiV21Coordinator.pruneCachedDuplicatesAgainstLibrary() }.getOrNull()
+            if (pruned != null) {
+                items = pruned
+                syncCheckedDefaults(pruned)
+            }
+        } else {
+            loading = true
+            val found = runCatching { TakimiV21Coordinator.findLibraryDuplicates(forceRefresh = true) }.getOrDefault(emptyList())
+            items = found
+            syncCheckedDefaults(found)
+            loading = false
+        }
         dismissedCount = TakimiLibraryAudit.getDismissedDuplicatesCount()
-        loading = false
+    }
+
+    val selectedItems = items.filter { checkedMap[it.pairKey] != false }
+
+    if (confirmBatchMerge) {
+        AlertDialog(
+            onDismissRequest = { confirmBatchMerge = false },
+            title = { Text("Авто-слияние (${selectedItems.size})") },
+            text = {
+                Text(
+                    text = "Для каждой выбранной пары останется копия с большим количеством глав (отмечена ★). Прочитанные главы, Мост, история, категории и заметки перенесутся в неё, а дубль уберётся из библиотеки. Продолжить?",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmBatchMerge = false
+                        val toProcess = selectedItems.toList()
+                        if (toProcess.isEmpty()) return@TextButton
+                        merging = true
+                        mergeDone = 0
+                        mergeTotal = toProcess.size
+                        scope.launch {
+                            var okCount = 0
+                            for (item in toProcess) {
+                                val ok = runCatching {
+                                    TakimiV21Coordinator.mergeDuplicatePair(
+                                        keepMangaId = item.recommendedKeepId,
+                                        dropMangaId = item.recommendedDropId,
+                                    )
+                                }.getOrDefault(false)
+                                if (ok) okCount++
+                                mergeDone++
+                            }
+                            val updated = TakimiV21Coordinator.getCachedDuplicates().orEmpty()
+                            items = updated
+                            syncCheckedDefaults(updated)
+                            merging = false
+                            context.toast("Слито дублей: $okCount")
+                        }
+                    },
+                ) { Text("Слить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBatchMerge = false }) { Text("Отмена") }
+            },
+        )
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            if (!merging) onDismiss()
+        },
         title = { Text("Скрытые дубли в библиотеке (${items.size})") },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 420.dp)
+                    .heightIn(max = 440.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (!loading && dismissedCount > 0) {
+                if (merging) {
+                    val frac = if (mergeTotal > 0) mergeDone.toFloat() / mergeTotal.toFloat() else 0f
+                    LinearProgressIndicator(
+                        progress = { frac.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     Text(
-                        text = "Сбросить скрытые пары ($dismissedCount)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier
-                            .clickable {
-                                TakimiLibraryAudit.clearDismissedDuplicates()
-                                dismissedCount = 0
+                        text = "Слияние дублей: $mergeDone / $mergeTotal...",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedButton(
+                            onClick = {
                                 loading = true
                                 scope.launch {
-                                    items = runCatching { TakimiV21Coordinator.findLibraryDuplicates() }.getOrDefault(emptyList())
+                                    val found = runCatching {
+                                        TakimiV21Coordinator.findLibraryDuplicates(forceRefresh = true)
+                                    }.getOrDefault(emptyList())
+                                    items = found
+                                    syncCheckedDefaults(found)
+                                    dismissedCount = TakimiLibraryAudit.getDismissedDuplicatesCount()
                                     loading = false
                                 }
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text("Пересканировать", style = MaterialTheme.typography.labelSmall)
+                        }
+                        if (items.size > 1) {
+                            val allSelected = selectedItems.size == items.size
+                            OutlinedButton(
+                                onClick = {
+                                    val next = !allSelected
+                                    items.forEach { checkedMap[it.pairKey] = next }
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    if (allSelected) "Снять все" else "Выбрать все",
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
                             }
-                            .padding(vertical = 2.dp),
-                    )
+                        }
+                    }
+                    if (!loading && dismissedCount > 0) {
+                        Text(
+                            text = "Сбросить скрытые пары ($dismissedCount)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier
+                                .clickable {
+                                    TakimiLibraryAudit.clearDismissedDuplicates()
+                                    dismissedCount = 0
+                                    loading = true
+                                    scope.launch {
+                                        val found = runCatching {
+                                            TakimiV21Coordinator.findLibraryDuplicates(forceRefresh = true)
+                                        }.getOrDefault(emptyList())
+                                        items = found
+                                        syncCheckedDefaults(found)
+                                        loading = false
+                                    }
+                                }
+                                .padding(vertical = 2.dp),
+                        )
+                    }
                 }
+
                 when {
                     loading -> Text("Сканирование библиотеки...", style = MaterialTheme.typography.bodySmall)
                     items.isEmpty() -> Text("Скрытых дублей на разных источниках не найдено.", style = MaterialTheme.typography.bodyMedium)
                     else -> items.forEach { item ->
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val isChecked = checkedMap[item.pairKey] != false
+                        val keepFirst = item.recommendedKeepFirst
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                Checkbox(
+                                    checked = isChecked,
+                                    enabled = !merging,
+                                    onCheckedChange = { checkedMap[item.pairKey] = it },
+                                )
                                 Text(
                                     text = item.pair.matchReason,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.weight(1f),
                                 )
-                                Text(
-                                    text = "Не дубль",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .clickable {
-                                            TakimiLibraryAudit.dismissDuplicatePair(
-                                                item.pair.firstMangaId,
-                                                item.pair.secondMangaId,
-                                            )
-                                            dismissedCount = TakimiLibraryAudit.getDismissedDuplicatesCount()
-                                            items = items.filterNot {
-                                                (it.pair.firstMangaId == item.pair.firstMangaId && it.pair.secondMangaId == item.pair.secondMangaId) ||
-                                                    (it.pair.firstMangaId == item.pair.secondMangaId && it.pair.secondMangaId == item.pair.firstMangaId)
-                                            }
-                                        }
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
                             }
-                            Text(
-                                text = "• ${item.pair.firstTitle} (${item.firstSourceName})",
-                                style = MaterialTheme.typography.bodySmall,
+
+                            // First manga (tap opens card WITHOUT closing this dialog)
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
-                                        onDismiss()
+                                    .clickable(enabled = !merging) {
                                         navigator?.push(MangaScreen(item.pair.firstMangaId))
                                     }
-                                    .padding(vertical = 2.dp),
-                            )
-                            Text(
-                                text = "• ${item.pair.secondTitle} (${item.secondSourceName})",
-                                style = MaterialTheme.typography.bodySmall,
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = "${if (keepFirst) "★ " else "• "}${item.pair.firstTitle} (${item.firstSourceName})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (keepFirst) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = statsLabel(
+                                        item.firstChapterCount,
+                                        item.firstLatestChapter,
+                                        item.firstReadCount,
+                                        item.firstMaxReadChapter,
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (keepFirst) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            // Second manga (tap opens card WITHOUT closing this dialog)
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
-                                        onDismiss()
+                                    .clickable(enabled = !merging) {
                                         navigator?.push(MangaScreen(item.pair.secondMangaId))
                                     }
-                                    .padding(vertical = 2.dp),
-                            )
-                            HorizontalDivider()
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = "${if (!keepFirst) "★ " else "• "}${item.pair.secondTitle} (${item.secondSourceName})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (!keepFirst) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = statsLabel(
+                                        item.secondChapterCount,
+                                        item.secondLatestChapter,
+                                        item.secondReadCount,
+                                        item.secondMaxReadChapter,
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (!keepFirst) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                                    modifier = Modifier.clickable(enabled = !merging) {
+                                        merging = true
+                                        mergeDone = 0
+                                        mergeTotal = 1
+                                        scope.launch {
+                                            val ok = runCatching {
+                                                TakimiV21Coordinator.mergeDuplicatePair(
+                                                    keepMangaId = item.recommendedKeepId,
+                                                    dropMangaId = item.recommendedDropId,
+                                                )
+                                            }.getOrDefault(false)
+                                            val updated = TakimiV21Coordinator.getCachedDuplicates().orEmpty()
+                                            items = updated
+                                            syncCheckedDefaults(updated)
+                                            merging = false
+                                            context.toast(
+                                                if (ok) "Слито → ${item.recommendedKeepSourceName}" else "Не удалось слить пару",
+                                            )
+                                        }
+                                    },
+                                ) {
+                                    Text(
+                                        text = "Слить → ${item.recommendedKeepSourceName}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(2.dp))
+
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                    modifier = Modifier.clickable(enabled = !merging) {
+                                        TakimiLibraryAudit.dismissDuplicatePair(
+                                            item.pair.firstMangaId,
+                                            item.pair.secondMangaId,
+                                        )
+                                        TakimiV21Coordinator.removeCachedDuplicatePair(
+                                            item.pair.firstMangaId,
+                                            item.pair.secondMangaId,
+                                        )
+                                        dismissedCount = TakimiLibraryAudit.getDismissedDuplicatesCount()
+                                        val updated = items.filterNot { it.pairKey == item.pairKey }
+                                        items = updated
+                                        syncCheckedDefaults(updated)
+                                    },
+                                ) {
+                                    Text(
+                                        text = "✕ Не дубль",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(modifier = Modifier.padding(top = 4.dp))
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Закрыть") }
+            if (!loading && !merging && selectedItems.isNotEmpty()) {
+                TextButton(onClick = { confirmBatchMerge = true }) {
+                    Text("Авто-слить (${selectedItems.size})")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !merging,
+                onClick = onDismiss,
+            ) { Text("Закрыть") }
         },
     )
 }
+
 
 @Composable
 fun TakimiMangaV21Chips(

@@ -1,5 +1,18 @@
 package eu.kanade.tachiyomi.ui.library
 
+import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
+import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
+import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
+import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
+import tachiyomi.domain.chapter.model.toChapterUpdate
+import tachiyomi.domain.history.interactor.GetHistory
+import tachiyomi.domain.history.interactor.UpsertHistory
+import tachiyomi.domain.history.model.HistoryUpdate
+import tachiyomi.domain.manga.model.MangaUpdate
+import tachiyomi.domain.manga.repository.MangaRepository
+import tachiyomi.domain.track.interactor.GetTracks
+import tachiyomi.domain.track.interactor.InsertTrack
+import kotlin.math.abs
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
@@ -43,9 +56,67 @@ data class DuplicateDisplayItem(
     val pair: DuplicateMangaPair,
     val firstSourceName: String,
     val secondSourceName: String,
-)
+    val firstChapterCount: Int = 0,
+    val firstLatestChapter: Double = -1.0,
+    val firstReadCount: Int = 0,
+    val firstMaxReadChapter: Double = -1.0,
+    val secondChapterCount: Int = 0,
+    val secondLatestChapter: Double = -1.0,
+    val secondReadCount: Int = 0,
+    val secondMaxReadChapter: Double = -1.0,
+) {
+    val pairKey: String
+        get() = TakimiLibraryAudit.makePairKey(pair.firstMangaId, pair.secondMangaId)
+
+    val recommendedKeepFirst: Boolean
+        get() = when {
+            firstChapterCount != secondChapterCount -> firstChapterCount > secondChapterCount
+            abs(firstLatestChapter - secondLatestChapter) > 0.001 -> firstLatestChapter > secondLatestChapter
+            firstReadCount != secondReadCount -> firstReadCount > secondReadCount
+            else -> firstMaxReadChapter >= secondMaxReadChapter
+        }
+
+    val recommendedKeepId: Long
+        get() = if (recommendedKeepFirst) pair.firstMangaId else pair.secondMangaId
+
+    val recommendedDropId: Long
+        get() = if (recommendedKeepFirst) pair.secondMangaId else pair.firstMangaId
+
+    val recommendedKeepSourceName: String
+        get() = if (recommendedKeepFirst) firstSourceName else secondSourceName
+}
 
 object TakimiV21Coordinator {
+
+    @Volatile
+    private var cachedDuplicatesList: List<DuplicateDisplayItem>? = null
+
+    fun getCachedDuplicates(): List<DuplicateDisplayItem>? = cachedDuplicatesList
+
+    fun clearCachedDuplicates() {
+        cachedDuplicatesList = null
+    }
+
+    fun removeCachedDuplicatePair(firstId: Long, secondId: Long) {
+        val current = cachedDuplicatesList ?: return
+        val key = TakimiLibraryAudit.makePairKey(firstId, secondId)
+        cachedDuplicatesList = current.filterNot { it.pairKey == key }
+    }
+
+    suspend fun pruneCachedDuplicatesAgainstLibrary(): List<DuplicateDisplayItem>? = withIOContext {
+        val cached = cachedDuplicatesList ?: return@withIOContext null
+        val favoriteIds = runCatching {
+            Injekt.get<GetLibraryManga>().await().map { it.manga.id }.toSet()
+        }.getOrNull() ?: return@withIOContext cached
+        val dismissed = TakimiLibraryAudit.dismissedDuplicatePairs.value
+        val pruned = cached.filter { item ->
+            item.pair.firstMangaId in favoriteIds &&
+                item.pair.secondMangaId in favoriteIds &&
+                item.pairKey !in dismissed
+        }
+        cachedDuplicatesList = pruned
+        pruned
+    }
 
     fun mapMangaStatus(status: Long): CategoryRuleStatusFilter {
         return when (status.toInt()) {
@@ -309,8 +380,12 @@ object TakimiV21Coordinator {
         return res.chapterIdsToMarkRead.size
     }
 
-    suspend fun findLibraryDuplicates(): List<DuplicateDisplayItem> {
+    suspend fun findLibraryDuplicates(forceRefresh: Boolean = false): List<DuplicateDisplayItem> = withIOContext {
+        if (!forceRefresh) {
+            pruneCachedDuplicatesAgainstLibrary()?.let { return@withIOContext it }
+        }
         val getLibraryManga = Injekt.get<GetLibraryManga>()
+        val getChapters = Injekt.get<GetChaptersByMangaId>()
         val sourceManager = Injekt.get<SourceManager>()
         val coverCache = Injekt.get<CoverCache>()
         val library = getLibraryManga.await().distinctBy { it.manga.id }
@@ -342,13 +417,221 @@ object TakimiV21Coordinator {
                 coverDHash = coverHash,
             )
         }
-        return TakimiLibraryAudit.findPotentialDuplicates(snapshots).map { pair ->
+        val rawPairs = TakimiLibraryAudit.findPotentialDuplicates(snapshots)
+        val involvedIds = rawPairs.flatMap { listOf(it.firstMangaId, it.secondMangaId) }.toSet()
+        data class LocalDupStats(val count: Int, val latest: Double, val readCount: Int, val maxRead: Double)
+        val statsById = HashMap<Long, LocalDupStats>(involvedIds.size)
+        for (id in involvedIds) {
+            val chs = runCatching { getChapters.await(id, applyFilter = false) }.getOrDefault(emptyList())
+            val bridgedMax = TakimiChapterBridgeStore.getLinkForPrimary(id)?.maxBridgedChapter ?: -1.0
+            val latest = chs.maxOfOrNull { it.chapterNumber } ?: -1.0
+            val readCount = chs.count { it.read }
+            val localMaxRead = chs.filter { it.read }.maxOfOrNull { it.chapterNumber } ?: -1.0
+            statsById[id] = LocalDupStats(
+                count = chs.size,
+                latest = latest,
+                readCount = readCount,
+                maxRead = maxOf(localMaxRead, bridgedMax),
+            )
+        }
+        val items = rawPairs.map { pair ->
+            val s1 = statsById[pair.firstMangaId] ?: LocalDupStats(0, -1.0, 0, -1.0)
+            val s2 = statsById[pair.secondMangaId] ?: LocalDupStats(0, -1.0, 0, -1.0)
             DuplicateDisplayItem(
                 pair = pair,
                 firstSourceName = sourceManager.get(pair.firstSourceId)?.name ?: "ID ${pair.firstSourceId}",
                 secondSourceName = sourceManager.get(pair.secondSourceId)?.name ?: "ID ${pair.secondSourceId}",
+                firstChapterCount = s1.count,
+                firstLatestChapter = s1.latest,
+                firstReadCount = s1.readCount,
+                firstMaxReadChapter = s1.maxRead,
+                secondChapterCount = s2.count,
+                secondLatestChapter = s2.latest,
+                secondReadCount = s2.readCount,
+                secondMaxReadChapter = s2.maxRead,
             )
         }
+        cachedDuplicatesList = items
+        items
+    }
+
+    /**
+     * Локальное безопасное OR-слияние дубля [dropMangaId] в [keepMangaId]:
+     * переносит прочитанные главы (включая Мост), закладки, историю, категории, треки и сторы TakimiSU,
+     * никогда не сбрасывая уже прочитанное на [keepMangaId], затем убирает [dropMangaId] из библиотеки.
+     */
+    suspend fun mergeDuplicatePair(
+        keepMangaId: Long,
+        dropMangaId: Long,
+    ): Boolean = withIOContext {
+        if (keepMangaId <= 0L || dropMangaId <= 0L || keepMangaId == dropMangaId) return@withIOContext false
+        val getManga = Injekt.get<GetManga>()
+        val keepManga = getManga.await(keepMangaId) ?: return@withIOContext false
+        val dropManga = getManga.await(dropMangaId) ?: return@withIOContext false
+        if (!keepManga.favorite || !dropManga.favorite) return@withIOContext false
+
+        val getChapters = Injekt.get<GetChaptersByMangaId>()
+        val updateChapter = Injekt.get<UpdateChapter>()
+        val getHistory = Injekt.get<GetHistory>()
+        val upsertHistory = Injekt.get<UpsertHistory>()
+        val getCategories = Injekt.get<GetCategories>()
+        val setMangaCategories = Injekt.get<SetMangaCategories>()
+        val getTracks = Injekt.get<GetTracks>()
+        val insertTrack = Injekt.get<InsertTrack>()
+        val coverCache = Injekt.get<CoverCache>()
+        val mangaRepository = Injekt.get<MangaRepository>()
+
+        val keepChapters = runCatching { getChapters.await(keepMangaId, applyFilter = false) }.getOrDefault(emptyList())
+        val dropChapters = runCatching { getChapters.await(dropMangaId, applyFilter = false) }.getOrDefault(emptyList())
+
+        val dropBridgedMax = TakimiChapterBridgeStore.getLinkForPrimary(dropMangaId)
+            ?.maxBridgedChapter
+            ?.takeIf { it >= 0.0 }
+        val dropLocalMaxRead = dropChapters
+            .filter { it.read && it.isRecognizedNumber }
+            .maxOfOrNull { it.chapterNumber }
+        val dropEffectiveMaxRead = listOfNotNull(dropLocalMaxRead, dropBridgedMax).maxOrNull()
+
+        val dropHistoryByChapterId = runCatching { getHistory.await(dropMangaId) }
+            .getOrDefault(emptyList())
+            .associateBy { it.chapterId }
+        val keepHistoryChapterIds = runCatching { getHistory.await(keepMangaId) }
+            .getOrDefault(emptyList())
+            .map { it.chapterId }
+            .toSet()
+
+        val chapterUpdates = mutableListOf<ChapterUpdate>()
+        val historyUpdates = mutableListOf<HistoryUpdate>()
+
+        for (keepCh in keepChapters) {
+            if (!keepCh.isRecognizedNumber) continue
+            val dropMatch = dropChapters.find {
+                it.isRecognizedNumber && abs(it.chapterNumber - keepCh.chapterNumber) < 0.001
+            }
+            val readFromMatch = dropMatch?.read == true
+            val readFromMax = dropEffectiveMaxRead != null && keepCh.chapterNumber <= dropEffectiveMaxRead + 0.001
+            val mergedRead = keepCh.read || readFromMatch || readFromMax
+            val mergedBookmark = keepCh.bookmark || (dropMatch?.bookmark == true)
+            val mergedLastPage = if (!mergedRead && dropMatch != null) {
+                maxOf(keepCh.lastPageRead, dropMatch.lastPageRead)
+            } else {
+                keepCh.lastPageRead
+            }
+            if (mergedRead != keepCh.read || mergedBookmark != keepCh.bookmark || mergedLastPage != keepCh.lastPageRead) {
+                chapterUpdates += keepCh.copy(
+                    read = mergedRead,
+                    bookmark = mergedBookmark,
+                    lastPageRead = mergedLastPage,
+                ).toChapterUpdate()
+            }
+            if (dropMatch != null && keepCh.id !in keepHistoryChapterIds) {
+                dropHistoryByChapterId[dropMatch.id]?.let { prevHist ->
+                    val readAt = prevHist.readAt
+                    if (readAt != null) {
+                        historyUpdates += HistoryUpdate(
+                            chapterId = keepCh.id,
+                            readAt = readAt,
+                            sessionReadDuration = prevHist.readDuration,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (chapterUpdates.isNotEmpty()) {
+            runCatching { updateChapter.awaitAll(chapterUpdates) }
+        }
+        if (historyUpdates.isNotEmpty()) {
+            runCatching { upsertHistory.awaitAll(historyUpdates) }
+        }
+
+        // Объединяем категории с обеих копий
+        runCatching {
+            val keepCats = getCategories.await(keepMangaId).map { it.id }.filter { it > 0L }
+            val dropCats = getCategories.await(dropMangaId).map { it.id }.filter { it > 0L }
+            val unionCats = (keepCats + dropCats).distinct()
+            if (unionCats.isNotEmpty() && unionCats.toSet() != keepCats.toSet()) {
+                setMangaCategories.await(keepMangaId, unionCats)
+            }
+        }
+
+        // Переносим треки, если у оставшейся копии их нет
+        runCatching {
+            val keepTracks = getTracks.await(keepMangaId)
+            val dropTracks = getTracks.await(dropMangaId)
+            if (keepTracks.isEmpty() && dropTracks.isNotEmpty()) {
+                insertTrack.awaitAll(dropTracks.map { it.copy(mangaId = keepMangaId) })
+            }
+        }
+
+        // Переносим кастомную обложку, если у оставшейся её нет
+        runCatching {
+            val dropCover = coverCache.getCustomCoverFile(dropMangaId)
+            val keepCover = coverCache.getCustomCoverFile(keepMangaId)
+            if (dropCover.exists() && dropCover.length() > 0L && !keepCover.exists()) {
+                dropCover.inputStream().use { coverCache.setCustomCoverToCache(keepManga, it) }
+            }
+        }
+
+        // Обновляем заметки/дату добавления у keepManga и снимаем dropManga с библиотеки
+        val keepNotes = keepManga.notes.orEmpty().trim()
+        val dropNotes = dropManga.notes.orEmpty().trim()
+        val mergedNotes = when {
+            dropNotes.isBlank() -> null
+            keepNotes.isBlank() -> dropNotes
+            keepNotes.contains(dropNotes) -> null
+            else -> "$keepNotes\n$dropNotes"
+        }
+        val mergedDateAdded = when {
+            keepManga.dateAdded > 0L && dropManga.dateAdded > 0L -> minOf(keepManga.dateAdded, dropManga.dateAdded)
+            keepManga.dateAdded <= 0L && dropManga.dateAdded > 0L -> dropManga.dateAdded
+            else -> null
+        }
+
+        val mangaUpdates = buildList {
+            add(
+                MangaUpdate(
+                    id = dropMangaId,
+                    favorite = false,
+                    dateAdded = 0,
+                ),
+            )
+            if (mergedNotes != null || mergedDateAdded != null) {
+                add(
+                    MangaUpdate(
+                        id = keepMangaId,
+                        dateAdded = mergedDateAdded,
+                        notes = mergedNotes,
+                    ),
+                )
+            }
+        }
+        mangaRepository.updateAll(mangaUpdates)
+
+        // Переносим все сторы TakimiSU и актуализируем Мост
+        runCatching {
+            if (MangaNotesStore.getNote(keepMangaId).isBlank()) {
+                MangaNotesStore.migrateMangaId(dropMangaId, keepMangaId, true)
+            }
+            TakimiMetadataStore.migrateMangaId(dropMangaId, keepMangaId, true)
+            TakimiScanEnhancer.migrateMangaId(dropMangaId, keepMangaId, true)
+            TakimiScanlatorPinStore.migrateMangaId(dropMangaId, keepMangaId, true)
+            TakimiPageBookmarkStore.migrateMangaId(dropMangaId, keepMangaId, true)
+            TakimiLibraryAudit.migrateMangaId(dropMangaId, keepMangaId, true)
+            if (TakimiChapterBridgeStore.getLinkForPrimary(keepMangaId) == null) {
+                TakimiChapterBridgeStore.migratePrimaryMangaId(dropMangaId, keepMangaId, true)
+            } else {
+                TakimiChapterBridgeStore.removeBridge(dropMangaId)
+            }
+            reconcileBridgeForPrimary(keepMangaId)
+            SourceRadar.clearCacheForManga(dropMangaId)
+            SourceRadar.clearBrokenError(dropMangaId)
+        }
+
+        cachedDuplicatesList = cachedDuplicatesList?.filterNot {
+            it.pair.firstMangaId == dropMangaId || it.pair.secondMangaId == dropMangaId
+        }
+        true
     }
 
     suspend fun runSmartAheadDownloads(
