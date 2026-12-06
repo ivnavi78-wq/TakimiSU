@@ -164,6 +164,8 @@ object TakimiBootstrap {
                 SmartAheadDownloadPlanner.ENABLED_PREF_KEY to false,
                 SmartAheadDownloadPlanner.WIFI_ONLY_PREF_KEY to true,
                 SmartAheadDownloadPlanner.CLEANUP_READ_PREF_KEY to true,
+                TakimiUpdateAccelerator.CIRCUIT_BREAKER_ENABLED_KEY to true,
+                TakimiTextCruiseControl.ENABLED_PREF_KEY to false,
             ),
             ints = mapOf(
                 SourceRadar.MAX_SOURCES_PREF_KEY to 12,
@@ -171,6 +173,10 @@ object TakimiBootstrap {
                 TakimiReaderSession.NIGHT_END_HOUR_PREF_KEY to 7,
                 TakimiReaderSession.AUTO_RETRY_COUNT_PREF_KEY to 2,
                 TakimiDownloadCleaner.CLEANUP_DAYS_PREF_KEY to 0,
+                TakimiUpdateAccelerator.CONCURRENT_SOURCES_KEY to 8,
+                TakimiUpdateAccelerator.PER_SOURCE_CONCURRENCY_KEY to 2,
+                TakimiUpdateAccelerator.MANGA_TIMEOUT_SEC_KEY to 20,
+                TakimiTextCruiseControl.STRENGTH_PREF_KEY to 1,
                 TakimiDownloadCleaner.KEEP_LAST_PREF_KEY to 2,
                 TakimiLibraryAudit.STALE_DAYS_PREF_KEY to 90,
                 SmartAheadDownloadPlanner.AHEAD_COUNT_PREF_KEY to 2,
@@ -273,7 +279,7 @@ object SettingsTakimiScreen : Screen() {
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = "TakimiSU v2.4.1",
+                                text = "TakimiSU v2.4.2",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )

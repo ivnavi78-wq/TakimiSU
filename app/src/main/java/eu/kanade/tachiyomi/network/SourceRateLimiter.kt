@@ -19,7 +19,9 @@ object SourceRateLimiter {
 
     private class Bucket {
         val mutex = Mutex()
+        val stateLock = Any()
         var nextAllowedElapsedMs: Long = 0L
+        @Volatile
         var dynamicPenaltyMs: Long = 0L
         var successStreak: Int = 0
         val activeReaderRequests = AtomicInteger(0)
@@ -75,7 +77,8 @@ object SourceRateLimiter {
 
     fun onResponseCode(sourceId: Long, httpCode: Int) {
         val bucket = buckets[sourceId] ?: return
-        when (httpCode) {
+        synchronized(bucket.stateLock) {
+            when (httpCode) {
             429 -> {
                 bucket.successStreak = 0
                 bucket.dynamicPenaltyMs = if (bucket.dynamicPenaltyMs == 0L) {
@@ -97,6 +100,7 @@ object SourceRateLimiter {
                     }
                 }
             }
+        }
         }
     }
 

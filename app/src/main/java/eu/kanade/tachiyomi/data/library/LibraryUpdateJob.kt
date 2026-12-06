@@ -151,6 +151,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
     private var mangaToUpdate: List<LibraryManga> = mutableListOf()
     private val lastProgressNotifAtMs = AtomicLong(0L)
+    private val progressNotifMutex = Mutex()
 
     override suspend fun doWork(): Result {
         if (tags.contains(WORK_NAME_AUTO)) {
@@ -856,11 +857,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         if (force || now - prev >= 250L) {
             if (force || lastProgressNotifAtMs.compareAndSet(prev, now)) {
                 if (force) lastProgressNotifAtMs.set(now)
-                notifier.showProgressNotification(
-                    updatingManga.take(6),
-                    completedCount.coerceAtMost(total),
-                    total,
-                )
+                progressNotifMutex.withLock {
+                    notifier.showProgressNotification(
+                        updatingManga.take(6),
+                        completedCount.coerceAtMost(total),
+                        total,
+                    )
+                }
             }
         }
     }

@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
+import java.util.concurrent.ConcurrentHashMap
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
 import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
@@ -57,6 +58,10 @@ internal class HttpPageLoader(
      */
     private val queue = PriorityBlockingQueue<PriorityPage>()
 
+    // TakimiSU v2.4.2 --> Atomic per-page lock prevents duplicate concurrent downloads
+    private val inFlightPages = ConcurrentHashMap<Int, Boolean>()
+    // TakimiSU v2.4.2 <--
+
     private val preloadSize = /* SY --> */ readerPreferences.preloadSize().get() // SY <--
 
     // SY -->
@@ -74,7 +79,16 @@ internal class HttpPageLoader(
                     }
                 }
                     .filter { it.status == Page.State.Queue }
-                    .collect(::internalLoadPage)
+                    .collect { page ->
+                        if (inFlightPages.putIfAbsent(page.index, true) != null) return@collect
+                        try {
+                            if (page.status == Page.State.Queue) {
+                                internalLoadPage(page)
+                            }
+                        } finally {
+                            inFlightPages.remove(page.index)
+                        }
+                    }
             }
             // EXH -->
         }
@@ -105,6 +119,20 @@ internal class HttpPageLoader(
             rp.forEach {
                 if (it.status == Page.State.Queue) {
                     queue.offer(PriorityPage(it, 0))
+                }
+            }
+        } else if (rp.isNotEmpty()) {
+            // TakimiSU v2.4.2: сразу запускаем закачку первых 4 страниц с приоритетом 0 (не мешает прыжку по закладке)
+            val startIdx = if (!chapter.chapter.read || readerPreferences.preserveReadingPosition().get()) {
+                chapter.chapter.last_page_read
+            } else {
+                0
+            }.coerceIn(0, rp.lastIndex)
+            val endIdx = min(startIdx + 4, rp.size)
+            for (i in startIdx until endIdx) {
+                val p = rp[i]
+                if (p.status == Page.State.Queue) {
+                    queue.offer(PriorityPage(p, 0))
                 }
             }
         }

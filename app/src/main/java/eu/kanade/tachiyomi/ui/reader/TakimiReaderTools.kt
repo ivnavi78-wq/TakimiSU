@@ -150,6 +150,9 @@ object TakimiReaderSession {
     var activeRawMangaId: Long = -1L
 
     @Volatile
+    var activeSessionToken: Long = 0L
+
+    @Volatile
     var activeChapterId: Long = -1L
 
     @Volatile
@@ -493,10 +496,15 @@ fun BoxScope.TakimiReaderOverlay(
         }
     }
 
-    DisposableEffect(Unit) {
+    val sessionToken = remember { System.nanoTime() }
+    DisposableEffect(sessionToken) {
+        TakimiReaderSession.activeSessionToken = sessionToken
         onDispose {
-            TakimiReaderSession.cancel()
-            TakimiScanEnhancer.clearCurrentManga()
+            if (TakimiReaderSession.activeSessionToken == sessionToken) {
+                TakimiReaderSession.cancel()
+                TakimiScanEnhancer.clearCurrentManga()
+                TakimiTextCruiseControl.resetLiveMultiplier()
+            }
         }
     }
 
@@ -521,12 +529,12 @@ fun BoxScope.TakimiReaderOverlay(
 
     val textCruiseEnabled by TakimiTextCruiseControl.enabled.collectAsState()
 
-    // Native subpixel Choreographer autoscroll for WebtoonViewer (120/144 Hz butter-smooth + Text Cruise)
+    // Native Choreographer autoscroll for WebtoonViewer (clean scrollBy without translationY jitter + Text Cruise v2)
     val basePxPerSec = with(density) { 48.dp.toPx() }
     DisposableEffect(autoScrollActive, menuVisible, viewer, basePxPerSec) {
         val webtoonViewer = viewer as? WebtoonViewer
         if (!autoScrollActive || menuVisible || webtoonViewer == null) {
-            webtoonViewer?.recycler?.translationY = 0f
+            TakimiTextCruiseControl.resetLiveMultiplier()
             return@DisposableEffect onDispose { }
         }
 
@@ -538,12 +546,31 @@ fun BoxScope.TakimiReaderOverlay(
         var frameCounter = 0
         var targetCruiseMult = 1.0f
         var smoothedCruiseMult = 1.0f
+        var lastUiMultPublishMs = 0L
+
+        fun sampleDensityAtY(probeY: Float): Float {
+            for (idx in 0 until recycler.childCount) {
+                val child = recycler.getChildAt(idx) ?: continue
+                val top = child.top.toFloat()
+                val bottom = child.bottom.toFloat()
+                if (probeY in top..bottom && bottom > top) {
+                    val adapterPos = recycler.getChildAdapterPosition(child)
+                    val page = webtoonViewer.getPageAtAdapterPosition(adapterPos) ?: return 0f
+                    val relY = ((probeY - top) / (bottom - top)).coerceIn(0f, 0.999f)
+                    return TakimiTextCruiseControl.sampleDensity(
+                        chapterId = page.chapter.chapter.id ?: -1L,
+                        pageIndex = page.index,
+                        relY = relY,
+                    )
+                }
+            }
+            return 0f
+        }
 
         val callback = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
                 if (!running) return
                 if (TakimiReaderSession.isTouchPausedNow()) {
-                    if (recycler.translationY != 0f) recycler.translationY = 0f
                     fractionalPx = 0f
                     lastNanos = frameTimeNanos
                     choreographer.postFrameCallback(this)
@@ -551,37 +578,25 @@ fun BoxScope.TakimiReaderOverlay(
                 }
 
                 if (lastNanos != 0L) {
-                    // Жёсткий потолок dtSec = 25мс убирает скачок "догонялки" после системного микролага
                     val dtSec = ((frameTimeNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.025f)
                     frameCounter++
 
                     if (TakimiTextCruiseControl.isEnabled()) {
                         if (frameCounter % 6 == 0 && recycler.height > 0) {
-                            val probeY = recycler.height * 0.45f
-                            var sampledDensity = 0f
-                            for (idx in 0 until recycler.childCount) {
-                                val child = recycler.getChildAt(idx) ?: continue
-                                val top = child.top.toFloat()
-                                val bottom = child.bottom.toFloat()
-                                if (probeY in top..bottom && bottom > top) {
-                                    val adapterPos = recycler.getChildAdapterPosition(child)
-                                    val page = webtoonViewer.getPageAtAdapterPosition(adapterPos)
-                                    if (page != null) {
-                                        val relY = ((probeY - top) / (bottom - top)).coerceIn(0f, 0.999f)
-                                        sampledDensity = TakimiTextCruiseControl.sampleDensity(
-                                            chapterId = page.chapter.chapter.id ?: -1L,
-                                            pageIndex = page.index,
-                                            relY = relY,
-                                        )
-                                    }
-                                    break
-                                }
-                            }
-                            targetCruiseMult = TakimiTextCruiseControl.densityToSpeedMultiplier(sampledDensity)
+                            val d1 = sampleDensityAtY(recycler.height * 0.42f)
+                            val d2 = sampleDensityAtY(recycler.height * 0.58f)
+                            val d = maxOf(d1, d2 * 0.92f)
+                            targetCruiseMult = TakimiTextCruiseControl.densityToSpeedMultiplier(d)
                         }
-                        val k = if (targetCruiseMult < smoothedCruiseMult) 5.5f else 2.8f
+                        val k = if (targetCruiseMult < smoothedCruiseMult) 6.5f else 3.0f
                         val blend = (1f - exp(-k * dtSec)).coerceIn(0f, 1f)
                         smoothedCruiseMult += (targetCruiseMult - smoothedCruiseMult) * blend
+
+                        val nowMs = frameTimeNanos / 1_000_000L
+                        if (nowMs - lastUiMultPublishMs >= 300L) {
+                            lastUiMultPublishMs = nowMs
+                            TakimiTextCruiseControl.publishLiveMultiplier(smoothedCruiseMult)
+                        }
                     } else {
                         targetCruiseMult = 1.0f
                         smoothedCruiseMult = 1.0f
@@ -592,7 +607,6 @@ fun BoxScope.TakimiReaderOverlay(
                     val wholePx = floor(fractionalPx).toInt()
                     if (wholePx >= 1) {
                         if (webtoonViewer.isNearEndOfItems() && !recycler.canScrollVertically(1)) {
-                            recycler.translationY = 0f
                             fractionalPx = 0f
                             TakimiReaderSession.pauseAutoScrollAtEnd()
                             lastNanos = frameTimeNanos
@@ -602,7 +616,6 @@ fun BoxScope.TakimiReaderOverlay(
                         fractionalPx -= wholePx
                         recycler.scrollBy(0, wholePx)
                     }
-                    recycler.translationY = -fractionalPx
                 }
                 lastNanos = frameTimeNanos
                 choreographer.postFrameCallback(this)
@@ -613,7 +626,7 @@ fun BoxScope.TakimiReaderOverlay(
         onDispose {
             running = false
             choreographer.removeFrameCallback(callback)
-            recycler.translationY = 0f
+            TakimiTextCruiseControl.resetLiveMultiplier()
         }
     }
 
@@ -811,10 +824,15 @@ fun BoxScope.TakimiReaderOverlay(
                     )
                     .padding(horizontal = 9.dp, vertical = 4.dp),
             ) {
-                Text(
-                    text = pillText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.94f),
+                TakimiAutoScrollPillLabel(
+                    basePillText = pillText,
+                    autoScrollActive = autoScrollActive,
+                    autoScrollPaused = autoScrollPaused,
+                    autoScrollSpeed = autoScrollSpeed,
+                    textCruiseEnabled = textCruiseEnabled,
+                    showEta = showPageNumber && etaLabel != null,
+                    etaLabel = etaLabel,
+                    timerLabel = timerLabel,
                 )
             }
         }
@@ -1288,4 +1306,38 @@ internal fun TakimiSheetSwitchRow(
         )
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
+}
+
+
+@Composable
+private fun TakimiAutoScrollPillLabel(
+    basePillText: String,
+    autoScrollActive: Boolean,
+    autoScrollPaused: Boolean,
+    autoScrollSpeed: Float,
+    textCruiseEnabled: Boolean,
+    showEta: Boolean,
+    etaLabel: String?,
+    timerLabel: String?,
+) {
+    val text = if (autoScrollActive && !autoScrollPaused && textCruiseEnabled) {
+        val liveMult by TakimiTextCruiseControl.liveMultiplier.collectAsState()
+        if (liveMult < 0.94f) {
+            val effSpeed = (autoScrollSpeed * liveMult).coerceAtLeast(0.2f)
+            buildList {
+                add("▶ %.1fx·Т".format(effSpeed))
+                if (showEta && etaLabel != null) add(etaLabel)
+                if (timerLabel != null) add("⏱ $timerLabel")
+            }.joinToString(" • ")
+        } else {
+            basePillText
+        }
+    } else {
+        basePillText
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = Color.White.copy(alpha = 0.94f),
+    )
 }

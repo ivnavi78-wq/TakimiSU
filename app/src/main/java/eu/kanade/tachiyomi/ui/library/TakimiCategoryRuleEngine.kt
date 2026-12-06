@@ -114,7 +114,8 @@ object TakimiCategoryRuleEngine {
         setOf("культивация", "cultivation", "сянься", "xianxia"),
         setOf("боевые искусства", "martial arts"),
         setOf("система", "system", "игровые элементы", "video games"),
-        setOf("реинкарнация", "reincarnation", "перерождение", "исекай", "isekai"),
+        setOf("реинкарнация", "reincarnation", "перерождение"),
+        setOf("исекай", "isekai"),
         setOf("фэнтези", "fantasy"),
         setOf("экшен", "action", "боевик"),
         setOf("приключения", "adventure"),
@@ -217,6 +218,7 @@ object TakimiCategoryRuleEngine {
         validCategoryIds: Set<Long>,
         frozenMangaIds: Set<Long> = emptySet(),
         respectManualLocks: Boolean = true,
+        skipPinned: Boolean = true,
     ): List<CategoryRouteDecision> {
         val activeRules = _rulesByCategoryId.value.values.filter {
             it.enabled && it.applyOnBulkSort && it.categoryId in validCategoryIds
@@ -226,6 +228,7 @@ object TakimiCategoryRuleEngine {
         val locked = if (respectManualLocks) _manualLockedIds.value else emptySet()
 
         return library.mapNotNull { candidate ->
+            if (skipPinned && candidate.isPinned) return@mapNotNull null
             if (candidate.mangaId in frozenMangaIds) return@mapNotNull null
             if (candidate.mangaId in locked) return@mapNotNull null
             val decision = evaluateCandidate(candidate, activeRules, preserveExisting = true)

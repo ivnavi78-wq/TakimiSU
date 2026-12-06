@@ -67,7 +67,7 @@ class WebtoonViewer(
     /**
      * Layout manager of the recycler view.
      */
-    private val layoutManager = WebtoonLayoutManager(activity, (activity.resources.displayMetrics.heightPixels * 2.2f).toInt())
+    private val layoutManager = WebtoonLayoutManager(activity, (activity.resources.displayMetrics.heightPixels * 1.8f).toInt())
 
     /**
      * Configuration used by this viewer, like allow taps, or crop image borders.
@@ -130,7 +130,8 @@ class WebtoonViewer(
                         activity.showMenu()
                     }
                     if (dy > 0 &&
-                        recyclerView.scrollState == RecyclerView.SCROLL_STATE_SETTLING &&
+                        (recyclerView.scrollState == RecyclerView.SCROLL_STATE_SETTLING ||
+                            eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.autoScrollActive.value) &&
                         lastItem is ChapterTransition.Next &&
                         lastItem.to != null &&
                         lastItem != lastSoftStoppedTransition
@@ -139,6 +140,7 @@ class WebtoonViewer(
                         if (prefStore.getBoolean(eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.SOFT_CHAPTER_STOP_PREF_KEY, false).get()) {
                             lastSoftStoppedTransition = lastItem
                             recyclerView.stopScroll()
+                            eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.pauseAutoScrollAtEnd()
                         }
                     }
                 }

@@ -63,30 +63,12 @@ object TakimiBannerFilterStore {
         }
     }
 
-    fun computeDHash(source: BufferedSource): Long? {
+    fun hasBlockedHashes(): Boolean = blockedHashes.isNotEmpty()
+
+    fun computeDHashFromBitmap(bmp: Bitmap): Long? {
+        if (bmp.isRecycled || bmp.width < 40 || bmp.height < 40) return null
         return runCatching {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeStream(source.peek().inputStream(), null, bounds)
-            val w = bounds.outWidth
-            val h = bounds.outHeight
-            if (w < 40 || h < 40) return null
-
-            var sample = 1
-            while ((w / (sample * 2)) >= 36 && (h / (sample * 2)) >= 36) {
-                sample *= 2
-            }
-
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.RGB_565
-            }
-            val decoded = BitmapFactory.decodeStream(source.peek().inputStream(), null, opts) ?: return null
-            val small = try {
-                Bitmap.createScaledBitmap(decoded, 9, 8, true)
-            } finally {
-                if (!decoded.isRecycled) decoded.recycle()
-            }
-
+            val small = Bitmap.createScaledBitmap(bmp, 9, 8, true)
             try {
                 val pixels = IntArray(9 * 8)
                 small.getPixels(pixels, 0, 9, 0, 0, 9, 8)
@@ -118,7 +100,33 @@ object TakimiBannerFilterStore {
                 }
                 hash
             } finally {
-                if (!small.isRecycled) small.recycle()
+                if (small !== bmp && !small.isRecycled) small.recycle()
+            }
+        }.getOrNull()
+    }
+
+    fun computeDHash(source: BufferedSource): Long? {
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeStream(source.peek().inputStream(), null, bounds)
+            val w = bounds.outWidth
+            val h = bounds.outHeight
+            if (w < 40 || h < 40) return null
+
+            var sample = 1
+            while ((w / (sample * 2)) >= 36 && (h / (sample * 2)) >= 36) {
+                sample *= 2
+            }
+
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val decoded = BitmapFactory.decodeStream(source.peek().inputStream(), null, opts) ?: return null
+            try {
+                computeDHashFromBitmap(decoded)
+            } finally {
+                if (!decoded.isRecycled) decoded.recycle()
             }
         }.getOrNull()
     }

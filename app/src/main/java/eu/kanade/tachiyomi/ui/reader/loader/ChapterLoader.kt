@@ -100,6 +100,15 @@ class ChapterLoader(
             mangaTitle = manga.ogTitle,
             // SY <--
             sourceId = manga.source,
+            skipCache = false,
+        ) && downloadManager.isChapterDownloaded(
+            chapterName = dbChapter.name,
+            chapterScanlator = dbChapter.scanlator,
+            chapterUrl = dbChapter.url,
+            // SY -->
+            mangaTitle = manga.ogTitle,
+            // SY <--
+            sourceId = manga.source,
             skipCache = true,
         )
         return when {
@@ -112,6 +121,13 @@ class ChapterLoader(
                     ?: error("Source ${mangaReference.mangaSourceId} was null")
                 val manga = mergedManga?.get(chapter.chapter.manga_id) ?: error("Manga for merged chapter was null")
                 val isMergedMangaDownloaded = downloadManager.isChapterDownloaded(
+                    chapterName = chapter.chapter.name,
+                    chapterScanlator = chapter.chapter.scanlator,
+                    chapterUrl = chapter.chapter.url,
+                    mangaTitle = manga.ogTitle,
+                    sourceId = manga.source,
+                    skipCache = false,
+                ) && downloadManager.isChapterDownloaded(
                     chapterName = chapter.chapter.name,
                     chapterScanlator = chapter.chapter.scanlator,
                     chapterUrl = chapter.chapter.url,

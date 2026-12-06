@@ -385,11 +385,14 @@ object TakimiLibraryAudit {
                 val authorsOverlap = a.authorTokens.isNotEmpty() && b.authorTokens.isNotEmpty() &&
                     a.authorTokens.any { it in b.authorTokens }
 
-                // Если у обоих указаны авторы на одном алфавите, они совсем разные и обложки не совпадают — разные тайтлы
-                if (sameScriptKnownAuthors && !authorsOverlap && coverDist > 12) continue
-
                 val exactMainMatch = a.mainNorm.length >= 4 && a.mainNorm == b.mainNorm
                 val compactMainMatch = a.mainCompact.length >= 6 && a.mainCompact == b.mainCompact
+                val strongMultiWordExact = (exactMainMatch || compactMainMatch) &&
+                    a.mainNorm.contains(' ') &&
+                    a.mainNorm.length >= 10
+
+                // Разные авторы + разные обложки отсекают пару (однословные омонимы "Кости"/"Контроль" остаются защищены)
+                if (!strongMultiWordExact && sameScriptKnownAuthors && !authorsOverlap && coverDist > 12) continue
 
                 val matchedNormAlts = a.allNorms.intersect(b.allNorms)
                 val matchedCompactAlts = a.allCompacts.keys.intersect(b.allCompacts.keys)

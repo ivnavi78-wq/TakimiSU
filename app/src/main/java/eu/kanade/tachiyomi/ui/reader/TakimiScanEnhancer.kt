@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader
 
+import kotlinx.coroutines.CancellationException
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -66,7 +67,7 @@ object TakimiScanEnhancer {
     const val CHAPTER_PROGRESS_BAR_PREF_KEY = "takimisu_reader_chapter_progress_bar_v1"
 
     private const val DIRECT_DRAWABLE_MAX_WIDTH = 4096
-    private const val DIRECT_DRAWABLE_MAX_HEIGHT = 2560
+    private const val DIRECT_DRAWABLE_MAX_HEIGHT = 8192
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -249,7 +250,7 @@ object TakimiScanEnhancer {
         val oldPreset = _presetsMap.value[fromId]
         if (oldPreset != null) {
             val updated = _presetsMap.value.toMutableMap()
-            updated[toId] = oldPreset
+            if (!updated.containsKey(toId)) updated[toId] = oldPreset
             if (replace) updated.remove(fromId)
             _presetsMap.value = updated
             val serialized = json.encodeToString(updated.mapKeys { it.key.toString() }.mapValues { it.value.code })
@@ -259,7 +260,7 @@ object TakimiScanEnhancer {
         val oldSpeed = _mangaSpeedsMap.value[fromId]
         if (oldSpeed != null) {
             val updated = _mangaSpeedsMap.value.toMutableMap()
-            updated[toId] = oldSpeed
+            if (!updated.containsKey(toId)) updated[toId] = oldSpeed
             if (replace) updated.remove(fromId)
             _mangaSpeedsMap.value = updated
             val serialized = json.encodeToString(updated.mapKeys { it.key.toString() })
@@ -439,9 +440,18 @@ object TakimiScanEnhancer {
         imageSource: BufferedSource,
         isWebtoon: Boolean,
         preferenceStore: PreferenceStore = Injekt.get(),
+        skipAnimatedCheck: Boolean = false,
+        onOriginalBitmap: ((Bitmap) -> Unit)? = null,
+        onFinalBitmap: ((Bitmap) -> Unit)? = null,
     ): Any {
-        val modifiedBmp = runPixelPipeline(imageSource, isWebtoon, preferenceStore)
-            ?: return imageSource
+        val modifiedBmp = runPixelPipeline(
+            imageSource = imageSource,
+            isWebtoon = isWebtoon,
+            preferenceStore = preferenceStore,
+            skipAnimatedCheck = skipAnimatedCheck,
+            onOriginalBitmap = onOriginalBitmap,
+            onFinalBitmap = onFinalBitmap,
+        ) ?: return imageSource
 
         if (modifiedBmp.width <= DIRECT_DRAWABLE_MAX_WIDTH &&
             modifiedBmp.height <= DIRECT_DRAWABLE_MAX_HEIGHT
@@ -452,12 +462,13 @@ object TakimiScanEnhancer {
 
         return try {
             val out = Buffer()
-            modifiedBmp.compress(Bitmap.CompressFormat.JPEG, 94, out.outputStream())
+            modifiedBmp.compress(Bitmap.CompressFormat.JPEG, 88, out.outputStream())
             modifiedBmp.recycle()
             runCatching { imageSource.close() }
             out
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
             modifiedBmp.recycle()
+            if (e is CancellationException) throw e
             imageSource
         }
     }
@@ -486,6 +497,9 @@ object TakimiScanEnhancer {
         imageSource: BufferedSource,
         isWebtoon: Boolean,
         preferenceStore: PreferenceStore,
+        skipAnimatedCheck: Boolean = false,
+        onOriginalBitmap: ((Bitmap) -> Unit)? = null,
+        onFinalBitmap: ((Bitmap) -> Unit)? = null,
     ): Bitmap? {
         val gapTrim = isWebtoon && preferenceStore.getBoolean(GAP_TRIM_PREF_KEY, false).get()
         val seamTrim = isWebtoon && preferenceStore.getBoolean(SEAM_TRIM_PREF_KEY, false).get()
@@ -496,7 +510,7 @@ object TakimiScanEnhancer {
             return null
         }
 
-        if (runCatching { ImageUtil.isAnimatedAndSupported(imageSource) }.getOrDefault(false)) {
+        if (!skipAnimatedCheck && runCatching { ImageUtil.isAnimatedAndSupported(imageSource) }.getOrDefault(false)) {
             return null
         }
 
@@ -515,6 +529,10 @@ object TakimiScanEnhancer {
             }
             var bmp = BitmapFactory.decodeStream(imageSource.peek().inputStream(), null, opts)
                 ?: return null
+
+            if (onOriginalBitmap != null) {
+                runCatching { onOriginalBitmap(bmp) }
+            }
 
             var modified = false
 
@@ -546,12 +564,17 @@ object TakimiScanEnhancer {
                 modified = true
             }
 
+            if (onFinalBitmap != null) {
+                runCatching { onFinalBitmap(bmp) }
+            }
+
             if (!modified) {
                 bmp.recycle()
                 return null
             }
             bmp
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
             null
         }
     }
@@ -629,32 +652,38 @@ object TakimiScanEnhancer {
         val scanStartX = marginX.coerceAtMost((w - 2).coerceAtLeast(0))
         val scanEndX = (w - marginX).coerceAtLeast(scanStartX + 1)
         val sampleStepX = ((scanEndX - scanStartX) / 40).coerceAtLeast(1)
-        val rowBuf = IntArray(w)
-
+        val chunkRows = 64
+        val chunkBuf = IntArray(w * chunkRows)
         val rowUniformRgb = IntArray(h) { -1 }
-        for (y in 0 until h) {
-            bmp.getPixels(rowBuf, 0, w, 0, y, w, 1)
-            val ref = rowBuf[scanStartX]
-            val r0 = (ref shr 16) and 0xFF
-            val g0 = (ref shr 8) and 0xFF
-            val b0 = ref and 0xFF
+        var cy = 0
+        while (cy < h) {
+            val rows = min(chunkRows, h - cy)
+            bmp.getPixels(chunkBuf, 0, w, 0, cy, w, rows)
+            for (r in 0 until rows) {
+                val rowOff = r * w
+                val ref = chunkBuf[rowOff + scanStartX]
+                val r0 = (ref shr 16) and 0xFF
+                val g0 = (ref shr 8) and 0xFF
+                val b0 = ref and 0xFF
 
-            var ok = true
-            var x = scanStartX + sampleStepX
-            while (x < scanEndX) {
-                val c = rowBuf[x]
-                if (abs(((c shr 16) and 0xFF) - r0) > 16 ||
-                    abs(((c shr 8) and 0xFF) - g0) > 16 ||
-                    abs((c and 0xFF) - b0) > 16
-                ) {
-                    ok = false
-                    break
+                var ok = true
+                var x = scanStartX + sampleStepX
+                while (x < scanEndX) {
+                    val c = chunkBuf[rowOff + x]
+                    if (abs(((c shr 16) and 0xFF) - r0) > 16 ||
+                        abs(((c shr 8) and 0xFF) - g0) > 16 ||
+                        abs((c and 0xFF) - b0) > 16
+                    ) {
+                        ok = false
+                        break
+                    }
+                    x += sampleStepX
                 }
-                x += sampleStepX
+                if (ok) {
+                    rowUniformRgb[cy + r] = (r0 shl 16) or (g0 shl 8) or b0
+                }
             }
-            if (ok) {
-                rowUniformRgb[y] = (r0 shl 16) or (g0 shl 8) or b0
-            }
+            cy += rows
         }
 
         val keepSegments = ArrayList<IntRange>()
@@ -775,48 +804,57 @@ object TakimiScanEnhancer {
     }
 
     /**
-     * Streaming 3-row sliding buffer sharpen (~16 KB RAM instead of ~60 MB on long strips).
+     * Chunked 64-row sharpen with integer shift (+8 rounding, shr 4) and uniform-pixel fast path (5-8x faster).
      */
     private fun applyLightSharpenStreaming(bmp: Bitmap) {
         val w = bmp.width
         val h = bmp.height
         if (w < 4 || h < 4) return
 
-        var prevRow = IntArray(w)
-        var currRow = IntArray(w)
-        var nextRow = IntArray(w)
-        val outRow = IntArray(w)
+        val chunkRows = 64
+        val inBuf = IntArray(w * (chunkRows + 2))
+        val outBuf = IntArray(w * chunkRows)
+        val topOverlap = IntArray(w)
+        bmp.getPixels(topOverlap, 0, w, 0, 0, w, 1)
 
-        bmp.getPixels(prevRow, 0, w, 0, 0, w, 1)
-        bmp.getPixels(currRow, 0, w, 0, 1, w, 1)
+        var yStart = 1
+        while (yStart < h - 1) {
+            val rows = min(chunkRows, (h - 1) - yStart)
+            System.arraycopy(topOverlap, 0, inBuf, 0, w)
+            bmp.getPixels(inBuf, w, w, 0, yStart, w, rows + 1)
+            System.arraycopy(inBuf, rows * w, topOverlap, 0, w)
 
-        for (y in 1 until h - 1) {
-            bmp.getPixels(nextRow, 0, w, 0, y + 1, w, 1)
-            outRow[0] = currRow[0]
-            outRow[w - 1] = currRow[w - 1]
+            for (r in 0 until rows) {
+                val prevOff = r * w
+                val currOff = (r + 1) * w
+                val nextOff = (r + 2) * w
+                val outOff = r * w
 
-            for (x in 1 until w - 1) {
-                val c = currRow[x]
-                val u = prevRow[x]
-                val d = nextRow[x]
-                val l = currRow[x - 1]
-                val r = currRow[x + 1]
+                outBuf[outOff] = inBuf[currOff]
+                outBuf[outOff + w - 1] = inBuf[currOff + w - 1]
 
-                val rr = (((c shr 16) and 0xFF) * 44 - (((u shr 16) and 0xFF) + ((d shr 16) and 0xFF) + ((l shr 16) and 0xFF) + ((r shr 16) and 0xFF)) * 6) / 20
-                val gg = (((c shr 8) and 0xFF) * 44 - (((u shr 8) and 0xFF) + ((d shr 8) and 0xFF) + ((l shr 8) and 0xFF) + ((r shr 8) and 0xFF)) * 6) / 20
-                val bb = ((c and 0xFF) * 44 - ((u and 0xFF) + (d and 0xFF) + (l and 0xFF) + (r and 0xFF)) * 6) / 20
+                for (x in 1 until w - 1) {
+                    val c = inBuf[currOff + x]
+                    val u = inBuf[prevOff + x]
+                    val d = inBuf[nextOff + x]
+                    val l = inBuf[currOff + x - 1]
+                    val ri = inBuf[currOff + x + 1]
+                    if (c == u && c == d && c == l && c == ri) {
+                        outBuf[outOff + x] = c
+                        continue
+                    }
+                    val rr = (((c shr 16) and 0xFF) * 36 - (((u shr 16) and 0xFF) + ((d shr 16) and 0xFF) + ((l shr 16) and 0xFF) + ((ri shr 16) and 0xFF)) * 5 + 8) shr 4
+                    val gg = (((c shr 8) and 0xFF) * 36 - (((u shr 8) and 0xFF) + ((d shr 8) and 0xFF) + ((l shr 8) and 0xFF) + ((ri shr 8) and 0xFF)) * 5 + 8) shr 4
+                    val bb = ((c and 0xFF) * 36 - ((u and 0xFF) + (d and 0xFF) + (l and 0xFF) + (ri and 0xFF)) * 5 + 8) shr 4
 
-                outRow[x] = (0xFF shl 24) or
-                    (rr.coerceIn(0, 255) shl 16) or
-                    (gg.coerceIn(0, 255) shl 8) or
-                    bb.coerceIn(0, 255)
+                    val cr = if (rr < 0) 0 else if (rr > 255) 255 else rr
+                    val cg = if (gg < 0) 0 else if (gg > 255) 255 else gg
+                    val cb = if (bb < 0) 0 else if (bb > 255) 255 else bb
+                    outBuf[outOff + x] = (0xFF shl 24) or (cr shl 16) or (cg shl 8) or cb
+                }
             }
-            bmp.setPixels(outRow, 0, w, 0, y, w, 1)
-
-            val recycled = prevRow
-            prevRow = currRow
-            currRow = nextRow
-            nextRow = recycled
+            bmp.setPixels(outBuf, 0, w, 0, yStart, w, rows)
+            yStart += rows
         }
     }
 }

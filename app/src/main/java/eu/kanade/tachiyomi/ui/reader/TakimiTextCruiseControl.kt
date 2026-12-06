@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.reader
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,19 +12,26 @@ import tachiyomi.core.common.preference.PreferenceStore
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import kotlin.math.abs
+import kotlin.math.min
 
 /**
- * Фоновый цветонезависимый анализатор плотности текста для круиз-контроля автоскролла.
- * Работает по модулю горизонтального градиента яркости и ритмике штрихов букв,
- * поэтому видит текст в белых, чёрных, цветных и полупрозрачных баблах без нейросетей.
+ * Фоновый цветонезависимый анализатор плотности текста v2:
+ * - усреднение по бинам (без перескока тонких штрихов букв);
+ * - построчный пиковый детектор (видит даже один узкий бабл в строке);
+ * - фильтр "резкие штрихи + ровная подложка против градиентного шума арта",
+ *   поэтому реагирует на белые, чёрные, цветные и полупрозрачные баблы, отсекая волосы/экшен.
  */
 object TakimiTextCruiseControl {
     const val ENABLED_PREF_KEY = "takimisu_autoscroll_text_cruise_v1"
     const val STRENGTH_PREF_KEY = "takimisu_autoscroll_text_cruise_strength_v1"
 
-    private const val BANDS = 24
-    private const val TARGET_WIDTH = 280
+    private const val BANDS = 32
+    private const val TARGET_WIDTH = 200
+    private const val TARGET_SAMPLE_ROWS = 192
     private const val CACHE_SIZE = 96
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val backgroundDispatcher = Dispatchers.Default.limitedParallelism(1)
 
     @Volatile
     private var loaded = false
@@ -32,10 +40,13 @@ object TakimiTextCruiseControl {
     private var enabledFlag = false
 
     @Volatile
-    private var strengthLevel = 1 // 0 = mild (0.72x), 1 = medium (0.55x), 2 = strong (0.40x)
+    private var strengthLevel = 1 // 0 = mild (0.70x), 1 = medium (0.52x), 2 = strong (0.38x)
 
     private val _enabled = MutableStateFlow(false)
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+
+    private val _liveMultiplier = MutableStateFlow(1.0f)
+    val liveMultiplier: StateFlow<Float> = _liveMultiplier.asStateFlow()
 
     private val densityCache = LruCache<String, FloatArray>(CACHE_SIZE)
 
@@ -57,6 +68,7 @@ object TakimiTextCruiseControl {
         _enabled.value = value
         if (!value) {
             densityCache.evictAll()
+            _liveMultiplier.value = 1.0f
         }
     }
 
@@ -65,13 +77,31 @@ object TakimiTextCruiseControl {
         strengthLevel = level.coerceIn(0, 2)
     }
 
+    fun publishLiveMultiplier(mult: Float) {
+        val clamped = mult.coerceIn(0.3f, 1.0f)
+        if (abs(_liveMultiplier.value - clamped) >= 0.04f) {
+            _liveMultiplier.value = clamped
+        }
+    }
+
+    fun resetLiveMultiplier() {
+        if (_liveMultiplier.value != 1.0f) {
+            _liveMultiplier.value = 1.0f
+        }
+    }
+
     fun getMinSpeedMultiplier(): Float = when (strengthLevel) {
-        0 -> 0.72f
-        2 -> 0.40f
-        else -> 0.55f
+        0 -> 0.70f
+        2 -> 0.38f
+        else -> 0.52f
     }
 
     private fun cacheKey(chapterId: Long, pageIndex: Int): String = "${chapterId}_$pageIndex"
+
+    fun hasProfile(chapterId: Long, pageIndex: Int): Boolean {
+        if (chapterId <= 0L || pageIndex < 0) return false
+        return densityCache.get(cacheKey(chapterId, pageIndex)) != null
+    }
 
     fun sampleDensity(chapterId: Long, pageIndex: Int, relY: Float): Float {
         if (!enabledFlag || chapterId <= 0L || pageIndex < 0) return 0f
@@ -87,25 +117,29 @@ object TakimiTextCruiseControl {
     fun densityToSpeedMultiplier(density: Float): Float {
         val d = density.coerceIn(0f, 1f)
         if (d <= 0.14f) return 1.0f
-        val norm = ((d - 0.14f) / 0.86f).coerceIn(0f, 1f)
+        val norm = ((d - 0.14f) / 0.56f).coerceIn(0f, 1f)
         val minMult = getMinSpeedMultiplier()
         return 1.0f - (1.0f - minMult) * norm
     }
 
-    /**
-     * Вызывается на IO-потоке при декодировании страницы.
-     * Не поглощает переданный [source] — читает через source.peek().
-     */
+    fun analyzeAndCacheFromBitmap(chapterId: Long, pageIndex: Int, bmp: Bitmap) {
+        if (!enabledFlag || chapterId <= 0L || pageIndex < 0 || bmp.isRecycled) return
+        val key = cacheKey(chapterId, pageIndex)
+        if (densityCache.get(key) != null) return
+        val profile = analyzeBitmap(bmp) ?: return
+        densityCache.put(key, profile)
+    }
+
     fun analyzeAndCache(chapterId: Long, pageIndex: Int, source: BufferedSource) {
         if (!enabledFlag || chapterId <= 0L || pageIndex < 0) return
         val key = cacheKey(chapterId, pageIndex)
         if (densityCache.get(key) != null) return
 
-        val profile = computeProfile(source) ?: return
+        val profile = computeProfileFromSource(source) ?: return
         densityCache.put(key, profile)
     }
 
-    private fun computeProfile(source: BufferedSource): FloatArray? {
+    private fun computeProfileFromSource(source: BufferedSource): FloatArray? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         runCatching {
             source.peek().inputStream().use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -130,104 +164,115 @@ object TakimiTextCruiseControl {
         return try {
             analyzeBitmap(bmp)
         } finally {
-            bmp.recycle()
+            if (!bmp.isRecycled) bmp.recycle()
         }
     }
 
     private fun analyzeBitmap(bmp: Bitmap): FloatArray? {
         val w = bmp.width
         val h = bmp.height
-        if (w < 40 || h < 40) return null
+        if (w < 48 || h < 48) return null
 
-        val bandTextWins = IntArray(BANDS)
-        val bandTotalWins = IntArray(BANDS)
-        val pixBuf = IntArray(w)
-        var lumaPrev = IntArray(w)
-        var lumaCurr = IntArray(w)
-        var hasPrev = false
+        val tw = min(w, TARGET_WIDTH)
+        val rowBuf = IntArray(w)
+        val luma = IntArray(tw)
 
-        val winW = (w / 10).coerceIn(24, 42)
-        val stepY = if (h > 1800) 3 else 2
+        val bandScoreSum = FloatArray(BANDS)
+        val bandRowCount = IntArray(BANDS)
+
+        val winW = 26.coerceAtMost(tw - 2)
+        val winStep = 13
+        val stepY = (h / TARGET_SAMPLE_ROWS).coerceAtLeast(2)
 
         var y = 0
         while (y < h) {
-            bmp.getPixels(pixBuf, 0, w, 0, y, w, 1)
-            for (x in 0 until w) {
-                val p = pixBuf[x]
-                val r = (p shr 16) and 0xFF
-                val g = (p shr 8) and 0xFF
-                val b = p and 0xFF
-                lumaCurr[x] = (r * 3 + g * 6 + b) / 10
+            bmp.getPixels(rowBuf, 0, w, 0, y, w, 1)
+            // Усреднение по бину (x0..x1), чтобы не перескакивать тонкие штрихи букв
+            for (tx in 0 until tw) {
+                val x0 = (tx * w) / tw
+                val x1 = (((tx + 1) * w) / tw).coerceAtLeast(x0 + 1).coerceAtMost(w)
+                var sumL = 0
+                for (sx in x0 until x1) {
+                    val p = rowBuf[sx]
+                    sumL += (((p shr 16) and 0xFF) * 77 + ((p shr 8) and 0xFF) * 150 + (p and 0xFF) * 29) shr 8
+                }
+                luma[tx] = sumL / (x1 - x0)
             }
 
-            val bandIdx = ((y * BANDS) / h).coerceIn(0, BANDS - 1)
+            var textWindows = 0
             var xStart = 1
-            while (xStart + winW < w - 1) {
+            while (xStart + winW < tw - 1) {
                 val xEnd = xStart + winW
-                var hEdges = 0
-                var vEdges = 0
+                var sharpEdges = 0
+                var midNoise = 0
+                var flatPx = 0
                 var strokeRuns = 0
                 var inRun = false
                 var runLen = 0
 
                 for (x in xStart until xEnd) {
-                    val gx = abs(lumaCurr[x + 1] - lumaCurr[x - 1])
-                    if (hasPrev) {
-                        val gy = abs(lumaCurr[x] - lumaPrev[x])
-                        if (gy >= 28) vEdges++
-                    }
-                    if (gx >= 28) {
-                        hEdges++
+                    val gx = abs(luma[x + 1] - luma[x - 1])
+                    if (gx >= 36) {
+                        sharpEdges++
                         if (!inRun) {
                             inRun = true
                             runLen = 1
                         } else {
                             runLen++
                         }
-                    } else if (inRun) {
-                        if (runLen in 1..6) strokeRuns++
-                        inRun = false
-                        runLen = 0
+                    } else {
+                        if (gx < 14) {
+                            flatPx++
+                        } else {
+                            midNoise++
+                        }
+                        if (inRun) {
+                            if (runLen in 1..5) strokeRuns++
+                            inRun = false
+                            runLen = 0
+                        }
                     }
                 }
-                if (inRun && runLen in 1..6) strokeRuns++
+                if (inRun && runLen in 1..5) strokeRuns++
 
-                bandTotalWins[bandIdx]++
-                // Текстовая гребёнка: минимум 3 коротких штриха, умеренная плотность краёв (14..72%),
-                // и отсутствие доминирования чистых горизонтальных линий рамок
-                val minEdges = (winW * 14) / 100
-                val maxEdges = (winW * 72) / 100
-                val notHorizontalBorder = !hasPrev || (hEdges * 10 >= vEdges * 6)
-                if (strokeRuns >= 3 && hEdges in minEdges..maxEdges && notHorizontalBorder) {
-                    bandTextWins[bandIdx]++
+                // Сигнатура текста в бабле (белом/чёрном/цветном/прозрачном):
+                // 3+ резких штриха + ровные промежутки подложки + низкая доля градиентного арт-шума
+                if (
+                    strokeRuns >= 3 &&
+                    sharpEdges in 4..18 &&
+                    flatPx >= winW / 4 &&
+                    sharpEdges * 2 >= midNoise
+                ) {
+                    textWindows++
+                    if (textWindows >= 2) break
                 }
-                xStart += winW
+                xStart += winStep
             }
 
-            val tmp = lumaPrev
-            lumaPrev = lumaCurr
-            lumaCurr = tmp
-            hasPrev = true
+            val bandIdx = ((y * BANDS) / h).coerceIn(0, BANDS - 1)
+            bandRowCount[bandIdx]++
+            if (textWindows == 1) {
+                bandScoreSum[bandIdx] += 0.78f
+            } else if (textWindows >= 2) {
+                bandScoreSum[bandIdx] += 1.0f
+            }
             y += stepY
         }
 
         val raw = FloatArray(BANDS)
         for (i in 0 until BANDS) {
-            val tot = bandTotalWins[i]
-            if (tot > 0) {
-                val ratio = bandTextWins[i].toFloat() / tot.toFloat()
-                // Один речевой бабл обычно занимает ~20-35% ширины строки
-                raw[i] = ((ratio - 0.05f) / 0.28f).coerceIn(0f, 1f)
+            val cnt = bandRowCount[i]
+            if (cnt > 0) {
+                raw[i] = (bandScoreSum[i] / cnt.toFloat()).coerceIn(0f, 1f)
             }
         }
 
-        // Плавное сглаживание с лёгким упреждением вниз, чтобы замедление начиналось чуть до середины бабла
         val smoothed = FloatArray(BANDS)
         for (i in 0 until BANDS) {
             val prev = raw[(i - 1).coerceAtLeast(0)]
             val cur = raw[i]
             val next = raw[(i + 1).coerceAtMost(BANDS - 1)]
-            smoothed[i] = (prev * 0.18f + cur * 0.52f + next * 0.30f).coerceIn(0f, 1f)
+            smoothed[i] = (prev * 0.15f + cur * 0.55f + next * 0.30f).coerceIn(0f, 1f)
         }
         return smoothed
     }

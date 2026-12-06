@@ -172,13 +172,13 @@ class ReaderPreferences(
 
     // SY -->
 
-    fun readerThreads() = preferenceStore.getInt("eh_reader_threads", 2)
+    fun readerThreads() = preferenceStore.getInt("eh_reader_threads", 4)
 
     fun readerInstantRetry() = preferenceStore.getBoolean("eh_reader_instant_retry", true)
 
     fun aggressivePageLoading() = preferenceStore.getBoolean("eh_aggressive_page_loading", false)
 
-    fun cacheSize() = preferenceStore.getString("eh_cache_size", "75")
+    fun cacheSize() = preferenceStore.getString("eh_cache_size", "200")
 
     fun autoscrollInterval() = preferenceStore.getFloat("eh_util_autoscroll_interval", 3f)
 

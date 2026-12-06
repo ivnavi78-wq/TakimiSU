@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webtoon
 
+import okio.buffer
+import okio.source
 import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
 import tachiyomi.core.common.preference.PreferenceStore
 import uy.kohesive.injekt.Injekt
@@ -87,6 +89,7 @@ class WebtoonPageHolder(
      * Job for loading the page.
      */
     private var loadJob: Job? = null
+    private var bgAnalyzeJob: Job? = null
 
     init {
         refreshLayoutParams()
@@ -104,7 +107,10 @@ class WebtoonPageHolder(
 
     fun bind(page: ReaderPage) {
         this.page = page
+        enoentRetriedUrl = null
         loadJob?.cancel()
+        bgAnalyzeJob?.cancel()
+        bgAnalyzeJob = null
         loadJob = scope.launch { loadPageAndProcessStatus() }
         refreshLayoutParams()
     }
@@ -135,9 +141,15 @@ class WebtoonPageHolder(
     override fun recycle() {
         loadJob?.cancel()
         loadJob = null
+        bgAnalyzeJob?.cancel()
+        bgAnalyzeJob = null
+        enoentRetriedUrl = null
 
         removeErrorLayout()
         frame.recycle()
+        if (frame.layoutParams?.height == 1) {
+            refreshLayoutParams()
+        }
         progressIndicator.setProgress(0)
         progressContainer.isVisible = true
     }
@@ -206,15 +218,22 @@ class WebtoonPageHolder(
     private suspend fun setImage() {
         progressIndicator.setProgress(0)
 
-        val streamFn = page?.stream ?: return
+        val curPage = page ?: return
+        val streamFn = curPage.stream ?: return
+        val curChId = curPage.chapter.chapter.id ?: -1L
+        val curPageIdx = curPage.index
 
         try {
+            var hashComputed = curChId > 0L && curPageIdx >= 0 &&
+                TakimiBannerFilterStore.getRememberedHash(curChId, curPageIdx) != null
+            var cruiseComputed = curChId > 0L && curPageIdx >= 0 &&
+                eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.hasProfile(curChId, curPageIdx)
+
             val (displayData, isAnimated) = withIOContext {
                 val rawSource = try {
                     streamFn().use { process(Buffer().readFrom(it)) }
                 } catch (e: java.io.FileNotFoundException) {
-                    val curPage = page
-                    if (curPage != null && !curPage.imageUrl.isNullOrBlank() && enoentRetriedUrl != curPage.imageUrl) {
+                    if (!curPage.imageUrl.isNullOrBlank() && enoentRetriedUrl != curPage.imageUrl) {
                         enoentRetriedUrl = curPage.imageUrl
                         curPage.status = Page.State.Queue
                         curPage.chapter.pageLoader?.retryPage(curPage)
@@ -224,29 +243,18 @@ class WebtoonPageHolder(
                 }
                 val isAnimated = ImageUtil.isAnimatedAndSupported(rawSource)
                 if (!isAnimated) {
-                    val dHash = TakimiBannerFilterStore.computeDHash(rawSource.peek())
-                    if (dHash != null) {
-                        val curChId = page?.chapter?.chapter?.id ?: -1L
-                        val curPageIdx = page?.index ?: -1
-                        TakimiBannerFilterStore.rememberPageHash(curChId, curPageIdx, dHash)
-                        val bannerFilterOn = Injekt.get<PreferenceStore>()
-                            .getBoolean(TakimiBannerFilterStore.ENABLED_PREF_KEY, true)
-                            .get()
-                        if (bannerFilterOn && TakimiBannerFilterStore.isBlocked(dHash)) {
-                            return@withIOContext Pair(skipBannerMarker, false)
-                        }
-                    }
-                }
-                if (!isAnimated && eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.isEnabled()) {
-                    val curChId = page?.chapter?.chapter?.id ?: -1L
-                    val curPageIdx = page?.index ?: -1
-                    if (curChId > 0L && curPageIdx >= 0) {
-                        runCatching {
-                            eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.analyzeAndCache(
-                                chapterId = curChId,
-                                pageIndex = curPageIdx,
-                                source = rawSource.peek(),
-                            )
+                    val bannerFilterOn = Injekt.get<PreferenceStore>()
+                        .getBoolean(TakimiBannerFilterStore.ENABLED_PREF_KEY, true)
+                        .get()
+                    if (bannerFilterOn && TakimiBannerFilterStore.hasBlockedHashes()) {
+                        val dHash = TakimiBannerFilterStore.getRememberedHash(curChId, curPageIdx)
+                            ?: TakimiBannerFilterStore.computeDHash(rawSource.peek())
+                        if (dHash != null) {
+                            TakimiBannerFilterStore.rememberPageHash(curChId, curPageIdx, dHash)
+                            hashComputed = true
+                            if (TakimiBannerFilterStore.isBlocked(dHash)) {
+                                return@withIOContext Pair(skipBannerMarker, false)
+                            }
                         }
                     }
                 }
@@ -255,6 +263,31 @@ class WebtoonPageHolder(
                         resources = context.resources,
                         imageSource = rawSource,
                         isWebtoon = true,
+                        skipAnimatedCheck = true,
+                        onOriginalBitmap = if (!hashComputed && curChId > 0L && curPageIdx >= 0) {
+                            { bmp ->
+                                TakimiBannerFilterStore.computeDHashFromBitmap(bmp)?.let { h ->
+                                    TakimiBannerFilterStore.rememberPageHash(curChId, curPageIdx, h)
+                                    hashComputed = true
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                        onFinalBitmap = if (!cruiseComputed && curChId > 0L && curPageIdx >= 0 &&
+                            eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.isEnabled()
+                        ) {
+                            { bmp ->
+                                eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.analyzeAndCacheFromBitmap(
+                                    chapterId = curChId,
+                                    pageIndex = curPageIdx,
+                                    bmp = bmp,
+                                )
+                                cruiseComputed = true
+                            }
+                        } else {
+                            null
+                        },
                     )
                 } else {
                     rawSource
@@ -287,6 +320,32 @@ class WebtoonPageHolder(
                     is BufferedSource -> frame.setImage(displayData, isAnimated, imgConfig)
                 }
                 removeErrorLayout()
+            }
+
+            // Отложенный однопоточный дорасчёт (если фильтры сканов были выключены), отменяется при recycle()
+            val needBgHash = !isAnimated && !hashComputed && curChId > 0L && curPageIdx >= 0
+            val needBgCruise = !isAnimated && !cruiseComputed && curChId > 0L && curPageIdx >= 0 &&
+                eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.isEnabled()
+            if (needBgHash || needBgCruise) {
+                bgAnalyzeJob?.cancel()
+                bgAnalyzeJob = scope.launch(eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.backgroundDispatcher) {
+                    runCatching {
+                        streamFn().source().buffer().use { src ->
+                            if (needBgHash) {
+                                TakimiBannerFilterStore.computeDHash(src.peek())?.let { h ->
+                                    TakimiBannerFilterStore.rememberPageHash(curChId, curPageIdx, h)
+                                }
+                            }
+                            if (needBgCruise) {
+                                eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.analyzeAndCache(
+                                    chapterId = curChId,
+                                    pageIndex = curPageIdx,
+                                    source = src.peek(),
+                                )
+                            }
+                        }
+                    }
+                }
             }
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e)

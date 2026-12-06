@@ -127,9 +127,7 @@ class ChapterCache(
                 it.flush()
             }
 
-            diskCache.flush()
             editor.commit()
-            editor.abortUnlessCommitted()
         } catch (e: Exception) {
             logcat(LogPriority.WARN, e) { "Failed to put page list to cache" }
             // Ignore.
@@ -184,7 +182,6 @@ class ChapterCache(
             // Get OutputStream and write image with Okio.
             response.body.source().saveTo(editor.newOutputStream(0))
 
-            diskCache.flush()
             editor.commit()
         } finally {
             response.body.close()

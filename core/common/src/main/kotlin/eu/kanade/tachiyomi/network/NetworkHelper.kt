@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.network
 
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import android.content.Context
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import eu.kanade.tachiyomi.network.interceptor.MangaDexUserAgentInterceptor
@@ -27,6 +29,14 @@ import kotlin.random.Random
 
     /* SY --> */ open /* SY <-- */val cookieJar = AndroidCookieJar()
 
+    // TakimiSU v2.4.2 --> Balanced pool: fast parallel sources without hammering a single host
+    private val sharedDispatcher = Dispatcher().apply {
+        maxRequests = 64
+        maxRequestsPerHost = 6
+    }
+    private val sharedConnectionPool = ConnectionPool(16, 5, TimeUnit.MINUTES)
+    // TakimiSU v2.4.2 <--
+
     /**
      * Timeout in unit of seconds.
      */
@@ -38,6 +48,8 @@ import kotlin.random.Random
         // KMK <--
     ): OkHttpClient.Builder = run {
         val builder = OkHttpClient.Builder()
+            .dispatcher(sharedDispatcher)
+            .connectionPool(sharedConnectionPool)
             .cookieJar(cookieJar)
             // KMK -->
             .connectTimeout(connectTimeout, TimeUnit.SECONDS)

@@ -509,15 +509,16 @@ object TakimiV21Coordinator {
 
         for (keepCh in keepChapters) {
             if (!keepCh.isRecognizedNumber) continue
-            val dropMatch = dropChapters.find {
+            val dropMatches = dropChapters.filter {
                 it.isRecognizedNumber && abs(it.chapterNumber - keepCh.chapterNumber) < 0.001
             }
-            val readFromMatch = dropMatch?.read == true
+            val readFromMatch = dropMatches.any { it.read }
             val readFromMax = dropEffectiveMaxRead != null && keepCh.chapterNumber <= dropEffectiveMaxRead + 0.001
             val mergedRead = keepCh.read || readFromMatch || readFromMax
-            val mergedBookmark = keepCh.bookmark || (dropMatch?.bookmark == true)
-            val mergedLastPage = if (!mergedRead && dropMatch != null) {
-                maxOf(keepCh.lastPageRead, dropMatch.lastPageRead)
+            val mergedBookmark = keepCh.bookmark || dropMatches.any { it.bookmark }
+            val maxDropLastPage = dropMatches.maxOfOrNull { it.lastPageRead } ?: 0L
+            val mergedLastPage = if (!mergedRead && dropMatches.isNotEmpty()) {
+                maxOf(keepCh.lastPageRead, maxDropLastPage)
             } else {
                 keepCh.lastPageRead
             }
@@ -528,8 +529,12 @@ object TakimiV21Coordinator {
                     lastPageRead = mergedLastPage,
                 ).toChapterUpdate()
             }
-            if (dropMatch != null && keepCh.id !in keepHistoryChapterIds) {
-                dropHistoryByChapterId[dropMatch.id]?.let { prevHist ->
+            if (dropMatches.isNotEmpty() && keepCh.id !in keepHistoryChapterIds) {
+                val bestHist = dropMatches
+                    .mapNotNull { dropHistoryByChapterId[it.id] }
+                    .filter { it.readAt != null }
+                    .maxByOrNull { it.readAt!! }
+                bestHist?.let { prevHist ->
                     val readAt = prevHist.readAt
                     if (readAt != null) {
                         historyUpdates += HistoryUpdate(
@@ -887,6 +892,13 @@ object TakimiV21Coordinator {
 
                 if (probeManga != null) {
                     val trySameFirst = !donorSourceMissing && errCategory == RadarErrorCategory.URL_OR_404
+                    val refChapters = if (chapters.isNotEmpty()) {
+                        chapters
+                    } else if (primaryManga != null) {
+                        runCatching { getChapters.await(primaryManga.id, applyFilter = false) }.getOrDefault(emptyList())
+                    } else {
+                        emptyList()
+                    }
                     val candidate = runCatching {
                         SourceRadar(
                             preferenceStore = Injekt.get<PreferenceStore>(),
@@ -894,7 +906,7 @@ object TakimiV21Coordinator {
                             sourceManager = sourceManager,
                         ).findRepairCandidate(
                             manga = probeManga,
-                            localChapters = chapters,
+                            localChapters = refChapters,
                             trySameSourceFirst = trySameFirst,
                         )
                     }.getOrNull()

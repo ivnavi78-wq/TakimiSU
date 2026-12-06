@@ -185,7 +185,7 @@ object TakimiMetadataStore {
         val rating = _ratingsMap.value[fromId]
         if (rating != null) {
             val updated = _ratingsMap.value.toMutableMap()
-            updated[toId] = rating
+            if (!updated.containsKey(toId)) updated[toId] = rating
             if (replace) updated.remove(fromId)
             _ratingsMap.value = updated
             preferenceStore.getString(RATINGS_PREF_KEY, "{}").set(json.encodeToString(updated.mapKeys { it.key.toString() }))
@@ -194,7 +194,7 @@ object TakimiMetadataStore {
         val query = _radarQueriesMap.value[fromId]
         if (!query.isNullOrBlank()) {
             val updated = _radarQueriesMap.value.toMutableMap()
-            updated[toId] = query
+            if (updated[toId].isNullOrBlank()) updated[toId] = query
             if (replace) updated.remove(fromId)
             _radarQueriesMap.value = updated
             preferenceStore.getString(RADAR_QUERIES_PREF_KEY, "{}").set(json.encodeToString(updated.mapKeys { it.key.toString() }))
