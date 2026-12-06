@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webtoon
 
+import androidx.lifecycle.lifecycleScope
 import eu.kanade.tachiyomi.util.system.toast
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -174,7 +175,7 @@ class WebtoonTransitionHolder(
                     isEnabled = false
                     text = "Радар ищет замену..."
                     radarJob?.cancel()
-                    radarJob = scope.launch {
+                    radarJob = viewer.activity.lifecycleScope.launch {
                         val ok = eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
                             .interceptAndOpenChapterOnAlternativeSource(
                                 context = context,

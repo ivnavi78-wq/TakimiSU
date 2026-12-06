@@ -1097,11 +1097,31 @@ object TakimiV21Coordinator {
         } ?: return false
 
         val (donorId, donorChapterId, donorSourceName) = openTarget
+        var hostActivity: android.app.Activity? = null
+        var curCtx: Context? = context
+        while (curCtx is android.content.ContextWrapper) {
+            if (curCtx is android.app.Activity) {
+                hostActivity = curCtx
+                break
+            }
+            curCtx = curCtx.baseContext
+        }
+        if (hostActivity == null && curCtx is android.app.Activity) {
+            hostActivity = curCtx
+        }
+        if (hostActivity != null && (hostActivity.isFinishing || hostActivity.isDestroyed)) {
+            return false
+        }
+        var launched = false
         withUIContext {
+            if (hostActivity != null && (hostActivity.isFinishing || hostActivity.isDestroyed)) {
+                return@withUIContext
+            }
             context.toast("Переход на $donorSourceName")
             context.startActivity(ReaderActivity.newIntent(context, donorId, donorChapterId))
+            launched = true
         }
-        return true
+        return launched
     }
 
     suspend fun openNextUnreadChapterForManga(

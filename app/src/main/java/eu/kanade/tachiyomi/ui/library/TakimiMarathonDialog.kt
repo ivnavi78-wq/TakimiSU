@@ -78,12 +78,13 @@ fun TakimiMarathonDialog(
     LaunchedEffect(queueIds) {
         val missingIds = queueIds.filter { it !in metaCache }
         if (missingIds.isEmpty()) return@LaunchedEffect
-        val loaded = withIOContext {
+        val (loaded, deadIds) = withIOContext {
             val libMap: Map<Long, LibraryManga> = runCatching {
                 Injekt.get<GetLibraryManga>().await().associateBy { it.manga.id }
             }.getOrDefault(emptyMap())
             val getManga = Injekt.get<GetManga>()
             val out = LinkedHashMap<Long, MarathonQueueRow>(missingIds.size)
+            val dead = ArrayList<Long>()
             for (id in missingIds) {
                 val lm = libMap[id]
                 if (lm != null) {
@@ -92,13 +93,18 @@ fun TakimiMarathonDialog(
                     val m = getManga.await(id)
                     if (m != null) {
                         out[id] = MarathonQueueRow(id, m.title, 0)
+                    } else {
+                        dead.add(id)
                     }
                 }
             }
-            out
+            out to dead
         }
         if (loaded.isNotEmpty()) {
             metaCache = metaCache + loaded
+        }
+        if (deadIds.isNotEmpty()) {
+            deadIds.forEach { TakimiMarathonStore.remove(it) }
         }
     }
 

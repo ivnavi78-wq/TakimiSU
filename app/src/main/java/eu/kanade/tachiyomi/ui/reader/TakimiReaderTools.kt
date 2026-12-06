@@ -473,6 +473,10 @@ fun BoxScope.TakimiReaderOverlay(
 
     val takimiAutoScrollOn by TakimiReaderSession.autoScrollActive.collectAsState()
     val takimiAutoScrollPaused by TakimiReaderSession.autoScrollPausedState.collectAsState()
+    LaunchedEffect(mangaId, currentChapterId) {
+        TakimiReaderSession.clearAutoScrollEnded()
+    }
+
     LaunchedEffect(takimiAutoScrollOn, takimiAutoScrollPaused, currentChapterId) {
         if (!takimiAutoScrollOn || !takimiAutoScrollPaused) {
             TakimiReaderSession.clearAutoScrollEnded()
