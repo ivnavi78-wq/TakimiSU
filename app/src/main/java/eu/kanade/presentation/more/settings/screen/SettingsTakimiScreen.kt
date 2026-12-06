@@ -178,6 +178,7 @@ object TakimiBootstrap {
                 TakimiBackupManager.SMART_SHELVES_ENABLED_PREF_KEY to true,
                 TakimiMarathonStore.AUTO_NEXT_ENABLED_PREF_KEY to true,
                 TakimiUpdateAccelerator.SMART_WINDOW_ENABLED_KEY to false,
+                "takimisu_browse_quick_peek_v1" to true,
             ),
             ints = mapOf(
                 SourceRadar.MAX_SOURCES_PREF_KEY to 12,

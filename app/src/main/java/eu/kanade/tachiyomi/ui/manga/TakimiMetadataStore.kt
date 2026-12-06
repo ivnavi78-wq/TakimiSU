@@ -34,32 +34,37 @@ object TakimiMetadataStore {
     @Volatile
     private var loaded = false
 
+    private val lock = Any()
+
     fun ensureLoaded(preferenceStore: PreferenceStore = Injekt.get()) {
         if (loaded) return
-        loaded = true
+        synchronized(lock) {
+            if (loaded) return
+            _pinnedIds.value = preferenceStore.getStringSet(PINNED_PREF_KEY, emptySet()).get()
+                .mapNotNull { it.toLongOrNull() }
+                .toSet()
 
-        _pinnedIds.value = preferenceStore.getStringSet(PINNED_PREF_KEY, emptySet()).get()
-            .mapNotNull { it.toLongOrNull() }
-            .toSet()
+            val rawRatings = preferenceStore.getString(RATINGS_PREF_KEY, "{}").get()
+            val parsedRatings = runCatching {
+                json.decodeFromString<Map<String, Int>>(rawRatings)
+            }.getOrDefault(emptyMap())
+            _ratingsMap.value = parsedRatings.mapNotNull { (k, v) ->
+                val id = k.toLongOrNull() ?: return@mapNotNull null
+                if (v in 1..10) id to v else null
+            }.toMap()
 
-        val rawRatings = preferenceStore.getString(RATINGS_PREF_KEY, "{}").get()
-        val parsedRatings = runCatching {
-            json.decodeFromString<Map<String, Int>>(rawRatings)
-        }.getOrDefault(emptyMap())
-        _ratingsMap.value = parsedRatings.mapNotNull { (k, v) ->
-            val id = k.toLongOrNull() ?: return@mapNotNull null
-            if (v in 1..10) id to v else null
-        }.toMap()
-
-        val rawQueries = preferenceStore.getString(RADAR_QUERIES_PREF_KEY, "{}").get()
-        val parsedQueries = runCatching {
-            json.decodeFromString<Map<String, String>>(rawQueries)
-        }.getOrDefault(emptyMap())
-        _radarQueriesMap.value = parsedQueries.mapNotNull { (k, v) ->
-            val id = k.toLongOrNull() ?: return@mapNotNull null
-            val trimmed = v.trim()
-            if (trimmed.isEmpty()) null else id to trimmed
-        }.toMap()
+            val rawQueries = preferenceStore.getString(RADAR_QUERIES_PREF_KEY, "{}").get()
+            val parsedQueries = runCatching {
+                json.decodeFromString<Map<String, String>>(rawQueries)
+            }.getOrDefault(emptyMap())
+            _radarQueriesMap.value = parsedQueries.mapNotNull { (k, v) ->
+                val id = k.toLongOrNull() ?: return@mapNotNull null
+                val trimmed = v.trim()
+                if (trimmed.isEmpty()) null else id to trimmed
+            }.toMap()
+    
+            loaded = true
+        }
     }
 
     fun isPinned(mangaId: Long): Boolean {

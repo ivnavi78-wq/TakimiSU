@@ -1,5 +1,10 @@
 package eu.kanade.tachiyomi.ui.stats
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import eu.kanade.tachiyomi.ui.manga.RadarSourceHealth
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
@@ -212,9 +217,18 @@ class StatsScreenModel(
         var duration7Ms = 0L
         var duration30Ms = 0L
 
-        for (lm in libraryManga) {
-            if (!lm.hasStarted && lm.lastRead <= 0L) continue
-            val historyList = runCatching { getHistory.await(lm.id) }.getOrDefault(emptyList())
+        val dbSem = Semaphore(6)
+        val startedMangas = libraryManga.filter { it.hasStarted || it.lastRead > 0L }
+        val allHistoryLists = coroutineScope {
+            startedMangas.map { lm ->
+                async {
+                    dbSem.withPermit {
+                        runCatching { getHistory.await(lm.id) }.getOrDefault(emptyList())
+                    }
+                }
+            }.awaitAll()
+        }
+        for (historyList in allHistoryLists) {
             for (h in historyList) {
                 val ts = h.readAt?.time ?: continue
                 if (ts <= 0L) continue
@@ -334,14 +348,22 @@ class StatsScreenModel(
             .filter { it.readCount > 0L }
             .sortedByDescending { it.readCount }
             .take(60)
-        for (lm in topReadMangas) {
-            val chs = runCatching { getChapters.await(lm.id, applyFilter = false) }.getOrDefault(emptyList())
-            for (ch in chs) {
-                if (!ch.read) continue
-                val sc = ch.scanlator?.trim().orEmpty()
-                if (sc.length >= 2) {
-                    scanlatorCounts[sc] = (scanlatorCounts[sc] ?: 0) + 1
+        val perMangaScanlators = coroutineScope {
+            topReadMangas.map { lm ->
+                async {
+                    dbSem.withPermit {
+                        val chs = runCatching { getChapters.await(lm.id, applyFilter = false) }.getOrDefault(emptyList())
+                        chs.mapNotNull { ch ->
+                            if (!ch.read) return@mapNotNull null
+                            ch.scanlator?.trim()?.takeIf { it.length >= 2 }
+                        }
+                    }
                 }
+            }.awaitAll()
+        }
+        for (list in perMangaScanlators) {
+            for (sc in list) {
+                scanlatorCounts[sc] = (scanlatorCounts[sc] ?: 0) + 1
             }
         }
         if (scanlatorCounts.isEmpty()) {

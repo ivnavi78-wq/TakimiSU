@@ -625,6 +625,7 @@ object TakimiV21Coordinator {
             TakimiScanEnhancer.migrateMangaId(dropMangaId, keepMangaId, true)
             TakimiScanlatorPinStore.migrateMangaId(dropMangaId, keepMangaId, true)
             TakimiMarathonStore.migrateMangaId(dropMangaId, keepMangaId, true)
+            TakimiCategoryRuleEngine.migrateMangaId(dropMangaId, keepMangaId, true)
             TakimiPageBookmarkStore.migrateMangaId(dropMangaId, keepMangaId, true)
             TakimiLibraryAudit.migrateMangaId(dropMangaId, keepMangaId, true)
             if (TakimiChapterBridgeStore.getLinkForPrimary(keepMangaId) == null) {

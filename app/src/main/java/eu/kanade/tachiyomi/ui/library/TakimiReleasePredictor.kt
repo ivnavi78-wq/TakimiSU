@@ -1,5 +1,10 @@
 package eu.kanade.tachiyomi.ui.library
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import tachiyomi.source.local.isLocal
 import android.content.Context
 import eu.kanade.tachiyomi.source.model.SManga
@@ -226,34 +231,47 @@ object TakimiReleasePredictor {
         val nowMs = System.currentTimeMillis()
         val zoneId = ZoneId.systemDefault()
 
-        val results = ArrayList<MangaReleasePrediction>()
-        val cacheEntries = ArrayList<CachedPredictionWindow>()
+        val ongoing = library
+            .distinctBy { it.manga.id }
+            .filter { lm ->
+                val m = lm.manga
+                m.status.toInt() == SManga.ONGOING &&
+                    !m.isLocal() &&
+                    m.source != 6969L &&
+                    lm.totalChapters >= 3L
+            }
 
-        for (lm in library.distinctBy { it.manga.id }) {
-            val manga = lm.manga
-            if (manga.status.toInt() != SManga.ONGOING) continue
-            if (manga.isLocal() || manga.source == 6969L) continue
-            if (lm.totalChapters < 3L) continue
-            val chapters = runCatching { getChapters.await(manga.id, applyFilter = false) }.getOrDefault(emptyList())
-            val sourceName = sourceManager.getOrStub(manga.source).name.ifBlank { "#${manga.source}" }
-            val pred = computeForChapters(
-                mangaId = manga.id,
-                title = manga.title,
-                sourceId = manga.source,
-                sourceName = sourceName,
-                unreadCount = lm.unreadCount.toInt(),
-                chapters = chapters,
-                nowMs = nowMs,
-                zoneId = zoneId,
-            ) ?: continue
-            results.add(pred)
-            cacheEntries.add(
-                CachedPredictionWindow(
-                    mangaId = manga.id,
-                    medianCycleDays = pred.medianCycleDays,
-                    predictedNextMs = pred.predictedNextMs,
-                    computedAtMs = nowMs,
-                ),
+        val dbSem = Semaphore(6)
+        val results = coroutineScope {
+            ongoing.map { lm ->
+                async {
+                    dbSem.withPermit {
+                        val manga = lm.manga
+                        val chapters = runCatching {
+                            getChapters.await(manga.id, applyFilter = false)
+                        }.getOrDefault(emptyList())
+                        val sourceName = sourceManager.getOrStub(manga.source).name.ifBlank { "#${manga.source}" }
+                        computeForChapters(
+                            mangaId = manga.id,
+                            title = manga.title,
+                            sourceId = manga.source,
+                            sourceName = sourceName,
+                            unreadCount = lm.unreadCount.toInt(),
+                            chapters = chapters,
+                            nowMs = nowMs,
+                            zoneId = zoneId,
+                        )
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+
+        val cacheEntries = results.map { pred ->
+            CachedPredictionWindow(
+                mangaId = pred.mangaId,
+                medianCycleDays = pred.medianCycleDays,
+                predictedNextMs = pred.predictedNextMs,
+                computedAtMs = nowMs,
             )
         }
 
@@ -271,6 +289,16 @@ object TakimiReleasePredictor {
 
     fun invalidateCache() {
         lastCacheUpdatedAtMs = 0L
+    }
+
+    fun invalidateManga(mangaId: Long) {
+        if (mangaId <= 0L) return
+        synchronized(lock) {
+            if (cachedWindows.containsKey(mangaId)) {
+                cachedWindows = cachedWindows - mangaId
+            }
+            lastCacheUpdatedAtMs = 0L
+        }
     }
 
     suspend fun refreshCacheIfStale(force: Boolean = false) {

@@ -210,17 +210,20 @@ object TakimiReaderSession {
 
     fun startAutoScroll(mangaId: Long = activeMangaId, prefStore: PreferenceStore = Injekt.get()) {
         loadSpeedPref(mangaId, prefStore)
+        _autoScrollEnded.value = false
         _autoScrollActive.value = true
         _autoScrollPausedByButton.value = false
         touchBarInteraction()
     }
 
     fun stopAutoScroll() {
+        _autoScrollEnded.value = false
         _autoScrollActive.value = false
         _autoScrollPausedByButton.value = false
     }
 
     fun toggleAutoScrollPause() {
+        _autoScrollEnded.value = false
         _autoScrollPausedByButton.value = !_autoScrollPausedByButton.value
         touchBarInteraction()
     }

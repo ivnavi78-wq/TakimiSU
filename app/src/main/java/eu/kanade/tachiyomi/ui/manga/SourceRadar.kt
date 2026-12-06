@@ -189,14 +189,16 @@ class SourceRadar(
     }
 
     private fun saveCache(mangaId: Long, match: RadarMatch?) {
-        val now = System.currentTimeMillis()
-        val cache = readCache()
-        cache[mangaId.toString()] = RadarCacheEntry(
-            checkedAtMillis = now,
-            match = match,
-        )
-        writeCache(cache)
-        refreshAheadMapFromEntries(cache)
+        synchronized(cacheIoLock) {
+            val now = System.currentTimeMillis()
+            val cache = readCache()
+            cache[mangaId.toString()] = RadarCacheEntry(
+                checkedAtMillis = now,
+                match = match,
+            )
+            writeCache(cache)
+            refreshAheadMapFromEntries(cache)
+        }
     }
 
     suspend fun scanIfNeeded(
@@ -1044,6 +1046,7 @@ class SourceRadar(
         const val NOTIFY_BATCH_PREF_KEY = "takimisu_source_radar_notify_batch_v1"
         const val PRIORITY_SOURCES_PREF_KEY = "takimisu_source_radar_priority_sources_v1"
 
+        private val cacheIoLock = Any()
         private val brokenErrorsByManga = ConcurrentHashMap<Long, String>()
 
         fun markBrokenError(mangaId: Long, message: String) {

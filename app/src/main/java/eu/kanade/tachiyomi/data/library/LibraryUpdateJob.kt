@@ -226,8 +226,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         runCatching {
                             eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.runSmartAheadDownloads(context, ignoreConstraints = false)
                         }
-                        runCatching {
-                            eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.refreshCacheIfStale(force = false)
+                        if (TakimiUpdateAccelerator.isSmartWindowEnabled(Injekt.get<PreferenceStore>())) {
+                            runCatching {
+                                eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.refreshCacheIfStale(force = false)
+                            }
                         }
                         if (Injekt.get<PreferenceStore>()
                                 .getBoolean(SourceRadar.AUTO_AFTER_UPDATE_PREF_KEY, false)
@@ -609,7 +611,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                 manga = manga,
                                                                 addedChaptersCount = newChapters.size,
                                                             )
-                                                            eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateCache()
+                                                            eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateManga(manga.id)
                                                         }
                                                         // TakimiSU v2.1 <--
                                                     }

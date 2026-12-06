@@ -205,6 +205,8 @@ class MigrateMangaUseCase(
                 eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.migrateMangaId(current.id, target.id, replace)
+                eu.kanade.tachiyomi.ui.library.TakimiMarathonStore.migrateMangaId(current.id, target.id, replace)
+                eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.migratePrimaryMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.reconcileBridgeForPrimary(target.id)
                 if (replace) {

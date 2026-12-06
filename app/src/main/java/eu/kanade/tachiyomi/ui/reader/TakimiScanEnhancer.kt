@@ -524,6 +524,7 @@ object TakimiScanEnhancer {
             return null
         }
 
+        var currentBmp: Bitmap? = null
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeStream(imageSource.peek().inputStream(), null, bounds)
@@ -539,6 +540,7 @@ object TakimiScanEnhancer {
             }
             var bmp = BitmapFactory.decodeStream(imageSource.peek().inputStream(), null, opts)
                 ?: return null
+            currentBmp = bmp
 
             if (onOriginalBitmap != null) {
                 runCatching { onOriginalBitmap(bmp) }
@@ -551,6 +553,7 @@ object TakimiScanEnhancer {
                 if (trimmed !== bmp) {
                     bmp.recycle()
                     bmp = trimmed
+                    currentBmp = bmp
                     modified = true
                 }
             }
@@ -560,6 +563,7 @@ object TakimiScanEnhancer {
                 if (collapsed !== bmp) {
                     bmp.recycle()
                     bmp = collapsed
+                    currentBmp = bmp
                     modified = true
                 }
             }
@@ -580,10 +584,13 @@ object TakimiScanEnhancer {
 
             if (!modified) {
                 bmp.recycle()
+                currentBmp = null
                 return null
             }
+            currentBmp = null
             bmp
         } catch (e: Throwable) {
+            currentBmp?.let { if (!it.isRecycled) it.recycle() }
             if (e is CancellationException) throw e
             null
         }

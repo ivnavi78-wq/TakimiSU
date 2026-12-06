@@ -257,6 +257,16 @@ object TakimiCategoryRuleEngine {
         }
     }
 
+    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean) {
+        if (fromId <= 0L || toId <= 0L || fromId == toId) return
+        synchronized(lock) {
+            val cur = _manualLockedIds.value
+            if (fromId !in cur) return
+            val next = if (replace) (cur - fromId) + toId else cur + toId
+            updateStateLocked(_rulesByCategoryId.value, next)
+        }
+    }
+
     fun exportManualLockedIds(): Set<Long> = _manualLockedIds.value
 
     fun importManualLockedIds(ids: Collection<Long>) {
