@@ -87,6 +87,8 @@ class UpdatesScreenModel(
     // First and last selected index in list
     private val selectedPositions: Array<Int> = arrayOf(-1, -1)
     private val selectedChapterIds: HashSet<Long> = HashSet()
+    // TakimiSU v2.6: track healed future-dated chapters to avoid repeated DB writes
+    private val healedFutureChapterIds: HashSet<Long> = HashSet()
 
     init {
         screenModelScope.launchIO {
@@ -123,6 +125,34 @@ class UpdatesScreenModel(
                     _events.send(Event.InternalError)
                 }
                 .collectLatest { updateItems ->
+                    // TakimiSU v2.6 --> Auto-heal chapters with future dateFetch stuck above "Today"
+                    val nowMs = System.currentTimeMillis()
+                    val futureChapterIds = updateItems.mapNotNull { item ->
+                        val u = item.update
+                        if (u.dateFetch > nowMs + 5_000L && healedFutureChapterIds.add(u.chapterId)) {
+                            u.chapterId
+                        } else {
+                            null
+                        }
+                    }
+                    if (futureChapterIds.isNotEmpty()) {
+                        screenModelScope.launchIO {
+                            for (chId in futureChapterIds) {
+                                runCatching {
+                                    val ch = getChapter.await(chId)
+                                    val clampedUpload = if (ch != null && ch.dateUpload > nowMs + 5_000L) nowMs else null
+                                    updateChapter.await(
+                                        ChapterUpdate(
+                                            id = chId,
+                                            dateFetch = nowMs,
+                                            dateUpload = clampedUpload,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    // TakimiSU v2.6 <--
                     mutableState.update { state ->
                         state.copy(
                             isLoading = false,

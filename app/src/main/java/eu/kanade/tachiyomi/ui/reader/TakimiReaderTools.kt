@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import kotlin.math.exp
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -165,6 +167,12 @@ object TakimiReaderSession {
     var activePageIndex: Int = 0
 
     @Volatile
+    var activeScanlator: String = ""
+
+    @Volatile
+    var activeTotalPages: Int = 0
+
+    @Volatile
     var jumpToPageInCurrentChapter: ((Int) -> Unit)? = null
 
     @Volatile
@@ -217,8 +225,18 @@ object TakimiReaderSession {
         touchBarInteraction()
     }
 
+    private val _autoScrollEnded = MutableStateFlow(false)
+    val autoScrollEnded: StateFlow<Boolean> = _autoScrollEnded.asStateFlow()
+
+    fun clearAutoScrollEnded() {
+        if (_autoScrollEnded.value) {
+            _autoScrollEnded.value = false
+        }
+    }
+
     fun pauseAutoScrollAtEnd() {
         if (_autoScrollActive.value && !_autoScrollPausedByButton.value) {
+            _autoScrollEnded.value = true
             _autoScrollPausedByButton.value = true
             touchBarInteraction()
         }
@@ -429,6 +447,7 @@ fun BoxScope.TakimiReaderOverlay(
     currentChapterId: Long?,
     currentChapterName: String = "",
     currentChapterNumber: Double = -1.0,
+    currentScanlator: String = "",
     currentPageIndex: Int = 0,
     onJumpToPageIndex: (Int) -> Unit = {},
     onShowMenu: () -> Unit,
@@ -443,6 +462,17 @@ fun BoxScope.TakimiReaderOverlay(
     val nightEnabledPref = remember { prefStore.getBoolean(TakimiReaderSession.NIGHT_ENABLED_PREF_KEY, false) }
     val nightStartPref = remember { prefStore.getInt(TakimiReaderSession.NIGHT_START_HOUR_PREF_KEY, 23) }
     val nightEndPref = remember { prefStore.getInt(TakimiReaderSession.NIGHT_END_HOUR_PREF_KEY, 7) }
+
+    LaunchedEffect(currentScanlator, totalPages) {
+        TakimiReaderSession.activeScanlator = currentScanlator
+        TakimiReaderSession.activeTotalPages = totalPages
+    }
+
+    LaunchedEffect(autoScrollActive, autoScrollPaused, currentChapterId) {
+        if (!autoScrollActive || !autoScrollPaused) {
+            TakimiReaderSession.clearAutoScrollEnded()
+        }
+    }
     val nightAlphaPref = remember { prefStore.getFloat(TakimiReaderSession.NIGHT_ALPHA_PREF_KEY, 0.25f) }
     val nightWarmPref = remember { prefStore.getBoolean(TakimiReaderSession.NIGHT_WARM_PREF_KEY, true) }
     val chapterBarPref = remember { prefStore.getBoolean(TakimiScanEnhancer.CHAPTER_PROGRESS_BAR_PREF_KEY, false) }
@@ -1281,6 +1311,71 @@ fun TakimiControlsPage(
                     Text("Сброс")
                 }
             }
+        }
+
+        val curScanlator = TakimiReaderSession.activeScanlator.trim()
+        val curTotal = TakimiReaderSession.activeTotalPages
+        val curIdx = TakimiReaderSession.activePageIndex
+        val isEdgePage = curTotal <= 0 || curIdx <= 1 || curIdx >= curTotal - 2
+        if (curScanlator.isNotBlank() && isEdgePage) {
+            OutlinedButton(
+                onClick = {
+                    val chId = TakimiReaderSession.activeChapterId
+                    val hash = TakimiBannerFilterStore.getRememberedHash(chId, curIdx)
+                    if (hash == null) {
+                        context.toast("Дождитесь загрузки страницы или страница однотонная")
+                    } else {
+                        TakimiBannerFilterStore.addBannerHash(
+                            hash = hash,
+                            label = "Кредиты: ${curScanlator.take(24)}",
+                            scanlator = curScanlator,
+                            edgeOnly = true,
+                        )
+                        TakimiScanEnhancer.requestChapterReload()
+                        onDismissSheet()
+                        context.toast("Умный пропуск концовки/шапки включён для $curScanlator")
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Концовка/шапка (${curScanlator.take(20)}) — только края главы")
+            }
+        }
+
+        HorizontalDivider()
+
+        val repairScope = rememberCoroutineScope()
+        var isRepairingSource by remember { mutableStateOf(false) }
+        OutlinedButton(
+            enabled = !isRepairingSource && TakimiReaderSession.activeRawMangaId > 0L,
+            onClick = {
+                isRepairingSource = true
+                repairScope.launch {
+                    val ok = eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
+                        .interceptAndOpenChapterOnAlternativeSource(
+                            context = context,
+                            mangaId = TakimiReaderSession.activeRawMangaId,
+                            chapterId = TakimiReaderSession.activeChapterId,
+                        )
+                    isRepairingSource = false
+                    if (ok) {
+                        onDismissSheet()
+                        var c: android.content.Context? = context
+                        while (c is android.content.ContextWrapper) {
+                            if (c is android.app.Activity) {
+                                c.finish()
+                                break
+                            }
+                            c = c.baseContext
+                        }
+                    } else {
+                        context.toast("Альтернативный источник с этой главой не найден")
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(if (isRepairingSource) "Радар ищет замену..." else "Источник битый? Найти эту главу (Радар)")
         }
     }
 }

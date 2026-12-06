@@ -1,5 +1,11 @@
 package eu.kanade.presentation.more.settings.screen
 
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.PlayArrow
+import eu.kanade.tachiyomi.ui.library.TakimiMarathonDialog
+import eu.kanade.tachiyomi.ui.library.TakimiReleaseCalendarScreen
+import eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor
+import eu.kanade.tachiyomi.ui.library.TakimiMarathonStore
 import tachiyomi.core.common.util.lang.withIOContext
 import eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
@@ -111,6 +117,8 @@ object TakimiBootstrap {
         safeInit("MangaNotes") { MangaNotesStore.ensureLoaded(prefStore) }
         safeInit("ScanEnhancer") { TakimiScanEnhancer.ensureLoaded(prefStore) }
         safeInit("TextCruise") { TakimiTextCruiseControl.ensureLoaded(prefStore) }
+        safeInit("Marathon") { TakimiMarathonStore.init(context) }
+        safeInit("ReleasePredictor") { TakimiReleasePredictor.init(context) }
 
         // TakimiSU v2.1.1 --> Periodic background auto-freeze (every 24h when enabled)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -168,6 +176,8 @@ object TakimiBootstrap {
                 TakimiUpdateAccelerator.CIRCUIT_BREAKER_ENABLED_KEY to true,
                 TakimiTextCruiseControl.ENABLED_PREF_KEY to false,
                 TakimiBackupManager.SMART_SHELVES_ENABLED_PREF_KEY to true,
+                TakimiMarathonStore.AUTO_NEXT_ENABLED_PREF_KEY to true,
+                TakimiUpdateAccelerator.SMART_WINDOW_ENABLED_KEY to false,
             ),
             ints = mapOf(
                 SourceRadar.MAX_SOURCES_PREF_KEY to 12,
@@ -260,6 +270,12 @@ object SettingsTakimiScreen : Screen() {
         val healthEntries by RadarSourceHealth.entries.collectAsState()
         val (cachedTotal, cachedAhead) = remember(cacheRev) { SourceRadar.getCacheStats(prefStore) }
         val activeCooldowns = remember(healthEntries) { RadarSourceHealth.getActiveCooldowns().size }
+        val marathonQueue by TakimiMarathonStore.queue.collectAsState()
+        var showMarathonDialog by remember { mutableStateOf(false) }
+
+        if (showMarathonDialog) {
+            TakimiMarathonDialog(onDismissRequest = { showMarathonDialog = false })
+        }
 
         Scaffold(
             topBar = { scrollBehavior ->
@@ -282,7 +298,7 @@ object SettingsTakimiScreen : Screen() {
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = "TakimiSU v2.5",
+                                text = "TakimiSU v2.6",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -293,6 +309,22 @@ object SettingsTakimiScreen : Screen() {
                             )
                         }
                     }
+                }
+                item {
+                    TextPreferenceWidget(
+                        title = "Очередь чтения «Марафон» (${marathonQueue.size})",
+                        subtitle = "Плейлист тайтлов, автопереход в читалке и подборщик «На вечер»",
+                        icon = Icons.Outlined.PlayArrow,
+                        onPreferenceClick = { showMarathonDialog = true },
+                    )
+                }
+                item {
+                    TextPreferenceWidget(
+                        title = "Календарь релизов и прогноз",
+                        subtitle = "Медианный график онгоингов, пропавшие тайтлы и умное окно обновлений",
+                        icon = Icons.Outlined.DateRange,
+                        onPreferenceClick = { navigator.push(TakimiReleaseCalendarScreen) },
+                    )
                 }
                 item {
                     TextPreferenceWidget(
@@ -328,7 +360,7 @@ object SettingsTakimiScreen : Screen() {
                 }
                 item {
                     TextPreferenceWidget(
-                        title = "Бэкап и данные (v2)",
+                        title = "Бэкап и данные (v3)",
                         subtitle = "Экспорт и восстановление конфига TakimiSU (.json / буфер)",
                         icon = Icons.Outlined.Storage,
                         onPreferenceClick = { navigator.push(SettingsTakimiBackupScreen) },
@@ -908,6 +940,21 @@ object SettingsTakimiNetworkScreen : Screen() {
             title = "Сеть и автоочистка",
             onBack = navigator::pop,
             items = listOf(
+                Preference.PreferenceGroup(
+                    title = "График релизов и ускоритель обновлений",
+                    preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiUpdateAccelerator.SMART_WINDOW_ENABLED_KEY, false),
+                            title = "Умное окно обновления (по графику)",
+                            subtitle = "При глобальном обновлении проверять онгоинги ближе к расчётной дате выхода глав",
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Открыть календарь релизов",
+                            subtitle = "Посмотреть прогноз выхода глав и пропавшие онгоинги",
+                            onClick = { navigator.push(TakimiReleaseCalendarScreen) },
+                        ),
+                    ),
+                ),
                 Preference.PreferenceGroup(
                     title = "Устойчивость загрузки в читалке",
                     preferenceItems = persistentListOf(

@@ -19,6 +19,8 @@ data class BannerHashEntry(
     val hash: Long,
     val label: String = "",
     val addedAtMillis: Long = System.currentTimeMillis(),
+    val scanlator: String = "",
+    val edgeOnly: Boolean = false,
 )
 
 @Serializable
@@ -30,6 +32,7 @@ object TakimiBannerFilterStore {
     const val ENABLED_PREF_KEY = "takimisu_banner_filter_enabled_v1"
     private const val FILE_NAME = "takimisu_banner_hashes.json"
     private const val MAX_HAMMING_DISTANCE = 6
+    private const val MAX_HAMMING_DISTANCE_SCANLATOR = 10
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -49,6 +52,9 @@ object TakimiBannerFilterStore {
 
     @Volatile
     private var blockedHashes: LongArray = LongArray(0)
+
+    @Volatile
+    private var blockedEntries: List<BannerHashEntry> = emptyList()
 
     private val recentPageHashes = ConcurrentHashMap<String, Long>()
 
@@ -144,25 +150,64 @@ object TakimiBannerFilterStore {
         return recentPageHashes["${chapterId}_${pageIndex}"]
     }
 
-    fun isBlocked(hash: Long): Boolean {
-        val arr = blockedHashes
-        for (h in arr) {
-            if (java.lang.Long.bitCount(h xor hash) <= MAX_HAMMING_DISTANCE) {
+    private fun normScanlator(raw: String?): String = raw?.trim()?.lowercase().orEmpty()
+
+    fun isBlocked(
+        hash: Long,
+        scanlator: String? = null,
+        pageIndex: Int = -1,
+        totalPages: Int = -1,
+    ): Boolean {
+        val list = blockedEntries
+        if (list.isEmpty()) return false
+        val chScan = normScanlator(scanlator)
+        val isEdgePage = if (pageIndex >= 0 && totalPages > 0) {
+            pageIndex <= 1 || pageIndex >= totalPages - 2
+        } else {
+            true
+        }
+        for (entry in list) {
+            if (entry.edgeOnly && !isEdgePage) continue
+            val entryScan = normScanlator(entry.scanlator)
+            val dist = java.lang.Long.bitCount(entry.hash xor hash)
+            if (entryScan.isNotEmpty()) {
+                val scanMatch = chScan.isNotEmpty() && (chScan == entryScan || (entryScan.length >= 4 && chScan.contains(entryScan)) || (chScan.length >= 4 && entryScan.contains(chScan)))
+                if (scanMatch && dist <= MAX_HAMMING_DISTANCE_SCANLATOR) {
+                    return true
+                }
+                if (chScan.isEmpty() && dist <= 5) {
+                    return true
+                }
+            } else if (dist <= MAX_HAMMING_DISTANCE) {
                 return true
             }
         }
         return false
     }
 
-    fun addBannerHash(hash: Long, label: String = ""): Boolean {
+    fun addBannerHash(
+        hash: Long,
+        label: String = "",
+        scanlator: String = "",
+        edgeOnly: Boolean = false,
+    ): Boolean {
+        val cleanScan = scanlator.trim().take(60)
+        val normNew = normScanlator(cleanScan)
         synchronized(lock) {
-            if (_entries.value.any { java.lang.Long.bitCount(it.hash xor hash) <= 2 }) {
+            val alreadyExists = _entries.value.any {
+                java.lang.Long.bitCount(it.hash xor hash) <= 2 &&
+                    normScanlator(it.scanlator) == normNew &&
+                    it.edgeOnly == edgeOnly
+            }
+            if (alreadyExists) {
                 return false
             }
             val entry = BannerHashEntry(
                 hash = hash,
                 label = label.trim().take(60),
                 addedAtMillis = System.currentTimeMillis(),
+                scanlator = cleanScan,
+                edgeOnly = edgeOnly,
             )
             updateStateLocked(_entries.value + entry)
             return true
@@ -194,9 +239,17 @@ object TakimiBannerFilterStore {
             val existing = _entries.value.toMutableList()
             var changed = false
             for (entry in entries) {
-                val idx = existing.indexOfFirst { it.hash == entry.hash }
+                val cleanScan = entry.scanlator.trim().take(60)
+                val idx = existing.indexOfFirst {
+                    it.hash == entry.hash &&
+                        normScanlator(it.scanlator) == normScanlator(cleanScan) &&
+                        it.edgeOnly == entry.edgeOnly
+                }
                 if (idx < 0) {
-                    existing += entry.copy(label = entry.label.trim().take(60))
+                    existing += entry.copy(
+                        label = entry.label.trim().take(60),
+                        scanlator = cleanScan,
+                    )
                     changed = true
                 } else if (existing[idx].label.isBlank() && entry.label.isNotBlank()) {
                     existing[idx] = existing[idx].copy(label = entry.label.trim().take(60))
@@ -230,6 +283,7 @@ object TakimiBannerFilterStore {
 
     private fun updateStateLocked(next: List<BannerHashEntry>) {
         _entries.value = next
+        blockedEntries = next
         blockedHashes = next.map { it.hash }.toLongArray()
         saveToDiskLocked(next)
     }
@@ -242,6 +296,7 @@ object TakimiBannerFilterStore {
             json.decodeFromString<BannerFilterStateFile>(file.readText(Charsets.UTF_8))
         }.getOrNull() ?: return
         _entries.value = parsed.entries
+        blockedEntries = parsed.entries
         blockedHashes = parsed.entries.map { it.hash }.toLongArray()
     }
 

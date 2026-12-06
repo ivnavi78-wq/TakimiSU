@@ -46,6 +46,11 @@ data object UpdatesTab : Tab {
     @Suppress("unused")
     private fun readResolve(): Any = UpdatesTab
 
+    // TakimiSU v2.6: suppress badge increments while user is actively viewing Updates
+    @Volatile
+    var isCurrentlyVisible: Boolean = false
+        private set
+
     override val options: TabOptions
         @Composable
         get() {
@@ -169,9 +174,11 @@ data object UpdatesTab : Tab {
             }
         }
         DisposableEffect(Unit) {
+            isCurrentlyVisible = true
             screenModel.resetNewUpdatesCount()
 
             onDispose {
+                isCurrentlyVisible = false
                 screenModel.resetNewUpdatesCount()
             }
         }

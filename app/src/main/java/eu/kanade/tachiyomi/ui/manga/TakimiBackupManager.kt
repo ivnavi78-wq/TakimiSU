@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import eu.kanade.tachiyomi.ui.library.TakimiMarathonStore
 import eu.kanade.tachiyomi.ui.library.CategoryAutoRule
 import eu.kanade.tachiyomi.ui.library.FrozenMangaRecord
 import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
@@ -102,6 +103,12 @@ data class PortableMangaMeta(
 )
 
 @Serializable
+data class PortableMangaRef(
+    val sourceId: Long,
+    val url: String,
+)
+
+@Serializable
 data class PortableMangaPair(
     val firstSourceId: Long,
     val firstUrl: String,
@@ -162,6 +169,7 @@ data class TakimiPortableTachibkSnapshot(
     val frozenRecords: List<PortableFrozenRecord> = emptyList(),
     val dismissedDuplicatePairs: List<PortableMangaPair> = emptyList(),
     val radarBatchCategoryNames: List<String> = emptyList(),
+    val marathonQueue: List<PortableMangaRef> = emptyList(),
     val bannerEntries: List<BannerHashEntry> = emptyList(),
     val bannerHashes: List<Long> = emptyList(),
 )
@@ -376,6 +384,7 @@ object TakimiBackupManager {
         val allBookmarks = TakimiPageBookmarkStore.exportAll()
         val allBridges = TakimiChapterBridgeStore.exportLinks()
         val allFrozen = TakimiLibraryAudit.exportFrozenRecords()
+        val marathonIds = TakimiMarathonStore.exportQueue()
         val rawDismissedPairs = TakimiLibraryAudit.exportDismissedDuplicatePairs()
 
         // Собираем все ID тайтлов, у которых есть любые данные в сторах TakimiSU
@@ -396,6 +405,7 @@ object TakimiBackupManager {
             referencedIds += it.bridgeMangaId
         }
         allFrozen.mapTo(referencedIds) { it.mangaId }
+        referencedIds += marathonIds
         val parsedDismissedPairs = rawDismissedPairs.mapNotNull { key ->
             val parts = key.split('_')
             if (parts.size != 2) return@mapNotNull null
@@ -536,6 +546,10 @@ object TakimiBackupManager {
             )
         }
 
+        val portableMarathon = marathonIds.mapNotNull { id ->
+            val m = mangaById[id] ?: return@mapNotNull null
+            PortableMangaRef(sourceId = m.source, url = m.url)
+        }
         val bannerEntries = TakimiBannerFilterStore.exportEntries()
 
         TakimiPortableTachibkSnapshot(
@@ -550,6 +564,7 @@ object TakimiBackupManager {
             frozenRecords = portableFrozen,
             dismissedDuplicatePairs = portableDismissedPairs,
             radarBatchCategoryNames = radarBatchCatNames,
+            marathonQueue = portableMarathon,
             bannerEntries = bannerEntries,
             bannerHashes = bannerEntries.map { it.hash },
         )
@@ -756,6 +771,17 @@ object TakimiBackupManager {
             if (remappedPairs.isNotEmpty()) {
                 TakimiLibraryAudit.importDismissedDuplicatePairs(remappedPairs)
                 stats += "не-дублей: ${remappedPairs.size}"
+            }
+        }
+
+        // Очередь «Марафон»
+        if (snapshot.marathonQueue.isNotEmpty()) {
+            val remappedMarathon = snapshot.marathonQueue.mapNotNull { ref ->
+                resolveMangaId(ref.sourceId, ref.url)
+            }
+            if (remappedMarathon.isNotEmpty()) {
+                TakimiMarathonStore.importQueue(remappedMarathon)
+                stats += "марафон: ${remappedMarathon.size}"
             }
         }
 

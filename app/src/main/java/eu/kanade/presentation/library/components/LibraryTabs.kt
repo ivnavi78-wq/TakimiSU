@@ -57,7 +57,7 @@ internal fun LibraryTabs(
             IconButton(onClick = { LibraryTab.requestOpenSmartShelves() }) {
                 Icon(
                     imageVector = Icons.Outlined.AutoAwesome,
-                    contentDescription = "Р–РёРІС‹Рµ РїРѕР»РєРё",
+                    contentDescription = "Живые полки",
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }

@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.library
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import eu.kanade.tachiyomi.data.download.TakimiDownloadCleaner
 
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
@@ -125,6 +127,7 @@ data object LibraryTab : Tab {
         val snackbarHostState = remember { SnackbarHostState() }
         // TakimiSU -->
         remember { TakimiDownloadCleaner.triggerAutoCleanupIfNeeded(); true }
+        var showMarathonDialog by remember { mutableStateOf(false) }
         // TakimiSU <--
 
         val onClickRefresh: (Category?) -> Boolean = { category ->
@@ -235,6 +238,28 @@ data object LibraryTab : Tab {
                         Injekt.get<DownloadCache>().invalidateCache()
                         context.toast(MR.strings.download_cache_invalidated)
                     },
+                    // TakimiSU v2.6a -->
+                    onClickOpenMarathon = { showMarathonDialog = true },
+                    onClickAddCategoryToMarathon = {
+                        val activeCat = state.activeCategory
+                        val unreadIds = if (activeCat != null) {
+                            state.getItemsForCategory(activeCat)
+                                .filter { it.libraryManga.unreadCount > 0L }
+                                .map { it.libraryManga.manga.id }
+                        } else {
+                            emptyList()
+                        }
+                        if (unreadIds.isEmpty()) {
+                            context.toast("На текущей полке нет непрочитанных тайтлов")
+                        } else {
+                            val added = TakimiMarathonStore.enqueueAll(unreadIds)
+                            context.toast(
+                                if (added > 0) "В Марафон добавлено: $added" else "Все тайтлы полки уже в Марафоне",
+                            )
+                            showMarathonDialog = true
+                        }
+                    },
+                    // TakimiSU v2.6a <--
                     // For scroll overlay when no tab
                     scrollBehavior = scrollBehavior.takeIf { !state.showCategoryTabs },
                 )
@@ -521,6 +546,12 @@ data object LibraryTab : Tab {
             setStatusCancelling = { screenModel.recommendationSearch.status.value = SearchStatus.Cancelling },
         )
         // SY <--
+
+        if (showMarathonDialog) {
+            TakimiMarathonDialog(
+                onDismissRequest = { showMarathonDialog = false },
+            )
+        }
 
         BackHandler(enabled = state.selectionMode || state.searchQuery != null) {
             when {

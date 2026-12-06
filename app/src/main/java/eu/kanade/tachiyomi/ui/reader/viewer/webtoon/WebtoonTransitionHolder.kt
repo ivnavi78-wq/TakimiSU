@@ -157,5 +157,33 @@ class WebtoonTransitionHolder(
 
         pagesContainer.addView(textView)
         pagesContainer.addView(retryBtn)
+
+        val curMangaId = viewer.activity.viewModel.manga?.id ?: -1L
+        val targetChId = transition.to?.chapter?.id ?: -1L
+        if (curMangaId > 0L && targetChId > 0L) {
+            val radarBtn = AppCompatButton(context).apply {
+                wrapContent()
+                text = "Найти на другом источнике (Радар)"
+                setOnClickListener {
+                    isEnabled = false
+                    text = "Радар ищет замену..."
+                    scope.launch {
+                        val ok = eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
+                            .interceptAndOpenChapterOnAlternativeSource(
+                                context = context,
+                                mangaId = curMangaId,
+                                chapterId = targetChId,
+                            )
+                        if (ok) {
+                            viewer.activity.finish()
+                        } else {
+                            isEnabled = true
+                            text = "Найти на другом источнике (Радар)"
+                        }
+                    }
+                }
+            }
+            pagesContainer.addView(radarBtn)
+        }
     }
 }

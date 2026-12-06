@@ -1,5 +1,16 @@
 package eu.kanade.presentation.more.stats
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import cafe.adriel.voyager.navigator.LocalNavigator
+import eu.kanade.tachiyomi.ui.library.TakimiReleaseCalendarScreen
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -183,12 +194,20 @@ private fun LazyItemScope.TrackerStats(
 private fun LazyItemScope.TakimiAnalyticsSection(
     data: StatsData.TakimiAnalytics,
 ) {
+    val navigator = LocalNavigator.current
     val backlogHoursStr = if (data.estimatedBacklogHours >= 10.0) {
         "~${data.estimatedBacklogHours.toInt()} ч"
     } else {
         "~%.1f ч".format(Locale.ENGLISH, data.estimatedBacklogHours)
     }
     val avgPerDayStr = "%.1f/д".format(Locale.ENGLISH, data.chaptersLast30Days / 30.0)
+    fun formatHoursCompact(ms: Long): String {
+        val mins = ms / 60_000L
+        return when {
+            mins < 60L -> "${mins}м"
+            else -> "%.1f ч".format(Locale.ENGLISH, mins / 60.0)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -196,12 +215,24 @@ private fun LazyItemScope.TakimiAnalyticsSection(
             .padding(horizontal = MaterialTheme.padding.medium),
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
     ) {
-        Text(
-            text = "Аналитика TakimiSU",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(top = MaterialTheme.padding.small),
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = MaterialTheme.padding.small),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Студия аналитики TakimiSU",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            OutlinedButton(
+                onClick = { navigator?.push(TakimiReleaseCalendarScreen) },
+            ) {
+                Text("Календарь релизов")
+            }
+        }
 
         ElevatedCard(modifier = Modifier.fillMaxWidth()) {
             Column(
@@ -217,11 +248,11 @@ private fun LazyItemScope.TakimiAnalyticsSection(
                     )
                     StatsItem(
                         title = "${data.chaptersLast7Days}",
-                        subtitle = "Глав за 7 дней",
+                        subtitle = "7 дн. (${formatHoursCompact(data.readDurationLast7DaysMs)})",
                     )
                     StatsItem(
                         title = "${data.chaptersLast30Days}",
-                        subtitle = "За 30 дн. ($avgPerDayStr)",
+                        subtitle = "30 дн. ($avgPerDayStr • ${formatHoursCompact(data.readDurationLast30DaysMs)})",
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -233,6 +264,120 @@ private fun LazyItemScope.TakimiAnalyticsSection(
                         title = backlogHoursStr,
                         subtitle = "Оценка бэклога",
                     )
+                }
+            }
+        }
+
+        if (data.heatmapDays.size == 84) {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(MaterialTheme.padding.medium),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val activeDaysCount = data.heatmapDays.count { it > 0 }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Тепловая карта чтения (12 недель)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "$activeDaysCount акт. дн.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    val primaryColor = MaterialTheme.colorScheme.primary
+                    val emptyColor = MaterialTheme.colorScheme.surfaceVariant
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            listOf("Пн", "", "Ср", "", "Пт", "", "Вс").forEach { lbl ->
+                                Box(
+                                    modifier = Modifier.height(14.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    Text(
+                                        text = lbl,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            for (week in 0 until 12) {
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    for (dow in 0 until 7) {
+                                        val count = data.heatmapDays[week * 7 + dow]
+                                        val cellColor = when {
+                                            count < 0 -> Color.Transparent
+                                            count == 0 -> emptyColor
+                                            count <= 2 -> primaryColor.copy(alpha = 0.30f)
+                                            count <= 6 -> primaryColor.copy(alpha = 0.58f)
+                                            count <= 14 -> primaryColor.copy(alpha = 0.82f)
+                                            else -> primaryColor
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(14.dp)
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(cellColor),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (data.topRatedGenres.isNotEmpty()) {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(MaterialTheme.padding.medium),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Топ жанров по вашим оценкам ★",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    data.topRatedGenres.forEach { item ->
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(text = item.genre, style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    text = "%.1f ★ (%d)".format(Locale.ENGLISH, item.avgRating, item.ratedCount),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { (item.avgRating / 10.0).toFloat().coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -266,6 +411,110 @@ private fun LazyItemScope.TakimiAnalyticsSection(
                             }
                             LinearProgressIndicator(
                                 progress = { count.toFloat() / maxVal.toFloat() },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (data.topScanlators.isNotEmpty()) {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(MaterialTheme.padding.medium),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Любимые команды переводчиков",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    val maxVal = (data.topScanlators.firstOrNull()?.second ?: 1).coerceAtLeast(1)
+                    data.topScanlators.forEach { (team, count) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = team,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                )
+                                Text(
+                                    text = "$count гл.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { count.toFloat() / maxVal.toFloat() },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (data.sourceHealth.isNotEmpty()) {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(MaterialTheme.padding.medium),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Здоровье источников и Радар",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    data.sourceHealth.forEach { src ->
+                        val statusBadge = when {
+                            src.inCooldown -> "Cooldown (${src.lastReason.ifBlank { "сбой" }})"
+                            src.consecutiveFailures > 0 -> "Сбои: ${src.consecutiveFailures}"
+                            src.radarAheadCount > 0 -> "Отстаёт по Радару: ${src.radarAheadCount}"
+                            else -> "Стабилен"
+                        }
+                        val badgeColor = when {
+                            src.inCooldown || src.healthScore < 50 -> MaterialTheme.colorScheme.error
+                            src.radarAheadCount > 0 || src.consecutiveFailures > 0 -> MaterialTheme.colorScheme.tertiary
+                            else -> MaterialTheme.colorScheme.primary
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "${src.sourceName} (${src.mangaCount})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                )
+                                Text(
+                                    text = "${src.healthScore}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = badgeColor,
+                                )
+                            }
+                            Text(
+                                text = "Прочитано: ${src.readChapters} гл. • $statusBadge",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            LinearProgressIndicator(
+                                progress = { src.healthScore / 100f },
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }

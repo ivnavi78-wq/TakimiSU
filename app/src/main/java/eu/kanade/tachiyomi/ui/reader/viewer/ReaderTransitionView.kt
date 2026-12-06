@@ -1,5 +1,25 @@
 package eu.kanade.tachiyomi.ui.reader.viewer
 
+import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
+import android.app.Activity
+import android.content.ContextWrapper
+import android.graphics.Rect
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import eu.kanade.tachiyomi.ui.library.TakimiMarathonStore
+import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
+import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
+import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.manga.interactor.GetManga
 import android.content.Context
 import android.util.AttributeSet
 import androidx.annotation.ColorInt
@@ -136,11 +156,160 @@ class ReaderTransitionView @JvmOverloads constructor(
                                     }
                                 }
                             }
+
+                            // TakimiSU v2.6a --> Marathon Up Next Card
+                            val effectiveMangaId = remember(it.mangaId) {
+                                TakimiChapterBridgeStore.resolvePrimaryMangaId(it.mangaId)
+                            }
+                            val marathonQueue by TakimiMarathonStore.queue.collectAsState()
+                            val nextMarathonId = remember(marathonQueue, effectiveMangaId) {
+                                TakimiMarathonStore.peekNextFor(effectiveMangaId)
+                            }
+                            if (nextMarathonId != null) {
+                                val ctx = LocalContext.current
+                                val mScope = rememberCoroutineScope()
+                                val autoScrollOn by TakimiReaderSession.autoScrollActive.collectAsState()
+                                val autoScrollPaused by TakimiReaderSession.autoScrollPaused.collectAsState()
+                                val autoScrollEnded by TakimiReaderSession.autoScrollEnded.collectAsState()
+                                var nextTitle by remember(nextMarathonId) { mutableStateOf<String?>(null) }
+                                var countdownSec by remember(nextMarathonId) { mutableIntStateOf(-1) }
+                                var autoCancelled by remember(nextMarathonId) { mutableStateOf(false) }
+                                var jumping by remember(nextMarathonId) { mutableStateOf(false) }
+
+                                LaunchedEffect(nextMarathonId) {
+                                    nextTitle = withIOContext {
+                                        runCatching { Injekt.get<GetManga>().await(nextMarathonId)?.title }.getOrNull()
+                                    }
+                                }
+
+                                fun openNextInMarathon() {
+                                    if (jumping) return
+                                    jumping = true
+                                    mScope.launch {
+                                        val firstNext = TakimiMarathonStore.consumeAndGetNext(effectiveMangaId)
+                                        val candidates = buildList {
+                                            if (firstNext != null) add(firstNext)
+                                            TakimiMarathonStore.queue.value.forEach { qId ->
+                                                if (qId != effectiveMangaId && qId != firstNext) add(qId)
+                                            }
+                                        }
+                                        var opened = false
+                                        for (candId in candidates) {
+                                            if (TakimiV21Coordinator.openNextUnreadChapterForManga(ctx, candId)) {
+                                                opened = true
+                                                break
+                                            }
+                                        }
+                                        jumping = false
+                                        if (opened) {
+                                            TakimiReaderSession.clearAutoScrollEnded()
+                                            findParentActivity(ctx)?.finish()
+                                        } else {
+                                            ctx.toast("В очереди Марафона не осталось непрочитанных глав")
+                                        }
+                                    }
+                                }
+
+                                val autoNextPrefEnabled = remember {
+                                    runCatching {
+                                        Injekt.get<PreferenceStore>()
+                                            .getBoolean(TakimiMarathonStore.AUTO_NEXT_ENABLED_PREF_KEY, true)
+                                            .get()
+                                    }.getOrDefault(true)
+                                }
+
+                                LaunchedEffect(
+                                    nextMarathonId,
+                                    autoScrollOn,
+                                    autoScrollPaused,
+                                    autoScrollEnded,
+                                    autoCancelled,
+                                    autoNextPrefEnabled,
+                                ) {
+                                    if (!autoNextPrefEnabled || !autoScrollOn || !autoScrollPaused || !autoScrollEnded || autoCancelled) {
+                                        countdownSec = -1
+                                        return@LaunchedEffect
+                                    }
+                                    val rect = Rect()
+                                    // Ждём пока карточка реально окажется в видимой области экрана (защита от extraLayoutSpace)
+                                    while (!this@ReaderTransitionView.isShown ||
+                                        !this@ReaderTransitionView.getLocalVisibleRect(rect) ||
+                                        rect.height() < 20
+                                    ) {
+                                        delay(250L)
+                                    }
+                                    for (sec in 3 downTo 1) {
+                                        countdownSec = sec
+                                        delay(1_000L)
+                                    }
+                                    countdownSec = 0
+                                    openNextInMarathon()
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = "▶ Следующий в Марафоне",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            text = nextTitle ?: "Загрузка...",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                        if (countdownSec > 0) {
+                                            Text(
+                                                text = "Автопереход через $countdownSec с...",
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                        }
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Button(
+                                                enabled = !jumping,
+                                                onClick = { openNextInMarathon() },
+                                            ) {
+                                                Text(if (jumping) "Открываю..." else "Перейти сейчас")
+                                            }
+                                            if (countdownSec > 0) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        autoCancelled = true
+                                                        countdownSec = -1
+                                                    },
+                                                ) {
+                                                    Text("Отмена")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            // TakimiSU v2.6a <--
                         }
                     }
                 }
             }
         }
+    }
+
+    private fun findParentActivity(ctx: Context): Activity? {
+        var cur: Context? = ctx
+        while (cur is ContextWrapper) {
+            if (cur is Activity) return cur
+            cur = cur.baseContext
+        }
+        return cur as? Activity
     }
 
     private data class Data(

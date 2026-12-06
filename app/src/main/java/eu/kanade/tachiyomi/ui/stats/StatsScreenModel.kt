@@ -1,5 +1,16 @@
 package eu.kanade.tachiyomi.ui.stats
 
+import eu.kanade.tachiyomi.ui.manga.RadarSourceHealth
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
+import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
+import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.history.interactor.GetHistory
 import java.util.TimeZone
@@ -185,17 +196,21 @@ class StatsScreenModel(
         libraryManga: List<LibraryManga>,
         totalReadDuration: Long,
         totalReadChapters: Int,
-    ): StatsData.TakimiAnalytics {
+    ): StatsData.TakimiAnalytics = withIOContext {
         val now = System.currentTimeMillis()
-        val tz = TimeZone.getDefault()
-        fun toLocalDay(ms: Long): Long = TimeUnit.MILLISECONDS.toDays(ms + tz.getOffset(ms))
+        val zone = ZoneId.systemDefault()
+        val todayDate = LocalDate.now(zone)
+        val todayDay = todayDate.toEpochDay()
 
         val day7Cutoff = now - 7L * 86_400_000L
         val day30Cutoff = now - 30L * 86_400_000L
 
         val activeDays = HashSet<Long>()
+        val dailyCounts = HashMap<Long, Int>()
         var chapters7 = 0
         var chapters30 = 0
+        var duration7Ms = 0L
+        var duration30Ms = 0L
 
         for (lm in libraryManga) {
             if (!lm.hasStarted && lm.lastRead <= 0L) continue
@@ -203,13 +218,30 @@ class StatsScreenModel(
             for (h in historyList) {
                 val ts = h.readAt?.time ?: continue
                 if (ts <= 0L) continue
-                activeDays.add(toLocalDay(ts))
-                if (ts >= day7Cutoff) chapters7++
-                if (ts >= day30Cutoff) chapters30++
+                val epochDay = Instant.ofEpochMilli(ts).atZone(zone).toLocalDate().toEpochDay()
+                activeDays.add(epochDay)
+                dailyCounts[epochDay] = (dailyCounts[epochDay] ?: 0) + 1
+                val dur = h.readDuration.coerceAtLeast(0L)
+                if (ts >= day7Cutoff) {
+                    chapters7++
+                    duration7Ms += dur
+                }
+                if (ts >= day30Cutoff) {
+                    chapters30++
+                    duration30Ms += dur
+                }
             }
         }
 
-        val todayDay = toLocalDay(now)
+        // 12-недельная тепловая карта (Пн..Вс, 84 ячейки; будущие дни текущей недели = -1)
+        val heatmapStart = todayDate
+            .minusWeeks(11)
+            .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val heatmapDays = List(84) { offset ->
+            val d = heatmapStart.plusDays(offset.toLong())
+            if (d.isAfter(todayDate)) -1 else (dailyCounts[d.toEpochDay()] ?: 0)
+        }
+
         var currentStreak = 0
         var cursor = when {
             todayDay in activeDays -> todayDay
@@ -246,35 +278,139 @@ class StatsScreenModel(
         }
         val backlogHours = (unreadBacklog * avgMsPerChapter) / 3_600_000.0
 
+        TakimiMetadataStore.ensureLoaded()
         val genreCounts = HashMap<String, Int>()
+        val genreRatingSum = HashMap<String, Double>()
+        val genreRatingCnt = HashMap<String, Int>()
+        var totalRatedManga = 0
+
         for (lm in libraryManga) {
-            if (!lm.hasStarted && lm.readCount <= 0L) continue
-            lm.manga.genre.orEmpty()
+            val genres = lm.manga.genre.orEmpty()
                 .map { it.trim() }
                 .filter { it.length >= 2 }
                 .distinctBy { it.lowercase() }
-                .forEach { g ->
+
+            if (lm.hasStarted || lm.readCount > 0L) {
+                genres.forEach { g ->
                     genreCounts[g] = (genreCounts[g] ?: 0) + 1
                 }
+            }
+
+            val rating = TakimiMetadataStore.getRating(lm.manga.id)
+            if (rating in 1..10) {
+                totalRatedManga++
+                genres.forEach { g ->
+                    genreRatingSum[g] = (genreRatingSum[g] ?: 0.0) + rating.toDouble()
+                    genreRatingCnt[g] = (genreRatingCnt[g] ?: 0) + 1
+                }
+            }
         }
+
         val topGenres = genreCounts.entries
             .sortedByDescending { it.value }
             .take(5)
             .map { it.key to it.value }
 
-        val sourceReadCounts = HashMap<String, Int>()
-        for (lm in libraryManga) {
-            val weight = lm.readCount.toInt()
-            if (weight <= 0) continue
-            val name = sourceManager.getOrStub(lm.manga.source).name.ifBlank { "Источник #${lm.manga.source}" }
-            sourceReadCounts[name] = (sourceReadCounts[name] ?: 0) + weight
+        val minRatedThreshold = if (totalRatedManga >= 6) 2 else 1
+        val topRatedGenres = genreRatingCnt.entries
+            .filter { it.value >= minRatedThreshold }
+            .map { (g, cnt) ->
+                StatsData.RatedGenreItem(
+                    genre = g,
+                    avgRating = (genreRatingSum[g] ?: 0.0) / cnt.toDouble(),
+                    ratedCount = cnt,
+                )
+            }
+            .sortedWith(
+                compareByDescending<StatsData.RatedGenreItem> { it.avgRating }
+                    .thenByDescending { it.ratedCount },
+            )
+            .take(5)
+
+        // Любимые команды переводчиков (по прочитанным главам топ-60 активных тайтлов + закреплённые)
+        val scanlatorCounts = HashMap<String, Int>()
+        val getChapters = Injekt.get<GetChaptersByMangaId>()
+        val topReadMangas = libraryManga
+            .filter { it.readCount > 0L }
+            .sortedByDescending { it.readCount }
+            .take(60)
+        for (lm in topReadMangas) {
+            val chs = runCatching { getChapters.await(lm.id, applyFilter = false) }.getOrDefault(emptyList())
+            for (ch in chs) {
+                if (!ch.read) continue
+                val sc = ch.scanlator?.trim().orEmpty()
+                if (sc.length >= 2) {
+                    scanlatorCounts[sc] = (scanlatorCounts[sc] ?: 0) + 1
+                }
+            }
         }
+        if (scanlatorCounts.isEmpty()) {
+            TakimiScanlatorPinStore.exportPins().forEach { pin ->
+                val sc = pin.scanlator.trim()
+                if (sc.length >= 2) {
+                    scanlatorCounts[sc] = (scanlatorCounts[sc] ?: 0) + 1
+                }
+            }
+        }
+        val topScanlators = scanlatorCounts.entries
+            .sortedByDescending { it.value }
+            .take(5)
+            .map { it.key to it.value }
+
+        // Топ источников и рейтинг здоровья (Радар + RadarSourceHealth)
+        SourceRadar.ensureAheadMapLoaded()
+        val radarMatches = SourceRadar.matchMap.value
+        val healthMap = RadarSourceHealth.entries.value
+
+        val sourceReadCounts = HashMap<String, Int>()
+        val bySource = libraryManga.groupBy { it.manga.source }
+        val sourceHealthList = ArrayList<StatsData.SourceHealthItem>()
+
+        for ((sourceId, list) in bySource) {
+            val name = sourceManager.getOrStub(sourceId).name.ifBlank { "Источник #$sourceId" }
+            val readSum = list.sumOf { it.readCount }.toInt()
+            if (readSum > 0) {
+                sourceReadCounts[name] = (sourceReadCounts[name] ?: 0) + readSum
+            }
+            if (list.first().manga.isLocal()) continue
+
+            val aheadCnt = list.count { (radarMatches[it.manga.id]?.aheadBy ?: 0) > 0 }
+            val health = healthMap[sourceId]
+            val inCooldown = health?.isInCooldown(now) == true
+            val failures = health?.consecutiveFailures ?: 0
+            val aheadRatio = aheadCnt.toDouble() / list.size.coerceAtLeast(1).toDouble()
+            val score = (100 - (if (inCooldown) 45 else 0) - (failures * 12).coerceAtMost(36) - (aheadRatio * 35.0).toInt())
+                .coerceIn(0, 100)
+
+            sourceHealthList.add(
+                StatsData.SourceHealthItem(
+                    sourceId = sourceId,
+                    sourceName = name,
+                    mangaCount = list.size,
+                    readChapters = readSum,
+                    radarAheadCount = aheadCnt,
+                    inCooldown = inCooldown,
+                    consecutiveFailures = failures,
+                    lastReason = health?.lastReason.orEmpty(),
+                    healthScore = score,
+                ),
+            )
+        }
+
         val topSources = sourceReadCounts.entries
             .sortedByDescending { it.value }
             .take(5)
             .map { it.key to it.value }
 
-        return StatsData.TakimiAnalytics(
+        val sortedSourceHealth = sourceHealthList
+            .sortedWith(
+                compareByDescending<StatsData.SourceHealthItem> { it.inCooldown }
+                    .thenByDescending { it.mangaCount }
+                    .thenBy { it.healthScore },
+            )
+            .take(8)
+
+        StatsData.TakimiAnalytics(
             currentStreakDays = currentStreak,
             longestStreakDays = longestStreak,
             chaptersLast7Days = chapters7,
@@ -283,6 +419,12 @@ class StatsScreenModel(
             estimatedBacklogHours = backlogHours,
             topGenres = topGenres,
             topSources = topSources,
+            readDurationLast7DaysMs = duration7Ms,
+            readDurationLast30DaysMs = duration30Ms,
+            heatmapDays = heatmapDays,
+            topRatedGenres = topRatedGenres,
+            topScanlators = topScanlators,
+            sourceHealth = sortedSourceHealth,
         )
     }
     // TakimiSU <--

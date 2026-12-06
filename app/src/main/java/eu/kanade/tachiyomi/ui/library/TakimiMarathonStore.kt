@@ -1,0 +1,211 @@
+package eu.kanade.tachiyomi.ui.library
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+
+@Serializable
+private data class MarathonQueueStateFile(
+    val mangaIds: List<Long> = emptyList(),
+)
+
+object TakimiMarathonStore {
+    const val AUTO_NEXT_ENABLED_PREF_KEY = "takimisu_marathon_auto_next_v1"
+    private const val FILE_NAME = "takimisu_marathon_queue.json"
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val lock = Any()
+
+    @Volatile
+    private var storageFile: File? = null
+
+    @Volatile
+    private var loaded = false
+
+    private val _queue = MutableStateFlow<List<Long>>(emptyList())
+    val queue: StateFlow<List<Long>> = _queue.asStateFlow()
+
+    fun init(context: Context) {
+        synchronized(lock) {
+            if (storageFile == null) {
+                storageFile = File(context.applicationContext.filesDir, FILE_NAME)
+            }
+            if (!loaded) {
+                loadFromDiskLocked()
+            }
+        }
+    }
+
+    fun isInQueue(mangaId: Long): Boolean = mangaId > 0L && mangaId in _queue.value
+
+    fun indexOf(mangaId: Long): Int = if (mangaId <= 0L) -1 else _queue.value.indexOf(mangaId)
+
+    fun enqueue(mangaId: Long): Boolean {
+        if (mangaId <= 0L) return false
+        synchronized(lock) {
+            if (mangaId in _queue.value) return false
+            updateStateLocked(_queue.value + mangaId)
+            return true
+        }
+    }
+
+    fun enqueueAll(mangaIds: Collection<Long>): Int {
+        val clean = mangaIds.filter { it > 0L }.distinct()
+        if (clean.isEmpty()) return 0
+        synchronized(lock) {
+            val existing = _queue.value.toSet()
+            val toAdd = clean.filter { it !in existing }
+            if (toAdd.isEmpty()) return 0
+            updateStateLocked(_queue.value + toAdd)
+            return toAdd.size
+        }
+    }
+
+    fun toggle(mangaId: Long): Boolean {
+        if (mangaId <= 0L) return false
+        synchronized(lock) {
+            val cur = _queue.value
+            return if (mangaId in cur) {
+                updateStateLocked(cur.filterNot { it == mangaId })
+                false
+            } else {
+                updateStateLocked(cur + mangaId)
+                true
+            }
+        }
+    }
+
+    fun remove(mangaId: Long) {
+        if (mangaId <= 0L) return
+        synchronized(lock) {
+            val next = _queue.value.filterNot { it == mangaId }
+            if (next.size != _queue.value.size) {
+                updateStateLocked(next)
+            }
+        }
+    }
+
+    fun moveUp(mangaId: Long) {
+        synchronized(lock) {
+            val list = _queue.value.toMutableList()
+            val idx = list.indexOf(mangaId)
+            if (idx <= 0) return
+            val tmp = list[idx - 1]
+            list[idx - 1] = list[idx]
+            list[idx] = tmp
+            updateStateLocked(list)
+        }
+    }
+
+    fun moveDown(mangaId: Long) {
+        synchronized(lock) {
+            val list = _queue.value.toMutableList()
+            val idx = list.indexOf(mangaId)
+            if (idx < 0 || idx >= list.lastIndex) return
+            val tmp = list[idx + 1]
+            list[idx + 1] = list[idx]
+            list[idx] = tmp
+            updateStateLocked(list)
+        }
+    }
+
+    fun clear() {
+        synchronized(lock) {
+            if (_queue.value.isNotEmpty()) {
+                updateStateLocked(emptyList())
+            }
+        }
+    }
+
+    fun peekNextFor(currentMangaId: Long): Long? {
+        val list = _queue.value
+        if (list.isEmpty()) return null
+        val idx = list.indexOf(currentMangaId)
+        return if (idx >= 0) {
+            list.getOrNull(idx + 1) ?: list.firstOrNull { it != currentMangaId }
+        } else {
+            list.firstOrNull()
+        }
+    }
+
+    fun consumeAndGetNext(finishedMangaId: Long): Long? {
+        synchronized(lock) {
+            val list = _queue.value
+            if (list.isEmpty()) return null
+            val idx = list.indexOf(finishedMangaId)
+            val nextId = if (idx >= 0) {
+                list.getOrNull(idx + 1) ?: list.firstOrNull { it != finishedMangaId }
+            } else {
+                list.firstOrNull()
+            }
+            if (idx >= 0) {
+                updateStateLocked(list.filterNot { it == finishedMangaId })
+            }
+            return nextId
+        }
+    }
+
+    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean) {
+        if (fromId <= 0L || toId <= 0L || fromId == toId) return
+        synchronized(lock) {
+            val cur = _queue.value
+            if (fromId !in cur) return
+            val next = if (replace) {
+                cur.map { if (it == fromId) toId else it }.distinct()
+            } else {
+                (cur + toId).distinct()
+            }
+            updateStateLocked(next)
+        }
+    }
+
+    fun exportQueue(): List<Long> = _queue.value
+
+    fun importQueue(ids: List<Long>) {
+        val clean = ids.filter { it > 0L }.distinct()
+        if (clean.isEmpty()) return
+        synchronized(lock) {
+            val merged = (_queue.value + clean).distinct()
+            if (merged != _queue.value) {
+                updateStateLocked(merged)
+            }
+        }
+    }
+
+    private fun updateStateLocked(next: List<Long>) {
+        _queue.value = next
+        saveToDiskLocked(next)
+    }
+
+    private fun loadFromDiskLocked() {
+        loaded = true
+        val file = storageFile ?: return
+        if (!file.exists()) return
+        val parsed = runCatching {
+            json.decodeFromString<MarathonQueueStateFile>(file.readText(Charsets.UTF_8))
+        }.getOrNull() ?: return
+        _queue.value = parsed.mangaIds.filter { it > 0L }.distinct()
+    }
+
+    private fun saveToDiskLocked(list: List<Long>) {
+        val file = storageFile ?: return
+        runCatching {
+            val payload = json.encodeToString(MarathonQueueStateFile(mangaIds = list))
+            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
+            tmp.writeText(payload, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(payload, Charsets.UTF_8)
+                tmp.delete()
+            }
+        }
+    }
+}

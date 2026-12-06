@@ -64,10 +64,12 @@ class SyncChaptersWithSource(
         val sourceChapters = rawSourceChapters
             .distinctBy { it.url }
             .mapIndexed { i, sChapter ->
-                Chapter.create()
+                // TakimiSU v2.6: clamp future upload dates so chapters never get stuck above "Today"
+                val created = Chapter.create()
                     .copyFromSChapter(sChapter)
                     .copy(name = with(ChapterSanitizer) { sChapter.name.sanitize(manga.title) })
                     .copy(mangaId = manga.id, sourceOrder = i.toLong())
+                if (created.dateUpload > nowMillis) created.copy(dateUpload = nowMillis) else created
             }
 
         val dbChapters = getChaptersByMangaId.await(manga.id)
@@ -186,9 +188,9 @@ class SyncChaptersWithSource(
 
         // Date fetch is set in such a way that the upper ones will have bigger value than the lower ones
         // Sources MUST return the chapters from most to less recent, which is common.
-        var itemCount = newChapters.size
+        var itemOffset = 0L
         var updatedToAdd = newChapters.map { toAddItem ->
-            var chapter = toAddItem.copy(dateFetch = nowMillis + itemCount--)
+            var chapter = toAddItem.copy(dateFetch = (nowMillis - itemOffset++).coerceAtLeast(1L))
 
             if (chapter.chapterNumber in readChapterNumbers && markDuplicateAsRead) {
                 changedOrDuplicateReadUrls.add(chapter.url)
@@ -204,7 +206,7 @@ class SyncChaptersWithSource(
 
             // Try to use the fetch date of the original entry to not pollute 'Updates' tab
             deletedChapterNumberDateFetchMap[chapter.chapterNumber]?.let {
-                chapter = chapter.copy(dateFetch = it)
+                chapter = chapter.copy(dateFetch = it.coerceAtMost(nowMillis))
             }
 
             changedOrDuplicateReadUrls.add(chapter.url)

@@ -802,6 +802,7 @@ fun TakimiMangaV21Chips(
     val bridgeMap by TakimiChapterBridgeStore.linksByPrimary.collectAsState()
     val allBookmarks by TakimiPageBookmarkStore.bookmarks.collectAsState()
     val scanlatorMap by TakimiScanlatorPinStore.pinsByManga.collectAsState()
+    val marathonQueue by TakimiMarathonStore.queue.collectAsState()
 
     val bridge = bridgeMap[mangaId]
     val mangaBookmarks = remember(allBookmarks, mangaId) {
@@ -810,8 +811,7 @@ fun TakimiMangaV21Chips(
             .sortedWith(compareByDescending<PageBookmarkEntry> { it.chapterNumber }.thenBy { it.pageIndex })
     }
     val scanlatorPin = scanlatorMap[mangaId]
-
-    if (bridge == null && mangaBookmarks.isEmpty() && scanlatorPin == null) return
+    val marathonPos = marathonQueue.indexOf(mangaId)
 
     var showBridgeDialog by remember { mutableStateOf(false) }
     var showBookmarksDialog by remember { mutableStateOf(false) }
@@ -824,6 +824,16 @@ fun TakimiMangaV21Chips(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        FilterChip(
+            selected = marathonPos >= 0,
+            onClick = {
+                val added = TakimiMarathonStore.toggle(mangaId)
+                context.toast(if (added) "Добавлено в Марафон" else "Убрано из Марафона")
+            },
+            label = {
+                Text(if (marathonPos >= 0) "▶ Марафон #${marathonPos + 1}" else "+ Марафон")
+            },
+        )
         if (bridge != null) {
             FilterChip(
                 selected = true,

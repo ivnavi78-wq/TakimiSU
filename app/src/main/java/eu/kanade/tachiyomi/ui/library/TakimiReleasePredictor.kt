@@ -1,0 +1,343 @@
+package eu.kanade.tachiyomi.ui.library
+
+import android.content.Context
+import eu.kanade.tachiyomi.source.model.SManga
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.manga.interactor.GetLibraryManga
+import tachiyomi.domain.source.service.SourceManager
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.io.File
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.math.abs
+
+enum class ReleaseStability(val label: String) {
+    HIGH("Стабильно"),
+    MEDIUM("Обычно"),
+    IRREGULAR("Плавающий"),
+}
+
+enum class ReleaseBucket {
+    DUE_OR_TODAY,
+    SOON_7_DAYS,
+    OVERDUE,
+    LATER,
+}
+
+data class MangaReleasePrediction(
+    val mangaId: Long,
+    val title: String,
+    val sourceId: Long,
+    val sourceName: String,
+    val medianCycleDays: Double,
+    val stability: ReleaseStability,
+    val typicalDayOfWeek: DayOfWeek?,
+    val lastReleaseMs: Long,
+    val predictedNextMs: Long,
+    val daysUntilNext: Double,
+    val overdueRatio: Double,
+    val bucket: ReleaseBucket,
+    val unreadCount: Int,
+    val sampleCount: Int,
+)
+
+@Serializable
+private data class CachedPredictionWindow(
+    val mangaId: Long,
+    val medianCycleDays: Double,
+    val predictedNextMs: Long,
+    val computedAtMs: Long,
+)
+
+@Serializable
+private data class ReleasePredictorCacheFile(
+    val updatedAtMs: Long = 0L,
+    val entries: List<CachedPredictionWindow> = emptyList(),
+)
+
+object TakimiReleasePredictor {
+    private const val FILE_NAME = "takimisu_release_predictor_cache.json"
+    private const val DAY_MS = 86_400_000L
+    private const val SMART_WINDOW_LEAD_MS = 18L * 3_600_000L
+    private const val CACHE_REFRESH_INTERVAL_MS = 12L * 3_600_000L
+    private const val MAX_CACHE_AGE_MS = 14L * DAY_MS
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val lock = Any()
+
+    @Volatile
+    private var storageFile: File? = null
+
+    @Volatile
+    private var loaded = false
+
+    @Volatile
+    private var lastCacheUpdatedAtMs: Long = 0L
+
+    @Volatile
+    private var cachedWindows: Map<Long, CachedPredictionWindow> = emptyMap()
+
+    fun init(context: Context) {
+        synchronized(lock) {
+            if (storageFile == null) {
+                storageFile = File(context.applicationContext.filesDir, FILE_NAME)
+            }
+            if (!loaded) {
+                loadFromDiskLocked()
+            }
+        }
+    }
+
+    fun formatDayOfWeekShort(dow: DayOfWeek?): String = when (dow) {
+        DayOfWeek.MONDAY -> "Пн"
+        DayOfWeek.TUESDAY -> "Вт"
+        DayOfWeek.WEDNESDAY -> "Ср"
+        DayOfWeek.THURSDAY -> "Чт"
+        DayOfWeek.FRIDAY -> "Пт"
+        DayOfWeek.SATURDAY -> "Сб"
+        DayOfWeek.SUNDAY -> "Вс"
+        null -> ""
+    }
+
+    fun computeForChapters(
+        mangaId: Long,
+        title: String,
+        sourceId: Long,
+        sourceName: String,
+        unreadCount: Int,
+        chapters: List<Chapter>,
+        nowMs: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): MangaReleasePrediction? {
+        if (chapters.size < 3) return null
+
+        // Берём реальные даты публикации (не из будущего), дедуплицируем пачки в один релизный день
+        val validDates = chapters
+            .mapNotNull { ch ->
+                val ts = ch.dateUpload
+                if (ts > 0L && ts <= nowMs + 6L * 3_600_000L) ts.coerceAtMost(nowMs) else null
+            }
+            .sorted()
+
+        if (validDates.size < 3) return null
+
+        val releaseTimestamps = ArrayList<Long>()
+        for (ts in validDates) {
+            val prev = releaseTimestamps.lastOrNull()
+            if (prev == null || (ts - prev) >= 12L * 3_600_000L) {
+                releaseTimestamps.add(ts)
+            } else {
+                // Внутри одного релизного дня берём более позднюю отметку пачки
+                releaseTimestamps[releaseTimestamps.lastIndex] = ts
+            }
+        }
+
+        if (releaseTimestamps.size < 3) return null
+        val recent = if (releaseTimestamps.size > 15) {
+            releaseTimestamps.subList(releaseTimestamps.size - 15, releaseTimestamps.size)
+        } else {
+            releaseTimestamps
+        }
+
+        val allGaps = ArrayList<Double>(recent.size - 1)
+        for (i in 1 until recent.size) {
+            val gapDays = (recent[i] - recent[i - 1]).toDouble() / DAY_MS.toDouble()
+            if (gapDays >= 0.5) {
+                allGaps.add(gapDays)
+            }
+        }
+        if (allGaps.size < 2) return null
+
+        // Отсекаем межсезонные хиатусы > 180 дней, если остаётся минимум 2 рабочих интервала
+        val filteredGaps = allGaps.filter { it <= 180.0 }.let { if (it.size >= 2) it else allGaps }
+        val medianCycle = median(filteredGaps).coerceIn(1.0, 120.0)
+
+        val deviations = filteredGaps.map { abs(it - medianCycle) }
+        val mad = median(deviations)
+        val relSpread = mad / medianCycle.coerceAtLeast(1.0)
+        val stability = when {
+            relSpread <= 0.25 -> ReleaseStability.HIGH
+            relSpread <= 0.55 -> ReleaseStability.MEDIUM
+            else -> ReleaseStability.IRREGULAR
+        }
+
+        // Типичный день недели, если он повторяется минимум в 40% последних релизов
+        val dowWindow = recent.takeLast(10)
+        val dowCounts = dowWindow.groupingBy {
+            Instant.ofEpochMilli(it).atZone(zoneId).dayOfWeek
+        }.eachCount()
+        val topDowEntry = dowCounts.maxByOrNull { it.value }
+        val typicalDow = if (topDowEntry != null && topDowEntry.value.toDouble() / dowWindow.size.toDouble() >= 0.40) {
+            topDowEntry.key
+        } else {
+            null
+        }
+
+        val lastReleaseMs = recent.last()
+        val cycleMs = (medianCycle * DAY_MS.toDouble()).toLong().coerceAtLeast(DAY_MS)
+        val predictedNextMs = lastReleaseMs + cycleMs
+        val daysUntil = (predictedNextMs - nowMs).toDouble() / DAY_MS.toDouble()
+        val elapsedMs = (nowMs - lastReleaseMs).coerceAtLeast(0L)
+        val overdueRatio = elapsedMs.toDouble() / cycleMs.toDouble()
+
+        val todayEndMs = LocalDate.now(zoneId).plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+        val bucket = when {
+            overdueRatio >= 2.5 && elapsedMs >= 14L * DAY_MS -> ReleaseBucket.OVERDUE
+            predictedNextMs <= todayEndMs -> ReleaseBucket.DUE_OR_TODAY
+            daysUntil <= 7.0 -> ReleaseBucket.SOON_7_DAYS
+            else -> ReleaseBucket.LATER
+        }
+
+        return MangaReleasePrediction(
+            mangaId = mangaId,
+            title = title,
+            sourceId = sourceId,
+            sourceName = sourceName,
+            medianCycleDays = medianCycle,
+            stability = stability,
+            typicalDayOfWeek = typicalDow,
+            lastReleaseMs = lastReleaseMs,
+            predictedNextMs = predictedNextMs,
+            daysUntilNext = daysUntil,
+            overdueRatio = overdueRatio,
+            bucket = bucket,
+            unreadCount = unreadCount,
+            sampleCount = recent.size,
+        )
+    }
+
+    suspend fun computeAllOngoingPredictions(): List<MangaReleasePrediction> = withIOContext {
+        val library = runCatching { Injekt.get<GetLibraryManga>().await() }.getOrDefault(emptyList())
+        val getChapters = Injekt.get<GetChaptersByMangaId>()
+        val sourceManager = Injekt.get<SourceManager>()
+        val nowMs = System.currentTimeMillis()
+        val zoneId = ZoneId.systemDefault()
+
+        val results = ArrayList<MangaReleasePrediction>()
+        val cacheEntries = ArrayList<CachedPredictionWindow>()
+
+        for (lm in library.distinctBy { it.manga.id }) {
+            val manga = lm.manga
+            if (manga.status.toInt() != SManga.ONGOING) continue
+            if (lm.totalChapters < 3L) continue
+            val chapters = runCatching { getChapters.await(manga.id, applyFilter = false) }.getOrDefault(emptyList())
+            val sourceName = sourceManager.getOrStub(manga.source).name.ifBlank { "#${manga.source}" }
+            val pred = computeForChapters(
+                mangaId = manga.id,
+                title = manga.title,
+                sourceId = manga.source,
+                sourceName = sourceName,
+                unreadCount = lm.unreadCount.toInt(),
+                chapters = chapters,
+                nowMs = nowMs,
+                zoneId = zoneId,
+            ) ?: continue
+            results.add(pred)
+            cacheEntries.add(
+                CachedPredictionWindow(
+                    mangaId = manga.id,
+                    medianCycleDays = pred.medianCycleDays,
+                    predictedNextMs = pred.predictedNextMs,
+                    computedAtMs = nowMs,
+                ),
+            )
+        }
+
+        synchronized(lock) {
+            cachedWindows = cacheEntries.associateBy { it.mangaId }
+            lastCacheUpdatedAtMs = nowMs
+            saveToDiskLocked(nowMs, cacheEntries)
+        }
+
+        results.sortedWith(
+            compareBy<MangaReleasePrediction> { it.bucket.ordinal }
+                .thenBy { it.daysUntilNext },
+        )
+    }
+
+    suspend fun refreshCacheIfStale(force: Boolean = false) {
+        val nowMs = System.currentTimeMillis()
+        if (!force && lastCacheUpdatedAtMs > 0L && (nowMs - lastCacheUpdatedAtMs) < CACHE_REFRESH_INTERVAL_MS) {
+            return
+        }
+        runCatching { computeAllOngoingPredictions() }
+    }
+
+    fun isDueSoon(mangaId: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val entry = cachedWindows[mangaId] ?: return false
+        if (nowMs - entry.computedAtMs > MAX_CACHE_AGE_MS) return false
+        return entry.predictedNextMs <= nowMs + DAY_MS
+    }
+
+    /**
+     * Возвращает true, если в режиме «Умное окно обновления» этот онгоинг можно безопасно пропустить
+     * до приближения его расчётного окна выхода главы.
+     */
+    fun shouldDeferInSmartWindow(
+        mangaId: Long,
+        isOngoing: Boolean,
+        lastUpdateMs: Long,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (!isOngoing) return false
+        val entry = cachedWindows[mangaId] ?: return false
+        if (nowMs - entry.computedAtMs > MAX_CACHE_AGE_MS) return false
+        if (entry.medianCycleDays < 2.0) return false
+        // Страховка: если тайтл давно не обновлялся (>= 14 дней), проверяем принудительно
+        if (lastUpdateMs <= 0L || (nowMs - lastUpdateMs) >= MAX_CACHE_AGE_MS) return false
+        // Если расчётный выход дальше чем через 18 часов — откладываем
+        return entry.predictedNextMs > nowMs + SMART_WINDOW_LEAD_MS
+    }
+
+    private fun median(values: List<Double>): Double {
+        if (values.isEmpty()) return 7.0
+        val sorted = values.sorted()
+        val mid = sorted.size / 2
+        return if (sorted.size % 2 == 1) {
+            sorted[mid]
+        } else {
+            (sorted[mid - 1] + sorted[mid]) / 2.0
+        }
+    }
+
+    private fun loadFromDiskLocked() {
+        loaded = true
+        val file = storageFile ?: return
+        if (!file.exists()) return
+        val parsed = runCatching {
+            json.decodeFromString<ReleasePredictorCacheFile>(file.readText(Charsets.UTF_8))
+        }.getOrNull() ?: return
+        lastCacheUpdatedAtMs = parsed.updatedAtMs
+        cachedWindows = parsed.entries.associateBy { it.mangaId }
+    }
+
+    private fun saveToDiskLocked(updatedAtMs: Long, entries: List<CachedPredictionWindow>) {
+        val file = storageFile ?: return
+        runCatching {
+            val payload = json.encodeToString(
+                ReleasePredictorCacheFile(
+                    updatedAtMs = updatedAtMs,
+                    entries = entries,
+                ),
+            )
+            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
+            tmp.writeText(payload, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(payload, Charsets.UTF_8)
+                tmp.delete()
+            }
+        }
+    }
+}

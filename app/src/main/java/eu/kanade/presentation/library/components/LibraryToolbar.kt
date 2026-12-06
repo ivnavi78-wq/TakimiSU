@@ -32,6 +32,8 @@ import tachiyomi.presentation.core.theme.active
 fun LibraryToolbar(
     hasActiveFilters: Boolean,
     selectedCount: Int,
+    onClickOpenMarathon: (() -> Unit)? = null,
+    onClickAddCategoryToMarathon: (() -> Unit)? = null,
     title: LibraryToolbarTitle,
     onClickUnselectAll: () -> Unit,
     onClickSelectAll: () -> Unit,
@@ -65,6 +67,8 @@ fun LibraryToolbar(
         onClickRefresh = onClickRefresh,
         onClickGlobalUpdate = onClickGlobalUpdate,
         onClickOpenRandomManga = onClickOpenRandomManga,
+        onClickOpenMarathon = onClickOpenMarathon,
+        onClickAddCategoryToMarathon = onClickAddCategoryToMarathon,
         onClickSyncNow = onClickSyncNow,
         // SY -->
         onClickSyncExh = onClickSyncExh,
@@ -79,6 +83,8 @@ fun LibraryToolbar(
 private fun LibraryRegularToolbar(
     title: LibraryToolbarTitle,
     hasFilters: Boolean,
+    onClickOpenMarathon: (() -> Unit)? = null,
+    onClickAddCategoryToMarathon: (() -> Unit)? = null,
     searchQuery: String?,
     onSearchQueryChange: (String?) -> Unit,
     onClickFilter: () -> Unit,
@@ -162,6 +168,24 @@ private fun LibraryRegularToolbar(
                         )
                     }
                     // SY <--
+                    // TakimiSU v2.6a -->
+                    if (onClickOpenMarathon != null) {
+                        add(
+                            AppBar.OverflowAction(
+                                title = "Очередь «Марафон»",
+                                onClick = onClickOpenMarathon,
+                            ),
+                        )
+                    }
+                    if (onClickAddCategoryToMarathon != null) {
+                        add(
+                            AppBar.OverflowAction(
+                                title = "Читать полку подряд (Марафон)",
+                                onClick = onClickAddCategoryToMarathon,
+                            ),
+                        )
+                    }
+                    // TakimiSU v2.6a <--
                 }.build(),
             )
         },

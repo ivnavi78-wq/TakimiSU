@@ -152,6 +152,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     private var mangaToUpdate: List<LibraryManga> = mutableListOf()
     private val lastProgressNotifAtMs = AtomicLong(0L)
     private val progressNotifMutex = Mutex()
+    private val updatesBadgeMutex = Mutex()
 
     override suspend fun doWork(): Result {
         if (tags.contains(WORK_NAME_AUTO)) {
@@ -224,6 +225,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         }
                         runCatching {
                             eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.runSmartAheadDownloads(context, ignoreConstraints = false)
+                        }
+                        runCatching {
+                            eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.refreshCacheIfStale(force = false)
                         }
                         if (Injekt.get<PreferenceStore>()
                                 .getBoolean(SourceRadar.AUTO_AFTER_UPDATE_PREF_KEY, false)
@@ -372,6 +376,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val restrictions = libraryPreferences.autoUpdateMangaRestrictions().get()
         val skippedUpdates = mutableListOf<Pair<Manga, String?>>()
         val (_, fetchWindowUpperBound) = fetchInterval.getWindow(ZonedDateTime.now())
+        val smartWindowActive = categoryId == -1L &&
+            TakimiUpdateAccelerator.isSmartWindowEnabled(Injekt.get<PreferenceStore>())
+        val nowForSmartWindowMs = System.currentTimeMillis()
 
         mangaToUpdate = listToUpdate
             // SY -->
@@ -410,13 +417,24 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         false
                     }
 
+                    smartWindowActive && eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.shouldDeferInSmartWindow(
+                        mangaId = it.manga.id,
+                        isOngoing = it.manga.status.toInt() == SManga.ONGOING,
+                        lastUpdateMs = it.manga.lastUpdate,
+                        nowMs = nowForSmartWindowMs,
+                    ) -> {
+                        skippedUpdates.add(it.manga to "Вне умного окна релиза (TakimiSU)")
+                        false
+                    }
+
                     else -> true
                 }
             }
             .sortedWith(
                 compareByDescending<LibraryManga> {
-                    // Prefer manga updating today
-                    it.manga.nextUpdate <= fetchWindowUpperBound
+                    // Prefer manga due in predicted release window or updating today
+                    eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.isDueSoon(it.manga.id, nowForSmartWindowMs) ||
+                        it.manga.nextUpdate <= fetchWindowUpperBound
                 }.thenByDescending {
                     // Prefer manga the user has started
                     it.lastRead > 0L
@@ -576,7 +594,12 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             hasDownloads.store(true)
                                                         }
 
-                                                        libraryPreferences.newUpdatesCount().getAndSet { it + newChapters.size }
+                                                        val unreadAddedCount = newChapters.count { !it.read }
+                                                        if (unreadAddedCount > 0 && !eu.kanade.tachiyomi.ui.updates.UpdatesTab.isCurrentlyVisible) {
+                                                            updatesBadgeMutex.withLock {
+                                                                libraryPreferences.newUpdatesCount().getAndSet { (it + unreadAddedCount).coerceAtLeast(0) }
+                                                            }
+                                                        }
 
                                                         // Convert to the manga that contains new chapters
                                                         newUpdates.add(manga to newChapters.toTypedArray())

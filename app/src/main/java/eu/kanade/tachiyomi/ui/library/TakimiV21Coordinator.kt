@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.library
 
+import tachiyomi.domain.history.interactor.GetTotalReadDuration
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.ui.manga.RadarErrorCategory
 import tachiyomi.domain.chapter.model.NoChaptersException
@@ -623,6 +624,7 @@ object TakimiV21Coordinator {
             TakimiMetadataStore.migrateMangaId(dropMangaId, keepMangaId, true)
             TakimiScanEnhancer.migrateMangaId(dropMangaId, keepMangaId, true)
             TakimiScanlatorPinStore.migrateMangaId(dropMangaId, keepMangaId, true)
+            TakimiMarathonStore.migrateMangaId(dropMangaId, keepMangaId, true)
             TakimiPageBookmarkStore.migrateMangaId(dropMangaId, keepMangaId, true)
             TakimiLibraryAudit.migrateMangaId(dropMangaId, keepMangaId, true)
             if (TakimiChapterBridgeStore.getLinkForPrimary(keepMangaId) == null) {
@@ -981,5 +983,198 @@ object TakimiV21Coordinator {
             context.startActivity(ReaderActivity.newIntent(context, effectiveDonorId, targetChapter.id))
         }
         return true
+    }
+
+    // =========================================================================
+    // TakimiSU v2.6a: Авто-перехват битого источника из читалки + Марафон
+    // =========================================================================
+
+    data class EveningMarathonSuggestion(
+        val mangaId: Long,
+        val title: String,
+        val unreadCount: Int,
+        val estimatedMinutes: Int,
+        val chaptersForSlot: Int,
+        val hasStarted: Boolean,
+    )
+
+    suspend fun interceptAndOpenChapterOnAlternativeSource(
+        context: Context,
+        mangaId: Long,
+        chapterId: Long,
+    ): Boolean {
+        if (mangaId <= 0L) return false
+        val openTarget = withIOContext {
+            val getManga = Injekt.get<GetManga>()
+            val getChapters = Injekt.get<GetChaptersByMangaId>()
+            val sourceManager = Injekt.get<SourceManager>()
+            val updateFromRemote = Injekt.get<UpdateMangaFromRemote>()
+
+            val currentManga = getManga.await(mangaId) ?: return@withIOContext null
+            val currentChapters = runCatching {
+                getChapters.await(mangaId, applyFilter = false)
+            }.getOrDefault(emptyList())
+            val brokenChapter = currentChapters.firstOrNull { it.id == chapterId }
+            val targetChNum = brokenChapter?.chapterNumber ?: -1.0
+
+            // Если это донор существующего Моста — ищем по метаданным основного тайтла
+            val existingBridgeAsDonor = TakimiChapterBridgeStore.getLinkForBridge(mangaId)
+            val primaryManga = if (existingBridgeAsDonor != null) {
+                getManga.await(existingBridgeAsDonor.primaryMangaId) ?: currentManga
+            } else {
+                currentManga
+            }
+            val effectivePrimaryId = primaryManga.id
+            val probeManga = primaryManga.copy(source = currentManga.source, url = currentManga.url)
+
+            val candidate = runCatching {
+                SourceRadar(
+                    preferenceStore = Injekt.get<PreferenceStore>(),
+                    sourcePreferences = Injekt.get<SourcePreferences>(),
+                    sourceManager = sourceManager,
+                ).findRepairCandidate(
+                    manga = probeManga,
+                    localChapters = currentChapters,
+                    trySameSourceFirst = false,
+                )
+            }.getOrNull() ?: return@withIOContext null
+
+            if (candidate.remoteUrl.isBlank()) return@withIOContext null
+            if (candidate.sourceId == currentManga.source && candidate.remoteUrl == currentManga.url) {
+                return@withIOContext null
+            }
+
+            val donorManga = runCatching {
+                Injekt.get<NetworkToLocalManga>().invoke(
+                    manga = Manga.create().copy(
+                        source = candidate.sourceId,
+                        url = candidate.remoteUrl,
+                        ogTitle = candidate.remoteTitle,
+                        ogThumbnailUrl = candidate.remoteThumbnailUrl,
+                    ),
+                    updateInfo = false,
+                )
+            }.getOrNull() ?: return@withIOContext null
+
+            val donorSource = sourceManager.get(donorManga.source) ?: return@withIOContext null
+            runCatching {
+                updateFromRemote(
+                    source = donorSource,
+                    manga = donorManga,
+                    fetchDetails = false,
+                    fetchChapters = true,
+                    manualFetch = true,
+                ).getOrThrow()
+            }
+
+            val donorChapters = runCatching {
+                getChapters.await(donorManga.id, applyFilter = false)
+            }.getOrDefault(emptyList())
+            if (donorChapters.isEmpty()) return@withIOContext null
+
+            val targetDonorChapter = when {
+                targetChNum >= 0.0 -> {
+                    donorChapters.firstOrNull { it.isRecognizedNumber && abs(it.chapterNumber - targetChNum) < 0.001 }
+                        ?: donorChapters
+                            .filter { it.isRecognizedNumber && it.chapterNumber >= targetChNum - 0.001 }
+                            .minByOrNull { it.chapterNumber }
+                }
+                else -> donorChapters.filter { !it.read }.minByOrNull { it.chapterNumber } ?: donorChapters.firstOrNull()
+            } ?: return@withIOContext null
+
+            if (effectivePrimaryId > 0L && effectivePrimaryId != donorManga.id) {
+                val initRead = if (targetChNum > 0.0) (targetChNum - 1.0).coerceAtLeast(0.0) else 0.0
+                TakimiChapterBridgeStore.registerBridge(
+                    primaryMangaId = effectivePrimaryId,
+                    bridgeMangaId = donorManga.id,
+                    bridgeSourceId = candidate.sourceId,
+                    bridgeSourceName = candidate.sourceName,
+                    bridgeUrl = candidate.remoteUrl,
+                    initialReadChapter = initRead,
+                )
+            }
+            Triple(donorManga.id, targetDonorChapter.id, candidate.sourceName)
+        } ?: return false
+
+        val (donorId, donorChapterId, donorSourceName) = openTarget
+        withUIContext {
+            context.toast("Переход на $donorSourceName")
+            context.startActivity(ReaderActivity.newIntent(context, donorId, donorChapterId))
+        }
+        return true
+    }
+
+    suspend fun openNextUnreadChapterForManga(
+        context: Context,
+        mangaId: Long,
+    ): Boolean {
+        if (mangaId <= 0L) return false
+        val nextChapterId = withIOContext {
+            val getChapters = Injekt.get<GetChaptersByMangaId>()
+            val chapters = runCatching { getChapters.await(mangaId, applyFilter = true) }
+                .getOrDefault(emptyList())
+                .ifEmpty {
+                    runCatching { getChapters.await(mangaId, applyFilter = false) }.getOrDefault(emptyList())
+                }
+            val ordered = chapters.sortedWith(
+                compareBy<tachiyomi.domain.chapter.model.Chapter> {
+                    if (it.isRecognizedNumber) it.chapterNumber else Double.MAX_VALUE
+                }.thenByDescending { it.sourceOrder },
+            )
+            ordered.firstOrNull { !it.read }?.id
+        }
+
+        if (nextChapterId != null) {
+            withUIContext {
+                context.startActivity(ReaderActivity.newIntent(context, mangaId, nextChapterId))
+            }
+            return true
+        }
+
+        val bridge = TakimiChapterBridgeStore.getLinkForPrimary(mangaId)
+        if (bridge != null) {
+            return openNextChapterViaBridgeLink(context, bridge)
+        }
+        return false
+    }
+
+    suspend fun buildEveningSuggestions(
+        slotMinutes: Int,
+    ): Pair<Double, List<EveningMarathonSuggestion>> = withIOContext {
+        val library = runCatching { Injekt.get<GetLibraryManga>().await() }.getOrDefault(emptyList())
+        val totalDurationMs = runCatching { Injekt.get<GetTotalReadDuration>().await() }.getOrDefault(0L)
+        val totalReadChapters = library.sumOf { it.readCount }
+        val avgMinPerChapter = if (totalReadChapters >= 10L && totalDurationMs > 60_000L) {
+            ((totalDurationMs / 60_000.0) / totalReadChapters.toDouble()).coerceIn(1.5, 12.0)
+        } else {
+            3.5
+        }
+        val targetChapters = (slotMinutes.toDouble() / avgMinPerChapter).toInt().coerceAtLeast(1)
+
+        val candidates = library
+            .distinctBy { it.manga.id }
+            .filter { it.unreadCount > 0L }
+            .map { lm ->
+                val unread = lm.unreadCount.toInt()
+                val estMin = (unread * avgMinPerChapter).toInt().coerceAtLeast(2)
+                val fitCount = unread.coerceAtMost(targetChapters)
+                EveningMarathonSuggestion(
+                    mangaId = lm.manga.id,
+                    title = lm.manga.title,
+                    unreadCount = unread,
+                    estimatedMinutes = estMin,
+                    chaptersForSlot = fitCount,
+                    hasStarted = lm.hasStarted || lm.readCount > 0L,
+                )
+            }
+            .sortedWith(
+                compareByDescending<EveningMarathonSuggestion> { it.estimatedMinutes in (slotMinutes / 3)..(slotMinutes + 15) }
+                    .thenByDescending { it.hasStarted }
+                    .thenBy { abs(it.estimatedMinutes - slotMinutes) }
+                    .thenByDescending { it.unreadCount },
+            )
+            .take(12)
+
+        avgMinPerChapter to candidates
     }
 }

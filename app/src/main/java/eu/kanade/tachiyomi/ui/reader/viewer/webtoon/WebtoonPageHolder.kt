@@ -252,7 +252,9 @@ class WebtoonPageHolder(
                         if (dHash != null) {
                             TakimiBannerFilterStore.rememberPageHash(curChId, curPageIdx, dHash)
                             hashComputed = true
-                            if (TakimiBannerFilterStore.isBlocked(dHash)) {
+                            val chScanlator = curPage.chapter.chapter.scanlator
+                            val chTotalPages = curPage.chapter.pages?.size ?: -1
+                            if (TakimiBannerFilterStore.isBlocked(dHash, chScanlator, curPageIdx, chTotalPages)) {
                                 return@withIOContext Pair(skipBannerMarker, false)
                             }
                         }

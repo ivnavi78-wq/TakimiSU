@@ -27,6 +27,24 @@ sealed interface StatsData {
     ) : StatsData
 
     // TakimiSU -->
+    data class RatedGenreItem(
+        val genre: String,
+        val avgRating: Double,
+        val ratedCount: Int,
+    )
+
+    data class SourceHealthItem(
+        val sourceId: Long,
+        val sourceName: String,
+        val mangaCount: Int,
+        val readChapters: Int,
+        val radarAheadCount: Int,
+        val inCooldown: Boolean,
+        val consecutiveFailures: Int,
+        val lastReason: String,
+        val healthScore: Int,
+    )
+
     data class TakimiAnalytics(
         val currentStreakDays: Int,
         val longestStreakDays: Int,
@@ -36,6 +54,12 @@ sealed interface StatsData {
         val estimatedBacklogHours: Double,
         val topGenres: List<Pair<String, Int>>,
         val topSources: List<Pair<String, Int>>,
+        val readDurationLast7DaysMs: Long = 0L,
+        val readDurationLast30DaysMs: Long = 0L,
+        val heatmapDays: List<Int> = emptyList(),
+        val topRatedGenres: List<RatedGenreItem> = emptyList(),
+        val topScanlators: List<Pair<String, Int>> = emptyList(),
+        val sourceHealth: List<SourceHealthItem> = emptyList(),
     ) : StatsData
     // TakimiSU <--
 }

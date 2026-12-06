@@ -17,6 +17,7 @@ object TakimiUpdateAccelerator {
     const val MANGA_TIMEOUT_SEC_KEY = "takimisu_update_manga_timeout_sec_v1"
     const val CIRCUIT_BREAKER_ENABLED_KEY = "takimisu_update_circuit_breaker_v1"
     const val CIRCUIT_BREAKER_THRESHOLD_KEY = "takimisu_update_cb_threshold_v1"
+    const val SMART_WINDOW_ENABLED_KEY = "takimisu_update_smart_window_v1"
 
     const val CIRCUIT_BREAKER_SKIP_MESSAGE = "Источник временно недоступен (пропущено предохранителем)"
 
@@ -39,6 +40,10 @@ object TakimiUpdateAccelerator {
 
     fun getCircuitBreakerThreshold(preferenceStore: PreferenceStore = Injekt.get()): Int {
         return preferenceStore.getInt(CIRCUIT_BREAKER_THRESHOLD_KEY, 3).get().coerceIn(2, 10)
+    }
+
+    fun isSmartWindowEnabled(preferenceStore: PreferenceStore = Injekt.get()): Boolean {
+        return preferenceStore.getBoolean(SMART_WINDOW_ENABLED_KEY, false).get()
     }
 
     fun isRateLimitOrCloudflareError(e: Throwable, message: String?): Boolean {

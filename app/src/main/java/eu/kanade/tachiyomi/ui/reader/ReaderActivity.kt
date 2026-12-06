@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.ui.reader
 
+import androidx.compose.material3.Button
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.assist.AssistContent
@@ -242,12 +245,13 @@ class ReaderActivity : BaseActivity() {
             }
             NotificationReceiver.dismissNotification(this, manga.hashCode(), Notifications.ID_NEW_CHAPTERS)
 
+            takimiInitialPage = page
             lifecycleScope.launchNonCancellable {
                 val initResult = viewModel.init(manga, chapter/* SY --> */, page/* SY <-- */)
                 if (!initResult.getOrDefault(false)) {
                     val exception = initResult.exceptionOrNull() ?: IllegalStateException("Unknown err")
                     withUIContext {
-                        setInitialChapterError(exception)
+                        setInitialChapterError(exception, manga, chapter)
                     }
                 }
             }
@@ -379,6 +383,7 @@ class ReaderActivity : BaseActivity() {
                     currentChapterId = state.viewerChapters?.currChapter?.chapter?.id,
                     currentChapterName = state.viewerChapters?.currChapter?.chapter?.name.orEmpty(),
                     currentChapterNumber = state.viewerChapters?.currChapter?.chapter?.chapter_number?.toDouble() ?: -1.0,
+                    currentScanlator = state.viewerChapters?.currChapter?.chapter?.scanlator.orEmpty(),
                     currentPageIndex = (state.currentPage - 1).coerceAtLeast(0),
                     onJumpToPageIndex = { moveToPageIndex(it) },
                     onShowMenu = { setMenuVisibility(true) },
@@ -402,6 +407,74 @@ class ReaderActivity : BaseActivity() {
                 },
             )
             // KMK <--
+
+            // TakimiSU v2.6a --> Broken chapter intercept right inside Reader
+            val initialErr by takimiInitialError.collectAsState()
+            initialErr?.let { (err, errMangaId, errChapterId) ->
+                val repairScope = rememberCoroutineScope()
+                var repairing by remember(errMangaId, errChapterId) { mutableStateOf(false) }
+                AlertDialog(
+                    onDismissRequest = { if (!repairing) finish() },
+                    title = { Text("Не удалось открыть главу") },
+                    text = {
+                        Text(
+                            if (repairing) {
+                                "Радар ищет рабочую замену на других источниках..."
+                            } else {
+                                err.message?.take(220) ?: "Источник вернул ошибку или пустой список страниц"
+                            },
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            enabled = !repairing,
+                            onClick = {
+                                repairing = true
+                                repairScope.launch {
+                                    val ok = eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
+                                        .interceptAndOpenChapterOnAlternativeSource(
+                                            context = this@ReaderActivity,
+                                            mangaId = errMangaId,
+                                            chapterId = errChapterId,
+                                        )
+                                    repairing = false
+                                    if (ok) {
+                                        takimiInitialError.value = null
+                                        finish()
+                                    } else {
+                                        toast("Рабочая замена на других источниках не найдена")
+                                    }
+                                }
+                            },
+                        ) {
+                            Text(if (repairing) "Ищу..." else "Найти замену")
+                        }
+                    },
+                    dismissButton = {
+                        Row {
+                            TextButton(
+                                enabled = !repairing,
+                                onClick = {
+                                    takimiInitialError.value = null
+                                    val retryIntent = intent?.let { Intent(it) }
+                                        ?: newIntent(this@ReaderActivity, errMangaId, errChapterId)
+                                    startActivity(retryIntent)
+                                    finish()
+                                },
+                            ) {
+                                Text("Повторить")
+                            }
+                            TextButton(
+                                enabled = !repairing,
+                                onClick = { finish() },
+                            ) {
+                                Text("Закрыть")
+                            }
+                        }
+                    },
+                )
+            }
+            // TakimiSU v2.6a <--
 
             val onDismissRequest = viewModel::closeDialog
             when (state.dialog) {
@@ -1162,10 +1235,22 @@ class ReaderActivity : BaseActivity() {
      * Called from the presenter if the initial load couldn't load the pages of the chapter. In
      * this case the activity is closed and a toast is shown to the user.
      */
-    private fun setInitialChapterError(error: Throwable) {
+    private val takimiInitialError = MutableStateFlow<Triple<Throwable, Long, Long>?>(null)
+    private var takimiInitialPage: Int? = null
+
+    private fun setInitialChapterError(
+        error: Throwable,
+        mangaId: Long = intent?.extras?.getLong("manga", -1L) ?: -1L,
+        chapterId: Long = intent?.extras?.getLong("chapter", -1L) ?: -1L,
+    ) {
         logcat(LogPriority.ERROR, error)
-        finish()
-        toast(error.message)
+        if (mangaId > 0L && chapterId > 0L && !isFinishing && !isDestroyed) {
+            runCatching { binding.readerContainer.removeView(loadingIndicator) }
+            takimiInitialError.value = Triple(error, mangaId, chapterId)
+        } else {
+            finish()
+            toast(error.message)
+        }
     }
 
     /**
