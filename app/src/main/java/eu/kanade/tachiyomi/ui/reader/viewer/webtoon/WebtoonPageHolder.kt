@@ -110,14 +110,22 @@ class WebtoonPageHolder(
     }
 
     private fun refreshLayoutParams() {
+        val targetBottom = if (!viewer.isContinuous) 15.dpToPx else 0
+        val targetSide = (Resources.getSystem().displayMetrics.widthPixels * (viewer.config.sidePadding / 100f)).toInt()
+        val existing = frame.layoutParams as? FrameLayout.LayoutParams
+        if (existing != null &&
+            existing.width == MATCH_PARENT &&
+            existing.height == WRAP_CONTENT &&
+            existing.bottomMargin == targetBottom &&
+            existing.marginStart == targetSide &&
+            existing.marginEnd == targetSide
+        ) {
+            return
+        }
         frame.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-            if (!viewer.isContinuous) {
-                bottomMargin = 15.dpToPx
-            }
-
-            val margin = Resources.getSystem().displayMetrics.widthPixels * (viewer.config.sidePadding / 100f)
-            marginEnd = margin.toInt()
-            marginStart = margin.toInt()
+            bottomMargin = targetBottom
+            marginEnd = targetSide
+            marginStart = targetSide
         }
     }
 
@@ -226,6 +234,19 @@ class WebtoonPageHolder(
                             .get()
                         if (bannerFilterOn && TakimiBannerFilterStore.isBlocked(dHash)) {
                             return@withIOContext Pair(skipBannerMarker, false)
+                        }
+                    }
+                }
+                if (!isAnimated && eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.isEnabled()) {
+                    val curChId = page?.chapter?.chapter?.id ?: -1L
+                    val curPageIdx = page?.index ?: -1
+                    if (curChId > 0L && curPageIdx >= 0) {
+                        runCatching {
+                            eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.analyzeAndCache(
+                                chapterId = curChId,
+                                pageIndex = curPageIdx,
+                                source = rawSource.peek(),
+                            )
                         }
                     }
                 }

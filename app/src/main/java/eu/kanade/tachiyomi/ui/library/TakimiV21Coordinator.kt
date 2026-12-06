@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.ui.library
 
+import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.ui.manga.RadarErrorCategory
+import tachiyomi.domain.chapter.model.NoChaptersException
 import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
 import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
 import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
@@ -802,48 +805,168 @@ object TakimiV21Coordinator {
         context: Context,
         link: ChapterBridgeLink,
     ): Boolean {
-        val targetChapter = withIOContext {
+        val openTarget = withIOContext {
             val getManga = Injekt.get<GetManga>()
             val getChapters = Injekt.get<GetChaptersByMangaId>()
             val sourceManager = Injekt.get<SourceManager>()
             val updateFromRemote = Injekt.get<UpdateMangaFromRemote>()
 
-            val donor = getManga.await(link.bridgeMangaId) ?: return@withIOContext null
-            var chapters = runCatching { getChapters.await(donor.id, applyFilter = false) }.getOrDefault(emptyList())
+            fun pickNextChapter(
+                list: List<tachiyomi.domain.chapter.model.Chapter>,
+            ): tachiyomi.domain.chapter.model.Chapter? {
+                return list
+                    .filter { it.chapterNumber > link.maxBridgedChapter + 0.001 && !it.read }
+                    .minByOrNull { it.chapterNumber }
+                    ?: list
+                        .filter { it.chapterNumber > link.maxBridgedChapter + 0.001 }
+                        .minByOrNull { it.chapterNumber }
+            }
+
+            val donor = getManga.await(link.bridgeMangaId)
+            var chapters = if (donor != null) {
+                runCatching { getChapters.await(donor.id, applyFilter = false) }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+
+            var donorFetchError: Throwable? = null
+            var donorSourceMissing = false
 
             val hasCandidate = chapters.any { it.chapterNumber > link.maxBridgedChapter + 0.001 && !it.read }
             if (!hasCandidate) {
-                val source = sourceManager.get(donor.source)
-                if (source != null) {
-                    val fetchRes = runCatching {
-                        updateFromRemote(
-                            source = source,
-                            manga = donor,
-                            fetchDetails = false,
-                            fetchChapters = true,
-                            manualFetch = true,
-                        ).getOrThrow()
+                if (donor != null) {
+                    val source = sourceManager.get(donor.source)
+                    if (source == null) {
+                        donorSourceMissing = true
+                    } else {
+                        val fetchRes = runCatching {
+                            updateFromRemote(
+                                source = source,
+                                manga = donor,
+                                fetchDetails = false,
+                                fetchChapters = true,
+                                manualFetch = true,
+                            ).getOrThrow()
+                        }
+                        donorFetchError = fetchRes.exceptionOrNull()
+                        chapters = runCatching { getChapters.await(donor.id, applyFilter = false) }.getOrDefault(emptyList())
                     }
-                    chapters = runCatching { getChapters.await(donor.id, applyFilter = false) }.getOrDefault(emptyList())
-                    if (fetchRes.isFailure && chapters.none { it.chapterNumber > link.maxBridgedChapter + 0.001 }) {
-                        val errMsg = fetchRes.exceptionOrNull()?.message?.take(60) ?: "ошибка"
-                        withUIContext {
-                            context.toast("Донор Моста (${link.bridgeSourceName}) недоступен: $errMsg")
+                } else {
+                    donorSourceMissing = true
+                }
+            }
+
+            val existingNext = pickNextChapter(chapters)
+            if (donor != null && existingNext != null) {
+                return@withIOContext donor.id to existingNext
+            }
+
+            // Авто-починка донора Моста при 404 / смене slug / удалённом источнике / пустых главах
+            val errMsg = donorFetchError?.message.orEmpty()
+            val errCategory = if (errMsg.isNotBlank()) SourceRadar.classifyErrorMessage(errMsg) else null
+            val shouldAutoRepair = donor == null ||
+                donorSourceMissing ||
+                errCategory == RadarErrorCategory.URL_OR_404 ||
+                errCategory == RadarErrorCategory.DEAD_OR_MISSING_SOURCE ||
+                donorFetchError is NoChaptersException
+
+            if (shouldAutoRepair) {
+                withUIContext {
+                    context.toast("Мост: чиню донора (${link.bridgeSourceName})...")
+                }
+                val primaryManga = if (link.primaryMangaId > 0L) getManga.await(link.primaryMangaId) else null
+                val brokenUrl = donor?.url?.ifBlank { link.bridgeUrl } ?: link.bridgeUrl
+                val probeManga = when {
+                    primaryManga != null -> primaryManga.copy(
+                        source = link.bridgeSourceId,
+                        url = brokenUrl,
+                    )
+                    donor != null -> donor
+                    else -> null
+                }
+
+                if (probeManga != null) {
+                    val trySameFirst = !donorSourceMissing && errCategory == RadarErrorCategory.URL_OR_404
+                    val candidate = runCatching {
+                        SourceRadar(
+                            preferenceStore = Injekt.get<PreferenceStore>(),
+                            sourcePreferences = Injekt.get<SourcePreferences>(),
+                            sourceManager = sourceManager,
+                        ).findRepairCandidate(
+                            manga = probeManga,
+                            localChapters = chapters,
+                            trySameSourceFirst = trySameFirst,
+                        )
+                    }.getOrNull()
+
+                    val validReplacement = candidate != null &&
+                        candidate.remoteUrl.isNotBlank() &&
+                        !(candidate.sourceId == link.bridgeSourceId && candidate.remoteUrl == brokenUrl) &&
+                        !(primaryManga != null && candidate.sourceId == primaryManga.source && candidate.remoteUrl == primaryManga.url)
+
+                    if (validReplacement && candidate != null) {
+                        val repairedDonor = runCatching {
+                            Injekt.get<NetworkToLocalManga>().invoke(
+                                manga = Manga.create().copy(
+                                    source = candidate.sourceId,
+                                    url = candidate.remoteUrl,
+                                    ogTitle = candidate.remoteTitle,
+                                    ogThumbnailUrl = candidate.remoteThumbnailUrl,
+                                ),
+                                updateInfo = false,
+                            )
+                        }.getOrNull()
+
+                        if (repairedDonor != null && repairedDonor.id != link.primaryMangaId) {
+                            val repairedSource = sourceManager.get(repairedDonor.source)
+                            if (repairedSource != null) {
+                                runCatching {
+                                    updateFromRemote(
+                                        source = repairedSource,
+                                        manga = repairedDonor,
+                                        fetchDetails = false,
+                                        fetchChapters = true,
+                                        manualFetch = true,
+                                    ).getOrThrow()
+                                }
+                            }
+                            val repairedChapters = runCatching {
+                                getChapters.await(repairedDonor.id, applyFilter = false)
+                            }.getOrDefault(emptyList())
+                            val repairedNext = pickNextChapter(repairedChapters)
+                            if (repairedNext != null) {
+                                if (link.primaryMangaId > 0L) {
+                                    TakimiChapterBridgeStore.registerBridge(
+                                        primaryMangaId = link.primaryMangaId,
+                                        bridgeMangaId = repairedDonor.id,
+                                        bridgeSourceId = candidate.sourceId,
+                                        bridgeSourceName = candidate.sourceName,
+                                        bridgeUrl = candidate.remoteUrl,
+                                        initialReadChapter = link.maxBridgedChapter,
+                                    )
+                                }
+                                withUIContext {
+                                    context.toast("Мост: донор починен → ${candidate.sourceName}")
+                                }
+                                return@withIOContext repairedDonor.id to repairedNext
+                            }
                         }
                     }
                 }
             }
 
-            chapters
-                .filter { it.chapterNumber > link.maxBridgedChapter + 0.001 && !it.read }
-                .minByOrNull { it.chapterNumber }
-                ?: chapters
-                    .filter { it.chapterNumber > link.maxBridgedChapter + 0.001 }
-                    .minByOrNull { it.chapterNumber }
+            if (donorFetchError != null || donorSourceMissing) {
+                val shortErr = if (donorSourceMissing) "источник не найден" else errMsg.ifBlank { "ошибка" }.take(60)
+                withUIContext {
+                    context.toast("Донор Моста (${link.bridgeSourceName}) недоступен: $shortErr")
+                }
+            }
+            null
         } ?: return false
 
+        val (effectiveDonorId, targetChapter) = openTarget
         withUIContext {
-            context.startActivity(ReaderActivity.newIntent(context, link.bridgeMangaId, targetChapter.id))
+            context.startActivity(ReaderActivity.newIntent(context, effectiveDonorId, targetChapter.id))
         }
         return true
     }

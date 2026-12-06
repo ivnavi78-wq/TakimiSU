@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more.settings.screen
 
+import eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
 import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
 import kotlinx.coroutines.CoroutineScope
@@ -108,6 +109,7 @@ object TakimiBootstrap {
         safeInit("Metadata") { TakimiMetadataStore.ensureLoaded(prefStore) }
         safeInit("MangaNotes") { MangaNotesStore.ensureLoaded(prefStore) }
         safeInit("ScanEnhancer") { TakimiScanEnhancer.ensureLoaded(prefStore) }
+        safeInit("TextCruise") { TakimiTextCruiseControl.ensureLoaded(prefStore) }
 
         // TakimiSU v2.1.1 --> Periodic background auto-freeze (every 24h when enabled)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -271,7 +273,7 @@ object SettingsTakimiScreen : Screen() {
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = "TakimiSU v2.4",
+                                text = "TakimiSU v2.4.1",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -761,6 +763,28 @@ object SettingsTakimiReaderScreen : Screen() {
                 Preference.PreferenceGroup(
                     title = "Движок и плавность",
                     preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiTextCruiseControl.ENABLED_PREF_KEY, false),
+                            title = "Круиз-контроль автоскролла на тексте",
+                            subtitle = "Плавно замедляет скролл на диалогах (белые, чёрные, цветные и прозрачные баблы) и ускоряет на экшене",
+                            onValueChanged = { enabled ->
+                                TakimiTextCruiseControl.onEnabledChanged(enabled)
+                                true
+                            },
+                        ),
+                        Preference.PreferenceItem.ListPreference(
+                            preference = prefStore.getInt(TakimiTextCruiseControl.STRENGTH_PREF_KEY, 1),
+                            entries = persistentMapOf(
+                                0 to "Мягкое (до 72% скорости)",
+                                1 to "Среднее (до 55% скорости)",
+                                2 to "Сильное (до 40% скорости)",
+                            ),
+                            title = "Сила замедления на тексте",
+                            onValueChanged = { level ->
+                                TakimiTextCruiseControl.onStrengthChanged(level)
+                                true
+                            },
+                        ),
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiReaderSession.FORCE_HIGH_HZ_PREF_KEY, true),
                             title = "Форсировать макс. герцовку (120/144 Гц)",

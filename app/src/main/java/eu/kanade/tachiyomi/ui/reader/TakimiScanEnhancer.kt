@@ -66,7 +66,7 @@ object TakimiScanEnhancer {
     const val CHAPTER_PROGRESS_BAR_PREF_KEY = "takimisu_reader_chapter_progress_bar_v1"
 
     private const val DIRECT_DRAWABLE_MAX_WIDTH = 4096
-    private const val DIRECT_DRAWABLE_MAX_HEIGHT = 8192
+    private const val DIRECT_DRAWABLE_MAX_HEIGHT = 2560
 
     private val json = Json { ignoreUnknownKeys = true }
 

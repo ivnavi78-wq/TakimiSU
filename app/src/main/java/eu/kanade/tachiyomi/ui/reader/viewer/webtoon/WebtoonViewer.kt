@@ -67,7 +67,7 @@ class WebtoonViewer(
     /**
      * Layout manager of the recycler view.
      */
-    private val layoutManager = WebtoonLayoutManager(activity, (activity.resources.displayMetrics.heightPixels * 1.5f).toInt())
+    private val layoutManager = WebtoonLayoutManager(activity, (activity.resources.displayMetrics.heightPixels * 2.2f).toInt())
 
     /**
      * Configuration used by this viewer, like allow taps, or crop image borders.
@@ -101,7 +101,7 @@ class WebtoonViewer(
 
     init {
         recycler.setItemViewCacheSize(RECYCLER_VIEW_CACHE_SIZE)
-        recycler.recycledViewPool.setMaxRecycledViews(0, 12)
+        recycler.recycledViewPool.setMaxRecycledViews(0, 14)
         recycler.isVisible = false // Don't let the recycler layout yet
         recycler.layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
         recycler.isFocusable = false
@@ -111,7 +111,8 @@ class WebtoonViewer(
         recycler.addOnScrollListener(
             object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                    onScrolled()
+                    val lastIndex = layoutManager.findLastEndVisibleItemPosition()
+                    onScrolled(pos = lastIndex)
 
                     if ((dy > threshold || dy < -threshold) && activity.viewModel.state.value.menuVisible) {
                         activity.hideMenu()
@@ -124,8 +125,6 @@ class WebtoonViewer(
                             activity.requestPreloadChapter(firstItem.to)
                         }
                     }
-
-                    val lastIndex = layoutManager.findLastEndVisibleItemPosition()
                     val lastItem = adapter.items.getOrNull(lastIndex)
                     if (lastItem is ChapterTransition.Next && lastItem.to == null) {
                         activity.showMenu()
@@ -334,6 +333,16 @@ class WebtoonViewer(
         }
     }
 
+    fun getPageAtAdapterPosition(position: Int): ReaderPage? {
+        return adapter.items.getOrNull(position) as? ReaderPage
+    }
+
+    fun isNearEndOfItems(): Boolean {
+        val total = adapter.itemCount
+        if (total <= 0) return true
+        return layoutManager.findLastVisibleItemPosition() >= total - 2
+    }
+
     fun onScrolled(pos: Int? = null) {
         val position = pos ?: layoutManager.findLastEndVisibleItemPosition()
         val item = adapter.items.getOrNull(position)
@@ -341,7 +350,17 @@ class WebtoonViewer(
         if (item != null && currentPage != item) {
             currentPage = item
             when (item) {
-                is ReaderPage -> onPageSelected(item, allowPreload)
+                is ReaderPage -> {
+                    if (eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.autoScrollActive.value) {
+                        recycler.post {
+                            if (currentPage === item) {
+                                onPageSelected(item, allowPreload)
+                            }
+                        }
+                    } else {
+                        onPageSelected(item, allowPreload)
+                    }
+                }
                 is ChapterTransition -> onTransitionSelected(item)
             }
         }
@@ -480,4 +499,4 @@ class WebtoonViewer(
 }
 
 // Double the cache size to reduce rebinds/recycles incurred by the extra layout space on scroll direction changes
-private const val RECYCLER_VIEW_CACHE_SIZE = 8
+private const val RECYCLER_VIEW_CACHE_SIZE = 10

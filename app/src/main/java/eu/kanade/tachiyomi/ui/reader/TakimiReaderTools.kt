@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader
 
+import kotlin.math.exp
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import android.content.Intent
@@ -518,7 +519,9 @@ fun BoxScope.TakimiReaderOverlay(
         )
     }
 
-    // Native subpixel Choreographer autoscroll for WebtoonViewer (120/144 Hz butter-smooth)
+    val textCruiseEnabled by TakimiTextCruiseControl.enabled.collectAsState()
+
+    // Native subpixel Choreographer autoscroll for WebtoonViewer (120/144 Hz butter-smooth + Text Cruise)
     val basePxPerSec = with(density) { 48.dp.toPx() }
     DisposableEffect(autoScrollActive, menuVisible, viewer, basePxPerSec) {
         val webtoonViewer = viewer as? WebtoonViewer
@@ -532,6 +535,9 @@ fun BoxScope.TakimiReaderOverlay(
         var running = true
         var lastNanos = 0L
         var fractionalPx = 0f
+        var frameCounter = 0
+        var targetCruiseMult = 1.0f
+        var smoothedCruiseMult = 1.0f
 
         val callback = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
@@ -545,12 +551,47 @@ fun BoxScope.TakimiReaderOverlay(
                 }
 
                 if (lastNanos != 0L) {
-                    val dtSec = ((frameTimeNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    val speedPxPerSec = basePxPerSec * TakimiReaderSession.autoScrollSpeed.value
+                    // Жёсткий потолок dtSec = 25мс убирает скачок "догонялки" после системного микролага
+                    val dtSec = ((frameTimeNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.025f)
+                    frameCounter++
+
+                    if (TakimiTextCruiseControl.isEnabled()) {
+                        if (frameCounter % 6 == 0 && recycler.height > 0) {
+                            val probeY = recycler.height * 0.45f
+                            var sampledDensity = 0f
+                            for (idx in 0 until recycler.childCount) {
+                                val child = recycler.getChildAt(idx) ?: continue
+                                val top = child.top.toFloat()
+                                val bottom = child.bottom.toFloat()
+                                if (probeY in top..bottom && bottom > top) {
+                                    val adapterPos = recycler.getChildAdapterPosition(child)
+                                    val page = webtoonViewer.getPageAtAdapterPosition(adapterPos)
+                                    if (page != null) {
+                                        val relY = ((probeY - top) / (bottom - top)).coerceIn(0f, 0.999f)
+                                        sampledDensity = TakimiTextCruiseControl.sampleDensity(
+                                            chapterId = page.chapter.chapter.id ?: -1L,
+                                            pageIndex = page.index,
+                                            relY = relY,
+                                        )
+                                    }
+                                    break
+                                }
+                            }
+                            targetCruiseMult = TakimiTextCruiseControl.densityToSpeedMultiplier(sampledDensity)
+                        }
+                        val k = if (targetCruiseMult < smoothedCruiseMult) 5.5f else 2.8f
+                        val blend = (1f - exp(-k * dtSec)).coerceIn(0f, 1f)
+                        smoothedCruiseMult += (targetCruiseMult - smoothedCruiseMult) * blend
+                    } else {
+                        targetCruiseMult = 1.0f
+                        smoothedCruiseMult = 1.0f
+                    }
+
+                    val speedPxPerSec = basePxPerSec * TakimiReaderSession.autoScrollSpeed.value * smoothedCruiseMult
                     fractionalPx += speedPxPerSec * dtSec
                     val wholePx = floor(fractionalPx).toInt()
                     if (wholePx >= 1) {
-                        if (!recycler.canScrollVertically(1)) {
+                        if (webtoonViewer.isNearEndOfItems() && !recycler.canScrollVertically(1)) {
                             recycler.translationY = 0f
                             fractionalPx = 0f
                             TakimiReaderSession.pauseAutoScrollAtEnd()
@@ -730,7 +771,8 @@ fun BoxScope.TakimiReaderOverlay(
         val pillText = buildList {
             if (autoScrollActive) {
                 val icon = if (autoScrollPaused) "⏸" else "▶"
-                add("$icon %.1fx".format(autoScrollSpeed))
+                val cruiseMark = if (textCruiseEnabled) "·Т" else ""
+                add("$icon %.1fx$cruiseMark".format(autoScrollSpeed))
             }
             if (showPageNumber && etaLabel != null) {
                 add(etaLabel)
