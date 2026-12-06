@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webtoon
 
+import eu.kanade.tachiyomi.util.system.toast
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -37,6 +38,7 @@ class WebtoonTransitionHolder(
 
     private val scope = MainScope()
     private var stateJob: Job? = null
+    private var radarJob: Job? = null
 
     private val transitionView = ReaderTransitionView(
         context,
@@ -91,6 +93,8 @@ class WebtoonTransitionHolder(
      */
     override fun recycle() {
         stateJob?.cancel()
+        radarJob?.cancel()
+        radarJob = null
     }
 
     /**
@@ -99,6 +103,8 @@ class WebtoonTransitionHolder(
      */
     private fun observeStatus(chapter: ReaderChapter, transition: ChapterTransition) {
         stateJob?.cancel()
+        radarJob?.cancel()
+        radarJob = null
         stateJob = scope.launch {
             chapter.stateFlow
                 .collectLatest { state ->
@@ -167,18 +173,21 @@ class WebtoonTransitionHolder(
                 setOnClickListener {
                     isEnabled = false
                     text = "Радар ищет замену..."
-                    scope.launch {
+                    radarJob?.cancel()
+                    radarJob = scope.launch {
                         val ok = eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
                             .interceptAndOpenChapterOnAlternativeSource(
                                 context = context,
                                 mangaId = curMangaId,
                                 chapterId = targetChId,
                             )
+                        if (viewer.activity.isFinishing || viewer.activity.isDestroyed) return@launch
                         if (ok) {
                             viewer.activity.finish()
                         } else {
                             isEnabled = true
                             text = "Найти на другом источнике (Радар)"
+                            context.toast("Рабочая замена на других источниках не найдена")
                         }
                     }
                 }

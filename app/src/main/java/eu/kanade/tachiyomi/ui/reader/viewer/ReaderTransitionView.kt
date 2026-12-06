@@ -162,6 +162,9 @@ class ReaderTransitionView @JvmOverloads constructor(
                                 TakimiChapterBridgeStore.resolvePrimaryMangaId(it.mangaId)
                             }
                             val marathonQueue by TakimiMarathonStore.queue.collectAsState()
+                            val isCurrentInMarathon = remember(marathonQueue, effectiveMangaId) {
+                                effectiveMangaId in marathonQueue
+                            }
                             val nextMarathonId = remember(marathonQueue, effectiveMangaId) {
                                 TakimiMarathonStore.peekNextFor(effectiveMangaId)
                             }
@@ -220,13 +223,14 @@ class ReaderTransitionView @JvmOverloads constructor(
 
                                 LaunchedEffect(
                                     nextMarathonId,
+                                    isCurrentInMarathon,
                                     autoScrollOn,
                                     autoScrollPaused,
                                     autoScrollEnded,
                                     autoCancelled,
                                     autoNextPrefEnabled,
                                 ) {
-                                    if (!autoNextPrefEnabled || !autoScrollOn || !autoScrollPaused || !autoScrollEnded || autoCancelled) {
+                                    if (!isCurrentInMarathon || !autoNextPrefEnabled || !autoScrollOn || !autoScrollPaused || !autoScrollEnded || autoCancelled) {
                                         countdownSec = -1
                                         return@LaunchedEffect
                                     }

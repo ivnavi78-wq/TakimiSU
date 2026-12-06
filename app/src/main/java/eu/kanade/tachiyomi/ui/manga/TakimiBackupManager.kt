@@ -169,6 +169,7 @@ data class TakimiPortableTachibkSnapshot(
     val frozenRecords: List<PortableFrozenRecord> = emptyList(),
     val dismissedDuplicatePairs: List<PortableMangaPair> = emptyList(),
     val radarBatchCategoryNames: List<String> = emptyList(),
+    val frozenCategoryName: String = "",
     val marathonQueue: List<PortableMangaRef> = emptyList(),
     val bannerEntries: List<BannerHashEntry> = emptyList(),
     val bannerHashes: List<Long> = emptyList(),
@@ -484,6 +485,8 @@ object TakimiBackupManager {
         val radarBatchCatNames = preferenceStore.getStringSet(SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY, emptySet()).get()
             .mapNotNull { it.toLongOrNull()?.let(catNameById::get) }
             .distinct()
+        val frozenCatId = preferenceStore.getLong(TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1L).get()
+        val frozenCatName = catNameById[frozenCatId].orEmpty()
 
         // Обогащаем закладки точным chapterUrl (1 запрос к БД на каждый тайтл с закладками)
         val chapterUrlByMangaAndId = HashMap<Long, Map<Long, String>>()
@@ -564,6 +567,7 @@ object TakimiBackupManager {
             frozenRecords = portableFrozen,
             dismissedDuplicatePairs = portableDismissedPairs,
             radarBatchCategoryNames = radarBatchCatNames,
+            frozenCategoryName = frozenCatName,
             marathonQueue = portableMarathon,
             bannerEntries = bannerEntries,
             bannerHashes = bannerEntries.map { it.hash },
@@ -675,6 +679,11 @@ object TakimiBackupManager {
             if (remappedBatchCatIds.isNotEmpty()) {
                 preferenceStore.getStringSet(SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY, emptySet())
                     .set(remappedBatchCatIds)
+            }
+        }
+        if (snapshot.frozenCategoryName.isNotBlank()) {
+            catIdByLowerName[snapshot.frozenCategoryName.trim().lowercase()]?.let { newFrozenCatId ->
+                preferenceStore.getLong(TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1L).set(newFrozenCatId)
             }
         }
 

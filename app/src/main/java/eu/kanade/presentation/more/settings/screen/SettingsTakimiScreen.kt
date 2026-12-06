@@ -188,6 +188,7 @@ object TakimiBootstrap {
                 TakimiUpdateAccelerator.CONCURRENT_SOURCES_KEY to 8,
                 TakimiUpdateAccelerator.PER_SOURCE_CONCURRENCY_KEY to 2,
                 TakimiUpdateAccelerator.MANGA_TIMEOUT_SEC_KEY to 20,
+                TakimiUpdateAccelerator.CIRCUIT_BREAKER_THRESHOLD_KEY to 3,
                 TakimiTextCruiseControl.STRENGTH_PREF_KEY to 1,
                 TakimiDownloadCleaner.KEEP_LAST_PREF_KEY to 2,
                 TakimiLibraryAudit.STALE_DAYS_PREF_KEY to 90,

@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.library
 
+import tachiyomi.source.local.isLocal
 import android.content.Context
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.serialization.Serializable
@@ -231,6 +232,7 @@ object TakimiReleasePredictor {
         for (lm in library.distinctBy { it.manga.id }) {
             val manga = lm.manga
             if (manga.status.toInt() != SManga.ONGOING) continue
+            if (manga.isLocal() || manga.source == 6969L) continue
             if (lm.totalChapters < 3L) continue
             val chapters = runCatching { getChapters.await(manga.id, applyFilter = false) }.getOrDefault(emptyList())
             val sourceName = sourceManager.getOrStub(manga.source).name.ifBlank { "#${manga.source}" }
@@ -267,6 +269,10 @@ object TakimiReleasePredictor {
         )
     }
 
+    fun invalidateCache() {
+        lastCacheUpdatedAtMs = 0L
+    }
+
     suspend fun refreshCacheIfStale(force: Boolean = false) {
         val nowMs = System.currentTimeMillis()
         if (!force && lastCacheUpdatedAtMs > 0L && (nowMs - lastCacheUpdatedAtMs) < CACHE_REFRESH_INTERVAL_MS) {
@@ -295,8 +301,9 @@ object TakimiReleasePredictor {
         val entry = cachedWindows[mangaId] ?: return false
         if (nowMs - entry.computedAtMs > MAX_CACHE_AGE_MS) return false
         if (entry.medianCycleDays < 2.0) return false
-        // Страховка: если тайтл давно не обновлялся (>= 14 дней), проверяем принудительно
-        if (lastUpdateMs <= 0L || (nowMs - lastUpdateMs) >= MAX_CACHE_AGE_MS) return false
+        // Адаптивная страховка: пропорционально циклу (14..45 дн.), чтобы не ломать ежемесячные тайтлы
+        val staleCheckLimitMs = ((entry.medianCycleDays * 1.15).coerceIn(14.0, 45.0) * DAY_MS.toDouble()).toLong()
+        if (lastUpdateMs <= 0L || (nowMs - lastUpdateMs) >= staleCheckLimitMs) return false
         // Если расчётный выход дальше чем через 18 часов — откладываем
         return entry.predictedNextMs > nowMs + SMART_WINDOW_LEAD_MS
     }

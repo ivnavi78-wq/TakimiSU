@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.updates
 
+import java.time.LocalDate
 import android.app.Application
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Immutable
@@ -127,9 +128,11 @@ class UpdatesScreenModel(
                 .collectLatest { updateItems ->
                     // TakimiSU v2.6 --> Auto-heal chapters with future dateFetch stuck above "Today"
                     val nowMs = System.currentTimeMillis()
+                    val todayDate = LocalDate.now()
                     val futureChapterIds = updateItems.mapNotNull { item ->
                         val u = item.update
-                        if (u.dateFetch > nowMs + 5_000L && healedFutureChapterIds.add(u.chapterId)) {
+                        val isFuture = u.dateFetch > nowMs + 5_000L || u.dateFetch.toLocalDate().isAfter(todayDate)
+                        if (isFuture && healedFutureChapterIds.add(u.chapterId)) {
                             u.chapterId
                         } else {
                             null

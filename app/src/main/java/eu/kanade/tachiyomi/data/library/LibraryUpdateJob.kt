@@ -609,6 +609,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                 manga = manga,
                                                                 addedChaptersCount = newChapters.size,
                                                             )
+                                                            eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateCache()
                                                         }
                                                         // TakimiSU v2.1 <--
                                                     }

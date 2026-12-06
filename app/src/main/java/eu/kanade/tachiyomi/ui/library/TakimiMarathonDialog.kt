@@ -70,27 +70,40 @@ fun TakimiMarathonDialog(
     val queueIds by TakimiMarathonStore.queue.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Очередь, 1 = На вечер
     var eveningSlotMinutes by remember { mutableIntStateOf(30) }
-    var queueRows by remember { mutableStateOf<List<MarathonQueueRow>>(emptyList()) }
+    var metaCache by remember { mutableStateOf>(emptyMap()) }
     var avgMinPerCh by remember { mutableStateOf(3.5) }
     var eveningSuggestions by remember { mutableStateOf<List<TakimiV21Coordinator.EveningMarathonSuggestion>>(emptyList()) }
     var isOpening by remember { mutableStateOf(false) }
 
     LaunchedEffect(queueIds) {
-        queueRows = withIOContext {
+        val missingIds = queueIds.filter { it !in metaCache }
+        if (missingIds.isEmpty()) return@LaunchedEffect
+        val loaded = withIOContext {
             val libMap: Map<Long, LibraryManga> = runCatching {
                 Injekt.get<GetLibraryManga>().await().associateBy { it.manga.id }
             }.getOrDefault(emptyMap())
             val getManga = Injekt.get<GetManga>()
-            queueIds.mapNotNull { id ->
+            val out = LinkedHashMap<Long, MarathonQueueRow>(missingIds.size)
+            for (id in missingIds) {
                 val lm = libMap[id]
                 if (lm != null) {
-                    MarathonQueueRow(id, lm.manga.title, lm.unreadCount.toInt())
+                    out[id] = MarathonQueueRow(id, lm.manga.title, lm.unreadCount.toInt())
                 } else {
-                    val m = getManga.await(id) ?: return@mapNotNull null
-                    MarathonQueueRow(id, m.title, 0)
+                    val m = getManga.await(id)
+                    if (m != null) {
+                        out[id] = MarathonQueueRow(id, m.title, 0)
+                    }
                 }
             }
+            out
         }
+        if (loaded.isNotEmpty()) {
+            metaCache = metaCache + loaded
+        }
+    }
+
+    val queueRows = remember(queueIds, metaCache) {
+        queueIds.mapNotNull { metaCache[it] }
     }
 
     LaunchedEffect(selectedTab, eveningSlotMinutes) {

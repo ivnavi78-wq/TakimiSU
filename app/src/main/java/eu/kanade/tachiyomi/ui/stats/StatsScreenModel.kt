@@ -372,7 +372,7 @@ class StatsScreenModel(
             if (readSum > 0) {
                 sourceReadCounts[name] = (sourceReadCounts[name] ?: 0) + readSum
             }
-            if (list.first().manga.isLocal()) continue
+            if (list.first().manga.isLocal() || sourceId == 6969L) continue
 
             val aheadCnt = list.count { (radarMatches[it.manga.id]?.aheadBy ?: 0) > 0 }
             val health = healthMap[sourceId]

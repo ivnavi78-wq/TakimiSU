@@ -537,6 +537,7 @@ fun BoxScope.TakimiReaderOverlay(
         onDispose {
             if (TakimiReaderSession.activeSessionToken == sessionToken) {
                 TakimiReaderSession.cancel()
+                TakimiReaderSession.clearAutoScrollEnded()
                 TakimiScanEnhancer.clearCurrentManga()
                 TakimiTextCruiseControl.resetLiveMultiplier()
             }
