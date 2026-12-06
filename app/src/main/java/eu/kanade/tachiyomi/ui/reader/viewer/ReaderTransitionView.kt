@@ -169,7 +169,7 @@ class ReaderTransitionView @JvmOverloads constructor(
                                 val ctx = LocalContext.current
                                 val mScope = rememberCoroutineScope()
                                 val autoScrollOn by TakimiReaderSession.autoScrollActive.collectAsState()
-                                val autoScrollPaused by TakimiReaderSession.autoScrollPaused.collectAsState()
+                                val autoScrollPaused by TakimiReaderSession.autoScrollPausedState.collectAsState()
                                 val autoScrollEnded by TakimiReaderSession.autoScrollEnded.collectAsState()
                                 var nextTitle by remember(nextMarathonId) { mutableStateOf<String?>(null) }
                                 var countdownSec by remember(nextMarathonId) { mutableIntStateOf(-1) }

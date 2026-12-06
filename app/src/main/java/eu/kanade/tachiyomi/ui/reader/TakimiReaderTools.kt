@@ -225,6 +225,9 @@ object TakimiReaderSession {
         touchBarInteraction()
     }
 
+    val autoScrollPausedState: StateFlow<Boolean>
+        get() = _autoScrollPausedByButton
+
     private val _autoScrollEnded = MutableStateFlow(false)
     val autoScrollEnded: StateFlow<Boolean> = _autoScrollEnded.asStateFlow()
 
@@ -468,8 +471,10 @@ fun BoxScope.TakimiReaderOverlay(
         TakimiReaderSession.activeTotalPages = totalPages
     }
 
-    LaunchedEffect(autoScrollActive, autoScrollPaused, currentChapterId) {
-        if (!autoScrollActive || !autoScrollPaused) {
+    val takimiAutoScrollOn by TakimiReaderSession.autoScrollActive.collectAsState()
+    val takimiAutoScrollPaused by TakimiReaderSession.autoScrollPausedState.collectAsState()
+    LaunchedEffect(takimiAutoScrollOn, takimiAutoScrollPaused, currentChapterId) {
+        if (!takimiAutoScrollOn || !takimiAutoScrollPaused) {
             TakimiReaderSession.clearAutoScrollEnded()
         }
     }
