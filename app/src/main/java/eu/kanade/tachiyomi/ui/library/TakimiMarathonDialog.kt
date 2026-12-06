@@ -70,7 +70,7 @@ fun TakimiMarathonDialog(
     val queueIds by TakimiMarathonStore.queue.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Очередь, 1 = На вечер
     var eveningSlotMinutes by remember { mutableIntStateOf(30) }
-    var metaCache by remember { mutableStateOf>(emptyMap()) }
+    var metaCache by remember { mutableStateOf(emptyMap<Long, MarathonQueueRow>()) }
     var avgMinPerCh by remember { mutableStateOf(3.5) }
     var eveningSuggestions by remember { mutableStateOf<List<TakimiV21Coordinator.EveningMarathonSuggestion>>(emptyList()) }
     var isOpening by remember { mutableStateOf(false) }
