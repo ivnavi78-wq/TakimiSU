@@ -186,6 +186,29 @@ object TakimiBannerFilterStore {
         }
     }
 
+    fun exportEntries(): List<BannerHashEntry> = _entries.value
+
+    fun importEntries(entries: List<BannerHashEntry>) {
+        if (entries.isEmpty()) return
+        synchronized(lock) {
+            val existing = _entries.value.toMutableList()
+            var changed = false
+            for (entry in entries) {
+                val idx = existing.indexOfFirst { it.hash == entry.hash }
+                if (idx < 0) {
+                    existing += entry.copy(label = entry.label.trim().take(60))
+                    changed = true
+                } else if (existing[idx].label.isBlank() && entry.label.isNotBlank()) {
+                    existing[idx] = existing[idx].copy(label = entry.label.trim().take(60))
+                    changed = true
+                }
+            }
+            if (changed) {
+                updateStateLocked(existing)
+            }
+        }
+    }
+
     fun exportHashes(): List<Long> = _entries.value.map { it.hash }
 
     fun importHashes(hashes: List<Long>) {

@@ -4,16 +4,15 @@ import eu.kanade.tachiyomi.ui.library.CategoryAutoRule
 import eu.kanade.tachiyomi.ui.library.FrozenMangaRecord
 import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
 import eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit
+import eu.kanade.tachiyomi.ui.reader.BannerHashEntry
+import eu.kanade.tachiyomi.ui.reader.PageBookmarkEntry
 import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
 import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
-import tachiyomi.domain.category.interactor.GetCategories
-import tachiyomi.domain.category.model.Category
-import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
-import tachiyomi.domain.manga.interactor.NetworkToLocalManga
-import kotlin.math.abs
-import kotlinx.serialization.decodeFromString
-import tachiyomi.domain.manga.model.Manga
+import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
+import eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -21,8 +20,17 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.category.interactor.GetCategories
+import tachiyomi.domain.category.model.Category
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.manga.interactor.GetFavorites
+import tachiyomi.domain.manga.interactor.GetManga
+import tachiyomi.domain.manga.interactor.NetworkToLocalManga
+import tachiyomi.domain.manga.model.Manga
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import kotlin.math.abs
 
 @Serializable
 data class TakimiPrefBundle(
@@ -35,7 +43,7 @@ data class TakimiPrefBundle(
 
 @Serializable
 data class TakimiBackupV2(
-    val schemaVersion: Int = TakimiBackupManager.CURRENT_SCHEMA_VERSION,
+    val schemaVersion: Int = 2,
     val app: String = TakimiBackupManager.APP_SIGNATURE,
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val prefs: TakimiPrefBundle = TakimiPrefBundle(),
@@ -51,7 +59,6 @@ data class TakimiBackupV2(
 
 /**
  * Адаптер подключения сторов, чтобы менеджер не зависел от внутренних полей других классов.
- * В v2.0 заполняется одним блоком при старте приложения / из SettingsTakimiScreen.
  */
 data class TakimiBackupAdapters(
     val exportNotes: (PreferenceStore) -> Map<String, String> = { emptyMap() },
@@ -73,6 +80,8 @@ data class TakimiBackupImportResult(
     val success: Boolean,
     val message: String,
     val schemaVersion: Int = 0,
+    val matchedMangaCount: Int = 0,
+    val unmatchedMangaCount: Int = 0,
 )
 
 @Serializable
@@ -87,6 +96,17 @@ data class PortableMangaMeta(
     val autoScrollSpeed: Float? = null,
     val scanlatorPin: String? = null,
     val scanlatorManual: Boolean = false,
+    val radarIgnored: Boolean = false,
+    val freezeExempt: Boolean = false,
+    val categoryManualLocked: Boolean = false,
+)
+
+@Serializable
+data class PortableMangaPair(
+    val firstSourceId: Long,
+    val firstUrl: String,
+    val secondSourceId: Long,
+    val secondUrl: String,
 )
 
 @Serializable
@@ -99,6 +119,7 @@ data class PortableCategoryRule(
 data class PortablePageBookmark(
     val sourceId: Long,
     val mangaUrl: String,
+    val chapterUrl: String = "",
     val chapterNumber: Double,
     val chapterName: String = "",
     val pageIndex: Int,
@@ -113,6 +134,7 @@ data class PortableBridgeLink(
     val bridgeSourceId: Long,
     val bridgeSourceName: String,
     val bridgeUrl: String,
+    val bridgeTitle: String = "",
     val maxBridgedChapter: Double,
 )
 
@@ -138,18 +160,38 @@ data class TakimiPortableTachibkSnapshot(
     val pageBookmarks: List<PortablePageBookmark> = emptyList(),
     val bridges: List<PortableBridgeLink> = emptyList(),
     val frozenRecords: List<PortableFrozenRecord> = emptyList(),
+    val dismissedDuplicatePairs: List<PortableMangaPair> = emptyList(),
+    val radarBatchCategoryNames: List<String> = emptyList(),
+    val bannerEntries: List<BannerHashEntry> = emptyList(),
     val bannerHashes: List<Long> = emptyList(),
 )
 
 object TakimiBackupManager {
-    const val CURRENT_SCHEMA_VERSION = 2
+    const val CURRENT_SCHEMA_VERSION = 3
     const val APP_SIGNATURE = "TakimiSU"
+
+    // Ключ оставлен прежним для полной совместимости с .tachibk от v2.1-v2.4.2
     const val PORTABLE_SNAPSHOT_PREF_KEY = "takimisu_portable_tachibk_v2"
+    const val SMART_SHELVES_ENABLED_PREF_KEY = "takimisu_smart_shelves_enabled"
+    const val SMART_SHELVES_JSON_PREF_KEY = "takimisu_smart_shelves_json"
+
+    // Ключи с сырыми локальными ID, которые в v3 переносятся через (sourceId, url) и имена категорий
+    private val NON_PORTABLE_PREF_KEYS = setOf(
+        PORTABLE_SNAPSHOT_PREF_KEY,
+        SourceRadar.IGNORED_MANGA_PREF_KEY,
+        SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY,
+        TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY,
+    )
 
     private val prettyJson = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
         prettyPrint = true
+    }
+
+    private val compactJson = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = false
     }
 
     private val parseJson = Json {
@@ -181,18 +223,636 @@ object TakimiBackupManager {
         stringSetKeys.putAll(stringSets)
     }
 
-    fun exportToJson(preferenceStore: PreferenceStore = Injekt.get()): String {
-        val prefBundle = TakimiPrefBundle(
-            booleans = booleanKeys.mapValues { (k, def) -> preferenceStore.getBoolean(k, def).get() },
-            ints = intKeys.mapValues { (k, def) -> preferenceStore.getInt(k, def).get() },
-            floats = floatKeys.mapValues { (k, def) -> preferenceStore.getFloat(k, def).get() },
-            strings = stringKeys.mapValues { (k, def) -> preferenceStore.getString(k, def).get() },
-            stringSets = stringSetKeys.mapValues { (k, def) -> preferenceStore.getStringSet(k, def).get() },
+    // =========================================================================
+    // Сквозной переносимый бэкап v3 (для JSON-файла, буфера обмена и .tachibk)
+    // =========================================================================
+
+    suspend fun exportPortableJson(
+        preferenceStore: PreferenceStore = Injekt.get(),
+    ): String = withIOContext {
+        val favorites = runCatching { Injekt.get<GetFavorites>().await() }.getOrDefault(emptyList())
+        val snapshot = buildPortableSnapshot(favorites, preferenceStore)
+        prettyJson.encodeToString(snapshot)
+    }
+
+    suspend fun importPortableJson(
+        rawJson: String,
+        preferenceStore: PreferenceStore = Injekt.get(),
+    ): TakimiBackupImportResult = withIOContext {
+        val trimmed = rawJson.trim()
+        if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
+            return@withIOContext TakimiBackupImportResult(false, "Файл не содержит корректный JSON-объект")
+        }
+
+        val root = runCatching {
+            parseJson.parseToJsonElement(trimmed) as? JsonObject
+        }.getOrNull() ?: return@withIOContext TakimiBackupImportResult(false, "Не удалось разобрать JSON конфига")
+
+        val schemaVersion = root["schemaVersion"]?.jsonPrimitive?.intOrNull ?: 1
+        val appTag = root["app"]?.jsonPrimitive?.content
+
+        if (schemaVersion >= 2 && appTag != null && appTag != APP_SIGNATURE) {
+            return@withIOContext TakimiBackupImportResult(false, "Конфиг принадлежит другому приложению ($appTag)")
+        }
+
+        // Переносимый формат v3 (или выгруженный portable-снимок v2 с полем mangaMeta)
+        if (schemaVersion >= 3 || (schemaVersion == 2 && "mangaMeta" in root)) {
+            val snapshot = runCatching {
+                parseJson.decodeFromJsonElement<TakimiPortableTachibkSnapshot>(root)
+            }.getOrElse { err ->
+                return@withIOContext TakimiBackupImportResult(
+                    success = false,
+                    message = "Повреждённый переносимый бэкап v$schemaVersion: ${err.message}",
+                    schemaVersion = schemaVersion,
+                )
+            }
+            val favorites = runCatching { Injekt.get<GetFavorites>().await() }.getOrDefault(emptyList())
+            return@withIOContext applyPortableSnapshot(snapshot, favorites, preferenceStore)
+        }
+
+        // Обратная совместимость со старым JSON v2 (по локальным ID) и v1.x
+        importFromJson(trimmed, preferenceStore)
+    }
+
+    suspend fun preparePortableSnapshotForTachibk(
+        mangas: List<Manga>,
+        preferenceStore: PreferenceStore = Injekt.get(),
+    ) {
+        try {
+            val snapshot = buildPortableSnapshot(mangas, preferenceStore)
+            val payload = compactJson.encodeToString(snapshot)
+            preferenceStore.getString(PORTABLE_SNAPSHOT_PREF_KEY, "").set(payload)
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+        }
+    }
+
+    fun clearPortableSnapshotPref(preferenceStore: PreferenceStore = Injekt.get()) {
+        runCatching {
+            preferenceStore.getString(PORTABLE_SNAPSHOT_PREF_KEY, "").set("")
+        }
+    }
+
+    suspend fun restorePortableSnapshotFromTachibk(
+        restoredMangas: List<Manga>,
+        preferenceStore: PreferenceStore = Injekt.get(),
+    ): Int {
+        val raw = preferenceStore.getString(PORTABLE_SNAPSHOT_PREF_KEY, "").get().trim()
+        if (raw.isBlank()) return 0
+
+        val snapshot = runCatching {
+            parseJson.decodeFromString<TakimiPortableTachibkSnapshot>(raw)
+        }.getOrNull() ?: run {
+            clearPortableSnapshotPref(preferenceStore)
+            return 0
+        }
+
+        val res = try {
+            applyPortableSnapshot(snapshot, restoredMangas, preferenceStore)
+        } finally {
+            clearPortableSnapshotPref(preferenceStore)
+        }
+        return res.matchedMangaCount
+    }
+
+    private fun buildPrefBundle(
+        preferenceStore: PreferenceStore,
+        portableOnly: Boolean,
+    ): TakimiPrefBundle {
+        fun allowed(key: String): Boolean = !portableOnly || key !in NON_PORTABLE_PREF_KEYS
+
+        val strings = LinkedHashMap<String, String>()
+        stringKeys.forEach { (k, def) ->
+            if (allowed(k)) {
+                strings[k] = preferenceStore.getString(k, def).get()
+            }
+        }
+        // Гарантируем попадание актуального ключа Живых полок
+        val shelvesJson = preferenceStore.getString(SMART_SHELVES_JSON_PREF_KEY, "").get()
+        if (shelvesJson.isNotBlank()) {
+            strings[SMART_SHELVES_JSON_PREF_KEY] = shelvesJson
+        }
+
+        val booleans = LinkedHashMap<String, Boolean>()
+        booleanKeys.forEach { (k, def) ->
+            if (allowed(k)) {
+                booleans[k] = preferenceStore.getBoolean(k, def).get()
+            }
+        }
+        booleans[SMART_SHELVES_ENABLED_PREF_KEY] =
+            preferenceStore.getBoolean(SMART_SHELVES_ENABLED_PREF_KEY, true).get()
+
+        return TakimiPrefBundle(
+            booleans = booleans,
+            ints = intKeys.filterKeys(::allowed).mapValues { (k, def) -> preferenceStore.getInt(k, def).get() },
+            floats = floatKeys.filterKeys(::allowed).mapValues { (k, def) -> preferenceStore.getFloat(k, def).get() },
+            strings = strings,
+            stringSets = stringSetKeys.filterKeys(::allowed).mapValues { (k, def) -> preferenceStore.getStringSet(k, def).get() },
         )
+    }
+
+    private suspend fun buildPortableSnapshot(
+        seedMangas: List<Manga>,
+        preferenceStore: PreferenceStore,
+    ): TakimiPortableTachibkSnapshot = withIOContext {
+        val getManga = Injekt.get<GetManga>()
+        val getChapters = Injekt.get<GetChaptersByMangaId>()
+        val currentAdapters = adapters
+
+        val notes = currentAdapters.exportNotes(preferenceStore)
+        val pinned = currentAdapters.exportPinnedIds(preferenceStore)
+        val ratings = currentAdapters.exportRatings(preferenceStore)
+        val queries = currentAdapters.exportRadarQueries(preferenceStore)
+        val presets = currentAdapters.exportScanPresets(preferenceStore)
+        val speeds = currentAdapters.exportAutoScrollSpeeds(preferenceStore)
+        val scanlators = TakimiScanlatorPinStore.exportPins().associateBy { it.mangaId }
+
+        val radarIgnoredIds = preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).get()
+            .mapNotNull { it.toLongOrNull() }
+            .toSet()
+        val freezeExemptIds = TakimiLibraryAudit.exportExemptIds()
+        val categoryLockedIds = TakimiCategoryRuleEngine.exportManualLockedIds()
+
+        val allBookmarks = TakimiPageBookmarkStore.exportAll()
+        val allBridges = TakimiChapterBridgeStore.exportLinks()
+        val allFrozen = TakimiLibraryAudit.exportFrozenRecords()
+        val rawDismissedPairs = TakimiLibraryAudit.exportDismissedDuplicatePairs()
+
+        // Собираем все ID тайтлов, у которых есть любые данные в сторах TakimiSU
+        val referencedIds = LinkedHashSet<Long>()
+        notes.keys.mapNotNullTo(referencedIds) { it.toLongOrNull() }
+        pinned.mapNotNullTo(referencedIds) { it.toLongOrNull() }
+        ratings.keys.mapNotNullTo(referencedIds) { it.toLongOrNull() }
+        queries.keys.mapNotNullTo(referencedIds) { it.toLongOrNull() }
+        presets.keys.mapNotNullTo(referencedIds) { it.toLongOrNull() }
+        speeds.keys.mapNotNullTo(referencedIds) { it.toLongOrNull() }
+        referencedIds += scanlators.keys
+        referencedIds += radarIgnoredIds
+        referencedIds += freezeExemptIds
+        referencedIds += categoryLockedIds
+        allBookmarks.mapTo(referencedIds) { it.mangaId }
+        allBridges.forEach {
+            referencedIds += it.primaryMangaId
+            referencedIds += it.bridgeMangaId
+        }
+        allFrozen.mapTo(referencedIds) { it.mangaId }
+        val parsedDismissedPairs = rawDismissedPairs.mapNotNull { key ->
+            val parts = key.split('_')
+            if (parts.size != 2) return@mapNotNull null
+            val a = parts[0].toLongOrNull() ?: return@mapNotNull null
+            val b = parts[1].toLongOrNull() ?: return@mapNotNull null
+            if (a > 0L && b > 0L && a != b) a to b else null
+        }
+        parsedDismissedPairs.forEach { (a, b) ->
+            referencedIds += a
+            referencedIds += b
+        }
+
+        val mangaById = LinkedHashMap<Long, Manga>()
+        seedMangas.forEach { mangaById[it.id] = it }
+        for (id in referencedIds) {
+            if (id > 0L && id !in mangaById) {
+                getManga.await(id)?.let { mangaById[id] = it }
+            }
+        }
+
+        val entries = mangaById.values.mapNotNull { manga ->
+            val idStr = manga.id.toString()
+            val note = notes[idStr]
+            val isPinned = idStr in pinned
+            val rating = ratings[idStr] ?: 0
+            val query = queries[idStr]
+            val preset = presets[idStr]
+            val speed = speeds[idStr]
+            val scPin = scanlators[manga.id]
+            val isRadarIgnored = manga.id in radarIgnoredIds
+            val isFreezeExempt = manga.id in freezeExemptIds
+            val isCatLocked = manga.id in categoryLockedIds
+
+            val hasMeta = !note.isNullOrBlank() ||
+                isPinned ||
+                rating > 0 ||
+                !query.isNullOrBlank() ||
+                !preset.isNullOrBlank() ||
+                speed != null ||
+                scPin != null ||
+                isRadarIgnored ||
+                isFreezeExempt ||
+                isCatLocked
+
+            if (!hasMeta) {
+                null
+            } else {
+                PortableMangaMeta(
+                    sourceId = manga.source,
+                    url = manga.url,
+                    note = note,
+                    pinned = isPinned,
+                    rating = rating,
+                    radarQuery = query,
+                    scanPreset = preset,
+                    autoScrollSpeed = speed,
+                    scanlatorPin = scPin?.scanlator,
+                    scanlatorManual = scPin?.isManualPin ?: false,
+                    radarIgnored = isRadarIgnored,
+                    freezeExempt = isFreezeExempt,
+                    categoryManualLocked = isCatLocked,
+                )
+            }
+        }
+
+        val categories = runCatching { Injekt.get<GetCategories>().await() }
+            .getOrDefault(emptyList())
+            .filterNot(Category::isSystemCategory)
+        val catNameById = categories.associate { it.id to it.name }
+
+        val portableRules = TakimiCategoryRuleEngine.exportRules().mapNotNull { rule ->
+            val name = catNameById[rule.categoryId] ?: return@mapNotNull null
+            PortableCategoryRule(categoryName = name, rule = rule)
+        }
+
+        val radarBatchCatNames = preferenceStore.getStringSet(SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY, emptySet()).get()
+            .mapNotNull { it.toLongOrNull()?.let(catNameById::get) }
+            .distinct()
+
+        // Обогащаем закладки точным chapterUrl (1 запрос к БД на каждый тайтл с закладками)
+        val chapterUrlByMangaAndId = HashMap<Long, Map<Long, String>>()
+        allBookmarks.map { it.mangaId }.distinct().forEach { mId ->
+            if (mId in mangaById) {
+                val chs = runCatching { getChapters.await(mId, applyFilter = false) }.getOrDefault(emptyList())
+                chapterUrlByMangaAndId[mId] = chs.associate { it.id to it.url }
+            }
+        }
+        val portableBookmarks = allBookmarks.mapNotNull { bm ->
+            val m = mangaById[bm.mangaId] ?: return@mapNotNull null
+            val chUrl = chapterUrlByMangaAndId[bm.mangaId]?.get(bm.chapterId).orEmpty()
+            PortablePageBookmark(
+                sourceId = m.source,
+                mangaUrl = m.url,
+                chapterUrl = chUrl,
+                chapterNumber = bm.chapterNumber,
+                chapterName = bm.chapterName,
+                pageIndex = bm.pageIndex,
+                label = bm.label,
+                createdAtMillis = bm.createdAtMillis,
+            )
+        }
+
+        val portableBridges = allBridges.mapNotNull { link ->
+            val primary = mangaById[link.primaryMangaId] ?: return@mapNotNull null
+            val donorTitle = mangaById[link.bridgeMangaId]?.ogTitle.orEmpty()
+            PortableBridgeLink(
+                primarySourceId = primary.source,
+                primaryUrl = primary.url,
+                bridgeSourceId = link.bridgeSourceId,
+                bridgeSourceName = link.bridgeSourceName,
+                bridgeUrl = link.bridgeUrl,
+                bridgeTitle = donorTitle,
+                maxBridgedChapter = link.maxBridgedChapter,
+            )
+        }
+
+        val portableFrozen = allFrozen.mapNotNull { rec ->
+            val m = mangaById[rec.mangaId] ?: return@mapNotNull null
+            PortableFrozenRecord(
+                sourceId = m.source,
+                url = m.url,
+                originalCategoryNames = rec.originalCategoryIds.mapNotNull { catNameById[it] },
+                frozenCategoryName = catNameById[rec.frozenCategoryId] ?: TakimiLibraryAudit.DEFAULT_FROZEN_CATEGORY_NAME,
+                lastKnownChapterNumber = rec.lastKnownChapterNumber,
+                lastKnownChapterTimestamp = rec.lastKnownChapterTimestamp,
+                frozenAtMillis = rec.frozenAtMillis,
+            )
+        }
+
+        val portableDismissedPairs = parsedDismissedPairs.mapNotNull { (id1, id2) ->
+            val m1 = mangaById[id1] ?: return@mapNotNull null
+            val m2 = mangaById[id2] ?: return@mapNotNull null
+            PortableMangaPair(
+                firstSourceId = m1.source,
+                firstUrl = m1.url,
+                secondSourceId = m2.source,
+                secondUrl = m2.url,
+            )
+        }
+
+        val bannerEntries = TakimiBannerFilterStore.exportEntries()
+
+        TakimiPortableTachibkSnapshot(
+            schemaVersion = CURRENT_SCHEMA_VERSION,
+            app = APP_SIGNATURE,
+            exportedAtMillis = System.currentTimeMillis(),
+            prefs = buildPrefBundle(preferenceStore, portableOnly = true),
+            mangaMeta = entries,
+            categoryRules = portableRules,
+            pageBookmarks = portableBookmarks,
+            bridges = portableBridges,
+            frozenRecords = portableFrozen,
+            dismissedDuplicatePairs = portableDismissedPairs,
+            radarBatchCategoryNames = radarBatchCatNames,
+            bannerEntries = bannerEntries,
+            bannerHashes = bannerEntries.map { it.hash },
+        )
+    }
+
+    private suspend fun applyPortableSnapshot(
+        snapshot: TakimiPortableTachibkSnapshot,
+        seedMangas: List<Manga>,
+        preferenceStore: PreferenceStore,
+    ): TakimiBackupImportResult = withIOContext {
+        val stats = mutableListOf<String>()
+        val prefCount = applyPrefs(snapshot.prefs, preferenceStore, skipNonPortable = true)
+        if (prefCount > 0) stats += "настроек: $prefCount"
+
+        val getManga = Injekt.get<GetManga>()
+        val idByKey = HashMap<Pair<Long, String>, Long>(seedMangas.size + 16)
+        seedMangas.forEach { idByKey[it.source to it.url] = it.id }
+        val missedKeys = HashSet<Pair<Long, String>>()
+
+        suspend fun resolveMangaId(sourceId: Long, url: String): Long? {
+            if (url.isBlank()) return null
+            val key = sourceId to url
+            idByKey[key]?.let { return it }
+            if (key in missedKeys) return null
+            val found = getManga.await(url, sourceId)?.id
+            if (found != null && found > 0L) {
+                idByKey[key] = found
+                return found
+            }
+            missedKeys += key
+            return null
+        }
+
+        val notesMap = mutableMapOf<String, String>()
+        val pinnedSet = mutableSetOf<String>()
+        val ratingsMap = mutableMapOf<String, Int>()
+        val queriesMap = mutableMapOf<String, String>()
+        val presetsMap = mutableMapOf<String, String>()
+        val speedsMap = mutableMapOf<String, Float>()
+        val scanlatorPins = mutableListOf<ScanlatorPinEntry>()
+        val radarIgnoredIds = mutableSetOf<String>()
+        val freezeExemptIds = mutableSetOf<Long>()
+        val categoryLockedIds = mutableSetOf<Long>()
+
+        var matchedCount = 0
+        var unmatchedCount = 0
+        for (item in snapshot.mangaMeta) {
+            val newId = resolveMangaId(item.sourceId, item.url)
+            if (newId == null) {
+                unmatchedCount++
+                continue
+            }
+            matchedCount++
+            val idStr = newId.toString()
+            if (!item.note.isNullOrBlank()) notesMap[idStr] = item.note
+            if (item.pinned) pinnedSet += idStr
+            if (item.rating in 1..10) ratingsMap[idStr] = item.rating
+            if (!item.radarQuery.isNullOrBlank()) queriesMap[idStr] = item.radarQuery
+            if (!item.scanPreset.isNullOrBlank()) presetsMap[idStr] = item.scanPreset
+            if (item.autoScrollSpeed != null) speedsMap[idStr] = item.autoScrollSpeed
+            if (!item.scanlatorPin.isNullOrBlank()) {
+                scanlatorPins += ScanlatorPinEntry(
+                    mangaId = newId,
+                    scanlator = item.scanlatorPin,
+                    isManualPin = item.scanlatorManual,
+                )
+            }
+            if (item.radarIgnored) radarIgnoredIds += idStr
+            if (item.freezeExempt) freezeExemptIds += newId
+            if (item.categoryManualLocked) categoryLockedIds += newId
+        }
 
         val currentAdapters = adapters
+        if (notesMap.isNotEmpty()) currentAdapters.importNotes(notesMap, preferenceStore)
+        if (pinnedSet.isNotEmpty()) currentAdapters.importPinnedIds(pinnedSet, preferenceStore)
+        if (ratingsMap.isNotEmpty()) currentAdapters.importRatings(ratingsMap, preferenceStore)
+        if (queriesMap.isNotEmpty()) currentAdapters.importRadarQueries(queriesMap, preferenceStore)
+        if (presetsMap.isNotEmpty()) currentAdapters.importScanPresets(presetsMap, preferenceStore)
+        if (speedsMap.isNotEmpty()) currentAdapters.importAutoScrollSpeeds(speedsMap, preferenceStore)
+        if (scanlatorPins.isNotEmpty()) TakimiScanlatorPinStore.importPins(scanlatorPins)
+        if (radarIgnoredIds.isNotEmpty()) {
+            val prevIgnored = preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).get()
+            preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).set(prevIgnored + radarIgnoredIds)
+        }
+        if (freezeExemptIds.isNotEmpty()) TakimiLibraryAudit.importExemptIds(freezeExemptIds)
+        if (categoryLockedIds.isNotEmpty()) TakimiCategoryRuleEngine.importManualLockedIds(categoryLockedIds)
+        if (matchedCount > 0) stats += "тайтлов: $matchedCount"
+
+        // Категории: автоправила и пакетный скан Радара по имени категории
+        val categories = runCatching { Injekt.get<GetCategories>().await() }
+            .getOrDefault(emptyList())
+            .filterNot(Category::isSystemCategory)
+        val catIdByLowerName = categories.associate { it.name.trim().lowercase() to it.id }
+
+        val remappedRules = snapshot.categoryRules.mapNotNull { item ->
+            val newCatId = catIdByLowerName[item.categoryName.trim().lowercase()] ?: return@mapNotNull null
+            item.rule.copy(categoryId = newCatId)
+        }
+        if (remappedRules.isNotEmpty()) {
+            TakimiCategoryRuleEngine.importRules(remappedRules)
+            stats += "правил: ${remappedRules.size}"
+        }
+
+        if (snapshot.radarBatchCategoryNames.isNotEmpty()) {
+            val remappedBatchCatIds = snapshot.radarBatchCategoryNames
+                .mapNotNull { catIdByLowerName[it.trim().lowercase()]?.toString() }
+                .toSet()
+            if (remappedBatchCatIds.isNotEmpty()) {
+                preferenceStore.getStringSet(SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY, emptySet())
+                    .set(remappedBatchCatIds)
+            }
+        }
+
+        // Закладки страниц: chapterUrl -> chapterNumber -> chapterName, одна пакетная запись
+        if (snapshot.pageBookmarks.isNotEmpty()) {
+            val getChapters = Injekt.get<GetChaptersByMangaId>()
+            val byManga = snapshot.pageBookmarks.groupBy { it.sourceId to it.mangaUrl }
+            val remappedBookmarks = mutableListOf<PageBookmarkEntry>()
+            for ((key, bms) in byManga) {
+                val newMangaId = resolveMangaId(key.first, key.second) ?: continue
+                val chapters = runCatching { getChapters.await(newMangaId, applyFilter = false) }.getOrDefault(emptyList())
+                if (chapters.isEmpty()) continue
+                for (bm in bms) {
+                    val ch = chapters.firstOrNull { bm.chapterUrl.isNotBlank() && it.url == bm.chapterUrl }
+                        ?: chapters.firstOrNull { bm.chapterNumber >= 0.0 && abs(it.chapterNumber - bm.chapterNumber) < 0.001 }
+                        ?: chapters.firstOrNull { bm.chapterName.isNotBlank() && it.name.equals(bm.chapterName, ignoreCase = true) }
+                        ?: continue
+                    remappedBookmarks += PageBookmarkEntry(
+                        id = "${newMangaId}_${ch.id}_${bm.pageIndex}",
+                        mangaId = newMangaId,
+                        chapterId = ch.id,
+                        chapterNumber = ch.chapterNumber,
+                        chapterName = ch.name,
+                        pageIndex = bm.pageIndex,
+                        label = bm.label.trim().take(80),
+                        createdAtMillis = bm.createdAtMillis,
+                    )
+                }
+            }
+            if (remappedBookmarks.isNotEmpty()) {
+                TakimiPageBookmarkStore.importAll(remappedBookmarks)
+                stats += "закладок: ${remappedBookmarks.size}"
+            }
+        }
+
+        // Мосты глав: привязка по (sourceId, url) + создание теневого донора при необходимости
+        var restoredBridges = 0
+        if (snapshot.bridges.isNotEmpty()) {
+            val networkToLocal = Injekt.get<NetworkToLocalManga>()
+            for (b in snapshot.bridges) {
+                val newPrimaryId = resolveMangaId(b.primarySourceId, b.primaryUrl) ?: continue
+                val donorId = resolveMangaId(b.bridgeSourceId, b.bridgeUrl) ?: runCatching {
+                    networkToLocal.invoke(
+                        manga = Manga.create().copy(
+                            source = b.bridgeSourceId,
+                            url = b.bridgeUrl,
+                            ogTitle = b.bridgeTitle,
+                        ),
+                        updateInfo = false,
+                    ).id
+                }.getOrNull() ?: continue
+                if (newPrimaryId == donorId) continue
+                TakimiChapterBridgeStore.registerBridge(
+                    primaryMangaId = newPrimaryId,
+                    bridgeMangaId = donorId,
+                    bridgeSourceId = b.bridgeSourceId,
+                    bridgeSourceName = b.bridgeSourceName,
+                    bridgeUrl = b.bridgeUrl,
+                    initialReadChapter = b.maxBridgedChapter,
+                )
+                restoredBridges++
+            }
+            if (restoredBridges > 0) stats += "мостов: $restoredBridges"
+        }
+
+        // Замороженные тайтлы
+        if (snapshot.frozenRecords.isNotEmpty()) {
+            val remappedFrozen = snapshot.frozenRecords.mapNotNull { rec ->
+                val newMangaId = resolveMangaId(rec.sourceId, rec.url) ?: return@mapNotNull null
+                val frozenCatId = catIdByLowerName[rec.frozenCategoryName.trim().lowercase()] ?: return@mapNotNull null
+                val origCatIds = rec.originalCategoryNames.mapNotNull { catIdByLowerName[it.trim().lowercase()] }
+                FrozenMangaRecord(
+                    mangaId = newMangaId,
+                    originalCategoryIds = origCatIds,
+                    frozenCategoryId = frozenCatId,
+                    lastKnownChapterNumber = rec.lastKnownChapterNumber,
+                    lastKnownChapterTimestamp = rec.lastKnownChapterTimestamp,
+                    frozenAtMillis = rec.frozenAtMillis,
+                )
+            }
+            if (remappedFrozen.isNotEmpty()) {
+                TakimiLibraryAudit.importFrozenRecords(remappedFrozen)
+                stats += "замороженных: ${remappedFrozen.size}"
+            }
+        }
+
+        // Исключения «Не дубль»
+        if (snapshot.dismissedDuplicatePairs.isNotEmpty()) {
+            val remappedPairs = snapshot.dismissedDuplicatePairs.mapNotNull { pair ->
+                val id1 = resolveMangaId(pair.firstSourceId, pair.firstUrl) ?: return@mapNotNull null
+                val id2 = resolveMangaId(pair.secondSourceId, pair.secondUrl) ?: return@mapNotNull null
+                if (id1 != id2) id1 to id2 else null
+            }
+            if (remappedPairs.isNotEmpty()) {
+                TakimiLibraryAudit.importDismissedDuplicatePairs(remappedPairs)
+                stats += "не-дублей: ${remappedPairs.size}"
+            }
+        }
+
+        // Баннер-фильтр (сохраняем подписи из v3, с фоллбэком на v2 bannerHashes)
+        if (snapshot.bannerEntries.isNotEmpty()) {
+            TakimiBannerFilterStore.importEntries(snapshot.bannerEntries)
+            stats += "баннеров: ${snapshot.bannerEntries.size}"
+        } else if (snapshot.bannerHashes.isNotEmpty()) {
+            TakimiBannerFilterStore.importHashes(snapshot.bannerHashes)
+            stats += "баннеров: ${snapshot.bannerHashes.size}"
+        }
+
+        // Обновляем кэшированные в памяти настройки сразу без перезапуска приложения
+        refreshInMemoryPrefs(preferenceStore)
+
+        val baseMsg = if (stats.isEmpty()) {
+            "Переносимый конфиг TakimiSU v${snapshot.schemaVersion} восстановлен"
+        } else {
+            "Восстановлено (${stats.joinToString(", ")})"
+        }
+        val finalMsg = if (unmatchedCount > 0) {
+            "$baseMsg. Не найдено в библиотеке: $unmatchedCount (сначала восстановите .tachibk)"
+        } else {
+            baseMsg
+        }
+        TakimiBackupImportResult(
+            success = true,
+            message = finalMsg,
+            schemaVersion = snapshot.schemaVersion,
+            matchedMangaCount = matchedCount,
+            unmatchedMangaCount = unmatchedCount,
+        )
+    }
+
+    private fun applyPrefs(
+        prefs: TakimiPrefBundle,
+        preferenceStore: PreferenceStore,
+        skipNonPortable: Boolean,
+    ): Int {
+        fun allowed(key: String): Boolean =
+            key.startsWith("takimisu_") && (!skipNonPortable || key !in NON_PORTABLE_PREF_KEYS)
+
+        var prefCount = 0
+        prefs.booleans.forEach { (k, v) ->
+            if (allowed(k)) {
+                preferenceStore.getBoolean(k, v).set(v)
+                prefCount++
+            }
+        }
+        prefs.ints.forEach { (k, v) ->
+            if (allowed(k)) {
+                preferenceStore.getInt(k, v).set(v)
+                prefCount++
+            }
+        }
+        prefs.floats.forEach { (k, v) ->
+            if (allowed(k)) {
+                preferenceStore.getFloat(k, v).set(v)
+                prefCount++
+            }
+        }
+        prefs.strings.forEach { (k, v) ->
+            if (allowed(k)) {
+                preferenceStore.getString(k, v).set(v)
+                prefCount++
+            }
+        }
+        // Миграция Живых полок со старого ключа v1/v2, если нового ключа в бэкапе не было
+        val restoredNewShelves = prefs.strings[SMART_SHELVES_JSON_PREF_KEY].orEmpty()
+        val legacyShelves = prefs.strings[SourceRadar.SMART_SHELVES_BACKUP_KEY].orEmpty()
+        if (restoredNewShelves.isBlank() && legacyShelves.isNotBlank()) {
+            preferenceStore.getString(SMART_SHELVES_JSON_PREF_KEY, "").set(legacyShelves)
+            prefCount++
+        }
+        prefs.stringSets.forEach { (k, v) ->
+            if (allowed(k)) {
+                preferenceStore.getStringSet(k, v).set(v)
+                prefCount++
+            }
+        }
+        return prefCount
+    }
+
+    private fun refreshInMemoryPrefs(preferenceStore: PreferenceStore) {
+        runCatching { TakimiScanEnhancer.reloadPrefsFromStore(preferenceStore) }
+        runCatching { TakimiTextCruiseControl.reloadFromStore(preferenceStore) }
+    }
+
+    // =========================================================================
+    // Legacy v2 / v1 синхронный API (обратная совместимость)
+    // =========================================================================
+
+    fun exportToJson(preferenceStore: PreferenceStore = Injekt.get()): String {
+        val prefBundle = buildPrefBundle(preferenceStore, portableOnly = false)
+        val currentAdapters = adapters
         val payload = TakimiBackupV2(
-            schemaVersion = CURRENT_SCHEMA_VERSION,
+            schemaVersion = 2,
             app = APP_SIGNATURE,
             exportedAtMillis = System.currentTimeMillis(),
             prefs = prefBundle,
@@ -224,7 +884,6 @@ object TakimiBackupManager {
         val schemaVersion = root["schemaVersion"]?.jsonPrimitive?.intOrNull ?: 1
         val appTag = root["app"]?.jsonPrimitive?.content
 
-        // Ветка v2+
         if (schemaVersion >= 2) {
             if (appTag != null && appTag != APP_SIGNATURE) {
                 return TakimiBackupImportResult(false, "Конфиг принадлежит другому приложению ($appTag)")
@@ -237,7 +896,6 @@ object TakimiBackupManager {
             return applyV2Backup(parsed, preferenceStore)
         }
 
-        // Ветка обратной совместимости с бэкапами v1.x (из SourceRadar)
         val hasKnownV1Keys = listOf(
             "autoScan",
             "showBadge",
@@ -256,6 +914,14 @@ object TakimiBackupManager {
         val legacyImporter = adapters.importLegacyV1
         if (legacyImporter != null) {
             val ok = runCatching { legacyImporter(trimmed, preferenceStore) }.getOrDefault(false)
+            if (ok) {
+                // Синхронизируем Живые полки из старого ключа v1 в актуальный
+                val legacyShelves = preferenceStore.getString(SourceRadar.SMART_SHELVES_BACKUP_KEY, "").get()
+                if (legacyShelves.isNotBlank()) {
+                    preferenceStore.getString(SMART_SHELVES_JSON_PREF_KEY, "").set(legacyShelves)
+                }
+                refreshInMemoryPrefs(preferenceStore)
+            }
             return if (ok) {
                 TakimiBackupImportResult(true, "Конфиг старого формата (v1) успешно восстановлен", schemaVersion = 1)
             } else {
@@ -272,38 +938,7 @@ object TakimiBackupManager {
     ): TakimiBackupImportResult {
         val stats = mutableListOf<String>()
 
-        // Применяем только ключи с префиксом takimisu_, чтобы не затронуть ядро Komikku
-        var prefCount = 0
-        backup.prefs.booleans.forEach { (k, v) ->
-            if (k.startsWith("takimisu_")) {
-                preferenceStore.getBoolean(k, v).set(v)
-                prefCount++
-            }
-        }
-        backup.prefs.ints.forEach { (k, v) ->
-            if (k.startsWith("takimisu_")) {
-                preferenceStore.getInt(k, v).set(v)
-                prefCount++
-            }
-        }
-        backup.prefs.floats.forEach { (k, v) ->
-            if (k.startsWith("takimisu_")) {
-                preferenceStore.getFloat(k, v).set(v)
-                prefCount++
-            }
-        }
-        backup.prefs.strings.forEach { (k, v) ->
-            if (k.startsWith("takimisu_")) {
-                preferenceStore.getString(k, v).set(v)
-                prefCount++
-            }
-        }
-        backup.prefs.stringSets.forEach { (k, v) ->
-            if (k.startsWith("takimisu_")) {
-                preferenceStore.getStringSet(k, v).set(v)
-                prefCount++
-            }
-        }
+        val prefCount = applyPrefs(backup.prefs, preferenceStore, skipNonPortable = false)
         if (prefCount > 0) stats += "настроек: $prefCount"
 
         val currentAdapters = adapters
@@ -338,310 +973,13 @@ object TakimiBackupManager {
             stats += "переводчиков: ${backup.scanlatorPins.size}"
         }
 
+        refreshInMemoryPrefs(preferenceStore)
+
         val summary = if (stats.isEmpty()) {
             "Конфиг TakimiSU v${backup.schemaVersion} восстановлен"
         } else {
             "Восстановлено (${stats.joinToString(", ")})"
         }
         return TakimiBackupImportResult(true, summary, schemaVersion = backup.schemaVersion)
-    }
-
-    private val compactJson = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = false
-    }
-
-    private fun buildPrefBundle(preferenceStore: PreferenceStore): TakimiPrefBundle {
-        return TakimiPrefBundle(
-            booleans = booleanKeys.mapValues { (k, def) -> preferenceStore.getBoolean(k, def).get() },
-            ints = intKeys.mapValues { (k, def) -> preferenceStore.getInt(k, def).get() },
-            floats = floatKeys.mapValues { (k, def) -> preferenceStore.getFloat(k, def).get() },
-            strings = stringKeys.mapValues { (k, def) -> preferenceStore.getString(k, def).get() },
-            stringSets = stringSetKeys.mapValues { (k, def) -> preferenceStore.getStringSet(k, def).get() },
-        )
-    }
-
-    suspend fun preparePortableSnapshotForTachibk(
-        mangas: List<Manga>,
-        preferenceStore: PreferenceStore = Injekt.get(),
-    ) {
-        runCatching {
-            val currentAdapters = adapters
-            val notes = currentAdapters.exportNotes(preferenceStore)
-            val pinned = currentAdapters.exportPinnedIds(preferenceStore)
-            val ratings = currentAdapters.exportRatings(preferenceStore)
-            val queries = currentAdapters.exportRadarQueries(preferenceStore)
-            val presets = currentAdapters.exportScanPresets(preferenceStore)
-            val speeds = currentAdapters.exportAutoScrollSpeeds(preferenceStore)
-            val scanlators = TakimiScanlatorPinStore.exportPins().associateBy { it.mangaId }
-
-            val distinctMangas = mangas.distinctBy { it.id }
-            val mangaById = distinctMangas.associateBy { it.id }
-
-            val entries = distinctMangas.mapNotNull { manga ->
-                val idStr = manga.id.toString()
-                val note = notes[idStr]
-                val isPinned = idStr in pinned
-                val rating = ratings[idStr] ?: 0
-                val query = queries[idStr]
-                val preset = presets[idStr]
-                val speed = speeds[idStr]
-                val scPin = scanlators[manga.id]
-
-                val hasMeta = !note.isNullOrBlank() ||
-                    isPinned ||
-                    rating > 0 ||
-                    !query.isNullOrBlank() ||
-                    !preset.isNullOrBlank() ||
-                    speed != null ||
-                    scPin != null
-
-                if (!hasMeta) {
-                    null
-                } else {
-                    PortableMangaMeta(
-                        sourceId = manga.source,
-                        url = manga.url,
-                        note = note,
-                        pinned = isPinned,
-                        rating = rating,
-                        radarQuery = query,
-                        scanPreset = preset,
-                        autoScrollSpeed = speed,
-                        scanlatorPin = scPin?.scanlator,
-                        scanlatorManual = scPin?.isManualPin ?: false,
-                    )
-                }
-            }
-
-            val categories = runCatching { Injekt.get<GetCategories>().await() }
-                .getOrDefault(emptyList())
-                .filterNot(Category::isSystemCategory)
-            val catNameById = categories.associate { it.id to it.name }
-
-            val portableRules = TakimiCategoryRuleEngine.rulesByCategoryId.value.values.mapNotNull { rule ->
-                val name = catNameById[rule.categoryId] ?: return@mapNotNull null
-                PortableCategoryRule(categoryName = name, rule = rule)
-            }
-
-            val portableBookmarks = TakimiPageBookmarkStore.exportAll().mapNotNull { bm ->
-                val m = mangaById[bm.mangaId] ?: return@mapNotNull null
-                PortablePageBookmark(
-                    sourceId = m.source,
-                    mangaUrl = m.url,
-                    chapterNumber = bm.chapterNumber,
-                    chapterName = bm.chapterName,
-                    pageIndex = bm.pageIndex,
-                    label = bm.label,
-                    createdAtMillis = bm.createdAtMillis,
-                )
-            }
-
-            val portableBridges = TakimiChapterBridgeStore.linksByPrimary.value.values.mapNotNull { link ->
-                val m = mangaById[link.primaryMangaId] ?: return@mapNotNull null
-                PortableBridgeLink(
-                    primarySourceId = m.source,
-                    primaryUrl = m.url,
-                    bridgeSourceId = link.bridgeSourceId,
-                    bridgeSourceName = link.bridgeSourceName,
-                    bridgeUrl = link.bridgeUrl,
-                    maxBridgedChapter = link.maxBridgedChapter,
-                )
-            }
-
-            val portableFrozen = TakimiLibraryAudit.exportFrozenRecords().mapNotNull { rec ->
-                val m = mangaById[rec.mangaId] ?: return@mapNotNull null
-                PortableFrozenRecord(
-                    sourceId = m.source,
-                    url = m.url,
-                    originalCategoryNames = rec.originalCategoryIds.mapNotNull { catNameById[it] },
-                    frozenCategoryName = catNameById[rec.frozenCategoryId] ?: TakimiLibraryAudit.DEFAULT_FROZEN_CATEGORY_NAME,
-                    lastKnownChapterNumber = rec.lastKnownChapterNumber,
-                    lastKnownChapterTimestamp = rec.lastKnownChapterTimestamp,
-                    frozenAtMillis = rec.frozenAtMillis,
-                )
-            }
-
-            val snapshot = TakimiPortableTachibkSnapshot(
-                schemaVersion = CURRENT_SCHEMA_VERSION,
-                app = APP_SIGNATURE,
-                exportedAtMillis = System.currentTimeMillis(),
-                prefs = buildPrefBundle(preferenceStore),
-                mangaMeta = entries,
-                categoryRules = portableRules,
-                pageBookmarks = portableBookmarks,
-                bridges = portableBridges,
-                frozenRecords = portableFrozen,
-                bannerHashes = TakimiBannerFilterStore.exportHashes(),
-            )
-            val payload = compactJson.encodeToString(snapshot)
-            preferenceStore.getString(PORTABLE_SNAPSHOT_PREF_KEY, "").set(payload)
-        }
-    }
-
-    fun clearPortableSnapshotPref(preferenceStore: PreferenceStore = Injekt.get()) {
-        runCatching {
-            preferenceStore.getString(PORTABLE_SNAPSHOT_PREF_KEY, "").set("")
-        }
-    }
-
-    suspend fun restorePortableSnapshotFromTachibk(
-        restoredMangas: List<Manga>,
-        preferenceStore: PreferenceStore = Injekt.get(),
-    ): Int {
-        val raw = preferenceStore.getString(PORTABLE_SNAPSHOT_PREF_KEY, "").get().trim()
-        if (raw.isBlank()) return 0
-
-        val snapshot = runCatching {
-            parseJson.decodeFromString<TakimiPortableTachibkSnapshot>(raw)
-        }.getOrNull() ?: run {
-            clearPortableSnapshotPref(preferenceStore)
-            return 0
-        }
-
-        snapshot.prefs.booleans.forEach { (k, v) ->
-            if (k.startsWith("takimisu_")) preferenceStore.getBoolean(k, v).set(v)
-        }
-        snapshot.prefs.ints.forEach { (k, v) ->
-            if (k.startsWith("takimisu_")) preferenceStore.getInt(k, v).set(v)
-        }
-        snapshot.prefs.floats.forEach { (k, v) ->
-            if (k.startsWith("takimisu_")) preferenceStore.getFloat(k, v).set(v)
-        }
-        snapshot.prefs.strings.forEach { (k, v) ->
-            if (k.startsWith("takimisu_") && k != PORTABLE_SNAPSHOT_PREF_KEY) {
-                preferenceStore.getString(k, v).set(v)
-            }
-        }
-        snapshot.prefs.stringSets.forEach { (k, v) ->
-            if (k.startsWith("takimisu_")) preferenceStore.getStringSet(k, v).set(v)
-        }
-
-        val idByKey = restoredMangas.associate { (it.source to it.url) to it.id }
-
-        val notesMap = mutableMapOf<String, String>()
-        val pinnedSet = mutableSetOf<String>()
-        val ratingsMap = mutableMapOf<String, Int>()
-        val queriesMap = mutableMapOf<String, String>()
-        val presetsMap = mutableMapOf<String, String>()
-        val speedsMap = mutableMapOf<String, Float>()
-        val scanlatorPins = mutableListOf<ScanlatorPinEntry>()
-
-        var matchedCount = 0
-        snapshot.mangaMeta.forEach { item ->
-            val newId = idByKey[item.sourceId to item.url] ?: return@forEach
-            matchedCount++
-            val idStr = newId.toString()
-            if (!item.note.isNullOrBlank()) notesMap[idStr] = item.note
-            if (item.pinned) pinnedSet += idStr
-            if (item.rating in 1..10) ratingsMap[idStr] = item.rating
-            if (!item.radarQuery.isNullOrBlank()) queriesMap[idStr] = item.radarQuery
-            if (!item.scanPreset.isNullOrBlank()) presetsMap[idStr] = item.scanPreset
-            if (item.autoScrollSpeed != null) speedsMap[idStr] = item.autoScrollSpeed
-            if (!item.scanlatorPin.isNullOrBlank()) {
-                scanlatorPins += ScanlatorPinEntry(
-                    mangaId = newId,
-                    scanlator = item.scanlatorPin,
-                    isManualPin = item.scanlatorManual,
-                )
-            }
-        }
-
-        val currentAdapters = adapters
-        if (notesMap.isNotEmpty()) currentAdapters.importNotes(notesMap, preferenceStore)
-        if (pinnedSet.isNotEmpty()) currentAdapters.importPinnedIds(pinnedSet, preferenceStore)
-        if (ratingsMap.isNotEmpty()) currentAdapters.importRatings(ratingsMap, preferenceStore)
-        if (queriesMap.isNotEmpty()) currentAdapters.importRadarQueries(queriesMap, preferenceStore)
-        if (presetsMap.isNotEmpty()) currentAdapters.importScanPresets(presetsMap, preferenceStore)
-        if (speedsMap.isNotEmpty()) currentAdapters.importAutoScrollSpeeds(speedsMap, preferenceStore)
-        if (scanlatorPins.isNotEmpty()) TakimiScanlatorPinStore.importPins(scanlatorPins)
-
-        // Restore category auto-rules matched by category name
-        val categories = runCatching { Injekt.get<GetCategories>().await() }
-            .getOrDefault(emptyList())
-            .filterNot(Category::isSystemCategory)
-        val catIdByLowerName = categories.associate { it.name.trim().lowercase() to it.id }
-
-        snapshot.categoryRules.forEach { item ->
-            val newCatId = catIdByLowerName[item.categoryName.trim().lowercase()] ?: return@forEach
-            TakimiCategoryRuleEngine.saveRule(item.rule.copy(categoryId = newCatId))
-        }
-
-        // Restore page bookmarks matched by (sourceId, url) and chapter number/name
-        if (snapshot.pageBookmarks.isNotEmpty()) {
-            val getChapters = Injekt.get<GetChaptersByMangaId>()
-            val byManga = snapshot.pageBookmarks.groupBy { it.sourceId to it.mangaUrl }
-            for ((key, bms) in byManga) {
-                val newMangaId = idByKey[key] ?: continue
-                val chapters = runCatching { getChapters.await(newMangaId, applyFilter = false) }.getOrDefault(emptyList())
-                if (chapters.isEmpty()) continue
-                for (bm in bms) {
-                    val ch = chapters.firstOrNull { bm.chapterNumber >= 0.0 && abs(it.chapterNumber - bm.chapterNumber) < 0.001 }
-                        ?: chapters.firstOrNull { bm.chapterName.isNotBlank() && it.name.equals(bm.chapterName, ignoreCase = true) }
-                        ?: continue
-                    TakimiPageBookmarkStore.addOrUpdate(
-                        mangaId = newMangaId,
-                        chapterId = ch.id,
-                        chapterNumber = ch.chapterNumber,
-                        chapterName = ch.name,
-                        pageIndex = bm.pageIndex,
-                        label = bm.label,
-                    )
-                }
-            }
-        }
-
-        // Restore active Chapter Bridges
-        if (snapshot.bridges.isNotEmpty()) {
-            val networkToLocal = Injekt.get<NetworkToLocalManga>()
-            for (b in snapshot.bridges) {
-                val newPrimaryId = idByKey[b.primarySourceId to b.primaryUrl] ?: continue
-                val donorId = idByKey[b.bridgeSourceId to b.bridgeUrl] ?: runCatching {
-                    networkToLocal.invoke(
-                        manga = Manga.create().copy(
-                            source = b.bridgeSourceId,
-                            url = b.bridgeUrl,
-                        ),
-                        updateInfo = false,
-                    ).id
-                }.getOrNull() ?: continue
-                TakimiChapterBridgeStore.registerBridge(
-                    primaryMangaId = newPrimaryId,
-                    bridgeMangaId = donorId,
-                    bridgeSourceId = b.bridgeSourceId,
-                    bridgeSourceName = b.bridgeSourceName,
-                    bridgeUrl = b.bridgeUrl,
-                    initialReadChapter = b.maxBridgedChapter,
-                )
-            }
-        }
-
-        // Restore frozen records remapped by manga and category names
-        if (snapshot.frozenRecords.isNotEmpty()) {
-            val remappedFrozen = snapshot.frozenRecords.mapNotNull { rec ->
-                val newMangaId = idByKey[rec.sourceId to rec.url] ?: return@mapNotNull null
-                val frozenCatId = catIdByLowerName[rec.frozenCategoryName.trim().lowercase()] ?: return@mapNotNull null
-                val origCatIds = rec.originalCategoryNames.mapNotNull { catIdByLowerName[it.trim().lowercase()] }
-                FrozenMangaRecord(
-                    mangaId = newMangaId,
-                    originalCategoryIds = origCatIds,
-                    frozenCategoryId = frozenCatId,
-                    lastKnownChapterNumber = rec.lastKnownChapterNumber,
-                    lastKnownChapterTimestamp = rec.lastKnownChapterTimestamp,
-                    frozenAtMillis = rec.frozenAtMillis,
-                )
-            }
-            if (remappedFrozen.isNotEmpty()) {
-                TakimiLibraryAudit.importFrozenRecords(remappedFrozen)
-            }
-        }
-
-        // Restore dHash banner filter list
-        if (snapshot.bannerHashes.isNotEmpty()) {
-            TakimiBannerFilterStore.importHashes(snapshot.bannerHashes)
-        }
-
-        clearPortableSnapshotPref(preferenceStore)
-        return matchedCount
     }
 }

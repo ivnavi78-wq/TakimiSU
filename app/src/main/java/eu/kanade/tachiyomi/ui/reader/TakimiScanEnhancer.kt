@@ -97,6 +97,16 @@ object TakimiScanEnhancer {
         _reloadTrigger.value = _reloadTrigger.value + 1
     }
 
+    fun reloadPrefsFromStore(preferenceStore: PreferenceStore = Injekt.get()) {
+        loaded = false
+        ensureLoaded(preferenceStore)
+        _activeGpuPreset.value = if (currentMangaId > 0L) {
+            _presetsMap.value[currentMangaId] ?: _defaultGpuPreset.value
+        } else {
+            _defaultGpuPreset.value
+        }
+    }
+
     fun ensureLoaded(preferenceStore: PreferenceStore = Injekt.get()) {
         if (loaded) return
         loaded = true

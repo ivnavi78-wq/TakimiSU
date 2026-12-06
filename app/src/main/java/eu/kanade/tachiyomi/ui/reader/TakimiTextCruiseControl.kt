@@ -50,6 +50,11 @@ object TakimiTextCruiseControl {
 
     private val densityCache = LruCache<String, FloatArray>(CACHE_SIZE)
 
+    fun reloadFromStore(preferenceStore: PreferenceStore = Injekt.get()) {
+        loaded = false
+        ensureLoaded(preferenceStore)
+    }
+
     fun ensureLoaded(preferenceStore: PreferenceStore = Injekt.get()) {
         if (loaded) return
         loaded = true

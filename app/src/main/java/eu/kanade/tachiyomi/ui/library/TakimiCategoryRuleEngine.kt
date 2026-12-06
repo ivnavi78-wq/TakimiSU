@@ -257,6 +257,19 @@ object TakimiCategoryRuleEngine {
         }
     }
 
+    fun exportManualLockedIds(): Set<Long> = _manualLockedIds.value
+
+    fun importManualLockedIds(ids: Collection<Long>) {
+        val clean = ids.filter { it > 0L }.toSet()
+        if (clean.isEmpty()) return
+        synchronized(lock) {
+            val merged = _manualLockedIds.value + clean
+            if (merged.size != _manualLockedIds.value.size) {
+                updateStateLocked(_rulesByCategoryId.value, merged)
+            }
+        }
+    }
+
     fun exportRules(): List<CategoryAutoRule> = _rulesByCategoryId.value.values.toList()
 
     fun importRules(rules: List<CategoryAutoRule>) {

@@ -481,6 +481,34 @@ object TakimiLibraryAudit {
         }
     }
 
+    fun exportExemptIds(): Set<Long> = _exemptIds.value
+
+    fun importExemptIds(ids: Collection<Long>) {
+        val clean = ids.filter { it > 0L }.toSet()
+        if (clean.isEmpty()) return
+        synchronized(lock) {
+            val merged = _exemptIds.value + clean
+            if (merged.size != _exemptIds.value.size) {
+                updateStateLocked(_frozenByMangaId.value, merged, _dismissedDuplicatePairs.value)
+            }
+        }
+    }
+
+    fun exportDismissedDuplicatePairs(): Set<String> = _dismissedDuplicatePairs.value
+
+    fun importDismissedDuplicatePairs(pairs: Collection<Pair<Long, Long>>) {
+        val keys = pairs.mapNotNull { (a, b) ->
+            if (a > 0L && b > 0L && a != b) makePairKey(a, b) else null
+        }.toSet()
+        if (keys.isEmpty()) return
+        synchronized(lock) {
+            val merged = _dismissedDuplicatePairs.value + keys
+            if (merged.size != _dismissedDuplicatePairs.value.size) {
+                updateStateLocked(_frozenByMangaId.value, _exemptIds.value, merged)
+            }
+        }
+    }
+
     private fun normalizeTitle(raw: String): String {
         val cleaned = raw.lowercase()
             .replace(bracketNoiseRegex, " ")
