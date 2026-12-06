@@ -1,5 +1,12 @@
 package eu.kanade.presentation.libraryUpdateError.components
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import eu.kanade.tachiyomi.ui.libraryUpdateError.TakimiErrorRepairDialog
+import eu.kanade.tachiyomi.ui.manga.RadarErrorCategory
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import tachiyomi.domain.libraryUpdateErrorMessage.model.LibraryUpdateErrorMessage
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -266,6 +273,10 @@ private fun TakimiErrorGroupHeader(
     val scope = rememberCoroutineScope()
     val groupMangaIds = groupItems.map { it.error.mangaId }.distinct()
     val lowMsg = errorMessage.lowercase()
+    val errorCat = SourceRadar.classifyErrorMessage(errorMessage)
+    val showSmartRepair = errorCat == RadarErrorCategory.URL_OR_404 ||
+        errorCat == RadarErrorCategory.DEAD_OR_MISSING_SOURCE
+    var showGroupRepair by remember(errorMessage) { mutableStateOf(false) }
     val showWebView = "webview" in lowMsg ||
         "авториз" in lowMsg ||
         "войдит" in lowMsg ||
@@ -327,6 +338,22 @@ private fun TakimiErrorGroupHeader(
                         )
                     }
 
+                    if (showSmartRepair) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f)),
+                            color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
+                            modifier = Modifier.clickable { showGroupRepair = true },
+                        ) {
+                            Text(
+                                text = "🔧 Починить (${groupMangaIds.size})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+
                     if (showWebView) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -367,6 +394,18 @@ private fun TakimiErrorGroupHeader(
                 }
             }
         }
+    }
+
+    if (showGroupRepair && groupItems.isNotEmpty()) {
+        val groupMsgs = remember(groupItems, errorMessage) {
+            groupItems.map { it.error.messageId }.distinct().map { LibraryUpdateErrorMessage(it, errorMessage) }
+        }
+        TakimiErrorRepairDialog(
+            items = groupItems,
+            messages = groupMsgs,
+            fromManualSelection = true,
+            onDismiss = { showGroupRepair = false },
+        )
     }
 }
 

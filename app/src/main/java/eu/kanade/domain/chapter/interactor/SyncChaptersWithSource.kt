@@ -95,6 +95,9 @@ class SyncChaptersWithSource(
                 @Suppress("DEPRECATION")
                 source.prepareNewChapter(sChapter, manga.toSManga())
                 chapter = chapter.copyFromSChapter(sChapter)
+                if (chapter.dateUpload > nowMillis) {
+                    chapter = chapter.copy(dateUpload = nowMillis)
+                }
             }
 
             // Recognize chapter number for the chapter.

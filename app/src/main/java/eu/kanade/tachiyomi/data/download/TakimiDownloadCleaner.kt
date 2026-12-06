@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.download
 
+import java.util.concurrent.atomic.AtomicBoolean
 import tachiyomi.domain.source.service.SourceManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,7 @@ object TakimiDownloadCleaner {
     private const val AUTO_RUN_INTERVAL_MILLIS = 12L * 60L * 60L * 1000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val isCleaning = AtomicBoolean(false)
 
     data class CleanupResult(
         val deletedChapters: Int,
@@ -37,9 +39,14 @@ object TakimiDownloadCleaner {
         val now = System.currentTimeMillis()
         val lastRun = prefStore.getLong(LAST_AUTO_RUN_PREF_KEY, 0L).get()
         if (now - lastRun < AUTO_RUN_INTERVAL_MILLIS) return
+        if (!isCleaning.compareAndSet(false, true)) return
         prefStore.getLong(LAST_AUTO_RUN_PREF_KEY, 0L).set(now)
         scope.launch {
-            runCatching { cleanOldReadDownloads(force = false) }
+            try {
+                runCatching { cleanOldReadDownloads(force = false) }
+            } finally {
+                isCleaning.set(false)
+            }
         }
     }
 
@@ -70,7 +77,11 @@ object TakimiDownloadCleaner {
         for (libManga in libraryMangas) {
             val manga = libManga.manga
             if (manga.isLocal()) continue
-            if (excludedCategories.isNotEmpty() && libManga.categories.any { it in excludedCategories }) continue
+            val isExcluded = excludedCategories.isNotEmpty() && (
+                libManga.categories.any { it in excludedCategories } ||
+                    (0L in excludedCategories && libManga.categories.isEmpty())
+                )
+            if (isExcluded) continue
             if (downloadManager.getDownloadCount(manga) <= 0) continue
 
             val source = sourceManager.get(manga.source) ?: continue
@@ -116,6 +127,7 @@ object TakimiDownloadCleaner {
                     source = source,
                     ignoreCategoryExclusion = false,
                 )
+                SmartAheadDownloadPlanner.unmarkAutoDownloaded(toDelete.map { it.id })
                 totalDeleted += toDelete.size
                 affectedMangas++
             }

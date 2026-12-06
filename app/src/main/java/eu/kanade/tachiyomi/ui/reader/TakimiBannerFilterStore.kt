@@ -1,5 +1,9 @@
 package eu.kanade.tachiyomi.ui.reader
 
+import android.util.LruCache
+import okio.buffer
+import okio.source
+import java.io.InputStream
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -56,7 +60,8 @@ object TakimiBannerFilterStore {
     @Volatile
     private var blockedEntries: List<BannerHashEntry> = emptyList()
 
-    private val recentPageHashes = ConcurrentHashMap<String, Long>()
+    private val recentPageHashes = LruCache<String, Long>(200)
+    private val recentPageStreams = LruCache<String, () -> InputStream>(20)
 
     fun init(context: Context) {
         synchronized(lock) {
@@ -139,15 +144,29 @@ object TakimiBannerFilterStore {
 
     fun rememberPageHash(chapterId: Long, pageIndex: Int, hash: Long) {
         if (chapterId <= 0L || pageIndex < 0) return
-        if (recentPageHashes.size > 120) {
-            recentPageHashes.clear()
-        }
-        recentPageHashes["${chapterId}_${pageIndex}"] = hash
+        recentPageHashes.put("${chapterId}_${pageIndex}", hash)
     }
 
     fun getRememberedHash(chapterId: Long, pageIndex: Int): Long? {
         if (chapterId <= 0L || pageIndex < 0) return null
-        return recentPageHashes["${chapterId}_${pageIndex}"]
+        return recentPageHashes.get("${chapterId}_${pageIndex}")
+    }
+
+    fun rememberPageStream(chapterId: Long, pageIndex: Int, streamFn: () -> InputStream) {
+        if (chapterId <= 0L || pageIndex < 0) return
+        recentPageStreams.put("${chapterId}_${pageIndex}", streamFn)
+    }
+
+    fun getOrComputePageHash(chapterId: Long, pageIndex: Int): Long? {
+        if (chapterId <= 0L || pageIndex < 0) return null
+        val key = "${chapterId}_${pageIndex}"
+        recentPageHashes.get(key)?.let { return it }
+        val streamFn = recentPageStreams.get(key) ?: return null
+        val computed = runCatching {
+            streamFn().source().buffer().use { src -> computeDHash(src) }
+        }.getOrNull() ?: return null
+        recentPageHashes.put(key, computed)
+        return computed
     }
 
     private fun normScanlator(raw: String?): String = raw?.trim()?.lowercase().orEmpty()

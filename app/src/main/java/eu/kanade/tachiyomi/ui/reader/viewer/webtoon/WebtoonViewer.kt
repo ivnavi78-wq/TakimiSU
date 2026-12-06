@@ -140,7 +140,7 @@ class WebtoonViewer(
                         if (prefStore.getBoolean(eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.SOFT_CHAPTER_STOP_PREF_KEY, false).get()) {
                             lastSoftStoppedTransition = lastItem
                             recyclerView.stopScroll()
-                            eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.pauseAutoScrollAtEnd()
+                            eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.pauseAutoScroll()
                         }
                     }
                 }

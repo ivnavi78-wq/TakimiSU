@@ -184,7 +184,7 @@ class WebtoonTransitionHolder(
                             )
                         if (viewer.activity.isFinishing || viewer.activity.isDestroyed) return@launch
                         if (ok) {
-                            viewer.activity.finish()
+                            isEnabled = false
                         } else {
                             isEnabled = true
                             text = "Найти на другом источнике (Радар)"

@@ -835,10 +835,15 @@ fun TakimiMangaV21Chips(
             },
         )
         if (bridge != null) {
+            val bridgeLabel = if (bridge.maxReadBridgedChapter >= 0.0) {
+                "Мост: ${bridge.bridgeSourceName} (проч. до гл. ${bridge.maxReadBridgedChapter.toInt()})"
+            } else {
+                "Мост: ${bridge.bridgeSourceName}"
+            }
             FilterChip(
                 selected = true,
                 onClick = { showBridgeDialog = true },
-                label = { Text("Мост: ${bridge.bridgeSourceName} (до гл. ${bridge.maxBridgedChapter.toInt()})") },
+                label = { Text(bridgeLabel) },
             )
         }
         if (mangaBookmarks.isNotEmpty()) {
@@ -858,25 +863,30 @@ fun TakimiMangaV21Chips(
     }
 
     if (showBridgeDialog && bridge != null) {
-        val dialogScope = rememberCoroutineScope()
+        val readInfo = if (bridge.maxReadBridgedChapter >= 0.0) {
+            "Прочитано через мост до гл. ${bridge.maxReadBridgedChapter.toInt()}."
+        } else {
+            "Позиция моста: от гл. ${bridge.maxBridgedChapter.toInt().coerceAtLeast(0)} (отметка прочитанного идёт только после чтения)."
+        }
         AlertDialog(
             onDismissRequest = { showBridgeDialog = false },
             title = { Text("Мост глав активен") },
             text = {
                 Text(
                     "Источник-донор: ${bridge.bridgeSourceName}\n" +
-                        "Прочитано через мост до гл. ${bridge.maxBridgedChapter.toInt()}.\n" +
-                        "Когда основной источник догонит эти главы, они автоматически отметятся прочитанными.",
+                        "$readInfo\n" +
+                        "Когда основной источник догонит прочитанные через мост главы, они отметятся автоматически.",
                 )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showBridgeDialog = false
-                        dialogScope.launch {
+                        TakimiV21Coordinator.actionScope.launch {
                             context.toast("Мост: загружаю главу...")
                             val opened = TakimiV21Coordinator.openNextChapterViaBridgeLink(context, bridge)
                             if (!opened) {
+                                context.toast("На ${bridge.bridgeSourceName} нет следующей главы — открываю карточку донора")
                                 navigator?.push(MangaScreen(bridge.bridgeMangaId))
                             }
                         }
@@ -1075,7 +1085,7 @@ fun TakimiMissingChaptersDialog(
                     TextButton(
                         onClick = {
                             onDismiss()
-                            scope.launch {
+                            TakimiV21Coordinator.actionScope.launch {
                                 context.toast("Мост: ищу гл. > ${fmtCh(afterNum)} на ${bridge.bridgeSourceName}...")
                                 val opened = TakimiV21Coordinator.openNextChapterViaBridgeLink(
                                     context = context,
@@ -1092,7 +1102,7 @@ fun TakimiMissingChaptersDialog(
                     TextButton(
                         onClick = {
                             onDismiss()
-                            scope.launch {
+                            TakimiV21Coordinator.actionScope.launch {
                                 context.toast("Мост: ищу гл. > ${fmtCh(afterNum)} на ${radarMatch.sourceName}...")
                                 val opened = TakimiV21Coordinator.openBridgeNextChapter(
                                     context = context,

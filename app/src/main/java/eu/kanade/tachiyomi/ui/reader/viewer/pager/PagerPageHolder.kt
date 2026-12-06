@@ -179,6 +179,8 @@ class PagerPageHolder(
 
         val streamFn = page.stream ?: return
         val streamFn2 = extraPage?.stream
+        val curChId = page.chapter.chapter.id ?: -1L
+        eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore.rememberPageStream(curChId, page.index, streamFn)
 
         try {
             val (source, isAnimated, background) = withIOContext {
@@ -190,11 +192,15 @@ class PagerPageHolder(
                     } else {
                         null
                     }.use { source2 ->
-                        val itemSource = if (viewer.config.dualPageSplit) {
+                        val rawItemSource = if (viewer.config.dualPageSplit) {
                             process(item.first, Buffer().readFrom(source))
                         } else {
                             mergePages(Buffer().readFrom(source), source2?.let { Buffer().readFrom(it) })
                         }
+                        val itemSource = eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.processImageSource(
+                            imageSource = rawItemSource,
+                            isWebtoon = false,
+                        )
                         // SY <--
                         val isAnimated = ImageUtil.isAnimatedAndSupported(itemSource)
                         val background = if (!isAnimated && viewer.config.automaticBackground) {
@@ -242,7 +248,7 @@ class PagerPageHolder(
         }
 
         if (!viewer.config.dualPageSplit) {
-            return eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.processImageSource(imageSource, isWebtoon = false)
+            return imageSource
         }
 
         if (page is InsertPage) {

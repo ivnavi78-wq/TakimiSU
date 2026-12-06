@@ -189,37 +189,37 @@ class ReaderTransitionView @JvmOverloads constructor(
                                     if (jumping) return
                                     jumping = true
                                     mScope.launch {
-                                        val firstNext = TakimiMarathonStore.consumeAndGetNext(effectiveMangaId)
+                                        val firstNext = TakimiMarathonStore.peekNextFor(effectiveMangaId)
                                         val candidates = buildList {
                                             if (firstNext != null) add(firstNext)
                                             TakimiMarathonStore.queue.value.forEach { qId ->
                                                 if (qId != effectiveMangaId && qId != firstNext) add(qId)
                                             }
                                         }
-                                        var opened = false
+                                        var openedId: Long? = null
                                         for (candId in candidates) {
                                             if (TakimiV21Coordinator.openNextUnreadChapterForManga(ctx, candId)) {
-                                                opened = true
+                                                openedId = candId
                                                 break
                                             }
                                         }
                                         jumping = false
-                                        if (opened) {
+                                        if (openedId != null) {
+                                            if (isCurrentInMarathon) {
+                                                TakimiMarathonStore.remove(effectiveMangaId)
+                                            }
                                             TakimiReaderSession.clearAutoScrollEnded()
-                                            findParentActivity(ctx)?.finish()
                                         } else {
                                             ctx.toast("В очереди Марафона не осталось непрочитанных глав")
                                         }
                                     }
                                 }
 
-                                val autoNextPrefEnabled = remember {
-                                    runCatching {
-                                        Injekt.get<PreferenceStore>()
-                                            .getBoolean(TakimiMarathonStore.AUTO_NEXT_ENABLED_PREF_KEY, true)
-                                            .get()
-                                    }.getOrDefault(true)
+                                val autoNextPref = remember {
+                                    Injekt.get<PreferenceStore>()
+                                        .getBoolean(TakimiMarathonStore.AUTO_NEXT_ENABLED_PREF_KEY, true)
                                 }
+                                val autoNextPrefEnabled by autoNextPref.changes().collectAsState(initial = autoNextPref.get())
 
                                 LaunchedEffect(
                                     nextMarathonId,

@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import kotlin.math.roundToLong
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -226,7 +227,7 @@ object TakimiScanlatorPinStore {
 
         val grouped = chapters
             .filter { chapterNumber(it) >= 0.0 }
-            .groupBy { (chapterNumber(it) * 1000.0).toLong() }
+            .groupBy { (chapterNumber(it) * 1000.0).roundToLong() }
 
         val dropIds = HashSet<Long>()
         for ((_, group) in grouped) {

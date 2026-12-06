@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader
 
+import kotlin.math.abs
+import tachiyomi.domain.chapter.model.Chapter
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -122,6 +124,44 @@ object TakimiPageBookmarkStore {
                 (migrated + copied).distinctBy { it.id }
             }
             updateStateLocked(finalList)
+        }
+    }
+
+    fun migrateMangaIdWithChapters(
+        fromId: Long,
+        toId: Long,
+        targetChapters: List<Chapter>,
+        replace: Boolean,
+    ) {
+        if (fromId <= 0L || toId <= 0L || fromId == toId) return
+        if (targetChapters.isEmpty()) {
+            migrateMangaId(fromId, toId, replace)
+            return
+        }
+        synchronized(lock) {
+            val sourceEntries = _bookmarks.value.filter { it.mangaId == fromId }
+            if (sourceEntries.isEmpty()) return
+            val remapped = sourceEntries.mapNotNull { entry ->
+                val matched = targetChapters.firstOrNull {
+                    entry.chapterNumber >= 0.0 && it.isRecognizedNumber &&
+                        abs(it.chapterNumber - entry.chapterNumber) < 0.001
+                } ?: targetChapters.firstOrNull {
+                    entry.chapterName.isNotBlank() && it.name.equals(entry.chapterName, ignoreCase = true)
+                }
+                if (matched != null) {
+                    entry.copy(
+                        id = makeId(toId, matched.id, entry.pageIndex),
+                        mangaId = toId,
+                        chapterId = matched.id,
+                        chapterNumber = matched.chapterNumber,
+                        chapterName = matched.name,
+                    )
+                } else {
+                    null
+                }
+            }
+            val base = if (replace) _bookmarks.value.filterNot { it.mangaId == fromId } else _bookmarks.value
+            updateStateLocked((base + remapped).distinctBy { it.id })
         }
     }
 

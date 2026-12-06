@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.ui.library
 
+import eu.kanade.tachiyomi.data.download.DownloadManager
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 
 import eu.kanade.tachiyomi.source.model.SManga
@@ -156,7 +159,10 @@ private fun matchesSmartShelf(
     if (rule.maxTotalChapters != null && total > rule.maxTotalChapters) return false
     if (rule.onlyStarted && !started) return false
     if (rule.onlyBookmarked && !lm.hasBookmarks) return false
-    if (rule.onlyDownloaded && item.downloadCount <= 0L && !manga.isLocal()) return false
+    if (rule.onlyDownloaded && !manga.isLocal()) {
+        val dlCount = if (item.downloadCount > 0L) item.downloadCount else Injekt.get<DownloadManager>().getDownloadCount(manga).toLong()
+        if (dlCount <= 0L) return false
+    }
     if (rule.onlyRadarAhead && manga.id !in aheadMangaIds) return false
     if (rule.minRating != null) {
         val rating = TakimiMetadataStore.getRating(manga.id)
@@ -166,7 +172,6 @@ private fun matchesSmartShelf(
         val updatedAt = maxOf(
             normalizeEpochMillis(lm.latestUpload),
             normalizeEpochMillis(lm.chapterFetchedAt),
-            normalizeEpochMillis(manga.lastUpdate),
         )
         if (updatedAt <= 0L) return false
         val daysAgo = (nowMillis - updatedAt) / DAY_MILLIS
@@ -256,7 +261,6 @@ private fun sortSmartShelfItems(
                 maxOf(
                     normalizeEpochMillis(it.libraryManga.latestUpload),
                     normalizeEpochMillis(it.libraryManga.chapterFetchedAt),
-                    normalizeEpochMillis(it.libraryManga.manga.lastUpdate),
                 )
             }.thenBy { it.libraryManga.manga.title.lowercase() },
         )

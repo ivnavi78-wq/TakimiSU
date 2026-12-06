@@ -1,5 +1,8 @@
 package eu.kanade.presentation.more.settings.screen
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.PlayArrow
 import eu.kanade.tachiyomi.ui.library.TakimiMarathonDialog
@@ -300,7 +303,7 @@ object SettingsTakimiScreen : Screen() {
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = "TakimiSU v2.6",
+                                text = "TakimiSU v2.6.3",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -450,7 +453,12 @@ object SettingsTakimiRadarScreen : Screen() {
                 onDismissRequest = { showCategoryDialog = false },
                 title = { Text("Категории для пакетного Радара") },
                 text = {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
                         Text(
                             text = "Если ничего не выбрано — проверяется вся библиотека.",
                             style = MaterialTheme.typography.bodySmall,
@@ -571,6 +579,7 @@ object SettingsTakimiRadarScreen : Screen() {
                             },
                             onClick = {
                                 RadarSourceHealth.clearAll()
+                                SourceRadar.clearMemoryCooldowns()
                                 context.toast("Cooldown источников сброшен")
                             },
                         ),
@@ -680,7 +689,7 @@ object SettingsTakimiLibraryScreen : Screen() {
                             subtitle = "Активных правил: ${rulesMap.values.count { it.enabled }} (настройка правил — в Настройки → Библиотека → Категории)",
                             onClick = {
                                 scope.launch {
-                                    val (moved, total) = TakimiV21Coordinator.runBulkCategorySort()
+                                    val (moved, total) = withIOContext { TakimiV21Coordinator.runBulkCategorySort() }
                                     context.toast("Переложено тайтлов: $moved из $total")
                                 }
                             },
@@ -722,7 +731,7 @@ object SettingsTakimiLibraryScreen : Screen() {
                             subtitle = "Сейчас на паузе: ${frozenMap.size}",
                             onClick = {
                                 scope.launch {
-                                    val (cnt, total) = TakimiV21Coordinator.runAutoFreezeAudit(force = true)
+                                    val (cnt, total) = withIOContext { TakimiV21Coordinator.runAutoFreezeAudit(force = true) }
                                     context.toast("Перенесено на паузу: $cnt из $total")
                                 }
                             },
@@ -818,9 +827,9 @@ object SettingsTakimiReaderScreen : Screen() {
                         Preference.PreferenceItem.ListPreference(
                             preference = prefStore.getInt(TakimiTextCruiseControl.STRENGTH_PREF_KEY, 1),
                             entries = persistentMapOf(
-                                0 to "Мягкое (до 72% скорости)",
-                                1 to "Среднее (до 55% скорости)",
-                                2 to "Сильное (до 40% скорости)",
+                                0 to "Мягкое (до 70% скорости)",
+                                1 to "Среднее (до 52% скорости)",
+                                2 to "Сильное (до 38% скорости)",
                             ),
                             title = "Сила замедления на тексте",
                             onValueChanged = { level ->
@@ -1023,7 +1032,7 @@ object SettingsTakimiNetworkScreen : Screen() {
                             subtitle = "Поставить в очередь главы для недавно читавшихся тайтлов",
                             onClick = {
                                 scope.launch {
-                                    val (dl, del) = TakimiV21Coordinator.runSmartAheadDownloads(context, ignoreConstraints = true)
+                                    val (dl, del) = withIOContext { TakimiV21Coordinator.runSmartAheadDownloads(context, ignoreConstraints = true) }
                                     context.toast("В очередь: $dl гл. • Удалено прочитанных: $del")
                                 }
                             },
@@ -1100,7 +1109,8 @@ object SettingsTakimiBackupScreen : Screen() {
                         val ok = withIOContext {
                             runCatching {
                                 val json = TakimiBackupManager.exportPortableJson(prefStore)
-                                context.contentResolver.openOutputStream(uri)?.use { out ->
+                                val stream = context.contentResolver.openOutputStream(uri) ?: return@runCatching false
+                                stream.use { out ->
                                     out.write(json.toByteArray(Charsets.UTF_8))
                                 }
                                 true

@@ -132,7 +132,8 @@ object TakimiReleasePredictor {
         // Берём реальные даты публикации (не из будущего), дедуплицируем пачки в один релизный день
         val validDates = chapters
             .mapNotNull { ch ->
-                val ts = ch.dateUpload
+                val rawTs = ch.dateUpload
+                val ts = if (rawTs in 1L..9_999_999_999L) rawTs * 1000L else rawTs
                 if (ts > 0L && ts <= nowMs + 6L * 3_600_000L) ts.coerceAtMost(nowMs) else null
             }
             .sorted()
@@ -297,7 +298,6 @@ object TakimiReleasePredictor {
             if (cachedWindows.containsKey(mangaId)) {
                 cachedWindows = cachedWindows - mangaId
             }
-            lastCacheUpdatedAtMs = 0L
         }
     }
 

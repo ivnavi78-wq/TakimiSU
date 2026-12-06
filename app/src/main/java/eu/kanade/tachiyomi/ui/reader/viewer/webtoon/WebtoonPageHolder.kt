@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webtoon
 
+import kotlinx.coroutines.CancellationException
 import okio.buffer
 import okio.source
 import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
@@ -222,6 +223,7 @@ class WebtoonPageHolder(
         val streamFn = curPage.stream ?: return
         val curChId = curPage.chapter.chapter.id ?: -1L
         val curPageIdx = curPage.index
+        TakimiBannerFilterStore.rememberPageStream(curChId, curPageIdx, streamFn)
 
         try {
             var hashComputed = curChId > 0L && curPageIdx >= 0 &&
@@ -255,6 +257,7 @@ class WebtoonPageHolder(
                             val chScanlator = curPage.chapter.chapter.scanlator
                             val chTotalPages = curPage.chapter.pages?.size ?: -1
                             if (TakimiBannerFilterStore.isBlocked(dHash, chScanlator, curPageIdx, chTotalPages)) {
+                                runCatching { rawSource.close() }
                                 return@withIOContext Pair(skipBannerMarker, false)
                             }
                         }
@@ -324,31 +327,27 @@ class WebtoonPageHolder(
                 removeErrorLayout()
             }
 
-            // Отложенный однопоточный дорасчёт (если фильтры сканов были выключены), отменяется при recycle()
-            val needBgHash = !isAnimated && !hashComputed && curChId > 0L && curPageIdx >= 0
+            // Энергосберегающий дорасчёт: dHash считается по требованию (rememberPageStream),
+            // а TextCruise анализирует страницы только при активном автоскролле.
             val needBgCruise = !isAnimated && !cruiseComputed && curChId > 0L && curPageIdx >= 0 &&
-                eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.isEnabled()
-            if (needBgHash || needBgCruise) {
+                eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.isEnabled() &&
+                eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.autoScrollActive.value
+            if (needBgCruise) {
                 bgAnalyzeJob?.cancel()
                 bgAnalyzeJob = scope.launch(eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.backgroundDispatcher) {
                     runCatching {
                         streamFn().source().buffer().use { src ->
-                            if (needBgHash) {
-                                TakimiBannerFilterStore.computeDHash(src.peek())?.let { h ->
-                                    TakimiBannerFilterStore.rememberPageHash(curChId, curPageIdx, h)
-                                }
-                            }
-                            if (needBgCruise) {
-                                eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.analyzeAndCache(
-                                    chapterId = curChId,
-                                    pageIndex = curPageIdx,
-                                    source = src.peek(),
-                                )
-                            }
+                            eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.analyzeAndCache(
+                                chapterId = curChId,
+                                pageIndex = curPageIdx,
+                                source = src.peek(),
+                            )
                         }
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e)
             withUIContext {

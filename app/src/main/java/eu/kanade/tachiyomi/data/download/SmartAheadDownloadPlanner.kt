@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.download
 
+import kotlin.math.roundToLong
 import android.content.Context
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -114,9 +115,13 @@ object SmartAheadDownloadPlanner {
         // Берём хвост после последней прочитанной главы (или с начала, если ещё не читали)
         val lastReadIdx = orderedChapters.indexOfLast { it.isRead }
         val startIdx = (lastReadIdx + 1).coerceAtLeast(0)
+        val seenNums = HashSet<Long>()
         val upcoming = orderedChapters
             .drop(startIdx)
-            .filter { !it.isRead }
+            .filter { ch ->
+                if (ch.isRead) return@filter false
+                if (ch.chapterNumber >= 0.0) seenNums.add((ch.chapterNumber * 1000.0).roundToLong()) else true
+            }
             .take(aheadCount.coerceIn(1, 5))
 
         val toDownload = upcoming

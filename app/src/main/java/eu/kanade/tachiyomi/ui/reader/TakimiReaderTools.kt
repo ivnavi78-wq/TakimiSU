@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader
 
+import tachiyomi.core.common.util.lang.withIOContext
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.exp
@@ -237,6 +238,14 @@ object TakimiReaderSession {
     fun clearAutoScrollEnded() {
         if (_autoScrollEnded.value) {
             _autoScrollEnded.value = false
+        }
+    }
+
+    fun pauseAutoScroll() {
+        if (_autoScrollActive.value && !_autoScrollPausedByButton.value) {
+            _autoScrollEnded.value = false
+            _autoScrollPausedByButton.value = true
+            touchBarInteraction()
         }
     }
 
@@ -574,9 +583,9 @@ fun BoxScope.TakimiReaderOverlay(
 
     // Native Choreographer autoscroll for WebtoonViewer (clean scrollBy without translationY jitter + Text Cruise v2)
     val basePxPerSec = with(density) { 48.dp.toPx() }
-    DisposableEffect(autoScrollActive, menuVisible, viewer, basePxPerSec) {
+    DisposableEffect(autoScrollActive, autoScrollPaused, menuVisible, viewer, basePxPerSec) {
         val webtoonViewer = viewer as? WebtoonViewer
-        if (!autoScrollActive || menuVisible || webtoonViewer == null) {
+        if (!autoScrollActive || autoScrollPaused || menuVisible || webtoonViewer == null) {
             TakimiTextCruiseControl.resetLiveMultiplier()
             return@DisposableEffect onDispose { }
         }
@@ -651,9 +660,8 @@ fun BoxScope.TakimiReaderOverlay(
                     if (wholePx >= 1) {
                         if (webtoonViewer.isNearEndOfItems() && !recycler.canScrollVertically(1)) {
                             fractionalPx = 0f
+                            running = false
                             TakimiReaderSession.pauseAutoScrollAtEnd()
-                            lastNanos = frameTimeNanos
-                            choreographer.postFrameCallback(this)
                             return
                         }
                         fractionalPx -= wholePx
@@ -854,7 +862,8 @@ fun BoxScope.TakimiReaderOverlay(
                     .combinedClickable(
                         onClick = {
                             if (!autoScrollActive) {
-                                TakimiReaderSession.startAutoScroll(mangaId, prefStore)
+                                val effectiveId = TakimiChapterBridgeStore.resolvePrimaryMangaId(mangaId)
+                                TakimiReaderSession.startAutoScroll(effectiveId, prefStore)
                             } else {
                                 TakimiReaderSession.toggleAutoScrollPause()
                             }
@@ -1043,7 +1052,8 @@ fun TakimiControlsPage(
             } else {
                 Button(
                     onClick = {
-                        TakimiReaderSession.startAutoScroll(mangaId, prefStore)
+                        val effectiveId = TakimiChapterBridgeStore.resolvePrimaryMangaId(mangaId)
+                        TakimiReaderSession.startAutoScroll(effectiveId, prefStore)
                         onDismissSheet()
                     },
                     modifier = Modifier.weight(1f),
@@ -1277,6 +1287,7 @@ fun TakimiControlsPage(
         val bannerEnabledPref = remember { prefStore.getBoolean(TakimiBannerFilterStore.ENABLED_PREF_KEY, true) }
         val bannerEnabled by bannerEnabledPref.changes().collectAsState(initial = bannerEnabledPref.get())
         val bannerEntries by TakimiBannerFilterStore.entries.collectAsState()
+        val bannerScope = rememberCoroutineScope()
 
         Text(
             text = "Баннеры переводчиков (dHash: ${bannerEntries.size})",
@@ -1296,17 +1307,21 @@ fun TakimiControlsPage(
                 onClick = {
                     val chId = TakimiReaderSession.activeChapterId
                     val pIdx = TakimiReaderSession.activePageIndex
-                    val hash = TakimiBannerFilterStore.getRememberedHash(chId, pIdx)
-                    if (hash == null) {
-                        context.toast("Дождитесь загрузки страницы или страница однотонная")
-                    } else {
-                        TakimiBannerFilterStore.addBannerHash(
-                            hash = hash,
-                            label = "Стр. ${pIdx + 1}",
-                        )
-                        TakimiScanEnhancer.requestChapterReload()
-                        onDismissSheet()
-                        context.toast("Баннер добавлен в фильтр (скрывается везде)")
+                    bannerScope.launch {
+                        val hash = withIOContext {
+                            TakimiBannerFilterStore.getOrComputePageHash(chId, pIdx)
+                        }
+                        if (hash == null) {
+                            context.toast("Дождитесь загрузки страницы или страница однотонная")
+                        } else {
+                            TakimiBannerFilterStore.addBannerHash(
+                                hash = hash,
+                                label = "Стр. ${pIdx + 1}",
+                            )
+                            TakimiScanEnhancer.requestChapterReload()
+                            onDismissSheet()
+                            context.toast("Баннер добавлен в фильтр (скрывается везде)")
+                        }
                     }
                 },
                 modifier = Modifier.weight(1f),
@@ -1334,19 +1349,23 @@ fun TakimiControlsPage(
             OutlinedButton(
                 onClick = {
                     val chId = TakimiReaderSession.activeChapterId
-                    val hash = TakimiBannerFilterStore.getRememberedHash(chId, curIdx)
-                    if (hash == null) {
-                        context.toast("Дождитесь загрузки страницы или страница однотонная")
-                    } else {
-                        TakimiBannerFilterStore.addBannerHash(
-                            hash = hash,
-                            label = "Кредиты: ${curScanlator.take(24)}",
-                            scanlator = curScanlator,
-                            edgeOnly = true,
-                        )
-                        TakimiScanEnhancer.requestChapterReload()
-                        onDismissSheet()
-                        context.toast("Умный пропуск концовки/шапки включён для $curScanlator")
+                    bannerScope.launch {
+                        val hash = withIOContext {
+                            TakimiBannerFilterStore.getOrComputePageHash(chId, curIdx)
+                        }
+                        if (hash == null) {
+                            context.toast("Дождитесь загрузки страницы или страница однотонная")
+                        } else {
+                            TakimiBannerFilterStore.addBannerHash(
+                                hash = hash,
+                                label = "Кредиты: ${curScanlator.take(24)}",
+                                scanlator = curScanlator,
+                                edgeOnly = true,
+                            )
+                            TakimiScanEnhancer.requestChapterReload()
+                            onDismissSheet()
+                            context.toast("Умный пропуск концовки/шапки включён для $curScanlator")
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -1373,14 +1392,6 @@ fun TakimiControlsPage(
                     isRepairingSource = false
                     if (ok) {
                         onDismissSheet()
-                        var c: android.content.Context? = context
-                        while (c is android.content.ContextWrapper) {
-                            if (c is android.app.Activity) {
-                                c.finish()
-                                break
-                            }
-                            c = c.baseContext
-                        }
                     } else {
                         context.toast("Альтернативный источник с этой главой не найден")
                     }

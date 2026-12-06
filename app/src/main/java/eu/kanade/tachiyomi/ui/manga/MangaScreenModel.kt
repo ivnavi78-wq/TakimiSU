@@ -2028,14 +2028,24 @@ class MangaScreenModel(
         if (!manga.favorite) return
         val cached = sourceRadar.getCachedMatch(manga.id)
         if (cached != null) {
-            updateSuccessState {
-                it.copy(
-                    radarMatch = cached,
-                    isRadarChecking = false,
-                    radarCheckedEmpty = false,
-                )
+            val localMaxForCache = chapters
+                .asSequence()
+                .map { it.chapter }
+                .filter { it.isRecognizedNumber && it.chapterNumber > 0.0 }
+                .maxOfOrNull { it.chapterNumber } ?: 0.0
+            val caughtUp = cached.aheadBy > 0 && localMaxForCache >= cached.remoteMaxChapter - 0.001
+            if (caughtUp) {
+                SourceRadar.clearCacheForManga(manga.id)
+            } else {
+                updateSuccessState {
+                    it.copy(
+                        radarMatch = cached,
+                        isRadarChecking = false,
+                        radarCheckedEmpty = false,
+                    )
+                }
+                return
             }
-            return
         }
         if (!sourceRadar.isAutoScanEnabled()) return
         val unreadCount = chapters.count { !it.chapter.read }
@@ -2135,8 +2145,12 @@ class MangaScreenModel(
                     target = targetManga,
                     replace = true,
                 )
-                val verified = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>().await(targetManga.id)
-                if (verified?.favorite == true) {
+                val getMangaInteractor = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>()
+                val verified = getMangaInteractor.await(targetManga.id)
+                val oldAfter = getMangaInteractor.await(currentManga.id)
+                val migratedOk = verified?.favorite == true &&
+                    (targetManga.id == currentManga.id || oldAfter?.favorite == false)
+                if (migratedOk) {
                     withUIContext { onMigrated(targetManga.id) }
                 } else {
                     withUIContext {
@@ -2176,7 +2190,7 @@ class MangaScreenModel(
             }
         } catch (e: Exception) {
             SourceRadar.setStatus(manga.id, "Ошибка проверки: ${e.message ?: e::class.simpleName}")
-            updateSuccessState { it.copy(isRadarChecking = false, radarCheckedEmpty = force) }
+            updateSuccessState { it.copy(isRadarChecking = false, radarCheckedEmpty = false) }
         }
     }
     // TakimiSU <--

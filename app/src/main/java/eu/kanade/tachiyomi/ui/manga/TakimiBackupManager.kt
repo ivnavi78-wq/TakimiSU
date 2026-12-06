@@ -143,6 +143,7 @@ data class PortableBridgeLink(
     val bridgeUrl: String,
     val bridgeTitle: String = "",
     val maxBridgedChapter: Double,
+    val maxReadBridgedChapter: Double = -1.0,
 )
 
 @Serializable
@@ -209,6 +210,7 @@ object TakimiBackupManager {
     }
 
     // Реестры ключей PreferenceStore, которые входят в бэкап (кэши и health сюда не попадают)
+    private val prefRegistryLock = Any()
     private val booleanKeys = mutableMapOf<String, Boolean>()
     private val intKeys = mutableMapOf<String, Int>()
     private val floatKeys = mutableMapOf<String, Float>()
@@ -225,11 +227,13 @@ object TakimiBackupManager {
         strings: Map<String, String> = emptyMap(),
         stringSets: Map<String, Set<String>> = emptyMap(),
     ) {
-        booleanKeys.putAll(booleans)
-        intKeys.putAll(ints)
-        floatKeys.putAll(floats)
-        stringKeys.putAll(strings)
-        stringSetKeys.putAll(stringSets)
+        synchronized(prefRegistryLock) {
+            booleanKeys.putAll(booleans)
+            intKeys.putAll(ints)
+            floatKeys.putAll(floats)
+            stringKeys.putAll(strings)
+            stringSetKeys.putAll(stringSets)
+        }
     }
 
     // =========================================================================
@@ -330,8 +334,21 @@ object TakimiBackupManager {
     ): TakimiPrefBundle {
         fun allowed(key: String): Boolean = !portableOnly || key !in NON_PORTABLE_PREF_KEYS
 
+        val boolSnap: Map<String, Boolean>
+        val intSnap: Map<String, Int>
+        val floatSnap: Map<String, Float>
+        val strSnap: Map<String, String>
+        val setSnap: Map<String, Set<String>>
+        synchronized(prefRegistryLock) {
+            boolSnap = booleanKeys.toMap()
+            intSnap = intKeys.toMap()
+            floatSnap = floatKeys.toMap()
+            strSnap = stringKeys.toMap()
+            setSnap = stringSetKeys.toMap()
+        }
+
         val strings = LinkedHashMap<String, String>()
-        stringKeys.forEach { (k, def) ->
+        strSnap.forEach { (k, def) ->
             if (allowed(k)) {
                 strings[k] = preferenceStore.getString(k, def).get()
             }
@@ -343,7 +360,7 @@ object TakimiBackupManager {
         }
 
         val booleans = LinkedHashMap<String, Boolean>()
-        booleanKeys.forEach { (k, def) ->
+        boolSnap.forEach { (k, def) ->
             if (allowed(k)) {
                 booleans[k] = preferenceStore.getBoolean(k, def).get()
             }
@@ -353,10 +370,10 @@ object TakimiBackupManager {
 
         return TakimiPrefBundle(
             booleans = booleans,
-            ints = intKeys.filterKeys(::allowed).mapValues { (k, def) -> preferenceStore.getInt(k, def).get() },
-            floats = floatKeys.filterKeys(::allowed).mapValues { (k, def) -> preferenceStore.getFloat(k, def).get() },
+            ints = intSnap.filterKeys(::allowed).mapValues { (k, def) -> preferenceStore.getInt(k, def).get() },
+            floats = floatSnap.filterKeys(::allowed).mapValues { (k, def) -> preferenceStore.getFloat(k, def).get() },
             strings = strings,
-            stringSets = stringSetKeys.filterKeys(::allowed).mapValues { (k, def) -> preferenceStore.getStringSet(k, def).get() },
+            stringSets = setSnap.filterKeys(::allowed).mapValues { (k, def) -> preferenceStore.getStringSet(k, def).get() },
         )
     }
 
@@ -522,6 +539,7 @@ object TakimiBackupManager {
                 bridgeUrl = link.bridgeUrl,
                 bridgeTitle = donorTitle,
                 maxBridgedChapter = link.maxBridgedChapter,
+                maxReadBridgedChapter = link.maxReadBridgedChapter,
             )
         }
 
@@ -743,6 +761,7 @@ object TakimiBackupManager {
                     bridgeSourceName = b.bridgeSourceName,
                     bridgeUrl = b.bridgeUrl,
                     initialReadChapter = b.maxBridgedChapter,
+                    initialActuallyReadChapter = b.maxReadBridgedChapter,
                 )
                 restoredBridges++
             }

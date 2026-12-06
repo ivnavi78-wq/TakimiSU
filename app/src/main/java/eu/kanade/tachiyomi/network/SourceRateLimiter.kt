@@ -57,8 +57,9 @@ object SourceRateLimiter {
                         else -> (priority.baseDelayMs + bucket.dynamicPenaltyMs)
                             .coerceAtMost(MAX_INTERVAL_MS)
                     }
-                    val scheduled = maxOf(now, bucket.nextAllowedElapsedMs)
-                    bucket.nextAllowedElapsedMs = scheduled + effectiveStep
+                    val maxScheduled = now + MAX_INTERVAL_MS
+                    val scheduled = maxOf(now, bucket.nextAllowedElapsedMs).coerceAtMost(maxScheduled)
+                    bucket.nextAllowedElapsedMs = (scheduled + effectiveStep).coerceAtMost(maxScheduled + effectiveStep)
                     (scheduled - now).coerceAtLeast(0L)
                 }
             }

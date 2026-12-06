@@ -1624,8 +1624,9 @@ private fun SourceRadarSection(
                 modifier = Modifier.padding(MaterialTheme.padding.medium),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
+                val radarSuffix = if (activeMatch.aheadBy > 0) " (+${activeMatch.aheadBy})" else ""
                 Text(
-                    text = "Радар: на ${activeMatch.sourceName} доступно до гл. ${activeMatch.remoteMaxChapter.toInt()} (+${activeMatch.aheadBy})",
+                    text = "Радар: на ${activeMatch.sourceName} доступно до гл. ${activeMatch.remoteMaxChapter.toInt()}$radarSuffix",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -1653,7 +1654,7 @@ private fun SourceRadarSection(
                             FilterChip(
                                 selected = idx == selectedAltIndex,
                                 onClick = { selectedAltIndex = idx },
-                                label = { Text("${alt.sourceName} (+${alt.aheadBy})") },
+                                label = { Text(if (alt.aheadBy > 0) "${alt.sourceName} (+${alt.aheadBy})" else alt.sourceName) },
                             )
                         }
                     }
@@ -1823,9 +1824,17 @@ private fun SourceRadarSection(
                 enabled = !isChecking,
                 onClick = onCheckRadar,
                 label = {
+                    val isProblemOrMissing = statusText != null && (
+                        statusText.contains("ошибк", ignoreCase = true) ||
+                            statusText.contains("совпадений: 0", ignoreCase = true) ||
+                            statusText.contains("не найдено", ignoreCase = true) ||
+                            statusText.contains("пропущено:", ignoreCase = true) ||
+                            statusText.contains("нет других", ignoreCase = true)
+                        )
                     Text(
                         when {
                             isChecking -> "Радар: поиск..."
+                            checkedEmpty && isProblemOrMissing -> "Радар: не найдено • Повторить"
                             checkedEmpty -> "Радар: актуально • Повторить"
                             else -> "Радар источников"
                         },

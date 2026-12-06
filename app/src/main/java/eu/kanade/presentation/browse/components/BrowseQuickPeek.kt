@@ -1,5 +1,6 @@
 package eu.kanade.presentation.browse.components
 
+import kotlinx.coroutines.flow.update
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -68,22 +69,26 @@ object BrowseChapterCountCache {
 
     fun putCount(mangaId: Long, count: Int) {
         if (mangaId <= 0L || count <= 0) return
+        if (checkedDbIds.size > 500) checkedDbIds.clear()
         checkedDbIds.add(mangaId)
-        val prev = _counts.value[mangaId]
-        if (prev != count) {
-            _counts.value = _counts.value + (mangaId to count)
+        _counts.update { cur ->
+            if (cur[mangaId] == count) cur
+            else if (cur.size >= 500) (cur.entries.drop(cur.size - 400).associate { it.key to it.value }) + (mangaId to count)
+            else cur + (mangaId to count)
         }
     }
 
     suspend fun loadFromDbIfNeeded(mangaId: Long) {
-        if (mangaId <= 0L || !checkedDbIds.add(mangaId)) return
+        if (mangaId <= 0L) return
+        if (checkedDbIds.size > 500) checkedDbIds.clear()
+        if (!checkedDbIds.add(mangaId)) return
         val count = withContext(Dispatchers.IO) {
             runCatching {
                 Injekt.get<GetChaptersByMangaId>().await(mangaId, applyFilter = false).size
             }.getOrDefault(0)
         }
         if (count > 0) {
-            _counts.value = _counts.value + (mangaId to count)
+            putCount(mangaId, count)
         }
     }
 }
@@ -200,9 +205,11 @@ fun BrowseQuickPeekDialog(
                 if (count > 0) {
                     BrowseChapterCountCache.putCount(manga.id, count)
                 }
-                val latest = remoteChapters.maxByOrNull { ch ->
-                    if (ch.date_upload > 0L) ch.date_upload else ch.chapter_number.toLong()
-                } ?: remoteChapters.firstOrNull()
+                val latest = remoteChapters
+                    .filter { it.chapter_number > 0f }
+                    .maxByOrNull { it.chapter_number }
+                    ?: remoteChapters.filter { it.date_upload > 0L }.maxByOrNull { it.date_upload }
+                    ?: remoteChapters.firstOrNull()
                 val genres = remoteManga.genre
                     ?.split(',', ';')
                     ?.map { it.trim() }

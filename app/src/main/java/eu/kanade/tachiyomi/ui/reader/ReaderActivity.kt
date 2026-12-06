@@ -204,6 +204,27 @@ class ReaderActivity : BaseActivity() {
     var isScrollingThroughPages = false
         private set
 
+    private var takimiRelaunching = false
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val newManga = intent.extras?.getLong("manga", -1L) ?: -1L
+        val newChapter = intent.extras?.getLong("chapter", -1L) ?: -1L
+        val newPage = intent.extras?.getInt("page", -1)?.takeUnless { it == -1 }
+        if (newManga <= 0L || newChapter <= 0L || takimiRelaunching) return
+        takimiRelaunching = true
+        takimiInitialError.value = null
+        val appCtx = applicationContext
+        val relaunch = newIntent(appCtx, newManga, newChapter, newPage).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        finish()
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+            { runCatching { appCtx.startActivity(relaunch) } },
+            60L,
+        )
+    }
+
     /**
      * Called when the activity is created. Initializes the presenter and configuration.
      */
@@ -440,7 +461,6 @@ class ReaderActivity : BaseActivity() {
                                     repairing = false
                                     if (ok) {
                                         takimiInitialError.value = null
-                                        finish()
                                     } else {
                                         toast("Рабочая замена на других источниках не найдена")
                                     }
@@ -456,10 +476,8 @@ class ReaderActivity : BaseActivity() {
                                 enabled = !repairing,
                                 onClick = {
                                     takimiInitialError.value = null
-                                    val retryIntent = intent?.let { Intent(it) }
-                                        ?: newIntent(this@ReaderActivity, errMangaId, errChapterId)
+                                    val retryIntent = newIntent(this@ReaderActivity, errMangaId, errChapterId)
                                     startActivity(retryIntent)
-                                    finish()
                                 },
                             ) {
                                 Text("Повторить")

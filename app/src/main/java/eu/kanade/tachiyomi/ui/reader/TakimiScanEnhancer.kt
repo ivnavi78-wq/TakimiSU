@@ -86,6 +86,8 @@ object TakimiScanEnhancer {
     private val _presetsMap = MutableStateFlow<Map<Long, ScanGpuPreset>>(emptyMap())
     private val _mangaSpeedsMap = MutableStateFlow<Map<Long, Float>>(emptyMap())
 
+    private val stateLock = Any()
+
     @Volatile
     private var loaded = false
 
@@ -98,19 +100,26 @@ object TakimiScanEnhancer {
     }
 
     fun reloadPrefsFromStore(preferenceStore: PreferenceStore = Injekt.get()) {
-        loaded = false
-        ensureLoaded(preferenceStore)
-        _activeGpuPreset.value = if (currentMangaId > 0L) {
-            _presetsMap.value[currentMangaId] ?: _defaultGpuPreset.value
-        } else {
-            _defaultGpuPreset.value
+        synchronized(stateLock) {
+            loaded = false
+            loadLocked(preferenceStore)
+            _activeGpuPreset.value = if (currentMangaId > 0L) {
+                _presetsMap.value[currentMangaId] ?: _defaultGpuPreset.value
+            } else {
+                _defaultGpuPreset.value
+            }
         }
     }
 
     fun ensureLoaded(preferenceStore: PreferenceStore = Injekt.get()) {
         if (loaded) return
-        loaded = true
+        synchronized(stateLock) {
+            if (loaded) return
+            loadLocked(preferenceStore)
+        }
+    }
 
+    private fun loadLocked(preferenceStore: PreferenceStore) {
         _defaultGpuPreset.value = ScanGpuPreset.fromCode(
             preferenceStore.getString(DEFAULT_PRESET_PREF_KEY, ScanGpuPreset.OFF.code).get(),
         )
@@ -138,6 +147,8 @@ object TakimiScanEnhancer {
             val id = k.toLongOrNull() ?: return@mapNotNull null
             if (v in 0.4f..6.0f) id to v else null
         }.toMap()
+
+        loaded = true
     }
 
     fun setCurrentManga(mangaId: Long, preferenceStore: PreferenceStore = Injekt.get()) {
@@ -497,8 +508,9 @@ object TakimiScanEnhancer {
             modifiedBmp.recycle()
             runCatching { imageSource.close() }
             out
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
             modifiedBmp.recycle()
+            if (e is CancellationException) throw e
             imageSource
         }
     }
@@ -757,8 +769,8 @@ object TakimiScanEnhancer {
             }
         }
 
-        if (savedPx < 40) return bmp
-        val newH = (h - savedPx).coerceAtLeast(32)
+        if (savedPx < 40 || (h - savedPx) < 32) return bmp
+        val newH = h - savedPx
         val result = Bitmap.createBitmap(w, newH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
         var dstY = 0

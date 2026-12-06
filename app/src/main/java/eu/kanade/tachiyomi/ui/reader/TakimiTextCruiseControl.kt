@@ -12,26 +12,30 @@ import tachiyomi.core.common.preference.PreferenceStore
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Фоновый цветонезависимый анализатор плотности текста v2:
- * - усреднение по бинам (без перескока тонких штрихов букв);
- * - построчный пиковый детектор (видит даже один узкий бабл в строке);
- * - фильтр "резкие штрихи + ровная подложка против градиентного шума арта",
- *   поэтому реагирует на белые, чёрные, цветные и полупрозрачные баблы, отсекая волосы/экшен.
+ * Фоновый 2D-анализатор плотности текста v3 (TakimiSU v2.6.3):
+ * - проверяет одновременно горизонтальные (gx) и вертикальные (gy) штрихи —
+ *   отсекает дверные косяки, рамки панелей, столбы и вертикальный арт;
+ * - требует однородную слабонасыщенную подложку бабла вокруг штрихов —
+ *   отсекает цветные звуковые эффекты (SFX), мрамор/градиенты и фоновый арт;
+ * - требует подтверждение минимум в 2 строках полосы — отсекает тонкие водяные знаки.
  */
 object TakimiTextCruiseControl {
     const val ENABLED_PREF_KEY = "takimisu_autoscroll_text_cruise_v1"
     const val STRENGTH_PREF_KEY = "takimisu_autoscroll_text_cruise_strength_v1"
 
     private const val BANDS = 32
-    private const val TARGET_WIDTH = 200
-    private const val TARGET_SAMPLE_ROWS = 192
+    private const val TARGET_WIDTH = 220
+    private const val TARGET_SAMPLE_ROWS = 200
     private const val CACHE_SIZE = 96
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val backgroundDispatcher = Dispatchers.Default.limitedParallelism(1)
+
+    private val lock = Any()
 
     @Volatile
     private var loaded = false
@@ -51,35 +55,48 @@ object TakimiTextCruiseControl {
     private val densityCache = LruCache<String, FloatArray>(CACHE_SIZE)
 
     fun reloadFromStore(preferenceStore: PreferenceStore = Injekt.get()) {
-        loaded = false
-        ensureLoaded(preferenceStore)
+        synchronized(lock) {
+            loaded = false
+            loadLocked(preferenceStore)
+        }
     }
 
     fun ensureLoaded(preferenceStore: PreferenceStore = Injekt.get()) {
         if (loaded) return
-        loaded = true
+        synchronized(lock) {
+            if (loaded) return
+            loadLocked(preferenceStore)
+        }
+    }
+
+    private fun loadLocked(preferenceStore: PreferenceStore) {
         val en = preferenceStore.getBoolean(ENABLED_PREF_KEY, false).get()
         val st = preferenceStore.getInt(STRENGTH_PREF_KEY, 1).get().coerceIn(0, 2)
         enabledFlag = en
         strengthLevel = st
         _enabled.value = en
+        loaded = true
     }
 
     fun isEnabled(): Boolean = enabledFlag
 
     fun onEnabledChanged(value: Boolean) {
-        loaded = true
-        enabledFlag = value
-        _enabled.value = value
-        if (!value) {
-            densityCache.evictAll()
-            _liveMultiplier.value = 1.0f
+        synchronized(lock) {
+            loaded = true
+            enabledFlag = value
+            _enabled.value = value
+            if (!value) {
+                densityCache.evictAll()
+                _liveMultiplier.value = 1.0f
+            }
         }
     }
 
     fun onStrengthChanged(level: Int) {
-        loaded = true
-        strengthLevel = level.coerceIn(0, 2)
+        synchronized(lock) {
+            loaded = true
+            strengthLevel = level.coerceIn(0, 2)
+        }
     }
 
     fun publishLiveMultiplier(mult: Float) {
@@ -121,8 +138,8 @@ object TakimiTextCruiseControl {
 
     fun densityToSpeedMultiplier(density: Float): Float {
         val d = density.coerceIn(0f, 1f)
-        if (d <= 0.14f) return 1.0f
-        val norm = ((d - 0.14f) / 0.56f).coerceIn(0f, 1f)
+        if (d <= 0.22f) return 1.0f
+        val norm = ((d - 0.22f) / 0.52f).coerceIn(0f, 1f)
         val minMult = getMinSpeedMultiplier()
         return 1.0f - (1.0f - minMult) * norm
     }
@@ -180,28 +197,50 @@ object TakimiTextCruiseControl {
 
         val tw = min(w, TARGET_WIDTH)
         val rowBuf = IntArray(w)
+        val belowBuf = IntArray(w)
         val luma = IntArray(tw)
+        val chroma = IntArray(tw)
+        val lumaBelow = IntArray(tw)
 
         val bandScoreSum = FloatArray(BANDS)
         val bandRowCount = IntArray(BANDS)
+        val bandHitRows = IntArray(BANDS)
 
-        val winW = 26.coerceAtMost(tw - 2)
-        val winStep = 13
-        val stepY = (h / TARGET_SAMPLE_ROWS).coerceAtLeast(2)
+        val winW = 30.coerceAtMost(tw - 2)
+        val winStep = 22
+        val stepY = (h / TARGET_SAMPLE_ROWS).coerceAtLeast(3)
+        val dy = (w / 100).coerceIn(2, 6).coerceAtMost(h - 1)
 
         var y = 0
         while (y < h) {
             bmp.getPixels(rowBuf, 0, w, 0, y, w, 1)
-            // Усреднение по бину (x0..x1), чтобы не перескакивать тонкие штрихи букв
+            val y2 = (y + dy).coerceAtMost(h - 1)
+            bmp.getPixels(belowBuf, 0, w, 0, y2, w, 1)
+
             for (tx in 0 until tw) {
                 val x0 = (tx * w) / tw
                 val x1 = (((tx + 1) * w) / tw).coerceAtLeast(x0 + 1).coerceAtMost(w)
+                val cnt = x1 - x0
                 var sumL = 0
+                var sumC = 0
+                var sumL2 = 0
                 for (sx in x0 until x1) {
                     val p = rowBuf[sx]
-                    sumL += (((p shr 16) and 0xFF) * 77 + ((p shr 8) and 0xFF) * 150 + (p and 0xFF) * 29) shr 8
+                    val r = (p shr 16) and 0xFF
+                    val g = (p shr 8) and 0xFF
+                    val b = p and 0xFF
+                    sumL += (r * 77 + g * 150 + b * 29) shr 8
+                    sumC += max(r, max(g, b)) - min(r, min(g, b))
+
+                    val p2 = belowBuf[sx]
+                    val r2 = (p2 shr 16) and 0xFF
+                    val g2 = (p2 shr 8) and 0xFF
+                    val b2 = p2 and 0xFF
+                    sumL2 += (r2 * 77 + g2 * 150 + b2 * 29) shr 8
                 }
-                luma[tx] = sumL / (x1 - x0)
+                luma[tx] = sumL / cnt
+                chroma[tx] = sumC / cnt
+                lumaBelow[tx] = sumL2 / cnt
             }
 
             var textWindows = 0
@@ -209,16 +248,22 @@ object TakimiTextCruiseControl {
             while (xStart + winW < tw - 1) {
                 val xEnd = xStart + winW
                 var sharpEdges = 0
+                var vertEdges = 0
                 var midNoise = 0
                 var flatPx = 0
+                var coloredFlatPx = 0
+                var minFlatL = 255
+                var maxFlatL = 0
                 var strokeRuns = 0
                 var inRun = false
                 var runLen = 0
 
                 for (x in xStart until xEnd) {
                     val gx = abs(luma[x + 1] - luma[x - 1])
-                    if (gx >= 36) {
+                    val gy = abs(luma[x] - lumaBelow[x])
+                    if (gx >= 42) {
                         sharpEdges++
+                        if (gy >= 26) vertEdges++
                         if (!inRun) {
                             inRun = true
                             runLen = 1
@@ -226,26 +271,32 @@ object TakimiTextCruiseControl {
                             runLen++
                         }
                     } else {
-                        if (gx < 14) {
+                        if (gx < 12) {
                             flatPx++
+                            val lv = luma[x]
+                            if (lv < minFlatL) minFlatL = lv
+                            if (lv > maxFlatL) maxFlatL = lv
+                            if (chroma[x] > 42) coloredFlatPx++
                         } else {
                             midNoise++
                         }
                         if (inRun) {
-                            if (runLen in 1..5) strokeRuns++
+                            if (runLen in 1..4) strokeRuns++
                             inRun = false
                             runLen = 0
                         }
                     }
                 }
-                if (inRun && runLen in 1..5) strokeRuns++
+                if (inRun && runLen in 1..4) strokeRuns++
 
-                // Сигнатура текста в бабле (белом/чёрном/цветном/прозрачном):
-                // 3+ резких штриха + ровные промежутки подложки + низкая доля градиентного арт-шума
+                val flatSpread = if (flatPx > 0) (maxFlatL - minFlatL) else 255
                 if (
-                    strokeRuns >= 3 &&
-                    sharpEdges in 4..18 &&
-                    flatPx >= winW / 4 &&
+                    strokeRuns >= 4 &&
+                    sharpEdges in 6..22 &&
+                    vertEdges >= 3 &&
+                    flatPx >= winW / 3 &&
+                    flatSpread <= 48 &&
+                    coloredFlatPx * 3 <= flatPx &&
                     sharpEdges * 2 >= midNoise
                 ) {
                     textWindows++
@@ -257,8 +308,10 @@ object TakimiTextCruiseControl {
             val bandIdx = ((y * BANDS) / h).coerceIn(0, BANDS - 1)
             bandRowCount[bandIdx]++
             if (textWindows == 1) {
-                bandScoreSum[bandIdx] += 0.78f
+                bandHitRows[bandIdx]++
+                bandScoreSum[bandIdx] += 0.58f
             } else if (textWindows >= 2) {
+                bandHitRows[bandIdx]++
                 bandScoreSum[bandIdx] += 1.0f
             }
             y += stepY
@@ -267,7 +320,7 @@ object TakimiTextCruiseControl {
         val raw = FloatArray(BANDS)
         for (i in 0 until BANDS) {
             val cnt = bandRowCount[i]
-            if (cnt > 0) {
+            if (cnt > 0 && bandHitRows[i] >= 2) {
                 raw[i] = (bandScoreSum[i] / cnt.toFloat()).coerceIn(0f, 1f)
             }
         }

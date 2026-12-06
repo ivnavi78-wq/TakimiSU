@@ -17,6 +17,7 @@ data class ChapterBridgeLink(
     val bridgeSourceName: String,
     val bridgeUrl: String,
     val maxBridgedChapter: Double,
+    val maxReadBridgedChapter: Double = -1.0,
     val updatedAtMillis: Long = System.currentTimeMillis(),
 )
 
@@ -95,18 +96,21 @@ object TakimiChapterBridgeStore {
         bridgeSourceName: String,
         bridgeUrl: String,
         initialReadChapter: Double,
+        initialActuallyReadChapter: Double = -1.0,
     ) {
         if (primaryMangaId <= 0L || bridgeMangaId <= 0L || primaryMangaId == bridgeMangaId) return
         synchronized(lock) {
             val existing = _linksByPrimary.value[primaryMangaId]
-            val keptMax = maxOf(existing?.maxBridgedChapter ?: -1.0, initialReadChapter)
+            val keptCursor = maxOf(existing?.maxBridgedChapter ?: -1.0, initialReadChapter)
+            val keptActualRead = maxOf(existing?.maxReadBridgedChapter ?: -1.0, initialActuallyReadChapter)
             val link = ChapterBridgeLink(
                 primaryMangaId = primaryMangaId,
                 bridgeMangaId = bridgeMangaId,
                 bridgeSourceId = bridgeSourceId,
                 bridgeSourceName = bridgeSourceName,
                 bridgeUrl = bridgeUrl,
-                maxBridgedChapter = keptMax,
+                maxBridgedChapter = keptCursor,
+                maxReadBridgedChapter = keptActualRead,
                 updatedAtMillis = System.currentTimeMillis(),
             )
             updateStateLocked(_linksByPrimary.value + (primaryMangaId to link))
@@ -114,18 +118,21 @@ object TakimiChapterBridgeStore {
     }
 
     /**
-     * Вызывается из ReaderViewModel, когда глава помечена прочитанной.
-     * Если это теневой тайтл моста — продвигает maxBridgedChapter у основного тайтла.
+     * Вызывается из ReaderViewModel, когда глава реально помечена прочитанной.
+     * Продвигает подтверждённый прогресс maxReadBridgedChapter и курсор maxBridgedChapter.
      */
     fun onBridgeChapterRead(bridgeMangaId: Long, chapterNumber: Double) {
         if (bridgeMangaId <= 0L || chapterNumber < 0.0) return
         synchronized(lock) {
             val primaryId = primaryByBridge[bridgeMangaId] ?: return
             val link = _linksByPrimary.value[primaryId] ?: return
-            if (chapterNumber <= link.maxBridgedChapter + EPS) return
+            val nextRead = maxOf(link.maxReadBridgedChapter, chapterNumber)
+            val nextCursor = maxOf(link.maxBridgedChapter, chapterNumber)
+            if (nextRead <= link.maxReadBridgedChapter + EPS && nextCursor <= link.maxBridgedChapter + EPS) return
 
             val updated = link.copy(
-                maxBridgedChapter = chapterNumber,
+                maxBridgedChapter = nextCursor,
+                maxReadBridgedChapter = nextRead,
                 updatedAtMillis = System.currentTimeMillis(),
             )
             updateStateLocked(_linksByPrimary.value + (primaryId to updated))
@@ -134,34 +141,37 @@ object TakimiChapterBridgeStore {
 
     /**
      * Вызывается после обновления глав основного тайтла:
-     * 1) Возвращает ID глав, которые уже были прочитаны через мост (нужно пометить read = true).
-     * 2) Если основной источник догнал/перегнал maxBridgedChapter — автоматически закрывает мост.
+     * 1) Отмечает прочитанными ТОЛЬКО главы в пределах подтверждённого maxReadBridgedChapter.
+     * 2) Если основной источник догнал/перегнал подтверждённый прогресс — закрывает мост.
      */
     fun reconcilePrimaryChapters(
         primaryMangaId: Long,
         primaryChapters: List<BridgeChapterCandidate>,
     ): BridgeReconcileResult {
-        val link = _linksByPrimary.value[primaryMangaId]
-            ?: return BridgeReconcileResult(emptyList(), bridgeCompleted = false)
+        synchronized(lock) {
+            val link = _linksByPrimary.value[primaryMangaId]
+                ?: return BridgeReconcileResult(emptyList(), bridgeCompleted = false)
 
-        if (link.maxBridgedChapter < 0.0 || primaryChapters.isEmpty()) {
-            return BridgeReconcileResult(emptyList(), bridgeCompleted = false)
+            val confirmedRead = link.maxReadBridgedChapter
+            if (confirmedRead < 0.0 || primaryChapters.isEmpty()) {
+                return BridgeReconcileResult(emptyList(), bridgeCompleted = false)
+            }
+
+            val toMarkRead = primaryChapters
+                .filter { !it.isRead && it.chapterNumber >= 0.0 && it.chapterNumber <= confirmedRead + EPS }
+                .map { it.chapterId }
+
+            val primaryMax = primaryChapters.maxOfOrNull { it.chapterNumber } ?: -1.0
+            val caughtUp = primaryMax >= confirmedRead - EPS
+
+            if (caughtUp) {
+                updateStateLocked(_linksByPrimary.value - primaryMangaId)
+            }
+            return BridgeReconcileResult(
+                chapterIdsToMarkRead = toMarkRead,
+                bridgeCompleted = caughtUp,
+            )
         }
-
-        val toMarkRead = primaryChapters
-            .filter { !it.isRead && it.chapterNumber >= 0.0 && it.chapterNumber <= link.maxBridgedChapter + EPS }
-            .map { it.chapterId }
-
-        val primaryMax = primaryChapters.maxOfOrNull { it.chapterNumber } ?: -1.0
-        val caughtUp = primaryMax >= link.maxBridgedChapter - EPS
-
-        if (caughtUp) {
-            removeBridge(primaryMangaId)
-        }
-        return BridgeReconcileResult(
-            chapterIdsToMarkRead = toMarkRead,
-            bridgeCompleted = caughtUp,
-        )
     }
 
     /**

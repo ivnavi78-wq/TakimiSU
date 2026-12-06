@@ -1,5 +1,6 @@
 package mihon.domain.migration.usecases
 
+import kotlin.math.abs
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.manga.model.hasCustomCover
 import eu.kanade.domain.source.service.SourcePreferences
@@ -77,10 +78,10 @@ class MigrateMangaUseCase(
 
                 val bridgedMaxRead = eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
                     .getLinkForPrimary(current.id)
-                    ?.maxBridgedChapter
+                    ?.maxReadBridgedChapter
                     ?.takeIf { it >= 0.0 }
                 val localMaxChapterRead = prevMangaChapters
-                    .filter { it.read }
+                    .filter { it.read && it.isRecognizedNumber }
                     .maxOfOrNull { it.chapterNumber }
                 val maxChapterRead = listOfNotNull(localMaxChapterRead, bridgedMaxRead).maxOrNull()
 
@@ -95,24 +96,33 @@ class MigrateMangaUseCase(
                 val updatedMangaChapters = mangaChapters.map { mangaChapter ->
                     var updatedChapter = mangaChapter
                     if (updatedChapter.isRecognizedNumber) {
-                        val prevChapter = prevMangaChapters
-                            .find { it.isRecognizedNumber && it.chapterNumber == updatedChapter.chapterNumber }
+                        val prevMatches = prevMangaChapters
+                            .filter { it.isRecognizedNumber && abs(it.chapterNumber - updatedChapter.chapterNumber) < 0.001 }
 
-                        if (prevChapter != null) {
+                        if (prevMatches.isNotEmpty()) {
+                            val anyRead = prevMatches.any { it.read }
+                            val anyBookmark = prevMatches.any { it.bookmark }
+                            val bestPrev = prevMatches.firstOrNull { it.read }
+                                ?: prevMatches.maxByOrNull { it.lastPageRead }
+                                ?: prevMatches.first()
                             val readViaBridge = bridgedMaxRead != null &&
                                 updatedChapter.chapterNumber <= bridgedMaxRead + 0.001
                             updatedChapter = updatedChapter.copy(
                                 // SY -->
                                 // If chapters match then mark new manga's chapters read/unread as old one
-                                read = prevChapter.read || readViaBridge,
+                                read = anyRead || readViaBridge,
                                 // SY <--
-                                dateFetch = prevChapter.dateFetch,
-                                bookmark = prevChapter.bookmark,
-                                lastPageRead = prevChapter.lastPageRead,
+                                dateFetch = bestPrev.dateFetch,
+                                bookmark = anyBookmark,
+                                lastPageRead = if (anyRead || readViaBridge) bestPrev.lastPageRead else prevMatches.maxOf { it.lastPageRead },
                             )
                             // SY -->
                             // KMK -->
-                            prevHistoryList[prevChapter.id]?.let { prevHistory ->
+                            val bestHist = prevMatches
+                                .mapNotNull { prevHistoryList[it.id] }
+                                .filter { it.readAt != null }
+                                .maxByOrNull { it.readAt!! }
+                            bestHist?.let { prevHistory ->
                                 // KMK <--
                                 historyUpdates += HistoryUpdate(
                                     mangaChapter.id,
@@ -203,7 +213,8 @@ class MigrateMangaUseCase(
                 eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.migrateMangaId(current.id, target.id, replace)
-                eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore.migrateMangaId(current.id, target.id, replace)
+                val targetChaptersForBm = runCatching { getChaptersByMangaId.await(target.id) }.getOrDefault(emptyList())
+                eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore.migrateMangaIdWithChapters(current.id, target.id, targetChaptersForBm, replace)
                 eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.library.TakimiMarathonStore.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine.migrateMangaId(current.id, target.id, replace)

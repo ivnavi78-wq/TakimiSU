@@ -150,7 +150,7 @@ fun TakimiErrorRepairDialog(
                 val localChapters = withIOContext {
                     runCatching { getChapters.await(manga.id, applyFilter = false) }.getOrDefault(emptyList())
                 }
-                val bridgedMax = TakimiChapterBridgeStore.getLinkForPrimary(manga.id)?.maxBridgedChapter ?: 0.0
+                val bridgedMax = TakimiChapterBridgeStore.getLinkForPrimary(manga.id)?.maxReadBridgedChapter?.takeIf { it >= 0.0 } ?: 0.0
                 val maxRead = maxOf(
                     localChapters.filter { it.read }.maxOfOrNull { it.chapterNumber } ?: 0.0,
                     bridgedMax,
@@ -199,7 +199,7 @@ fun TakimiErrorRepairDialog(
 
             var okCount = 0
             var failCount = 0
-            val fixedErrorIds = mutableListOf<Long>()
+            val fixedMangaIds = mutableListOf<Long>()
 
             for (row in selectedRows) {
                 if (!isActive) break
@@ -222,21 +222,22 @@ fun TakimiErrorRepairDialog(
                             replace = true,
                         )
                         val verified = getManga.await(target.id)
-                        verified?.favorite == true
+                        val oldAfter = getManga.await(row.manga.id)
+                        verified?.favorite == true && (target.id == row.manga.id || oldAfter?.favorite == false)
                     }.getOrDefault(false)
                 }
                 if (migrated) {
                     okCount++
-                    fixedErrorIds += row.errorId
+                    fixedMangaIds += row.manga.id
                 } else {
                     failCount++
                 }
                 progressDone++
             }
 
-            if (fixedErrorIds.isNotEmpty()) {
+            if (fixedMangaIds.isNotEmpty()) {
                 withIOContext {
-                    runCatching { deleteErrors.delete(fixedErrorIds) }
+                    runCatching { deleteErrors.deleteMangaError(mangaIds = fixedMangaIds) }
                 }
             }
 

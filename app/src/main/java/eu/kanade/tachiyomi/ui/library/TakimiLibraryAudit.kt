@@ -440,6 +440,7 @@ object TakimiLibraryAudit {
         synchronized(lock) {
             var nextFrozen = _frozenByMangaId.value
             var nextExempt = _exemptIds.value
+            var nextDismissed = _dismissedDuplicatePairs.value
             var changed = false
 
             val rec = nextFrozen[fromId]
@@ -457,8 +458,27 @@ object TakimiLibraryAudit {
                 nextExempt = s
                 changed = true
             }
+            val affectedPairs = nextDismissed.filter { key ->
+                val parts = key.split('_')
+                parts.size == 2 && (parts[0].toLongOrNull() == fromId || parts[1].toLongOrNull() == fromId)
+            }
+            if (affectedPairs.isNotEmpty()) {
+                val d = nextDismissed.toMutableSet()
+                for (key in affectedPairs) {
+                    val parts = key.split('_')
+                    val a = parts[0].toLongOrNull() ?: continue
+                    val b = parts[1].toLongOrNull() ?: continue
+                    if (replace) d.remove(key)
+                    val other = if (a == fromId) b else a
+                    if (other != toId && other > 0L) {
+                        d.add(makePairKey(toId, other))
+                    }
+                }
+                nextDismissed = d
+                changed = true
+            }
             if (changed) {
-                updateStateLocked(nextFrozen, nextExempt)
+                updateStateLocked(nextFrozen, nextExempt, nextDismissed)
             }
         }
     }

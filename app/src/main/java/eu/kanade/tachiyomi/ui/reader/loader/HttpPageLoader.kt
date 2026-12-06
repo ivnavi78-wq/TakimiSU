@@ -247,6 +247,7 @@ internal class HttpPageLoader(
         val maxRetries = prefStore.getInt(TakimiReaderSession.AUTO_RETRY_COUNT_PREF_KEY, 2).get().coerceIn(0, 3)
         val useLimiter = prefStore.getBoolean(TakimiReaderSession.RATE_LIMITER_ENABLED_PREF_KEY, true).get()
 
+        var refreshedImageUrl = false
         for (attempt in 0..maxRetries) {
             try {
                 if (page.imageUrl.isNullOrEmpty()) {
@@ -291,18 +292,33 @@ internal class HttpPageLoader(
                     throw e
                 }
                 val msg = e.message.orEmpty()
+                val lowMsg = msg.lowercase()
                 val detectedCode = when {
-                    "429" in msg -> 429
-                    "503" in msg -> 503
-                    "502" in msg -> 502
-                    "504" in msg -> 504
-                    "404" in msg -> 404
+                    "429" in lowMsg -> 429
+                    "503" in lowMsg -> 503
+                    "502" in lowMsg -> 502
+                    "504" in lowMsg -> 504
+                    "403" in lowMsg || "cloudflare" in lowMsg -> 403
+                    "401" in lowMsg -> 401
+                    "404" in lowMsg -> 404
+                    "410" in lowMsg -> 410
                     else -> null
                 }
                 if (useLimiter && detectedCode != null) {
                     SourceRateLimiter.onResponseCode(source.id, detectedCode)
                 }
-                if (detectedCode == 404 || attempt >= maxRetries) {
+                val isExpiredCdn = (detectedCode == 404 || detectedCode == 410) &&
+                    !refreshedImageUrl &&
+                    page.url.isNotBlank() &&
+                    !page.imageUrl.isNullOrEmpty() &&
+                    page.url != page.imageUrl
+                if (isExpiredCdn && attempt < maxRetries) {
+                    refreshedImageUrl = true
+                    page.imageUrl = null
+                    delay(400L)
+                    continue
+                }
+                if (detectedCode == 401 || detectedCode == 403 || detectedCode == 404 || detectedCode == 410 || attempt >= maxRetries) {
                     page.status = Page.State.Error(e)
                     return
                 }

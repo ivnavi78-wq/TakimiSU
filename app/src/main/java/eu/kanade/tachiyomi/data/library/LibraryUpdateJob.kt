@@ -219,21 +219,31 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         // SY <--
                     }
                     // TakimiSU -->
+                    val isGlobalChapterUpdate = target == Target.CHAPTERS &&
+                        categoryId == -1L &&
+                        inputData.getLongArray(KEY_MANGA_IDS) == null
                     if (target == Target.CHAPTERS) {
-                        runCatching {
-                            eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.runAutoFreezeAudit(force = false)
+                        val prefStore = Injekt.get<PreferenceStore>()
+                        if (isGlobalChapterUpdate) {
+                            runCatching {
+                                val lastFreezePref = prefStore.getLong("takimisu_audit_last_auto_run_v1", 0L)
+                                val nowMs = System.currentTimeMillis()
+                                if (nowMs - lastFreezePref.get() >= 12L * 60L * 60L * 1000L) {
+                                    eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.runAutoFreezeAudit(force = false)
+                                    lastFreezePref.set(nowMs)
+                                }
+                            }
                         }
                         runCatching {
                             eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.runSmartAheadDownloads(context, ignoreConstraints = false)
                         }
-                        if (TakimiUpdateAccelerator.isSmartWindowEnabled(Injekt.get<PreferenceStore>())) {
+                        if (isGlobalChapterUpdate && TakimiUpdateAccelerator.isSmartWindowEnabled(prefStore)) {
                             runCatching {
                                 eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.refreshCacheIfStale(force = false)
                             }
                         }
-                        if (Injekt.get<PreferenceStore>()
-                                .getBoolean(SourceRadar.AUTO_AFTER_UPDATE_PREF_KEY, false)
-                                .get()
+                        if (isGlobalChapterUpdate &&
+                            prefStore.getBoolean(SourceRadar.AUTO_AFTER_UPDATE_PREF_KEY, false).get()
                         ) {
                             SourceRadar.startBatchScan()
                         }
@@ -565,6 +575,12 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
                                             // Don't continue to update if manga is not in library
                                             if (getManga.await(manga.id)?.favorite != true) {
+                                                val done = progressCount.incrementAndFetch()
+                                                maybeShowProgressNotification(
+                                                    updatingManga = currentlyUpdatingManga,
+                                                    completedCount = done,
+                                                    force = done >= mangaToUpdate.size,
+                                                )
                                                 return@executeOne
                                             }
 
@@ -589,40 +605,63 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     consecutiveFailures.set(0)
 
                                                     if (newChapters.isNotEmpty()) {
-                                                        val chaptersToDownload = filterChaptersForDownload.await(manga, newChapters)
+                                                        // TakimiSU v2.6.3 --> Reconcile Bridge & auto-restore BEFORE badge / auto-download / notifications
+                                                        val bridgeReadIds = runCatching {
+                                                            eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.onMangaChaptersUpdatedReturningBridgeReadIds(
+                                                                manga = manga,
+                                                                addedChaptersCount = newChapters.size,
+                                                            )
+                                                        }.getOrDefault(emptySet())
+                                                        runCatching {
+                                                            eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateManga(manga.id)
+                                                        }
+                                                        val effectiveNewChapters = if (bridgeReadIds.isEmpty()) {
+                                                            newChapters
+                                                        } else {
+                                                            newChapters.map { ch -> if (ch.id in bridgeReadIds) ch.copy(read = true) else ch }
+                                                        }
+                                                        val unreadNewChapters = effectiveNewChapters.filter { !it.read }
+                                                        val chaptersToDownload = if (unreadNewChapters.isNotEmpty()) {
+                                                            filterChaptersForDownload.await(manga, unreadNewChapters)
+                                                        } else {
+                                                            emptyList()
+                                                        }
 
                                                         if (chaptersToDownload.isNotEmpty()) {
                                                             downloadChapters(manga, chaptersToDownload)
                                                             hasDownloads.store(true)
                                                         }
 
-                                                        val unreadAddedCount = newChapters.count { !it.read }
+                                                        val unreadAddedCount = unreadNewChapters.size
                                                         if (unreadAddedCount > 0 && !eu.kanade.tachiyomi.ui.updates.UpdatesTab.isCurrentlyVisible) {
                                                             updatesBadgeMutex.withLock {
                                                                 libraryPreferences.newUpdatesCount().getAndSet { (it + unreadAddedCount).coerceAtLeast(0) }
                                                             }
                                                         }
 
-                                                        // Convert to the manga that contains new chapters
-                                                        newUpdates.add(manga to newChapters.toTypedArray())
-                                                        // TakimiSU v2.1 --> Auto-restore from pause + reconcile Chapter Bridge
-                                                        runCatching {
-                                                            eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.onMangaChaptersUpdated(
-                                                                manga = manga,
-                                                                addedChaptersCount = newChapters.size,
-                                                            )
-                                                            eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateManga(manga.id)
+                                                        if (unreadNewChapters.isNotEmpty()) {
+                                                            newUpdates.add(manga to unreadNewChapters.toTypedArray())
                                                         }
-                                                        // TakimiSU v2.1 <--
                                                     }
                                                     clearErrorFromDB(mangaId = manga.id)
+                                                    SourceRadar.clearBrokenError(manga.id)
+                                                    if (sourceId != MERGED_SOURCE_ID) {
+                                                        eu.kanade.tachiyomi.ui.manga.RadarSourceHealth.recordSuccess(sourceId)
+                                                    }
                                                 } catch (e: TimeoutCancellationException) {
                                                     val sec = (mangaTimeoutMillis / 1000L).coerceAtLeast(1L)
                                                     val errorMessage = "Таймаут обновления (${sec}с)"
                                                     writeErrorToDB(manga to errorMessage)
                                                     failedUpdates.add(manga to errorMessage)
-                                                    if (cbEnabled && consecutiveFailures.incrementAndGet() >= cbThreshold) {
-                                                        circuitTripped.set(true)
+                                                    if (sourceId != MERGED_SOURCE_ID) {
+                                                        eu.kanade.tachiyomi.ui.manga.RadarSourceHealth.recordFailure(
+                                                            sourceId = sourceId,
+                                                            sourceName = sourceManager.getOrStub(sourceId).name,
+                                                            error = e,
+                                                        )
+                                                        if (cbEnabled && consecutiveFailures.incrementAndGet() >= cbThreshold) {
+                                                            circuitTripped.set(true)
+                                                        }
                                                     }
                                                 } catch (e: CancellationException) {
                                                     throw e
@@ -640,11 +679,20 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     }
                                                     writeErrorToDB(manga to errorMessage)
                                                     failedUpdates.add(manga to errorMessage)
-                                                    if (TakimiUpdateAccelerator.isRateLimitOrCloudflareError(e, errorMessage)) {
+                                                    val isRateOrCf = TakimiUpdateAccelerator.isRateLimitOrCloudflareError(e, errorMessage)
+                                                    val isCbTrippable = TakimiUpdateAccelerator.isCircuitBreakerTrippableError(e, errorMessage)
+                                                    if (isRateOrCf) {
                                                         throttledToSingle.set(true)
                                                     }
-                                                    if (cbEnabled && TakimiUpdateAccelerator.isCircuitBreakerTrippableError(e, errorMessage)) {
-                                                        if (consecutiveFailures.incrementAndGet() >= cbThreshold) {
+                                                    if (sourceId != MERGED_SOURCE_ID) {
+                                                        if (isRateOrCf || isCbTrippable) {
+                                                            eu.kanade.tachiyomi.ui.manga.RadarSourceHealth.recordFailure(
+                                                                sourceId = sourceId,
+                                                                sourceName = sourceManager.getOrStub(sourceId).name,
+                                                                error = e,
+                                                            )
+                                                        }
+                                                        if (cbEnabled && isCbTrippable && consecutiveFailures.incrementAndGet() >= cbThreshold) {
                                                             circuitTripped.set(true)
                                                         }
                                                     }

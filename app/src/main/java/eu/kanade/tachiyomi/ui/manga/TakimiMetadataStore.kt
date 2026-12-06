@@ -74,23 +74,27 @@ object TakimiMetadataStore {
 
     fun togglePin(mangaId: Long, preferenceStore: PreferenceStore = Injekt.get()): Boolean {
         ensureLoaded(preferenceStore)
-        val current = _pinnedIds.value
-        val nowPinned = mangaId !in current
-        val updated = if (nowPinned) current + mangaId else current - mangaId
-        _pinnedIds.value = updated
-        preferenceStore.getStringSet(PINNED_PREF_KEY, emptySet()).set(updated.map { it.toString() }.toSet())
-        return nowPinned
+        synchronized(lock) {
+            val current = _pinnedIds.value
+            val nowPinned = mangaId !in current
+            val updated = if (nowPinned) current + mangaId else current - mangaId
+            _pinnedIds.value = updated
+            preferenceStore.getStringSet(PINNED_PREF_KEY, emptySet()).set(updated.map { it.toString() }.toSet())
+            return nowPinned
+        }
     }
 
     fun togglePinBatch(mangaIds: Collection<Long>, preferenceStore: PreferenceStore = Injekt.get()): Boolean {
         if (mangaIds.isEmpty()) return false
         ensureLoaded(preferenceStore)
-        val current = _pinnedIds.value
-        val allPinned = mangaIds.all { it in current }
-        val updated = if (allPinned) current - mangaIds.toSet() else current + mangaIds
-        _pinnedIds.value = updated
-        preferenceStore.getStringSet(PINNED_PREF_KEY, emptySet()).set(updated.map { it.toString() }.toSet())
-        return !allPinned
+        synchronized(lock) {
+            val current = _pinnedIds.value
+            val allPinned = mangaIds.all { it in current }
+            val updated = if (allPinned) current - mangaIds.toSet() else current + mangaIds
+            _pinnedIds.value = updated
+            preferenceStore.getStringSet(PINNED_PREF_KEY, emptySet()).set(updated.map { it.toString() }.toSet())
+            return !allPinned
+        }
     }
 
     fun getRating(mangaId: Long): Int {
@@ -100,14 +104,16 @@ object TakimiMetadataStore {
 
     fun setRating(mangaId: Long, rating: Int, preferenceStore: PreferenceStore = Injekt.get()) {
         ensureLoaded(preferenceStore)
-        val updated = if (rating in 1..10) {
-            _ratingsMap.value + (mangaId to rating)
-        } else {
-            _ratingsMap.value - mangaId
+        synchronized(lock) {
+            val updated = if (rating in 1..10) {
+                _ratingsMap.value + (mangaId to rating)
+            } else {
+                _ratingsMap.value - mangaId
+            }
+            _ratingsMap.value = updated
+            val serialized = json.encodeToString(updated.mapKeys { it.key.toString() })
+            preferenceStore.getString(RATINGS_PREF_KEY, "{}").set(serialized)
         }
-        _ratingsMap.value = updated
-        val serialized = json.encodeToString(updated.mapKeys { it.key.toString() })
-        preferenceStore.getString(RATINGS_PREF_KEY, "{}").set(serialized)
     }
 
     fun getRadarQuery(mangaId: Long): String {
@@ -117,15 +123,17 @@ object TakimiMetadataStore {
 
     fun setRadarQuery(mangaId: Long, query: String, preferenceStore: PreferenceStore = Injekt.get()) {
         ensureLoaded(preferenceStore)
-        val trimmed = query.trim()
-        val updated = if (trimmed.isEmpty()) {
-            _radarQueriesMap.value - mangaId
-        } else {
-            _radarQueriesMap.value + (mangaId to trimmed)
+        synchronized(lock) {
+            val trimmed = query.trim()
+            val updated = if (trimmed.isEmpty()) {
+                _radarQueriesMap.value - mangaId
+            } else {
+                _radarQueriesMap.value + (mangaId to trimmed)
+            }
+            _radarQueriesMap.value = updated
+            val serialized = json.encodeToString(updated.mapKeys { it.key.toString() })
+            preferenceStore.getString(RADAR_QUERIES_PREF_KEY, "{}").set(serialized)
         }
-        _radarQueriesMap.value = updated
-        val serialized = json.encodeToString(updated.mapKeys { it.key.toString() })
-        preferenceStore.getString(RADAR_QUERIES_PREF_KEY, "{}").set(serialized)
     }
 
     fun exportPinned(preferenceStore: PreferenceStore = Injekt.get()): Set<String> {
@@ -178,7 +186,7 @@ object TakimiMetadataStore {
     fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean, preferenceStore: PreferenceStore = Injekt.get()) {
         if (fromId <= 0L || toId <= 0L || fromId == toId) return
         ensureLoaded(preferenceStore)
-
+        synchronized(lock) {
         if (fromId in _pinnedIds.value) {
             val updated = _pinnedIds.value.toMutableSet()
             updated.add(toId)
@@ -203,6 +211,7 @@ object TakimiMetadataStore {
             if (replace) updated.remove(fromId)
             _radarQueriesMap.value = updated
             preferenceStore.getString(RADAR_QUERIES_PREF_KEY, "{}").set(json.encodeToString(updated.mapKeys { it.key.toString() }))
+        }
         }
     }
 }
