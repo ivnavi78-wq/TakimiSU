@@ -170,6 +170,16 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             }
         }
 
+        // Unique work names do not serialize manual and periodic workers.
+        if (!workerMutex.tryLock()) return Result.retry()
+        try {
+            return runUpdate()
+        } finally {
+            workerMutex.unlock()
+        }
+    }
+
+    private suspend fun runUpdate(): Result {
         // KMK -->
         libraryUpdateStatus.start()
 
@@ -559,6 +569,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
                                         val executeOne: suspend () -> Unit = executeOne@{
                                             ensureActive()
+                                            // Recheck after acquiring the permit; another request may have tripped the circuit.
                                             if (cbEnabled && circuitTripped.get()) {
                                                 val skipMsg = TakimiUpdateAccelerator.CIRCUIT_BREAKER_SKIP_MESSAGE
                                                 writeErrorToDB(manga to skipMsg)
@@ -1014,6 +1025,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     }
 
     companion object {
+        private val workerMutex = Mutex()
         private const val TAG = "LibraryUpdate"
         private const val WORK_NAME_AUTO = "LibraryUpdate-auto"
         private const val WORK_NAME_MANUAL = "LibraryUpdate-manual"
