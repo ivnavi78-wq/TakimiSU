@@ -83,3 +83,16 @@
 - [ ] Отдельно проверить предупреждение при добавлении из источника/карточки/истории/массовом добавлении (GetDuplicateLibraryManga, MangaRepositoryImpl, mangas.sq, DuplicateMangaDialog). В исходном архиве это независимый парсер extractAltTitles; проверить повторный SQL-поиск по совпавшему названию, ложные результаты, ошибки БД, трекеры, chapter counts и карточки без загруженного описания.
 - [ ] Общий регрессионный набор для поиска библиотеки, обоих механизмов дублей, обычной/массовой миграции, радара/мостов: Soloplay vs Solo Play (слитное/раздельное), King vs Emperor только при подтверждённой связи альтернативных названий, корейское название из 6 букв без пробелов, Unicode, разные обложки и авторы, отсутствие альтернативных названий, одинаковые обложки у разных произведений. Не делать жёсткий словарь конкретной манхвы или глобальную замену King→Emperor.
 - [ ] Проверить возможность уточнения метаданных кандидата при слабом совпадении с ограниченным числом запросов, кэшем и отменой; внешние каталоги (AniList/Shikimori) рассматривать как дополнительный сигнал, не обязательную зависимость и не доказательство идентичности сами по себе.
+
+
+## Approved demand-driven radar / bridge / migration policy
+
+- [ ] Ordinary automatic radar searches only when at most one unread chapter remains, a genuine missing chapter range needs filling, or a source failure requires repair. Fully read completed works without gaps need no speculative scan.
+- [ ] Preserve explicit manual and batch searches, existing settings and backup compatibility. A manual search must still obey server cooldowns.
+- [ ] Prefer valid cached results and known donor URLs, then prioritized sources; stop when the current reading/gap task is satisfied. Verify actual chapter coverage, not just maximum number or count.
+- [ ] Prefer a chapter bridge over migration for temporary chapter lead or missing chapters. Preserve exact read state and return to the primary source only after verified reconciliation of all outstanding gaps and progress.
+- [ ] Automatic migration only when enabled and primary source is confirmed persistently unusable; try same-source URL repair first. Transient network, auth, Cloudflare and rate-limit errors are not grounds for automatic migration. Require unambiguous identity, compatible chapter mapping and verified data preservation before replacement.
+- [ ] Library updates and radar network work must not overlap. Give library updates priority at safe cancellation/checkpoint boundaries; preserve pending scans and auto-after-update setting. Consider a configurable post-update quiet period (proposed 60 seconds).
+- [ ] Coordinate network limits across radar, library updates, migration, recommendations, bridge and downloads; respect Retry-After, shared host cooldowns, foreground reading priority, request coalescing and bounded retries. Do not guarantee immunity from source bans.
+- [ ] Regression tests: unread > 1, final unread, exhausted chapters, finished work with/without gaps, known donor, same-max different coverage, temporary failure, permanent failure, update starts during radar, cancellation, manual cooldown, migration rollback. Verify Android build and cross-module call sites before declaring complete.
+
