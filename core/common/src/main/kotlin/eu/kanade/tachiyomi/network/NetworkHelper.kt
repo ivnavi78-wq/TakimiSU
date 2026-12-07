@@ -1,5 +1,11 @@
 package eu.kanade.tachiyomi.network
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import android.content.Context
@@ -115,7 +121,12 @@ import kotlin.random.Random
      * Allow to download a big file with retry & resume capability because
      * normally it would get a Timeout exception.
      */
-    fun downloadFileWithResume(url: String, outputFile: File, progressListener: ProgressListener) {
+    fun downloadFileWithResume(url: String, outputFile: File, progressListener: ProgressListener) =
+        kotlinx.coroutines.runBlocking {
+            downloadFileWithResumeCancellable(url, outputFile, progressListener)
+        }
+
+    suspend fun downloadFileWithResumeCancellable(url: String, outputFile: File, progressListener: ProgressListener) {
         val client = clientWithTimeOut(
             callTimeout = 120,
         )
@@ -127,6 +138,7 @@ import kotlin.random.Random
         var expectedTotal: Long? = null
 
         repeat(MAX_RETRY) { attempt ->
+            currentCoroutineContext().ensureActive()
             try {
                 val downloadedBytes = if (validator != null) outputFile.length() else 0L
                 val headers = Headers.Builder().add("Accept-Encoding", "identity")
@@ -135,7 +147,11 @@ import kotlin.random.Random
                     headers.add("If-Range", checkNotNull(validator))
                 }
                 val request = GET(url = url, headers = headers.build())
-                client.newCachelessCallWithProgress(request, progressListener).execute().use { response ->
+                val call = client.newCachelessCallWithProgress(request, progressListener)
+                val result = suspendCancellableCoroutine<Unit> { continuation ->
+                    continuation.invokeOnCancellation { call.cancel() }
+                    try {
+                        call.execute().use { response ->
                     val responseTag = response.header("ETag")?.takeIf { it.startsWith("\"") && it.endsWith("\"") }
                     when (response.code) {
                         200 -> {
@@ -173,12 +189,18 @@ import kotlin.random.Random
                         if (expectedTotal?.let { actual > it } == true) validator = null
                         throw IOException("Incomplete or invalid download")
                     }
-                    return
+                        }
+                        continuation.resume(Unit)
+                    } catch (e: Exception) {
+                        continuation.resumeWithException(e)
+                    }
                 }
+                return result
             } catch (e: IOException) {
+                currentCoroutineContext().ensureActive()
                 logcat(LogPriority.ERROR) { "Download interrupted: ${e.message}" }
                 if (attempt == MAX_RETRY - 1) throw e
-                exponentialBackoff(attempt)
+                delay(calculateExponentialBackoff(attempt))
             }
         }
         throw IOException("Max retry attempts reached.")
@@ -200,12 +222,6 @@ import kotlin.random.Random
                 }
             }
         }
-    }
-
-    // Increment attempt and apply exponential backoff
-    private fun exponentialBackoff(attempt: Int) {
-        val backoffDelay = calculateExponentialBackoff(attempt)
-        Thread.sleep(backoffDelay)
     }
 
     // Helper function to calculate exponential backoff with jitter
