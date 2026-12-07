@@ -152,8 +152,9 @@ object TakimiTextCruiseControl {
 
     fun densityToSpeedMultiplier(density: Float): Float {
         val d = density.coerceIn(0f, 1f)
-        if (d <= 0.22f) return 1.0f
-        val norm = ((d - 0.22f) / 0.52f).coerceIn(0f, 1f)
+        // A text bubble may occupy only a fraction of a vertical band.
+        if (d <= 0.12f) return 1.0f
+        val norm = ((d - 0.12f) / 0.48f).coerceIn(0f, 1f)
         val minMult = getMinSpeedMultiplier()
         return 1.0f - (1.0f - minMult) * norm
     }
@@ -366,7 +367,9 @@ object TakimiTextCruiseControl {
         for (i in 0 until BANDS) {
             val cnt = bandRowCount[i]
             if (cnt > 0 && bandHitRows[i] >= 2) {
-                raw[i] = (bandScoreSum[i] / cnt.toFloat()).coerceIn(0f, 1f)
+                // Normalize sparse but repeated stroke evidence rather than requiring
+                // most of the band to be filled with text.
+                raw[i] = (bandScoreSum[i] / (cnt.toFloat() * 0.5f)).coerceIn(0f, 1f)
             }
         }
 
