@@ -139,9 +139,20 @@ private fun normalizeEpochMillis(timestamp: Long): Long {
 
 private val SMART_SHELF_TAG_SPLIT_REGEX = Regex("[/,:|]+")
 
+private val SMART_SHELF_TAG_SPACE_REGEX = Regex("""\s+""")
+
+private fun normalizeSmartShelfTag(raw: String): String {
+    val normalized = raw.trim().lowercase().replace('ё', 'е')
+        .replace(SMART_SHELF_TAG_SPACE_REGEX, " ")
+    return when (normalized) {
+        "+18", "+ 18", "18 +" -> "18+"
+        else -> normalized
+    }
+}
+
 private fun parseTags(raw: String): List<String> {
     return raw.split(',', ';')
-        .map { it.trim().lowercase().replace('ё', 'е') }
+        .map(::normalizeSmartShelfTag)
         .filter { it.isNotEmpty() }
 }
 
@@ -223,10 +234,10 @@ private fun matchesSmartShelf(
     if (includeTags.isNotEmpty() || excludeTags.isNotEmpty()) {
         val genreTokens = HashSet<String>()
         manga.genre.orEmpty().forEach { raw ->
-            val full = raw.trim().lowercase().replace('ё', 'е')
+            val full = normalizeSmartShelfTag(raw)
             if (full.isNotEmpty()) genreTokens += full
             raw.split(SMART_SHELF_TAG_SPLIT_REGEX).forEach { part ->
-                val p = part.trim().lowercase().replace('ё', 'е')
+                val p = normalizeSmartShelfTag(part)
                 if (p.isNotEmpty()) genreTokens += p
             }
         }
