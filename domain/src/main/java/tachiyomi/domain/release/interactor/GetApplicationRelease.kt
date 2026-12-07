@@ -28,7 +28,7 @@ class GetApplicationRelease(
         // KMK -->
         val releases = service.releaseNotes(arguments)
             .filter {
-                !it.preRelease &&
+                !it.preRelease && !it.draft &&
                     isNewVersion(
                         arguments.isPreview,
                         arguments.commitCount,
@@ -37,10 +37,9 @@ class GetApplicationRelease(
                     )
             }
 
+        lastChecked.set(now.toEpochMilli())
         val latest = releases.getLatest() ?: return Result.NoNewUpdate
         // KMK <--
-
-        lastChecked.set(now.toEpochMilli())
 
         // Check if latest version is different from current version
         val isNewVersion = isNewVersion(
@@ -58,7 +57,7 @@ class GetApplicationRelease(
     // KMK -->
     suspend fun awaitReleaseNotes(arguments: Arguments): Result {
         val releases = service.releaseNotes(arguments)
-            .filter { !it.preRelease }
+            .filter { !it.preRelease && !it.draft }
 
         val latest = releases.getLatest() ?: return Result.NoNewUpdate
         return Result.NewUpdate(latest)
@@ -80,29 +79,25 @@ class GetApplicationRelease(
         versionName: String,
         versionTag: String,
     ): Boolean {
-        // Removes prefixes like "r" or "v"
-        val newVersion = versionTag.replace("[^\\d.]".toRegex(), "")
-        return if (isPreview) {
-            // Preview builds: based on releases in "komikku-app/komikku-preview" repo
-            // tagged as something like "r1234"
-            newVersion.toInt() > commitCount
-        } else {
-            // Release builds: based on releases in "komikku-app/komikku" repo
-            // tagged as something like "v0.1.2"
-            val oldVersion = versionName.replace("[^\\d.]".toRegex(), "")
-
-            val newSemVer = newVersion.split(".").map { it.toInt() }
-            val oldSemVer = oldVersion.split(".").map { it.toInt() }
-
-            oldSemVer.mapIndexed { index, i ->
-                if (newSemVer[index] > i) {
-                    return true
-                }
-                if (newSemVer[index] < i) return false
-            }
-
-            false
+        if (isPreview) {
+            val revision = Regex("""^[rR]?(\d+)$""").matchEntire(versionTag.trim())
+                ?.groupValues?.get(1)?.toIntOrNull() ?: return false
+            return revision > commitCount
         }
+
+        // Accept numeric release tags and ignore the installed build's commit suffix.
+        val releasePattern = Regex("""^[vV]?(\d+(?:\.\d+){1,3})$""")
+        val installedPattern = Regex("""^[vV]?(\d+(?:\.\d+){1,3})(?:[-+].*)?$""")
+        val newSemVer = releasePattern.matchEntire(versionTag.trim())?.groupValues?.get(1)
+            ?.split(".")?.map { it.toIntOrNull() ?: return false } ?: return false
+        val oldSemVer = installedPattern.matchEntire(versionName.trim())?.groupValues?.get(1)
+            ?.split(".")?.map { it.toIntOrNull() ?: return false } ?: return false
+        for (index in 0 until maxOf(newSemVer.size, oldSemVer.size)) {
+            val next = newSemVer.getOrElse(index) { 0 }
+            val current = oldSemVer.getOrElse(index) { 0 }
+            if (next != current) return next > current
+        }
+        return false
     }
 
     data class Arguments(
