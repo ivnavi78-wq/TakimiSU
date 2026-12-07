@@ -245,6 +245,45 @@ object TakimiChapterBridgeStore {
             ?.chapterId
     }
 
+    /**
+     * Recover only explicit legacy read numbers with a unique, currently read donor row.
+     * A legacy cursor alone is never evidence. Keep unresolved numbers untouched.
+     */
+    fun recoverLegacyReads(
+        expected: ChapterBridgeLink,
+        donor: tachiyomi.domain.manga.model.Manga,
+        chapters: List<tachiyomi.domain.chapter.model.Chapter>,
+    ): ChapterBridgeLink = synchronized(lock) {
+        val current = _linksByPrimary.value[expected.primaryMangaId] ?: return@synchronized expected
+        if (current != expected || donor.id != current.bridgeMangaId ||
+            donor.source != current.bridgeSourceId || donor.url != current.bridgeUrl
+        ) return@synchronized current
+        // Existing records from another donor make the origin of old numeric entries uncertain.
+        if (current.readRecords.any {
+                it.donorMangaId != donor.id || it.donorSourceId != donor.source || it.donorUrl != donor.url
+            }) return@synchronized current
+        val recovered = current.readChapterNumbers.mapNotNull { number ->
+            if (!number.isFinite() || number < 0.0 ||
+                current.readRecords.any { it.chapterNumber == number }
+            ) return@mapNotNull null
+            val ch = chapters.filter {
+                it.mangaId == donor.id && it.chapterNumber.isFinite() &&
+                    abs(it.chapterNumber - number) < EPS
+            }.singleOrNull() ?: return@mapNotNull null
+            if (!ch.read || ch.id <= 0L || ch.url.isBlank() || ch.chapterNumber != number) return@mapNotNull null
+            val key = tachiyomi.domain.chapter.service.ChapterIdentity.identify(ch.name, ch.chapterNumber)
+            // Old records lack season/volume/part provenance; do not infer it.
+            if (key.kind != tachiyomi.domain.chapter.service.ChapterIdentity.Kind.WHOLE ||
+                key.season != null || key.volume != null
+            ) return@mapNotNull null
+            BridgeReadRecord(donor.id, donor.source, donor.url, ch.id, ch.url, ch.name, ch.chapterNumber)
+        }
+        if (recovered.isEmpty()) return@synchronized current
+        val updated = current.copy(readRecords = (current.readRecords + recovered).distinct(),
+            updatedAtMillis = System.currentTimeMillis())
+        if (updateStateLocked(_linksByPrimary.value + (current.primaryMangaId to updated))) updated else current
+    }
+
     /** Compare-and-remove: do not close a bridge that changed during reconciliation. */
     fun completeVerifiedBridge(expected: ChapterBridgeLink): Boolean = synchronized(lock) {
         if (_linksByPrimary.value[expected.primaryMangaId] != expected) return@synchronized false
