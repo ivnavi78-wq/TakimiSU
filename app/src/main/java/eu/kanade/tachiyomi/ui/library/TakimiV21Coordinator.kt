@@ -394,11 +394,18 @@ object TakimiV21Coordinator {
             )
         }
         val res = TakimiChapterBridgeStore.reconcilePrimaryChapters(primaryMangaId, candidates)
-        if (res.chapterIdsToMarkRead.isNotEmpty()) {
-            val updates = res.chapterIdsToMarkRead.map { ChapterUpdate(id = it, read = true) }
-            runCatching { Injekt.get<UpdateChapter>().awaitAll(updates) }
-        }
-        return res.chapterIdsToMarkRead.toSet()
+        if (res.chapterIdsToMarkRead.isEmpty()) return emptySet()
+        val updates = res.chapterIdsToMarkRead.map { ChapterUpdate(id = it, read = true) }
+        Injekt.get<UpdateChapter>().awaitAll(updates)
+        // UpdateChapter logs database failures internally; verify actual persisted flags.
+        val refreshed = Injekt.get<GetChaptersByMangaId>().await(primaryMangaId, applyFilter = false)
+        val requestedIds = res.chapterIdsToMarkRead.toSet()
+        val confirmedIds = refreshed.filter { it.read && it.id in requestedIds }.map { it.id }.toSet()
+        TakimiChapterBridgeStore.reconcilePrimaryChapters(
+            primaryMangaId,
+            refreshed.map { BridgeChapterCandidate(it.id, it.chapterNumber, it.read) },
+        )
+        return confirmedIds
     }
 
     suspend fun findLibraryDuplicates(forceRefresh: Boolean = false): List<DuplicateDisplayItem> = withIOContext {
@@ -825,7 +832,8 @@ object TakimiV21Coordinator {
             bridgeUrl = bridgeUrl,
             maxBridgedChapter = afterChapterNumber,
         )
-        return openNextChapterViaBridgeLink(context, link)
+        val effectiveLink = TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) ?: link
+        return openNextChapterViaBridgeLink(context, effectiveLink)
     }
 
     suspend fun openNextChapterViaBridgeLink(
