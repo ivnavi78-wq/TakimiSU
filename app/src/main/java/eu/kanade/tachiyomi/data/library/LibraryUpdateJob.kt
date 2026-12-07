@@ -152,6 +152,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     // KMK <--
 
     private var mangaToUpdate: List<LibraryManga> = mutableListOf()
+    private var releasePriorityIds: Set<Long> = emptySet()
     private val deferredIdsPref by lazy {
         Injekt.get<PreferenceStore>().getStringSet("takimisu_deferred_library_updates_v1", emptySet())
     }
@@ -234,6 +235,12 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             val group = inputData.getInt(KEY_GROUP, LibraryGroup.BY_DEFAULT)
             val groupExtra = inputData.getString(KEY_GROUP_EXTRA)
             // SY <--
+            if (target == Target.CHAPTERS && categoryId == -1L &&
+                group == LibraryGroup.BY_DEFAULT && inputData.getLongArray(KEY_MANGA_IDS) == null &&
+                TakimiUpdateAccelerator.isSmartWindowEnabled(Injekt.get<PreferenceStore>())
+            ) {
+                eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.refreshCacheIfStale(force = false)
+            }
             addMangaToQueue(categoryId, group, groupExtra)
 
             // KMK <--
@@ -430,6 +437,14 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val smartWindowActive = categoryId == -1L &&
             TakimiUpdateAccelerator.isSmartWindowEnabled(Injekt.get<PreferenceStore>())
         val nowForSmartWindowMs = System.currentTimeMillis()
+        releasePriorityIds = if (smartWindowActive && group == LibraryGroup.BY_DEFAULT) {
+            listToUpdate.asSequence()
+                .filter { it.manga.status.toInt() == SManga.ONGOING &&
+                    eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.isDueSoon(it.manga.id, nowForSmartWindowMs) }
+                .map { it.manga.id }.toSet()
+        } else {
+            emptySet()
+        }
 
         mangaToUpdate = listToUpdate
             // SY -->
@@ -483,6 +498,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             }
             .sortedWith(
                 compareByDescending<LibraryManga> {
+                    it.manga.id in releasePriorityIds
+                }.thenByDescending {
                     it.manga.id.toString() in deferredIds
                 }.thenByDescending {
                     // Prefer manga due in predicted release window or updating today
@@ -551,7 +568,11 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 // SY <--
                 .values
                 // TakimiSU v2.4: LPT scheduling — крупные источники стартуют первыми, без одиночного хвоста в конце
-                .sortedByDescending { it.size }
+                .sortedWith(
+                    compareByDescending<List<LibraryManga>> { batch ->
+                        batch.any { it.manga.id in releasePriorityIds }
+                    }.thenByDescending { it.size },
+                )
                 .map { mangaInSource ->
                     async {
                         semaphore.withPermit {
