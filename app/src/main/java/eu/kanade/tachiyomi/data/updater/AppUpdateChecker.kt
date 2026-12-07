@@ -96,11 +96,7 @@ class AppUpdateChecker(
 val GITHUB_REPO: String by lazy { getGithubRepo() }
 
 fun getGithubRepo(peekIntoPreview: Boolean = false): String =
-    if (isPreviewBuildType || peekIntoPreview) {
-        "komikku-app/komikku-preview"
-    } else {
-        "komikku-app/komikku"
-    }
+    "ivnavi78-wq/TakimiSU"
 
 val RELEASE_TAG: String by lazy { getReleaseTag() }
 
