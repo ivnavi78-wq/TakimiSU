@@ -5,9 +5,16 @@ import eu.kanade.tachiyomi.source.model.SManga
 import mihon.domain.manga.model.toDomainManga
 import tachiyomi.domain.manga.model.Manga
 
-class SmartSourceSearchEngine(extraSearchParams: String?) : BaseSmartSearchEngine<SManga>(extraSearchParams) {
+class SmartSourceSearchEngine(
+    extraSearchParams: String?,
+    private val strictSelection: Boolean = false,
+) : BaseSmartSearchEngine<SManga>(extraSearchParams) {
 
     override fun getTitle(result: SManga) = result.originalTitle
+
+    override fun candidateKey(result: SManga): Any = result.url
+
+    override fun rejectAmbiguousResults(): Boolean = strictSelection
 
     suspend fun regularSearch(
         source: Source,
