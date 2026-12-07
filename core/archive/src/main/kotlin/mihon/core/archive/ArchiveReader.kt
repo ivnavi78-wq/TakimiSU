@@ -6,10 +6,15 @@ import android.system.OsConstants
 import me.zhanghai.android.libarchive.ArchiveException
 import java.io.Closeable
 import java.io.InputStream
+import java.io.FilterInputStream
 
 class ArchiveReader(pfd: ParcelFileDescriptor) : Closeable {
     val size = pfd.statSize
     val address = Os.mmap(0, size, OsConstants.PROT_READ, OsConstants.MAP_PRIVATE, pfd.fileDescriptor, 0)
+
+    private val mappingLock = Any()
+    private var activeStreams = 0
+    private var closed = false
 
     // SY -->
     var encrypted: Boolean = false
@@ -19,38 +24,73 @@ class ArchiveReader(pfd: ParcelFileDescriptor) : Closeable {
     val archiveHashCode = pfd.hashCode()
 
     init {
-        checkEncryptionStatus()
+        try {
+            checkEncryptionStatus()
+        } catch (e: Throwable) {
+            close()
+            throw e
+        }
     }
     // SY <--
 
-    inline fun <T> useEntries(block: (Sequence<ArchiveEntry>) -> T): T = ArchiveInputStream(
-        address,
-        size,
-        // SY -->
-        encrypted,
-        // SY <--
-    ).use { block(generateSequence { it.getNextEntry() }) }
+    @PublishedApi
+    internal fun openArchive(encrypted: Boolean): ArchiveInputStream = synchronized(mappingLock) {
+        check(!closed) { "Archive reader is closed" }
+        val stream = ArchiveInputStream(address, size, encrypted)
+        activeStreams++
+        stream
+    }
+
+    @PublishedApi
+    internal fun releaseArchive(stream: ArchiveInputStream) {
+        try {
+            stream.close()
+        } finally {
+            synchronized(mappingLock) {
+                activeStreams--
+                if (closed && activeStreams == 0) Os.munmap(address, size)
+            }
+        }
+    }
+
+    inline fun <T> useEntries(block: (Sequence<ArchiveEntry>) -> T): T {
+        val stream = openArchive(encrypted)
+        try {
+            return block(generateSequence { stream.getNextEntry() })
+        } finally {
+            releaseArchive(stream)
+        }
+    }
 
     fun getInputStream(entryName: String): InputStream? {
-        val archive = ArchiveInputStream(address, size, /* SY --> */ encrypted /* SY <-- */)
+        val archive = openArchive(encrypted)
+        var handedOff = false
         try {
             while (true) {
                 val entry = archive.getNextEntry() ?: break
                 if (entry.name == entryName) {
-                    return archive
+                    val stream = object : FilterInputStream(archive) {
+                        private var released = false
+                        @Synchronized
+                        override fun close() {
+                            if (released) return
+                            released = true
+                            releaseArchive(archive)
+                        }
+                    }
+                    handedOff = true
+                    return stream
                 }
             }
-        } catch (e: ArchiveException) {
-            archive.close()
-            throw e
+            return null
+        } finally {
+            if (!handedOff) releaseArchive(archive)
         }
-        archive.close()
-        return null
     }
 
     // SY -->
     private fun checkEncryptionStatus() {
-        val archive = ArchiveInputStream(address, size, false)
+        val archive = openArchive(false)
         try {
             while (true) {
                 val entry = archive.getNextEntry() ?: break
@@ -60,11 +100,9 @@ class ArchiveReader(pfd: ParcelFileDescriptor) : Closeable {
                     break
                 }
             }
-        } catch (e: ArchiveException) {
-            archive.close()
-            throw e
+        } finally {
+            releaseArchive(archive)
         }
-        archive.close()
     }
 
     private fun isPasswordIncorrect(entryName: String) {
@@ -84,6 +122,10 @@ class ArchiveReader(pfd: ParcelFileDescriptor) : Closeable {
     // SY <--
 
     override fun close() {
-        Os.munmap(address, size)
+        synchronized(mappingLock) {
+            if (closed) return
+            closed = true
+            if (activeStreams == 0) Os.munmap(address, size)
+        }
     }
 }
