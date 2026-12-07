@@ -96,6 +96,9 @@ data class DuplicateDisplayItem(
 
 object TakimiV21Coordinator {
 
+    private data class CoverHashKey(val path: String, val length: Long, val modified: Long)
+    private val duplicateCoverHashes = android.util.LruCache<CoverHashKey, Long>(2048)
+
     val actionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     @Volatile
@@ -453,10 +456,14 @@ object TakimiV21Coordinator {
                 if (m.ogTitle.isNotBlank() && m.ogTitle != m.title) add(m.ogTitle)
                 addAll(SourceRadar.extractAltTitlesPublic(m.description))
             }.distinct()
-            val coverHash = runCatching {
+            val coverHash = runBridgeCatching {
                 val file = coverCache.getCoverFile(m.thumbnailUrl)
-                if (file != null && file.exists() && file.length() > 0L) {
-                    file.source().buffer().use { TakimiBannerFilterStore.computeDHash(it) }
+                if (file != null && file.isFile && file.length() > 0L) {
+                    val key = CoverHashKey(file.absolutePath, file.length(), file.lastModified())
+                    duplicateCoverHashes.get(key) ?: file.source().buffer().use {
+                        TakimiBannerFilterStore.computeDHash(it)
+                    }?.takeIf { file.length() == key.length && file.lastModified() == key.modified }
+                        ?.also { duplicateCoverHashes.put(key, it) }
                 } else {
                     null
                 }
@@ -474,6 +481,7 @@ object TakimiV21Coordinator {
                 altTitles = altTitles,
                 coverDHash = coverHash,
                 author = m.author,
+                artist = m.artist,
             )
         }
         val rawPairs = TakimiLibraryAudit.findPotentialDuplicates(snapshots)
