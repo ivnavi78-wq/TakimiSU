@@ -57,6 +57,7 @@ import exh.source.getMainSource
 import exh.source.isEhBasedManga
 import exh.util.defaultReaderType
 import exh.util.mangaType
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -873,11 +874,11 @@ class ReaderViewModel @JvmOverloads constructor(
         if (!incognitoMode && page.status !is Page.State.Error) {
             readerChapter.chapter.last_page_read = pageIndex
 
-            if (readerChapter.pages?.lastIndex == pageIndex ||
+            val completed = readerChapter.pages?.lastIndex == pageIndex ||
                 // SY -->
                 (hasExtraPage && readerChapter.pages?.lastIndex?.minus(1) == page.index)
-                // SY <--
-            ) {
+            // SY <--
+            if (completed) {
                 updateChapterProgressOnComplete(readerChapter)
 
                 // SY -->
@@ -896,6 +897,20 @@ class ReaderViewModel @JvmOverloads constructor(
                 ),
             )
 
+            if (completed && readerChapter.chapter.read) {
+                val bridgeStore = eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
+                val donorId = manga?.id
+                if (donorId != null && bridgeStore.isBridgeManga(donorId)) {
+                    // UpdateChapter logs failures internally; verify the persisted row.
+                    val saved = Injekt.get<tachiyomi.domain.chapter.interactor.GetChapter>()
+                        .await(readerChapter.chapter.id!!)
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if (saved != null && saved.read && saved.mangaId == donorId) {
+                        bridgeStore.onBridgeChapterRead(saved)
+                    }
+                }
+            }
+
             // SY -->
             // Check if syncing is enabled for chapter open:
             if (isSyncEnabled && syncTriggerOpt.syncOnChapterOpen && readerChapter.chapter.last_page_read == 0) {
@@ -910,10 +925,6 @@ class ReaderViewModel @JvmOverloads constructor(
         // TakimiSU v2.1 --> Track bridge progress & scanlator pin
         val mId = manga?.id ?: -1L
         if (mId > 0L) {
-            eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.onBridgeChapterRead(
-                bridgeMangaId = mId,
-                chapterNumber = readerChapter.chapter.chapter_number.toDouble(),
-            )
             if (Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
                     .getBoolean(eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.AUTO_PIN_ENABLED_PREF_KEY, true)
                     .get()
