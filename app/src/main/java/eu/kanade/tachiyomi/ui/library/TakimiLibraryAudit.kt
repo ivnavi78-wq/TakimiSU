@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.ui.library
 
-import eu.kanade.tachiyomi.util.TakimiTitleEngine
+import tachiyomi.core.common.util.TakimiTitleEngine
 
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
