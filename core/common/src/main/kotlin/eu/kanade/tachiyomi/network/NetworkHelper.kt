@@ -10,6 +10,7 @@ import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import android.content.Context
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
+import eu.kanade.tachiyomi.network.interceptor.HostCooldownInterceptor
 import eu.kanade.tachiyomi.network.interceptor.MangaDexUserAgentInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
@@ -65,6 +66,7 @@ import kotlin.random.Random
             // KMK <--
             .cache(sharedCache)
             .addInterceptor(UncaughtExceptionInterceptor())
+            .addNetworkInterceptor(HostCooldownInterceptor())
             // KMK -->
             .addUserAgentInterceptors(::defaultUserAgentProvider)
         // KMK <--
