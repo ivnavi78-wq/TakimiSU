@@ -42,6 +42,7 @@ data class AuditMangaSnapshot(
     val altTitles: List<String> = emptyList(),
     val coverDHash: Long? = null,
     val author: String? = null,
+    val artist: String? = null,
 )
 
 data class FreezeActionPlan(
@@ -245,8 +246,6 @@ object TakimiLibraryAudit {
         val allCompacts: Map<String, String>,
         val tokens: Set<String>,
         val editionTags: Set<String>,
-        val authorTokens: Set<String>,
-        val authorScript: Int, // 0 = unknown, 1 = latin, 2 = cyrillic, 3 = other/mixed
     )
 
     private val duplicateAltStopWords = setOf(
@@ -257,29 +256,6 @@ object TakimiLibraryAudit {
         "description", "synopsis", "summary", "ongoing", "completed", "hiatus",
         "manhwa", "manhua", "manga", "webtoon", "comic", "novel", "unknown", "none",
     )
-
-    private val unknownAuthorTokens = setOf(
-        "неизвестный", "неизвестно", "автор", "unknown", "author", "artist", "none", "null", "studio",
-    )
-
-    private fun parseAuthorInfo(raw: String?): Pair<Set<String>, Int> {
-        if (raw.isNullOrBlank()) return emptySet<String>() to 0
-        val norm = normalizeTitle(raw)
-        if (norm.isBlank()) return emptySet<String>() to 0
-        val tokens = norm.split(' ')
-            .filter { it.length >= 3 && it !in unknownAuthorTokens }
-            .toSet()
-        if (tokens.isEmpty()) return emptySet<String>() to 0
-        val joined = tokens.joinToString("")
-        val hasLat = joined.any { it in 'a'..'z' }
-        val hasCyr = joined.any { it in '\u0430'..'\u044f' || it == 'ё' }
-        val script = when {
-            hasLat && !hasCyr -> 1
-            hasCyr && !hasLat -> 2
-            else -> 3
-        }
-        return tokens to script
-    }
 
     fun makePairKey(id1: Long, id2: Long): String = "${minOf(id1, id2)}_${maxOf(id1, id2)}"
 
@@ -347,7 +323,6 @@ object TakimiLibraryAudit {
             }
             val tokens = mainNorm.split(' ').filter { it.length >= 4 }.toSet()
             val editionTags = extractEditionTags(item.title)
-            val (authorTokens, authorScript) = parseAuthorInfo(item.author)
             IndexedAuditItem(
                 item = item,
                 mainNorm = mainNorm,
@@ -356,8 +331,6 @@ object TakimiLibraryAudit {
                 allCompacts = allCompacts,
                 tokens = tokens,
                 editionTags = editionTags,
-                authorTokens = authorTokens,
-                authorScript = authorScript,
             )
         }
 
@@ -379,19 +352,15 @@ object TakimiLibraryAudit {
                     Int.MAX_VALUE
                 }
 
-                val sameScriptKnownAuthors = a.authorScript in 1..2 && a.authorScript == b.authorScript &&
-                    a.authorTokens.isNotEmpty() && b.authorTokens.isNotEmpty()
-                val authorsOverlap = a.authorTokens.isNotEmpty() && b.authorTokens.isNotEmpty() &&
-                    a.authorTokens.any { it in b.authorTokens }
-
+                val authorMatch = TakimiTitleEngine.compareCreators(a.item.author, b.item.author)
+                val artistMatch = TakimiTitleEngine.compareCreators(a.item.artist, b.item.artist)
+                val authorsOverlap = authorMatch == TakimiTitleEngine.CreatorMatch.MATCH ||
+                    artistMatch == TakimiTitleEngine.CreatorMatch.MATCH
+                val creatorConflict = authorMatch == TakimiTitleEngine.CreatorMatch.CONFLICT ||
+                    artistMatch == TakimiTitleEngine.CreatorMatch.CONFLICT
                 val exactMainMatch = a.mainNorm.length >= 4 && a.mainNorm == b.mainNorm
                 val compactMainMatch = a.mainCompact.length >= 6 && a.mainCompact == b.mainCompact
-                val strongMultiWordExact = (exactMainMatch || compactMainMatch) &&
-                    a.mainNorm.contains(' ') &&
-                    a.mainNorm.length >= 10
-
-                // Разные авторы + разные обложки отсекают пару (однословные омонимы "Кости"/"Контроль" остаются защищены)
-                if (!strongMultiWordExact && sameScriptKnownAuthors && !authorsOverlap && coverDist > 12) continue
+                if (creatorConflict && !exactMainMatch && !compactMainMatch) continue
 
                 val matchedNormAlts = a.allNorms.intersect(b.allNorms)
                 val matchedCompactAlts = a.allCompacts.keys.intersect(b.allCompacts.keys)
@@ -412,11 +381,12 @@ object TakimiLibraryAudit {
                 }
 
                 val reason = when {
+                    (exactMainMatch || compactMainMatch) && creatorConflict -> "Похожее название, разные авторы (проверить вручную)"
                     exactMainMatch -> "Точное совпадение названия"
                     compactMainMatch -> "Совпадение без дефисов/пробелов"
                     strongAltMatch != null -> "Альт. название: «${strongAltMatch.take(40)}»"
-                    coverDist <= 5 -> "Совпадение обложки (dHash)"
-                    coverDist <= 12 && (
+                    coverDist <= 5 && authorsOverlap && !creatorConflict -> "Похожие обложки и авторы (проверить вручную)"
+                    coverDist <= 12 && !creatorConflict && (
                         a.tokens.intersect(b.tokens).size >= 2 ||
                             (a.mainCompact.length >= 8 && b.mainCompact.length >= 8 &&
                                 (a.mainCompact.contains(b.mainCompact.take(8)) || b.mainCompact.contains(a.mainCompact.take(8))))
