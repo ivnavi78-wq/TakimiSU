@@ -215,50 +215,37 @@ class MigrationListScreenModel(
         deepSearchMode: Boolean,
     ): Pair<Manga, ChapterInfo>? {
         return try {
-            val allKnownTitles = buildList {
-                add(manga.title)
-                if (manga.ogTitle.isNotBlank()) add(manga.ogTitle)
-                val custom = eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.getRadarQuery(manga.id)
-                if (custom.isNotBlank()) add(custom)
-                addAll(eu.kanade.tachiyomi.ui.manga.SourceRadar.extractAltTitlesPublic(manga.description))
-            }.map { it.trim() }.filter { it.isNotBlank() }.distinct()
-
-            var searchResult = if (deepSearchMode) {
-                smartSearchEngine.deepSearch(source, manga.title, allKnownTitles)
+            val engine = tachiyomi.core.common.util.TakimiTitleEngine
+            fun titlesOf(work: Manga) = (listOf(work.title, work.ogTitle) +
+                engine.extractAltTitles(work.description)).filter { it.isNotBlank() }.distinct()
+            val referenceTitles = titlesOf(manga)
+            val custom = eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.getRadarQuery(manga.id)
+            val queryTitles = (referenceTitles + custom).filter { it.isNotBlank() }.distinct()
+            val searchResult = if (deepSearchMode) {
+                smartSearchEngine.deepSearch(source, manga.title, queryTitles)
             } else {
-                smartSearchEngine.regularSearch(source, manga.title, allKnownTitles)
-            }
-
-            if (searchResult == null || (searchResult.url == manga.url && source.id == manga.source)) {
-                val altQueries = eu.kanade.tachiyomi.ui.manga.SourceRadar.extractFallbackQueriesForManga(manga)
-                for (altQuery in altQueries) {
-                    val altHit = if (deepSearchMode) {
-                        smartSearchEngine.deepSearch(source, altQuery, allKnownTitles)
-                    } else {
-                        smartSearchEngine.regularSearch(source, altQuery, allKnownTitles)
-                    }
-                    if (altHit != null && !(altHit.url == manga.url && source.id == manga.source)) {
-                        searchResult = altHit
-                        break
-                    }
-                }
-            }
-
-            if (searchResult == null || (searchResult.url == manga.url && source.id == manga.source)) return null
+                smartSearchEngine.regularSearch(source, manga.title, queryTitles)
+            } ?: return null
+            if (searchResult.url == manga.url && source.id == manga.source) return null
 
             val localManga = networkToLocalManga(searchResult)
-            try {
-                updateMangaFromRemote(
-                    manga = localManga,
-                    fetchChapters = true,
-                    // SY -->
-                    throttleFunc = throttleManager::throttle,
-                    // SY <--
-                ).getOrThrow()
-            } catch (e: Exception) {
-                logcat(LogPriority.ERROR, e)
-            }
-            localManga to getChapterInfo(localManga.id)
+            val updated = updateMangaFromRemote(
+                manga = localManga,
+                fetchDetails = true,
+                fetchChapters = true,
+                throttleFunc = throttleManager::throttle,
+            ).getOrThrow().manga
+            val evidence = engine.identityEvidence(
+                referenceTitles, titlesOf(updated),
+                manga.author, updated.author, manga.artist, updated.artist,
+            )
+            fun editionTags(title: String) = eu.kanade.tachiyomi.ui.manga.SourceRadar.extractEditionTags(title)
+            if (evidence.title.score < 0.98 || evidence.hasCreatorConflict ||
+                editionTags(manga.ogTitle.ifBlank { manga.title }) != editionTags(updated.ogTitle.ifBlank { updated.title })
+            ) return null
+            val info = getChapterInfo(updated.id)
+            if (info.chapterCount == 0) return null
+            updated to info
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
