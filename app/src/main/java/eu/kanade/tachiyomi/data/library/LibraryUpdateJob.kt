@@ -572,10 +572,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                         val executeOne: suspend () -> Unit = executeOne@{
                                             ensureActive()
                                             // Recheck after acquiring the permit; another request may have tripped the circuit.
-                                            if (cbEnabled && circuitTripped.get()) {
-                                                val skipMsg = TakimiUpdateAccelerator.CIRCUIT_BREAKER_SKIP_MESSAGE
-                                                writeErrorToDB(manga to skipMsg)
-                                                failedUpdates.add(manga to skipMsg)
+                                            if ((cbEnabled && circuitTripped.get()) ||
+                                                SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
+                                            ) {
+                                                logcat { "Library update deferred for manga ${manga.id}, source $sourceId (source protection)" }
                                                 val done = progressCount.incrementAndFetch()
                                                 maybeShowProgressNotification(
                                                     updatingManga = currentlyUpdatingManga,
@@ -606,13 +606,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                 manga,
                                             ) {
                                                 try {
-                                                    val newChapters = if (mangaTimeoutMillis > 0L) {
-                                                        withTimeout(mangaTimeoutMillis) {
-                                                            updateManga(manga, fetchWindow)
-                                                        }
-                                                    } else {
-                                                        updateManga(manga, fetchWindow)
-                                                    }.sortedByDescending { it.sourceOrder }
+                                                    val newChapters = updateManga(manga, fetchWindow, mangaTimeoutMillis)
+                                                        .sortedByDescending { it.sourceOrder }
 
                                                     consecutiveFailures.set(0)
 
@@ -660,6 +655,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     if (sourceId != MERGED_SOURCE_ID) {
                                                         eu.kanade.tachiyomi.ui.manga.RadarSourceHealth.recordSuccess(sourceId)
                                                     }
+                                                } catch (e: SourceRateLimiter.SourceCooldownException) {
+                                                    logcat { "Library update deferred for manga ${manga.id}: source cooldown ${e.remainingMillis}ms" }
                                                 } catch (e: TimeoutCancellationException) {
                                                     ensureActive()
                                                     val sec = (mangaTimeoutMillis / 1000L).coerceAtLeast(1L)
@@ -690,9 +687,15 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
                                                         else -> e.message
                                                     }
-                                                    writeErrorToDB(manga to errorMessage)
-                                                    failedUpdates.add(manga to errorMessage)
                                                     val isRateOrCf = TakimiUpdateAccelerator.isRateLimitOrCloudflareError(e, errorMessage)
+                                                    val isTemporaryRestriction = isRateOrCf ||
+                                                        SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
+                                                    if (isTemporaryRestriction) {
+                                                        logcat { "Library update deferred for manga ${manga.id}: source restriction" }
+                                                    } else {
+                                                        writeErrorToDB(manga to errorMessage)
+                                                        failedUpdates.add(manga to errorMessage)
+                                                    }
                                                     val isCbTrippable = TakimiUpdateAccelerator.isCircuitBreakerTrippableError(e, errorMessage)
                                                     if (isRateOrCf) {
                                                         throttledToSingle.set(true)
@@ -777,18 +780,25 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
      * @param manga the manga to update.
      * @return a pair of the inserted and removed chapters.
      */
-    private suspend fun updateManga(manga: Manga, fetchWindow: Pair<Long, Long>): List<Chapter> {
+    private suspend fun updateManga(
+        manga: Manga,
+        fetchWindow: Pair<Long, Long>,
+        mangaTimeoutMillis: Long,
+    ): List<Chapter> {
         val source = sourceManager.getOrStub(manga.source)
 
-        val update = SourceRateLimiter.withPermit(manga.source, SourceRequestPriority.BACKGROUND) {
+        val update = SourceRateLimiter.withPermitOrDefer(manga.source, SourceRequestPriority.BACKGROUND) {
             try {
-                updateMangaFromRemote(
-                    source = source,
-                    manga = manga,
-                    fetchDetails = libraryPreferences.autoUpdateMetadata().get(),
-                    fetchChapters = true,
-                    fetchWindow = fetchWindow,
-                ).getOrThrow()
+                val fetch = suspend {
+                    updateMangaFromRemote(
+                        source = source,
+                        manga = manga,
+                        fetchDetails = libraryPreferences.autoUpdateMetadata().get(),
+                        fetchChapters = true,
+                        fetchWindow = fetchWindow,
+                    ).getOrThrow()
+                }
+                if (mangaTimeoutMillis > 0L) withTimeout(mangaTimeoutMillis) { fetch() } else fetch()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
