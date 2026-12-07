@@ -1339,12 +1339,35 @@ object TakimiV21Coordinator {
                 val currentItems = currentChapters.map(::coverageItem)
                 val evidence = ChapterCoverage.resolve(coverageItem(brokenChapter), donorItems, currentItems)
                     ?: continue
-                if (evidence.mode != ChapterCoverage.Mode.EXACT) continue
-                val targetDonorChapter = donorChapters
-                    .filter { it.id in evidence.sourceIds && it.chapterNumber == targetChNum }
-                    .sortedWith(compareBy<tachiyomi.domain.chapter.model.Chapter> { it.scanlator != brokenChapter.scanlator }
-                        .thenBy { it.read }.thenByDescending { it.sourceOrder })
-                    .firstOrNull() ?: continue
+                val eligible = donorChapters.filter { it.id in evidence.sourceIds }
+                val targetDonorChapter = when (evidence.mode) {
+                    ChapterCoverage.Mode.EXACT -> eligible
+                        .filter { it.chapterNumber == targetChNum }
+                        .sortedWith(compareBy<tachiyomi.domain.chapter.model.Chapter> { it.scanlator != brokenChapter.scanlator }
+                            .thenBy { it.read }.thenByDescending { it.sourceOrder })
+                        .firstOrNull()
+                    ChapterCoverage.Mode.COMPLETE_PARTS -> {
+                        // The reader's navigation uses numeric/source order, so accept only
+                        // one complete translation with strictly increasing distinct numbers.
+                        val groups = eligible.groupBy { it.scanlator }.values.mapNotNull { versions ->
+                            val ordered = versions.sortedBy {
+                                ChapterIdentity.identify(it.name, it.chapterNumber).part
+                            }
+                            if (!ChapterIdentity.completeParts(requestedKey, ordered.map {
+                                    ChapterIdentity.identify(it.name, it.chapterNumber)
+                                })) return@mapNotNull null
+                            if (ordered.map { ChapterIdentity.identify(it.name, it.chapterNumber).part }.distinct().size != ordered.size ||
+                                ordered.zipWithNext().any { (a, b) -> a.chapterNumber >= b.chapterNumber || a.sourceOrder <= b.sourceOrder } ||
+                                ordered.any { !it.chapterNumber.isFinite() || it.chapterNumber < targetChNum || it.chapterNumber >= targetChNum + 1.0 }
+                            ) return@mapNotNull null
+                            ordered
+                        }
+                        // Avoid jumping over the beginning merely because a later part is unread.
+                        groups.sortedByDescending { it.first().scanlator == brokenChapter.scanlator }
+                            .firstOrNull()?.firstOrNull()
+                    }
+                    ChapterCoverage.Mode.WHOLE_COVERS_PART -> null
+                } ?: continue
 
                 if (effectivePrimaryId > 0L && effectivePrimaryId != donorManga.id) {
                     val cursorPos = if (targetChNum > 0.0) (targetChNum - 1.0).coerceAtLeast(0.0) else 0.0
