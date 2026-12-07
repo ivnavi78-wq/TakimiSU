@@ -61,7 +61,7 @@ internal fun LibraryList(
                 badge = {
                     DownloadsBadge(count = libraryItem.downloadCount)
                     UnreadBadge(count = libraryItem.unreadCount)
-                    TakimiCoverMetaBadges(mangaId = manga.id, uiState = takimiUiState)
+                    TakimiCoverMetaBadges(mangaId = manga.id, uiState = takimiUiState, singleSlot = true)
                     LanguageBadge(
                         isLocal = libraryItem.isLocal,
                         sourceLanguage = libraryItem.sourceLanguage,

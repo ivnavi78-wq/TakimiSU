@@ -79,8 +79,11 @@ object TakimiReleaseCalendarScreen : Screen() {
         fun reload() {
             isLoading = true
             scope.launch {
-                predictions = TakimiReleasePredictor.computeAllOngoingPredictions()
-                isLoading = false
+                try {
+                    predictions = TakimiReleasePredictor.computeAllOngoingPredictions()
+                } finally {
+                    isLoading = false
+                }
             }
         }
 

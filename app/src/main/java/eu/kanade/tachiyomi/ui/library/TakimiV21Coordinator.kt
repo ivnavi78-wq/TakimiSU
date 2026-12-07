@@ -199,7 +199,7 @@ object TakimiV21Coordinator {
             .map { it.key to it.value }
     }
 
-    suspend fun runBulkCategorySort(respectManualLocks: Boolean = true): Pair<Int, Int> {
+    suspend fun runBulkCategorySort(respectManualLocks: Boolean = true): Pair<Int, Int> = withIOContext {
         val getCategories = Injekt.get<GetCategories>()
         val getLibraryManga = Injekt.get<GetLibraryManga>()
         val setMangaCategories = Injekt.get<SetMangaCategories>()
@@ -209,7 +209,7 @@ object TakimiV21Coordinator {
             .filterNot(Category::isSystemCategory)
             .map { it.id }
             .toSet()
-        if (validIds.isEmpty()) return 0 to 0
+        if (validIds.isEmpty()) return@withIOContext 0 to 0
 
         val library = getLibraryManga.await().distinctBy { it.manga.id }
         val candidates = library.map { lib ->
@@ -240,7 +240,7 @@ object TakimiV21Coordinator {
             setMangaCategories.await(plan.mangaId, plan.targetCategoryIds)
             moved++
         }
-        return moved to library.size
+        moved to library.size
     }
 
     suspend fun ensureFrozenCategoryId(
@@ -287,14 +287,14 @@ object TakimiV21Coordinator {
     suspend fun runAutoFreezeAudit(
         force: Boolean = false,
         preferenceStore: PreferenceStore = Injekt.get(),
-    ): Pair<Int, Int> {
+    ): Pair<Int, Int> = withIOContext {
         val enabled = preferenceStore.getBoolean(TakimiLibraryAudit.AUTO_FREEZE_ENABLED_PREF_KEY, false).get()
-        if (!force && !enabled) return 0 to 0
+        if (!force && !enabled) return@withIOContext 0 to 0
 
         val staleDays = preferenceStore.getInt(TakimiLibraryAudit.STALE_DAYS_PREF_KEY, 90).get()
         val skipPinned = preferenceStore.getBoolean(TakimiLibraryAudit.SKIP_PINNED_PREF_KEY, true).get()
         val frozenCatId = ensureFrozenCategoryId(preferenceStore)
-        if (frozenCatId <= 0L) return 0 to 0
+        if (frozenCatId <= 0L) return@withIOContext 0 to 0
 
         val getLibraryManga = Injekt.get<GetLibraryManga>()
         val getChapters = Injekt.get<GetChaptersByMangaId>()
@@ -334,7 +334,7 @@ object TakimiV21Coordinator {
             TakimiLibraryAudit.commitFrozen(snap, frozenCatId)
             frozenCount++
         }
-        return frozenCount to library.size
+        frozenCount to library.size
     }
 
     suspend fun onMangaChaptersUpdated(manga: Manga, addedChaptersCount: Int) {
@@ -506,13 +506,10 @@ object TakimiV21Coordinator {
         val keepChapters = runCatching { getChapters.await(keepMangaId, applyFilter = false) }.getOrDefault(emptyList())
         val dropChapters = runCatching { getChapters.await(dropMangaId, applyFilter = false) }.getOrDefault(emptyList())
 
-        val dropBridgedMax = TakimiChapterBridgeStore.getLinkForPrimary(dropMangaId)
-            ?.maxReadBridgedChapter
-            ?.takeIf { it >= 0.0 }
+        val dropBridgeLink = TakimiChapterBridgeStore.getLinkForPrimary(dropMangaId)
         val dropLocalMaxRead = dropChapters
             .filter { it.read && it.isRecognizedNumber }
             .maxOfOrNull { it.chapterNumber }
-        val dropEffectiveMaxRead = listOfNotNull(dropLocalMaxRead, dropBridgedMax).maxOrNull()
 
         val dropHistoryByChapterId = runCatching { getHistory.await(dropMangaId) }
             .getOrDefault(emptyList())
@@ -531,8 +528,8 @@ object TakimiV21Coordinator {
                 it.isRecognizedNumber && abs(it.chapterNumber - keepCh.chapterNumber) < 0.001
             }
             val readFromMatch = dropMatches.any { it.read }
-            val readFromBridge = dropBridgedMax != null && keepCh.chapterNumber <= dropBridgedMax + 0.001
-            val readFromMax = dropMatches.isEmpty() && dropEffectiveMaxRead != null && keepCh.chapterNumber <= dropEffectiveMaxRead + 0.001
+            val readFromBridge = dropBridgeLink?.isChapterReadViaBridge(keepCh.chapterNumber) == true
+            val readFromMax = dropMatches.isEmpty() && dropLocalMaxRead != null && keepCh.chapterNumber <= dropLocalMaxRead + 0.001
             val mergedRead = keepCh.read || readFromMatch || readFromBridge || readFromMax
             val mergedBookmark = keepCh.bookmark || dropMatches.any { it.bookmark }
             val maxDropLastPage = dropMatches.maxOfOrNull { it.lastPageRead } ?: 0L
@@ -666,9 +663,9 @@ object TakimiV21Coordinator {
         context: Context,
         ignoreConstraints: Boolean = false,
         preferenceStore: PreferenceStore = Injekt.get(),
-    ): Pair<Int, Int> {
+    ): Pair<Int, Int> = withIOContext {
         val enabled = preferenceStore.getBoolean(SmartAheadDownloadPlanner.ENABLED_PREF_KEY, false).get()
-        if (!ignoreConstraints && !enabled) return 0 to 0
+        if (!ignoreConstraints && !enabled) return@withIOContext 0 to 0
 
         val wifiOnly = preferenceStore.getBoolean(SmartAheadDownloadPlanner.WIFI_ONLY_PREF_KEY, true).get()
         val minBattery = preferenceStore.getInt(SmartAheadDownloadPlanner.MIN_BATTERY_PREF_KEY, 30).get()
@@ -681,12 +678,12 @@ object TakimiV21Coordinator {
             val batteryPct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 100
             val onWifi = runCatching { context.isConnectedToWifi() }.getOrDefault(false)
             if (!SmartAheadDownloadPlanner.canRunNow(onWifi, batteryPct, wifiOnly, minBattery)) {
-                return 0 to 0
+                return@withIOContext 0 to 0
             }
         }
 
         val activeIds = SmartAheadDownloadPlanner.getActiveMangaIds(activeDays)
-        if (activeIds.isEmpty()) return 0 to 0
+        if (activeIds.isEmpty()) return@withIOContext 0 to 0
 
         val getLibraryManga = Injekt.get<GetLibraryManga>()
         val getChapters = Injekt.get<GetChaptersByMangaId>()
@@ -753,7 +750,7 @@ object TakimiV21Coordinator {
             }
         }
 
-        return queuedCount to deletedCount
+        queuedCount to deletedCount
     }
 
     suspend fun applyAutoRulesAfterDetailsLoaded(

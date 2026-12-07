@@ -980,6 +980,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         insertLibraryUpdateErrors.upsert(
             LibraryUpdateError(id = -1L, mangaId = error.first.id, messageId = errorMessageId),
         )
+        SourceRadar.markBrokenError(error.first.id, errorMessage)
     }
 
     private suspend fun writeErrorsToDB(errors: List<Pair<Manga, String?>>) {

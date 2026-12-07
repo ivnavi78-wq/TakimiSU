@@ -51,7 +51,8 @@ import uy.kohesive.injekt.api.get
 internal fun ColorFilterPage(screenModel: ReaderSettingsScreenModel) {
     val prefStore = remember { Injekt.get<PreferenceStore>() }
     val manga by screenModel.mangaFlow.collectAsState()
-    val mangaId = manga?.id ?: -1L
+    val rawMangaId = manga?.id ?: -1L
+    val mangaId = eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.resolvePrimaryMangaId(rawMangaId)
 
     val activePreset by TakimiScanEnhancer.activeGpuPreset.collectAsState()
     val defaultPreset by TakimiScanEnhancer.defaultGpuPreset.collectAsState()

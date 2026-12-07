@@ -214,6 +214,9 @@ class ReaderActivity : BaseActivity() {
         if (newManga <= 0L || newChapter <= 0L || takimiRelaunching) return
         takimiRelaunching = true
         takimiInitialError.value = null
+        if (!TakimiReaderSession.shouldPreserveSessionOnDispose()) {
+            TakimiReaderSession.markRelaunchPreserveSession(resumeAutoScroll = false)
+        }
         val appCtx = applicationContext
         val relaunch = newIntent(appCtx, newManga, newChapter, newPage).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -221,7 +224,7 @@ class ReaderActivity : BaseActivity() {
         finish()
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
             { runCatching { appCtx.startActivity(relaunch) } },
-            60L,
+            80L,
         )
     }
 
@@ -1262,6 +1265,12 @@ class ReaderActivity : BaseActivity() {
         chapterId: Long = intent?.extras?.getLong("chapter", -1L) ?: -1L,
     ) {
         logcat(LogPriority.ERROR, error)
+        if (mangaId > 0L) {
+            val errMsg = error.message.orEmpty()
+            if (errMsg.isNotBlank()) {
+                eu.kanade.tachiyomi.ui.manga.SourceRadar.markBrokenError(mangaId, errMsg)
+            }
+        }
         if (mangaId > 0L && chapterId > 0L && !isFinishing && !isDestroyed) {
             runCatching { binding.readerContainer.removeView(loadingIndicator) }
             takimiInitialError.value = Triple(error, mangaId, chapterId)

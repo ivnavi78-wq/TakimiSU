@@ -185,7 +185,7 @@ class ReaderTransitionView @JvmOverloads constructor(
                                     }
                                 }
 
-                                fun openNextInMarathon() {
+                                fun openNextInMarathon(fromAutoCountdown: Boolean = false) {
                                     if (jumping) return
                                     jumping = true
                                     mScope.launch {
@@ -196,12 +196,18 @@ class ReaderTransitionView @JvmOverloads constructor(
                                                 if (qId != effectiveMangaId && qId != firstNext) add(qId)
                                             }
                                         }
+                                        if (fromAutoCountdown) {
+                                            TakimiReaderSession.markRelaunchPreserveSession(resumeAutoScroll = true)
+                                        }
                                         var openedId: Long? = null
                                         for (candId in candidates) {
                                             if (TakimiV21Coordinator.openNextUnreadChapterForManga(ctx, candId)) {
                                                 openedId = candId
                                                 break
                                             }
+                                        }
+                                        if (openedId == null && fromAutoCountdown) {
+                                            TakimiReaderSession.clearRelaunchPreserveSession()
                                         }
                                         jumping = false
                                         if (openedId != null) {
@@ -247,7 +253,7 @@ class ReaderTransitionView @JvmOverloads constructor(
                                         delay(1_000L)
                                     }
                                     countdownSec = 0
-                                    openNextInMarathon()
+                                    openNextInMarathon(fromAutoCountdown = true)
                                 }
 
                                 Surface(

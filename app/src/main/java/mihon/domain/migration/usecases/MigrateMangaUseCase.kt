@@ -76,14 +76,11 @@ class MigrateMangaUseCase(
                 val prevMangaChapters = getChaptersByMangaId.await(current.id)
                 val mangaChapters = getChaptersByMangaId.await(target.id)
 
-                val bridgedMaxRead = eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
+                val bridgeLink = eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
                     .getLinkForPrimary(current.id)
-                    ?.maxReadBridgedChapter
-                    ?.takeIf { it >= 0.0 }
-                val localMaxChapterRead = prevMangaChapters
+                val maxChapterRead = prevMangaChapters
                     .filter { it.read && it.isRecognizedNumber }
                     .maxOfOrNull { it.chapterNumber }
-                val maxChapterRead = listOfNotNull(localMaxChapterRead, bridgedMaxRead).maxOrNull()
 
                 // SY -->
                 val historyUpdates = mutableListOf<HistoryUpdate>()
@@ -105,8 +102,7 @@ class MigrateMangaUseCase(
                             val bestPrev = prevMatches.firstOrNull { it.read }
                                 ?: prevMatches.maxByOrNull { it.lastPageRead }
                                 ?: prevMatches.first()
-                            val readViaBridge = bridgedMaxRead != null &&
-                                updatedChapter.chapterNumber <= bridgedMaxRead + 0.001
+                            val readViaBridge = bridgeLink?.isChapterReadViaBridge(updatedChapter.chapterNumber) == true
                             updatedChapter = updatedChapter.copy(
                                 // SY -->
                                 // If chapters match then mark new manga's chapters read/unread as old one
@@ -134,7 +130,10 @@ class MigrateMangaUseCase(
                         }
                         // KMK -->
                         // If chapters which only present on new manga then mark read up to latest read chapter number
-                        else /* KMK <-- */ if (maxChapterRead != null && updatedChapter.chapterNumber <= maxChapterRead) {
+                        else /* KMK <-- */ if (
+                            (maxChapterRead != null && updatedChapter.chapterNumber <= maxChapterRead) ||
+                            bridgeLink?.isChapterReadViaBridge(updatedChapter.chapterNumber) == true
+                        ) {
                             updatedChapter = updatedChapter.copy(read = true)
                         }
                     }

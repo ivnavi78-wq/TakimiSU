@@ -237,6 +237,7 @@ private fun SmartShelfEditorDialog(
     var onlyStarted by remember { mutableStateOf(initialRule.onlyStarted) }
     var onlyDownloaded by remember { mutableStateOf(initialRule.onlyDownloaded) }
     var onlyBookmarked by remember { mutableStateOf(initialRule.onlyBookmarked) }
+    var onlyRadarAhead by remember { mutableStateOf(initialRule.onlyRadarAhead) }
     var maxDaysUpdated by remember { mutableStateOf(initialRule.maxDaysSinceUpdated?.toString().orEmpty()) }
     var sourceLanguages by remember { mutableStateOf(initialRule.sourceLanguages) }
     var hideWhenEmpty by remember { mutableStateOf(initialRule.hideWhenEmpty) }
@@ -326,6 +327,11 @@ private fun SmartShelfEditorDialog(
                         label = { Text("С закладками") },
                     )
                     FilterChip(
+                        selected = onlyRadarAhead,
+                        onClick = { onlyRadarAhead = !onlyRadarAhead },
+                        label = { Text("⚡ Опережение Радара") },
+                    )
+                    FilterChip(
                         selected = hideWhenEmpty,
                         onClick = { hideWhenEmpty = !hideWhenEmpty },
                         label = { Text("Скрывать пустую") },
@@ -353,6 +359,7 @@ private fun SmartShelfEditorDialog(
                     onValueChange = { maxDaysUpdated = it.filter(Char::isDigit) },
                     label = { Text("Обновлялось не позже (дней)") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
                 OutlinedTextField(
                     modifier = Modifier.fillMaxWidth(),
@@ -361,10 +368,6 @@ private fun SmartShelfEditorDialog(
                     label = { Text("Языки источника (через запятую, напр. ru, en)") },
                     singleLine = true,
                 )
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text("Сортировка внутри полки", style = MaterialTheme.typography.labelLarge)
-
                 OutlinedTextField(
                     value = minRating,
                     onValueChange = { value -> minRating = value.filter { it.isDigit() }.take(2) },
@@ -373,6 +376,9 @@ private fun SmartShelfEditorDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                Spacer(modifier = Modifier.height(2.dp))
+                Text("Сортировка внутри полки", style = MaterialTheme.typography.labelLarge)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -409,12 +415,13 @@ private fun SmartShelfEditorDialog(
                             onlyStarted = onlyStarted,
                             onlyDownloaded = onlyDownloaded,
                             onlyBookmarked = onlyBookmarked,
+                            onlyRadarAhead = onlyRadarAhead,
                             maxDaysSinceUpdated = maxDaysUpdated.toIntOrNull(),
                             sourceLanguages = sourceLanguages.trim(),
                             hideWhenEmpty = hideWhenEmpty,
                             includeGenres = includeGenres.trim(),
                             excludeGenres = excludeGenres.trim(),
-                            minRating = minRating.toIntOrNull()?.coerceIn(1, 10),
+                            minRating = minRating.toIntOrNull()?.takeIf { it > 0 }?.coerceIn(1, 10),
                         sortMode = sortMode,
                         ),
                     )
@@ -479,6 +486,7 @@ private fun summarizeRule(rule: SmartShelfRule): String {
     if (rule.onlyDownloaded) parts += "скачанные"
     if (rule.minRating != null) parts.add("★${rule.minRating}+")
     if (rule.onlyBookmarked) parts += "закладки"
+    if (rule.onlyRadarAhead) parts += "⚡ радар"
     if (rule.maxDaysSinceUpdated != null) parts += "обновл. ≤${rule.maxDaysSinceUpdated}д"
     if (rule.sourceLanguages.isNotBlank()) parts += "язык: ${rule.sourceLanguages}"
     if (rule.includeGenres.isNotBlank()) parts += "+теги: ${rule.includeGenres}"

@@ -16,6 +16,9 @@ const val SMART_SHELF_ID_START = -10_000L
 
 fun isSmartShelfCategory(categoryId: Long): Boolean = categoryId <= SMART_SHELF_ID_START
 
+fun isVirtualLibraryCategory(categoryId: Long): Boolean =
+    isSmartShelfCategory(categoryId) || categoryId == -9901L || categoryId == -9902L
+
 @Serializable
 enum class SmartShelfStatus(val label: String) {
     ANY("Любой"),

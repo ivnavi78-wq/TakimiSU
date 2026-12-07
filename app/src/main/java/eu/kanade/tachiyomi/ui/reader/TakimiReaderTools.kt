@@ -182,6 +182,36 @@ object TakimiReaderSession {
     @Volatile
     private var touchResumeAtMillis = 0L
 
+    @Volatile
+    private var preserveSessionUntilMs = 0L
+
+    @Volatile
+    private var pendingResumeAutoScroll = false
+
+    fun markRelaunchPreserveSession(resumeAutoScroll: Boolean = false) {
+        preserveSessionUntilMs = System.currentTimeMillis() + 3_500L
+        if (resumeAutoScroll) {
+            pendingResumeAutoScroll = true
+        }
+    }
+
+    fun clearRelaunchPreserveSession() {
+        preserveSessionUntilMs = 0L
+        pendingResumeAutoScroll = false
+    }
+
+    fun shouldPreserveSessionOnDispose(): Boolean = System.currentTimeMillis() < preserveSessionUntilMs
+
+    fun consumePendingAutoScrollResume(mangaId: Long, prefStore: PreferenceStore = Injekt.get()) {
+        if (pendingResumeAutoScroll && mangaId > 0L) {
+            pendingResumeAutoScroll = false
+            preserveSessionUntilMs = 0L
+            startAutoScroll(mangaId, prefStore)
+        } else if (preserveSessionUntilMs > 0L && mangaId > 0L) {
+            preserveSessionUntilMs = 0L
+        }
+    }
+
     fun touchBarInteraction() {
         _lastBarInteractionMillis.value = System.currentTimeMillis()
     }
@@ -528,6 +558,7 @@ fun BoxScope.TakimiReaderOverlay(
             val effectiveId = TakimiChapterBridgeStore.resolvePrimaryMangaId(mangaId)
             TakimiScanEnhancer.setCurrentManga(effectiveId, prefStore)
             TakimiReaderSession.loadSpeedPref(effectiveId, prefStore)
+            TakimiReaderSession.consumePendingAutoScrollResume(effectiveId, prefStore)
         }
     }
 
@@ -552,10 +583,12 @@ fun BoxScope.TakimiReaderOverlay(
         TakimiReaderSession.activeSessionToken = sessionToken
         onDispose {
             if (TakimiReaderSession.activeSessionToken == sessionToken) {
-                TakimiReaderSession.cancel()
-                TakimiReaderSession.clearAutoScrollEnded()
-                TakimiScanEnhancer.clearCurrentManga()
-                TakimiTextCruiseControl.resetLiveMultiplier()
+                if (!TakimiReaderSession.shouldPreserveSessionOnDispose()) {
+                    TakimiReaderSession.cancel()
+                    TakimiReaderSession.clearAutoScrollEnded()
+                    TakimiScanEnhancer.clearCurrentManga()
+                    TakimiTextCruiseControl.resetLiveMultiplier()
+                }
             }
         }
     }
@@ -608,9 +641,13 @@ fun BoxScope.TakimiReaderOverlay(
                 if (probeY in top..bottom && bottom > top) {
                     val adapterPos = recycler.getChildAdapterPosition(child)
                     val page = webtoonViewer.getPageAtAdapterPosition(adapterPos) ?: return 0f
+                    val chId = page.chapter.chapter.id ?: -1L
+                    if (!TakimiTextCruiseControl.hasProfile(chId, page.index)) {
+                        TakimiTextCruiseControl.ensureAnalyzedAsync(chId, page.index, page.stream)
+                    }
                     val relY = ((probeY - top) / (bottom - top)).coerceIn(0f, 0.999f)
                     return TakimiTextCruiseControl.sampleDensity(
-                        chapterId = page.chapter.chapter.id ?: -1L,
+                        chapterId = chId,
                         pageIndex = page.index,
                         relY = relY,
                     )

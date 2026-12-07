@@ -438,7 +438,9 @@ class ReaderViewModel @JvmOverloads constructor(
                 val manga = getManga.await(mangaId)
                 if (manga != null) {
                     // TakimiSU v2.1 -->
-                    eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner.recordMangaOpened(manga.id)
+                    eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner.recordMangaOpened(
+                        eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.resolvePrimaryMangaId(manga.id),
+                    )
                     // TakimiSU v2.1 <--
                     // SY -->
                     sourceManager.isInitialized.first { it }

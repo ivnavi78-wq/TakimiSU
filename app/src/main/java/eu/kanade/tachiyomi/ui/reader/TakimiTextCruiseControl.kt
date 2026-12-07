@@ -1,5 +1,12 @@
 package eu.kanade.tachiyomi.ui.reader
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okio.buffer
+import okio.source
+import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
@@ -53,6 +60,8 @@ object TakimiTextCruiseControl {
     val liveMultiplier: StateFlow<Float> = _liveMultiplier.asStateFlow()
 
     private val densityCache = LruCache<String, FloatArray>(CACHE_SIZE)
+    private val pendingKeys = ConcurrentHashMap.newKeySet<String>()
+    private val bgScope = CoroutineScope(SupervisorJob() + backgroundDispatcher)
 
     fun reloadFromStore(preferenceStore: PreferenceStore = Injekt.get()) {
         synchronized(lock) {
@@ -87,6 +96,7 @@ object TakimiTextCruiseControl {
             _enabled.value = value
             if (!value) {
                 densityCache.evictAll()
+                pendingKeys.clear()
                 _liveMultiplier.value = 1.0f
             }
         }
@@ -159,6 +169,24 @@ object TakimiTextCruiseControl {
 
         val profile = computeProfileFromSource(source) ?: return
         densityCache.put(key, profile)
+    }
+
+    fun ensureAnalyzedAsync(chapterId: Long, pageIndex: Int, streamFn: (() -> InputStream)?) {
+        if (!enabledFlag || chapterId <= 0L || pageIndex < 0 || streamFn == null) return
+        val key = cacheKey(chapterId, pageIndex)
+        if (densityCache.get(key) != null || !pendingKeys.add(key)) return
+        bgScope.launch {
+            try {
+                if (!enabledFlag || densityCache.get(key) != null) return@launch
+                runCatching {
+                    streamFn().source().buffer().use { src ->
+                        analyzeAndCache(chapterId, pageIndex, src)
+                    }
+                }
+            } finally {
+                pendingKeys.remove(key)
+            }
+        }
     }
 
     private fun computeProfileFromSource(source: BufferedSource): FloatArray? {

@@ -1240,6 +1240,57 @@ private fun MangaScreenLargeImpl(
                             coverRatio = coverRatio,
                             // KMK <--
                         )
+                        // TakimiSU --> Tablet/Landscape panels parity
+                        if (state.manga.source != MERGED_SOURCE_ID && state.source !is StubSource) {
+                            SourceRadarSection(
+                                mangaId = state.manga.id,
+                                match = state.radarMatch,
+                                isChecking = state.isRadarChecking,
+                                checkedEmpty = state.radarCheckedEmpty,
+                                onCheckRadar = onCheckRadarClicked,
+                                onSearchSource = { query -> onSearch(query, true) },
+                                onMigrate = onMigrateClicked,
+                                onOpenSource = onOpenRadarMatchClicked,
+                                onAutoMigrate = onAutoMigrateRadarMatchClicked,
+                                onIgnore = onIgnoreRadarClicked,
+                                onIgnoreSource = onIgnoreRadarSourceClicked,
+                                onDismiss = onDismissRadarClicked,
+                                modifier = Modifier.padding(
+                                    horizontal = MaterialTheme.padding.medium,
+                                    vertical = MaterialTheme.padding.small,
+                                ),
+                            )
+                        }
+                        TakimiMangaV21Chips(
+                            mangaId = state.manga.id,
+                            modifier = Modifier.padding(
+                                horizontal = MaterialTheme.padding.medium,
+                                vertical = 2.dp,
+                            ),
+                        )
+                        val takimiLargeScope = rememberCoroutineScope()
+                        TakimiMangaToolsSection(
+                            mangaId = state.manga.id,
+                            mangaTitle = state.manga.title,
+                            chapters = chapters,
+                            onOpenChapter = onChapterClicked,
+                            onScrollToChapter = { targetChapter ->
+                                val listIdx = listItem.indexOfFirst {
+                                    it is ChapterList.Item && it.chapter.id == targetChapter.id
+                                }
+                                if (listIdx >= 0) {
+                                    takimiLargeScope.launch {
+                                        chapterListState.animateScrollToItem((listIdx + 1).coerceAtLeast(0))
+                                    }
+                                }
+                            },
+                            onCheckRadar = onCheckRadarClicked,
+                            modifier = Modifier.padding(
+                                horizontal = MaterialTheme.padding.medium,
+                                vertical = 2.dp,
+                            ),
+                        )
+                        // TakimiSU <--
                         MangaActionRow(
                             favorite = state.manga.favorite,
                             trackingCount = state.trackingCount,
@@ -2258,8 +2309,9 @@ private fun TakimiMangaToolsSection(
             if (targetNum == null) {
                 null
             } else {
-                chapters.firstOrNull { abs(it.chapter.chapterNumber - targetNum) < 0.01 }
-                    ?: chapters.minByOrNull { abs(it.chapter.chapterNumber - targetNum) }
+                val recognized = chapters.filter { it.chapter.isRecognizedNumber }
+                recognized.firstOrNull { abs(it.chapter.chapterNumber - targetNum) < 0.01 }
+                    ?: recognized.minByOrNull { abs(it.chapter.chapterNumber - targetNum) }
             }
         }
         AlertDialog(

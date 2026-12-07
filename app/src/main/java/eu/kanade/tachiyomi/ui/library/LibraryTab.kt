@@ -144,8 +144,8 @@ data object LibraryTab : Tab {
                     )
                 }
                 false
-            } else if (category != null && isSmartShelfCategory(category.id)) {
-                val smartMangaIds = state.getItemsForCategory(category).map { it.id }
+            } else if (category != null && (isSmartShelfCategory(category.id) || category.id == -9902L)) {
+                val smartMangaIds = state.getItemsForCategory(category).map { it.id }.distinct().take(500)
                 if (smartMangaIds.isEmpty()) {
                     scope.launch {
                         snackbarHostState.showSnackbar(
@@ -415,7 +415,15 @@ data object LibraryTab : Tab {
                                         ReaderActivity.newIntent(context, chapter.mangaId, chapter.id),
                                     )
                                 } else {
-                                    snackbarHostState.showSnackbar(context.stringResource(MR.strings.no_next_chapter))
+                                    val activeBridge = eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.getLinkForPrimary(it.manga.id)
+                                    val openedBridge = if (activeBridge != null) {
+                                        TakimiV21Coordinator.openNextChapterViaBridgeLink(context, activeBridge)
+                                    } else {
+                                        false
+                                    }
+                                    if (!openedBridge) {
+                                        snackbarHostState.showSnackbar(context.stringResource(MR.strings.no_next_chapter))
+                                    }
                                 }
                             }
                             Unit
@@ -444,7 +452,7 @@ data object LibraryTab : Tab {
                 LibrarySettingsDialog(
                     onDismissRequest = onDismissRequest,
                     screenModel = settingsScreenModel,
-                    category = state.activeCategory?.takeUnless { isSmartShelfCategory(it.id) },
+                    category = state.activeCategory?.takeUnless { isVirtualLibraryCategory(it.id) },
                     // SY -->
                     hasCategories = state.libraryData.categories.fastAny { !it.isSystemCategory },
                     // SY <--

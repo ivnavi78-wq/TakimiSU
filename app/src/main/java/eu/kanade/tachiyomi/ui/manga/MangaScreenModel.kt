@@ -641,19 +641,27 @@ class MangaScreenModel(
                         eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.applyAutoRulesAfterDetailsLoaded(update.manga)
                     }
                 }
-                if (fetchChapters) {
+                val bridgeReadIds = if (fetchChapters) {
                     runCatching {
-                        eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.reconcileBridgeForPrimary(update.manga.id)
-                    }
+                        eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.reconcileBridgeReturningMarkedIds(update.manga.id)
+                    }.getOrDefault(emptySet())
+                } else {
+                    emptySet()
                 }
                 // TakimiSU v2.1.1 <--
 
                 // KMK -->
                 clearErrorFromDB(state.manga.id)
+                SourceRadar.clearBrokenError(state.manga.id)
                 // KMK <--
 
                 if (manualFetch) {
-                    downloadNewChapters(update.newChapters)
+                    val toDownload = if (bridgeReadIds.isEmpty()) {
+                        update.newChapters
+                    } else {
+                        update.newChapters.filterNot { it.id in bridgeReadIds }
+                    }
+                    downloadNewChapters(toDownload)
                 }
             }
         } catch (_: CancellationException) {
@@ -670,7 +678,10 @@ class MangaScreenModel(
                 snackbarHostState.showSnackbar(message = message)
             }
             // KMK -->
-            writeErrorToDB(state.manga to with(context) { e.formattedMessage })
+            val formattedErr = with(context) { e.formattedMessage }
+            writeErrorToDB(state.manga to formattedErr)
+            val brokenMsg = if (formattedErr.isNullOrBlank()) message else formattedErr
+            SourceRadar.markBrokenError(state.manga.id, brokenMsg)
             // KMK <--
         }
     }

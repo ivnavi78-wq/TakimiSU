@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import kotlin.math.abs
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,8 +19,17 @@ data class ChapterBridgeLink(
     val bridgeUrl: String,
     val maxBridgedChapter: Double,
     val maxReadBridgedChapter: Double = -1.0,
+    val readChapterNumbers: List<Double> = emptyList(),
     val updatedAtMillis: Long = System.currentTimeMillis(),
-)
+) {
+    fun isChapterReadViaBridge(chapterNumber: Double): Boolean {
+        if (chapterNumber < 0.0) return false
+        if (readChapterNumbers.isNotEmpty()) {
+            return readChapterNumbers.any { abs(it - chapterNumber) < 0.001 }
+        }
+        return maxReadBridgedChapter >= 0.0 && chapterNumber <= maxReadBridgedChapter + 0.001
+    }
+}
 
 data class BridgeChapterCandidate(
     val chapterId: Long,
@@ -97,12 +107,20 @@ object TakimiChapterBridgeStore {
         bridgeUrl: String,
         initialReadChapter: Double,
         initialActuallyReadChapter: Double = -1.0,
+        initialReadNumbers: List<Double> = emptyList(),
     ) {
         if (primaryMangaId <= 0L || bridgeMangaId <= 0L || primaryMangaId == bridgeMangaId) return
         synchronized(lock) {
             val existing = _linksByPrimary.value[primaryMangaId]
-            val keptCursor = maxOf(existing?.maxBridgedChapter ?: -1.0, initialReadChapter)
-            val keptActualRead = maxOf(existing?.maxReadBridgedChapter ?: -1.0, initialActuallyReadChapter)
+            val mergedNumbers = buildList {
+                existing?.readChapterNumbers?.forEach { add(it) }
+                initialReadNumbers.filter { it >= 0.0 }.forEach { num ->
+                    if (none { abs(it - num) < EPS }) add(num)
+                }
+            }.sorted()
+            val maxFromNums = mergedNumbers.maxOrNull() ?: -1.0
+            val keptCursor = maxOf(existing?.maxBridgedChapter ?: -1.0, initialReadChapter, maxFromNums)
+            val keptActualRead = maxOf(existing?.maxReadBridgedChapter ?: -1.0, initialActuallyReadChapter, maxFromNums)
             val link = ChapterBridgeLink(
                 primaryMangaId = primaryMangaId,
                 bridgeMangaId = bridgeMangaId,
@@ -111,6 +129,7 @@ object TakimiChapterBridgeStore {
                 bridgeUrl = bridgeUrl,
                 maxBridgedChapter = keptCursor,
                 maxReadBridgedChapter = keptActualRead,
+                readChapterNumbers = mergedNumbers,
                 updatedAtMillis = System.currentTimeMillis(),
             )
             updateStateLocked(_linksByPrimary.value + (primaryMangaId to link))
@@ -119,20 +138,29 @@ object TakimiChapterBridgeStore {
 
     /**
      * Вызывается из ReaderViewModel, когда глава реально помечена прочитанной.
-     * Продвигает подтверждённый прогресс maxReadBridgedChapter и курсор maxBridgedChapter.
+     * Записывает точный номер прочитанной главы в readChapterNumbers и продвигает курсор.
      */
     fun onBridgeChapterRead(bridgeMangaId: Long, chapterNumber: Double) {
         if (bridgeMangaId <= 0L || chapterNumber < 0.0) return
         synchronized(lock) {
             val primaryId = primaryByBridge[bridgeMangaId] ?: return
             val link = _linksByPrimary.value[primaryId] ?: return
+            val alreadyTracked = link.readChapterNumbers.any { abs(it - chapterNumber) < EPS }
+            val nextNumbers = if (alreadyTracked) {
+                link.readChapterNumbers
+            } else {
+                (link.readChapterNumbers + chapterNumber).sorted()
+            }
             val nextRead = maxOf(link.maxReadBridgedChapter, chapterNumber)
             val nextCursor = maxOf(link.maxBridgedChapter, chapterNumber)
-            if (nextRead <= link.maxReadBridgedChapter + EPS && nextCursor <= link.maxBridgedChapter + EPS) return
+            if (alreadyTracked && nextRead <= link.maxReadBridgedChapter + EPS && nextCursor <= link.maxBridgedChapter + EPS) {
+                return
+            }
 
             val updated = link.copy(
                 maxBridgedChapter = nextCursor,
                 maxReadBridgedChapter = nextRead,
+                readChapterNumbers = nextNumbers,
                 updatedAtMillis = System.currentTimeMillis(),
             )
             updateStateLocked(_linksByPrimary.value + (primaryId to updated))
@@ -141,8 +169,9 @@ object TakimiChapterBridgeStore {
 
     /**
      * Вызывается после обновления глав основного тайтла:
-     * 1) Отмечает прочитанными ТОЛЬКО главы в пределах подтверждённого maxReadBridgedChapter.
-     * 2) Если основной источник догнал/перегнал подтверждённый прогресс — закрывает мост.
+     * 1) Отмечает прочитанными ТОЛЬКО точные главы из readChapterNumbers (без закрашивания 1..N-1).
+     * 2) Закрывает мост только когда все прочитанные через мост главы появились на основном источнике
+     *    и основной источник догнал курсор.
      */
     fun reconcilePrimaryChapters(
         primaryMangaId: Long,
@@ -152,17 +181,24 @@ object TakimiChapterBridgeStore {
             val link = _linksByPrimary.value[primaryMangaId]
                 ?: return BridgeReconcileResult(emptyList(), bridgeCompleted = false)
 
-            val confirmedRead = link.maxReadBridgedChapter
-            if (confirmedRead < 0.0 || primaryChapters.isEmpty()) {
+            val hasTrackedReads = link.readChapterNumbers.isNotEmpty() || link.maxReadBridgedChapter >= 0.0
+            if (!hasTrackedReads || primaryChapters.isEmpty()) {
                 return BridgeReconcileResult(emptyList(), bridgeCompleted = false)
             }
 
             val toMarkRead = primaryChapters
-                .filter { !it.isRead && it.chapterNumber >= 0.0 && it.chapterNumber <= confirmedRead + EPS }
+                .filter { !it.isRead && it.chapterNumber >= 0.0 && link.isChapterReadViaBridge(it.chapterNumber) }
                 .map { it.chapterId }
 
             val primaryMax = primaryChapters.maxOfOrNull { it.chapterNumber } ?: -1.0
-            val caughtUp = primaryMax >= confirmedRead - EPS
+            val caughtUp = if (link.readChapterNumbers.isNotEmpty()) {
+                val allPresentOnPrimary = link.readChapterNumbers.all { readNum ->
+                    primaryChapters.any { it.chapterNumber >= 0.0 && abs(it.chapterNumber - readNum) < EPS }
+                }
+                allPresentOnPrimary && primaryMax >= link.maxBridgedChapter - EPS
+            } else {
+                primaryMax >= link.maxReadBridgedChapter - EPS
+            }
 
             if (caughtUp) {
                 updateStateLocked(_linksByPrimary.value - primaryMangaId)

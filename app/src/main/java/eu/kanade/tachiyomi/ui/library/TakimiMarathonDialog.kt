@@ -74,37 +74,43 @@ fun TakimiMarathonDialog(
     var avgMinPerCh by remember { mutableStateOf(3.5) }
     var eveningSuggestions by remember { mutableStateOf<List<TakimiV21Coordinator.EveningMarathonSuggestion>>(emptyList()) }
     var isOpening by remember { mutableStateOf(false) }
+    var isLoadingMeta by remember { mutableStateOf(false) }
 
     LaunchedEffect(queueIds) {
         val missingIds = queueIds.filter { it !in metaCache }
         if (missingIds.isEmpty()) return@LaunchedEffect
-        val (loaded, deadIds) = withIOContext {
-            val libMap: Map<Long, LibraryManga> = runCatching {
-                Injekt.get<GetLibraryManga>().await().associateBy { it.manga.id }
-            }.getOrDefault(emptyMap())
-            val getManga = Injekt.get<GetManga>()
-            val out = LinkedHashMap<Long, MarathonQueueRow>(missingIds.size)
-            val dead = ArrayList<Long>()
-            for (id in missingIds) {
-                val lm = libMap[id]
-                if (lm != null) {
-                    out[id] = MarathonQueueRow(id, lm.manga.title, lm.unreadCount.toInt())
-                } else {
-                    val m = getManga.await(id)
-                    if (m != null) {
-                        out[id] = MarathonQueueRow(id, m.title, 0)
+        isLoadingMeta = true
+        try {
+            val (loaded, deadIds) = withIOContext {
+                val libMap: Map<Long, LibraryManga> = runCatching {
+                    Injekt.get<GetLibraryManga>().await().associateBy { it.manga.id }
+                }.getOrDefault(emptyMap())
+                val getManga = Injekt.get<GetManga>()
+                val out = LinkedHashMap<Long, MarathonQueueRow>(missingIds.size)
+                val dead = ArrayList<Long>()
+                for (id in missingIds) {
+                    val lm = libMap[id]
+                    if (lm != null) {
+                        out[id] = MarathonQueueRow(id, lm.manga.title, lm.unreadCount.toInt())
                     } else {
-                        dead.add(id)
+                        val m = getManga.await(id)
+                        if (m != null && m.favorite) {
+                            out[id] = MarathonQueueRow(id, m.title, 0)
+                        } else {
+                            dead.add(id)
+                        }
                     }
                 }
+                out to dead
             }
-            out to dead
-        }
-        if (loaded.isNotEmpty()) {
-            metaCache = metaCache + loaded
-        }
-        if (deadIds.isNotEmpty()) {
-            deadIds.forEach { TakimiMarathonStore.remove(it) }
+            if (loaded.isNotEmpty()) {
+                metaCache = metaCache + loaded
+            }
+            if (deadIds.isNotEmpty()) {
+                deadIds.forEach { TakimiMarathonStore.remove(it) }
+            }
+        } finally {
+            isLoadingMeta = false
         }
     }
 
@@ -165,7 +171,13 @@ fun TakimiMarathonDialog(
                     }
                     HorizontalDivider()
 
-                    if (queueRows.isEmpty()) {
+                    if (queueRows.isEmpty() && isLoadingMeta && queueIds.isNotEmpty()) {
+                        Text(
+                            text = "Загружаю очередь...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (queueRows.isEmpty()) {
                         Text(
                             text = "Очередь пуста. Добавьте тайтлы чипом «+ Марафон» в карточке манги, через «Читать полку подряд» или во вкладке «На вечер».",
                             style = MaterialTheme.typography.bodySmall,

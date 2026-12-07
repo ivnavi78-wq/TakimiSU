@@ -144,6 +144,7 @@ data class PortableBridgeLink(
     val bridgeTitle: String = "",
     val maxBridgedChapter: Double,
     val maxReadBridgedChapter: Double = -1.0,
+    val readChapterNumbers: List<Double> = emptyList(),
 )
 
 @Serializable
@@ -540,6 +541,7 @@ object TakimiBackupManager {
                 bridgeTitle = donorTitle,
                 maxBridgedChapter = link.maxBridgedChapter,
                 maxReadBridgedChapter = link.maxReadBridgedChapter,
+                readChapterNumbers = link.readChapterNumbers,
             )
         }
 
@@ -762,6 +764,7 @@ object TakimiBackupManager {
                     bridgeUrl = b.bridgeUrl,
                     initialReadChapter = b.maxBridgedChapter,
                     initialActuallyReadChapter = b.maxReadBridgedChapter,
+                    initialReadNumbers = b.readChapterNumbers,
                 )
                 restoredBridges++
             }

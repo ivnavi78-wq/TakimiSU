@@ -1302,6 +1302,7 @@ class LibraryScreenModel(
                     .toList()
 
                 setMangaCategories.await(manga.id, categoryIds)
+                TakimiV21Coordinator.onManualCategoryChange(manga.id, categoryIds)
             }
         }
     }

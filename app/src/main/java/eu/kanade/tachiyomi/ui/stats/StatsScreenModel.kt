@@ -293,6 +293,7 @@ class StatsScreenModel(
         val backlogHours = (unreadBacklog * avgMsPerChapter) / 3_600_000.0
 
         TakimiMetadataStore.ensureLoaded()
+        val genreCanonical = HashMap<String, String>()
         val genreCounts = HashMap<String, Int>()
         val genreRatingSum = HashMap<String, Double>()
         val genreRatingCnt = HashMap<String, Int>()
@@ -303,6 +304,7 @@ class StatsScreenModel(
                 .map { it.trim() }
                 .filter { it.length >= 2 }
                 .distinctBy { it.lowercase() }
+                .map { raw -> genreCanonical.getOrPut(raw.lowercase()) { raw } }
 
             if (lm.hasStarted || lm.readCount > 0L) {
                 genres.forEach { g ->
@@ -342,6 +344,7 @@ class StatsScreenModel(
             .take(5)
 
         // Любимые команды переводчиков (по прочитанным главам топ-60 активных тайтлов + закреплённые)
+        val scanlatorCanonical = HashMap<String, String>()
         val scanlatorCounts = HashMap<String, Int>()
         val getChapters = Injekt.get<GetChaptersByMangaId>()
         val topReadMangas = libraryManga
@@ -362,14 +365,16 @@ class StatsScreenModel(
             }.awaitAll()
         }
         for (list in perMangaScanlators) {
-            for (sc in list) {
+            for (rawSc in list) {
+                val sc = scanlatorCanonical.getOrPut(rawSc.lowercase()) { rawSc }
                 scanlatorCounts[sc] = (scanlatorCounts[sc] ?: 0) + 1
             }
         }
         if (scanlatorCounts.isEmpty()) {
             TakimiScanlatorPinStore.exportPins().forEach { pin ->
-                val sc = pin.scanlator.trim()
-                if (sc.length >= 2) {
+                val rawSc = pin.scanlator.trim()
+                if (rawSc.length >= 2) {
+                    val sc = scanlatorCanonical.getOrPut(rawSc.lowercase()) { rawSc }
                     scanlatorCounts[sc] = (scanlatorCounts[sc] ?: 0) + 1
                 }
             }

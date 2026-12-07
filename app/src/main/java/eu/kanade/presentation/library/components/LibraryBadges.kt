@@ -141,14 +141,15 @@ internal fun TakimiCoverMetaBadges(
     mangaId: Long,
     uiState: TakimiLibraryUiState,
     inEndSlot: Boolean = false,
+    singleSlot: Boolean = false,
 ) {
-    if (!inEndSlot && uiState.showRadarBadge) {
+    if ((singleSlot || !inEndSlot) && uiState.showRadarBadge) {
         val aheadBy = uiState.aheadMap[mangaId] ?: 0
         if (aheadBy > 0) {
             RadarAheadBadge(aheadBy = aheadBy)
         }
     }
-    val renderMetaHere = if (uiState.metaBadgesOnEnd) inEndSlot else !inEndSlot
+    val renderMetaHere = singleSlot || (if (uiState.metaBadgesOnEnd) inEndSlot else !inEndSlot)
     if (!renderMetaHere) return
 
     val showPin = uiState.showPinBadge && mangaId in uiState.pinnedIds

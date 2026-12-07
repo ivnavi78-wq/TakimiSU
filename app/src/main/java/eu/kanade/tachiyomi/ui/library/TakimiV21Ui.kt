@@ -835,10 +835,12 @@ fun TakimiMangaV21Chips(
             },
         )
         if (bridge != null) {
-            val bridgeLabel = if (bridge.maxReadBridgedChapter >= 0.0) {
-                "Мост: ${bridge.bridgeSourceName} (проч. до гл. ${bridge.maxReadBridgedChapter.toInt()})"
-            } else {
-                "Мост: ${bridge.bridgeSourceName}"
+            val bridgeLabel = when {
+                bridge.readChapterNumbers.isNotEmpty() ->
+                    "Мост: ${bridge.bridgeSourceName} (проч. ${bridge.readChapterNumbers.size} гл.)"
+                bridge.maxReadBridgedChapter >= 0.0 ->
+                    "Мост: ${bridge.bridgeSourceName} (проч. до гл. ${bridge.maxReadBridgedChapter.toInt()})"
+                else -> "Мост: ${bridge.bridgeSourceName}"
             }
             FilterChip(
                 selected = true,
@@ -863,10 +865,13 @@ fun TakimiMangaV21Chips(
     }
 
     if (showBridgeDialog && bridge != null) {
-        val readInfo = if (bridge.maxReadBridgedChapter >= 0.0) {
-            "Прочитано через мост до гл. ${bridge.maxReadBridgedChapter.toInt()}."
-        } else {
-            "Позиция моста: от гл. ${bridge.maxBridgedChapter.toInt().coerceAtLeast(0)} (отметка прочитанного идёт только после чтения)."
+        val readInfo = when {
+            bridge.readChapterNumbers.isNotEmpty() ->
+                "Прочитано через мост глав: ${bridge.readChapterNumbers.size} (макс. гл. ${bridge.maxReadBridgedChapter.toInt()})."
+            bridge.maxReadBridgedChapter >= 0.0 ->
+                "Прочитано через мост до гл. ${bridge.maxReadBridgedChapter.toInt()}."
+            else ->
+                "Позиция моста: от гл. ${bridge.maxBridgedChapter.toInt().coerceAtLeast(0)} (отметка прочитанного идёт только после чтения)."
         }
         AlertDialog(
             onDismissRequest = { showBridgeDialog = false },

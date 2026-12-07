@@ -1763,7 +1763,12 @@ class SourceRadar(
 
                         if (match != null) {
                             foundCount++
-                            foundLines.add("${libManga.manga.title} (+${match.aheadBy} на ${match.sourceName})")
+                            val detail = if (match.aheadBy > 0) {
+                                "+${match.aheadBy} на ${match.sourceName}"
+                            } else {
+                                "замена: ${match.sourceName}"
+                            }
+                            foundLines.add("${libManga.manga.title} ($detail)")
                         }
 
                         _batchState.value = RadarBatchState(
@@ -1883,7 +1888,12 @@ class SourceRadar(
 
                         if (match != null) {
                             foundCount++
-                            foundLines.add("${libManga.manga.title} (+${match.aheadBy} на ${match.sourceName})")
+                            val detail = if (match.aheadBy > 0) {
+                                "+${match.aheadBy} на ${match.sourceName}"
+                            } else {
+                                "замена: ${match.sourceName}"
+                            }
+                            foundLines.add("${libManga.manga.title} ($detail)")
                         }
                         _batchState.value = RadarBatchState(
                             isRunning = true,

@@ -189,7 +189,7 @@ object SettingsMainScreen : Screen() {
             titleRes = StringResource(0),
             subtitleRes = StringResource(0),
             titleText = "TakimiSU",
-            formatSubtitle = { "Радар, 144 Гц, сканы, обложки и бэкап v2" },
+            formatSubtitle = { "Радар, Марафон, Календарь, 144 Гц и бэкап v3" },
             icon = Icons.Outlined.Tune,
             screen = SettingsTakimiScreen,
         ),
