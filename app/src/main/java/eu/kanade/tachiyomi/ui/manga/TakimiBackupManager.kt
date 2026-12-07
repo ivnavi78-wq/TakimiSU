@@ -244,7 +244,7 @@ object TakimiBackupManager {
     suspend fun exportPortableJson(
         preferenceStore: PreferenceStore = Injekt.get(),
     ): String = withIOContext {
-        val favorites = runCatching { Injekt.get<GetFavorites>().await() }.getOrDefault(emptyList())
+        val favorites = Injekt.get<GetFavorites>().await()
         val snapshot = buildPortableSnapshot(favorites, preferenceStore)
         prettyJson.encodeToString(snapshot)
     }
@@ -280,7 +280,7 @@ object TakimiBackupManager {
                     schemaVersion = schemaVersion,
                 )
             }
-            val favorites = runCatching { Injekt.get<GetFavorites>().await() }.getOrDefault(emptyList())
+            val favorites = Injekt.get<GetFavorites>().await()
             return@withIOContext applyPortableSnapshot(snapshot, favorites, preferenceStore)
         }
 
@@ -490,8 +490,7 @@ object TakimiBackupManager {
             }
         }
 
-        val categories = runCatching { Injekt.get<GetCategories>().await() }
-            .getOrDefault(emptyList())
+        val categories = Injekt.get<GetCategories>().await()
             .filterNot(Category::isSystemCategory)
         val catNameById = categories.associate { it.id to it.name }
 
@@ -510,7 +509,7 @@ object TakimiBackupManager {
         val chapterUrlByMangaAndId = HashMap<Long, Map<Long, String>>()
         allBookmarks.map { it.mangaId }.distinct().forEach { mId ->
             if (mId in mangaById) {
-                val chs = runCatching { getChapters.await(mId, applyFilter = false) }.getOrDefault(emptyList())
+                val chs = getChapters.await(mId, applyFilter = false)
                 chapterUrlByMangaAndId[mId] = chs.associate { it.id to it.url }
             }
         }
@@ -678,8 +677,7 @@ object TakimiBackupManager {
         if (matchedCount > 0) stats += "тайтлов: $matchedCount"
 
         // Категории: автоправила и пакетный скан Радара по имени категории
-        val categories = runCatching { Injekt.get<GetCategories>().await() }
-            .getOrDefault(emptyList())
+        val categories = Injekt.get<GetCategories>().await()
             .filterNot(Category::isSystemCategory)
         val catIdByLowerName = categories.associate { it.name.trim().lowercase() to it.id }
 
@@ -714,7 +712,7 @@ object TakimiBackupManager {
             val remappedBookmarks = mutableListOf<PageBookmarkEntry>()
             for ((key, bms) in byManga) {
                 val newMangaId = resolveMangaId(key.first, key.second) ?: continue
-                val chapters = runCatching { getChapters.await(newMangaId, applyFilter = false) }.getOrDefault(emptyList())
+                val chapters = getChapters.await(newMangaId, applyFilter = false)
                 if (chapters.isEmpty()) continue
                 for (bm in bms) {
                     val ch = chapters.firstOrNull { bm.chapterUrl.isNotBlank() && it.url == bm.chapterUrl }
@@ -754,7 +752,7 @@ object TakimiBackupManager {
                         ),
                         updateInfo = false,
                     ).id
-                }.getOrNull() ?: continue
+                }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: continue
                 if (newPrimaryId == donorId) continue
                 TakimiChapterBridgeStore.registerBridge(
                     primaryMangaId = newPrimaryId,
