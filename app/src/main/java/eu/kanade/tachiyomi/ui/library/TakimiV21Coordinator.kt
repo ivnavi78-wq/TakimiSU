@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.library
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -381,9 +382,8 @@ object TakimiV21Coordinator {
         preloadedChapters: List<tachiyomi.domain.chapter.model.Chapter>? = null,
     ): Set<Long> {
         if (TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) == null) return emptySet()
-        val chapters = preloadedChapters ?: runCatching {
-            Injekt.get<GetChaptersByMangaId>().await(primaryMangaId, applyFilter = false)
-        }.getOrDefault(emptyList())
+        val chapters = preloadedChapters ?: Injekt.get<GetChaptersByMangaId>()
+            .await(primaryMangaId, applyFilter = false)
         if (chapters.isEmpty()) return emptySet()
 
         val candidates = chapters.map { ch ->
@@ -788,6 +788,9 @@ object TakimiV21Coordinator {
         return true
     }
 
+    private inline fun <T> runBridgeCatching(block: () -> T): Result<T> =
+        runCatching(block).onFailure { if (it is CancellationException) throw it }
+
     suspend fun openBridgeNextChapter(
         context: Context,
         primaryMangaId: Long,
@@ -800,7 +803,7 @@ object TakimiV21Coordinator {
     ): Boolean {
         if (bridgeUrl.isBlank()) return false
         val donorManga = withIOContext {
-            runCatching {
+            runBridgeCatching {
                 Injekt.get<NetworkToLocalManga>().invoke(
                     manga = Manga.create().copy(
                         source = bridgeSourceId,
@@ -859,7 +862,7 @@ object TakimiV21Coordinator {
 
             val donor = getManga.await(link.bridgeMangaId)
             var chapters = if (donor != null) {
-                runCatching { getChapters.await(donor.id, applyFilter = false) }.getOrDefault(emptyList())
+                runBridgeCatching { getChapters.await(donor.id, applyFilter = false) }.getOrDefault(emptyList())
             } else {
                 emptyList()
             }
@@ -874,7 +877,7 @@ object TakimiV21Coordinator {
                     if (source == null) {
                         donorSourceMissing = true
                     } else {
-                        val fetchRes = runCatching {
+                        val fetchRes = runBridgeCatching {
                             updateFromRemote(
                                 source = source,
                                 manga = donor,
@@ -884,7 +887,7 @@ object TakimiV21Coordinator {
                             ).getOrThrow()
                         }
                         donorFetchError = fetchRes.exceptionOrNull()
-                        chapters = runCatching { getChapters.await(donor.id, applyFilter = false) }.getOrDefault(emptyList())
+                        chapters = runBridgeCatching { getChapters.await(donor.id, applyFilter = false) }.getOrDefault(emptyList())
                     }
                 } else {
                     donorSourceMissing = true
@@ -925,11 +928,11 @@ object TakimiV21Coordinator {
                     val refChapters = if (chapters.isNotEmpty()) {
                         chapters
                     } else if (primaryManga != null) {
-                        runCatching { getChapters.await(primaryManga.id, applyFilter = false) }.getOrDefault(emptyList())
+                        runBridgeCatching { getChapters.await(primaryManga.id, applyFilter = false) }.getOrDefault(emptyList())
                     } else {
                         emptyList()
                     }
-                    val candidate = runCatching {
+                    val candidate = runBridgeCatching {
                         SourceRadar(
                             preferenceStore = Injekt.get<PreferenceStore>(),
                             sourcePreferences = Injekt.get<SourcePreferences>(),
@@ -947,7 +950,7 @@ object TakimiV21Coordinator {
                         !(primaryManga != null && candidate.sourceId == primaryManga.source && candidate.remoteUrl == primaryManga.url)
 
                     if (validReplacement && candidate != null) {
-                        val repairedDonor = runCatching {
+                        val repairedDonor = runBridgeCatching {
                             Injekt.get<NetworkToLocalManga>().invoke(
                                 manga = Manga.create().copy(
                                     source = candidate.sourceId,
@@ -962,7 +965,7 @@ object TakimiV21Coordinator {
                         if (repairedDonor != null && repairedDonor.id != link.primaryMangaId) {
                             val repairedSource = sourceManager.get(repairedDonor.source)
                             if (repairedSource != null) {
-                                runCatching {
+                                runBridgeCatching {
                                     updateFromRemote(
                                         source = repairedSource,
                                         manga = repairedDonor,
@@ -972,7 +975,7 @@ object TakimiV21Coordinator {
                                     ).getOrThrow()
                                 }
                             }
-                            val repairedChapters = runCatching {
+                            val repairedChapters = runBridgeCatching {
                                 getChapters.await(repairedDonor.id, applyFilter = false)
                             }.getOrDefault(emptyList())
                             val repairedNext = pickNextChapter(repairedChapters)
@@ -1039,7 +1042,7 @@ object TakimiV21Coordinator {
             val updateFromRemote = Injekt.get<UpdateMangaFromRemote>()
 
             val currentManga = getManga.await(mangaId) ?: return@withIOContext null
-            val currentChapters = runCatching {
+            val currentChapters = runBridgeCatching {
                 getChapters.await(mangaId, applyFilter = false)
             }.getOrDefault(emptyList())
             val brokenChapter = currentChapters.firstOrNull { it.id == chapterId }
@@ -1057,7 +1060,7 @@ object TakimiV21Coordinator {
 
             val detectedErr = SourceRadar.detectUpdateErrorForManga(currentManga.id)
             val trySame = detectedErr != null && SourceRadar.classifyErrorMessage(detectedErr) == RadarErrorCategory.URL_OR_404
-            val candidates = runCatching {
+            val candidates = runBridgeCatching {
                 SourceRadar(
                     preferenceStore = Injekt.get<PreferenceStore>(),
                     sourcePreferences = Injekt.get<SourcePreferences>(),
@@ -1074,7 +1077,7 @@ object TakimiV21Coordinator {
                 if (candidate.remoteUrl.isBlank()) continue
                 if (candidate.sourceId == currentManga.source && candidate.remoteUrl == currentManga.url) continue
 
-                val donorManga = runCatching {
+                val donorManga = runBridgeCatching {
                     Injekt.get<NetworkToLocalManga>().invoke(
                         manga = Manga.create().copy(
                             source = candidate.sourceId,
@@ -1087,7 +1090,7 @@ object TakimiV21Coordinator {
                 }.getOrNull() ?: continue
 
                 val donorSource = sourceManager.get(donorManga.source) ?: continue
-                runCatching {
+                runBridgeCatching {
                     updateFromRemote(
                         source = donorSource,
                         manga = donorManga,
@@ -1097,7 +1100,7 @@ object TakimiV21Coordinator {
                     ).getOrThrow()
                 }
 
-                val donorChapters = runCatching {
+                val donorChapters = runBridgeCatching {
                     getChapters.await(donorManga.id, applyFilter = false)
                 }.getOrDefault(emptyList())
                 if (donorChapters.isEmpty()) continue
@@ -1162,11 +1165,13 @@ object TakimiV21Coordinator {
     ): Boolean {
         if (mangaId <= 0L) return false
         val nextChapterId = withIOContext {
+            // Reconcile donor reads before selecting the next unread primary chapter.
+            reconcileBridgeReturningMarkedIds(mangaId)
             val getChapters = Injekt.get<GetChaptersByMangaId>()
-            val chapters = runCatching { getChapters.await(mangaId, applyFilter = true) }
+            val chapters = runBridgeCatching { getChapters.await(mangaId, applyFilter = true) }
                 .getOrDefault(emptyList())
                 .ifEmpty {
-                    runCatching { getChapters.await(mangaId, applyFilter = false) }.getOrDefault(emptyList())
+                    runBridgeCatching { getChapters.await(mangaId, applyFilter = false) }.getOrDefault(emptyList())
                 }
             val ordered = chapters.sortedWith(
                 compareBy<tachiyomi.domain.chapter.model.Chapter> {
