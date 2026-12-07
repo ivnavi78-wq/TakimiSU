@@ -23,26 +23,46 @@ object ChapterIdentity {
     private val extraPattern = Regex("""(?<![\p{L}\p{N}])(?:extra|bonus|omake|special|экстра|бонус|спецвыпуск)(?![\p{L}\p{N}])""")
     private val namedNumber = Regex("""(?:(?<![\p{L}\p{N}])chapter|(?<![\p{L}\p{N}])ch\.?|(?<![\p{L}\p{N}])глава|(?<![\p{L}\p{N}])гл\.?)\s*[:#]?\s*(\d+(?:[.,]\d+)?)""")
 
+    private val asianChapter = Regex("""(?:第\s*)?(\d+(?:[.,]\d+)?)\s*(?:話|话|回|章|화|회)(?!\p{N})""")
+    private val asianSeason = Regex("""(?:第\s*(\d+)\s*(?:季|期)|시즌\s*(\d+)|シーズン\s*(\d+))""")
+    private val asianVolume = Regex("""(?:第\s*)?(\d+)\s*(?:巻|卷|권)(?!\p{N})""")
+    private val asianPart = Regex("""(?:パート|파트|部分)\s*(\d+)(?:\s*/\s*(\d+))?""")
+    private val asianExtra = Regex("""番外編|番外篇|番外|おまけ|特別編|特别篇|외전|특별편|번외""")
+
+    private fun numbers(pattern: Regex, text: String): List<Int> =
+        pattern.findAll(text).flatMap { match ->
+            match.groupValues.drop(1).mapNotNull { it.toIntOrNull() }.asSequence()
+        }.distinct().toList()
+
     fun identify(name: String, number: Double): Key {
         val text = Normalizer.normalize(name, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
-        fun marker(regex: Regex): Int? = regex.find(text)?.groupValues?.get(1)?.toIntOrNull()
-        val explicitNumber = namedNumber.find(text)?.groupValues?.get(1)
-            ?.replace(',', '.')?.toBigDecimalOrNull()?.stripTrailingZeros()
+        val seasons = (numbers(seasonPattern, text) + numbers(asianSeason, text)).distinct()
+        val volumes = (numbers(volumePattern, text) + numbers(asianVolume, text)).distinct()
+        val chapterNumbers = (namedNumber.findAll(text) + asianChapter.findAll(text))
+            .mapNotNull { it.groupValues[1].replace(',', '.').toBigDecimalOrNull()?.stripTrailingZeros() }
+            .distinct().toList()
+        val explicitNumber = chapterNumbers.singleOrNull()
         val parsed = number.takeIf { it.isFinite() && it >= 0.0 }
             ?.let { BigDecimal.valueOf(it).stripTrailingZeros() }
-        val partMatch = partPattern.find(text)
+        val partMatches = (partPattern.findAll(text) + asianPart.findAll(text)).toList()
+        val partMatch = partMatches.firstOrNull()
         val part = partMatch?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
         val total = partMatch?.groupValues?.get(2)?.toIntOrNull()?.takeIf { it > 0 }
-        val base = if (part != null && explicitNumber != null) explicitNumber else parsed
+        val base = if (part != null && explicitNumber != null) explicitNumber else explicitNumber ?: parsed
+        val conflicting = seasons.size > 1 || volumes.size > 1 || chapterNumbers.size > 1 ||
+            partMatches.map { it.groupValues.drop(1) }.distinct().size > 1 ||
+            (part == null && parsed != null && explicitNumber != null &&
+                parsed.compareTo(explicitNumber) != 0)
         val kind = when {
-            extraPattern.containsMatchIn(text) -> Kind.EXTRA
+            conflicting -> Kind.UNKNOWN
+            extraPattern.containsMatchIn(text) || asianExtra.containsMatchIn(text) -> Kind.EXTRA
             base == null -> Kind.UNKNOWN
             partMatch != null && (part == null || (total != null && part > total)) -> Kind.UNKNOWN
             part != null -> Kind.PART
             base.scale() > 0 -> Kind.FRACTION
             else -> Kind.WHOLE
         }
-        return Key(base, marker(seasonPattern), marker(volumePattern), part, total, kind)
+        return Key(base, seasons.singleOrNull(), volumes.singleOrNull(), part, total, kind)
     }
 
     fun compare(a: Key, b: Key): Match {
