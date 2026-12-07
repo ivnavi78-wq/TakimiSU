@@ -82,6 +82,7 @@ data class RadarAlternative(
     val remoteUrl: String = "",
     val remoteTitle: String = "",
     val remoteThumbnailUrl: String? = null,
+    val coveredMissingChapters: List<Int> = emptyList(),
 )
 
 enum class RadarErrorCategory {
@@ -136,6 +137,7 @@ data class RadarMatch(
     val remoteTitle: String = "",
     val remoteThumbnailUrl: String? = null,
     val alternatives: List<RadarAlternative> = emptyList(),
+    val coveredMissingChapters: List<Int> = emptyList(),
 )
 
 @Serializable
@@ -238,7 +240,9 @@ class SourceRadar(
 
         val currentMax = estimateMaxChapter(manga, localChapters)
         val localMissingCount = countMissingChapters(localChapters)
-        val localLogicalCount = estimateLocalLogicalCount(manga, localChapters)
+        val localGapRanges = localChapters.filter { it.isRecognizedNumber && it.chapterNumber in 0.0..<10_000.0 }
+            .map { it.chapterNumber }.missingChapterRanges(includeLeading = false).filter { it.count <= 200 }
+        val localHasSeasonMarkers = localChapters.any { extractSeasonKey(it.name).isNotEmpty() }
         val pinnedIds = sourcePreferences.pinnedSources().get()
             .mapNotNull { it.toLongOrNull() }
             .toSet()
@@ -332,7 +336,7 @@ class SourceRadar(
 
         val orderedCandidates = candidateSources
         for (batch in orderedCandidates.chunked(2)) {
-            if (!effectiveReplacement && priorityTokens.isNotEmpty() && bestMatch != null) {
+            if (!effectiveReplacement && localGapRanges.isEmpty() && priorityTokens.isNotEmpty() && bestMatch != null) {
                 val allNonPriority = batch.all { priorityRankForSourceName(it.name, priorityTokens) == Int.MAX_VALUE }
                 if (allNonPriority) break
             }
@@ -388,7 +392,9 @@ class SourceRadar(
                     continue
                 }
                 matchedSources++
-                val (remoteMax, remoteLogicalCount, remoteSManga) = remoteHit
+                val (remoteMax, _, remoteSManga, remoteNumbers, remoteHasSeasonMarkers) = remoteHit
+                val coveredMissing = if (localHasSeasonMarkers || remoteHasSeasonMarkers) emptyList() else
+                    remoteNumbers.filter { number -> localGapRanges.any { number in it.first..it.last } }.sorted()
                 if (remoteMax > highestRemoteSeen) {
                     highestRemoteSeen = remoteMax
                 }
@@ -400,9 +406,7 @@ class SourceRadar(
                 val diff = remoteMax - currentMax
                 val isSameSourceFix = allowSameSourceFix && candidateSource.id == manga.source && remoteSManga.url != manga.url
                 val normalAheadHit = diff >= 1.0 && isSaneChapterJump(currentMax, remoteMax, localChapters.size)
-                val gapFillHit = localMissingCount > 0 &&
-                    remoteLogicalCount > localLogicalCount &&
-                    remoteMax >= currentMax - 0.5 &&
+                val gapFillHit = coveredMissing.isNotEmpty() &&
                     (diff < 1.0 || isSaneChapterJump(currentMax, remoteMax, localChapters.size))
                 val replacementHit = effectiveReplacement && remoteMax > 0.0 && (
                     isSameSourceFix ||
@@ -413,7 +417,7 @@ class SourceRadar(
                     val aheadCount = if (diff >= 1.0) floor(diff).toInt().coerceAtLeast(1) else 0
                     val displaySourceName = when {
                         isSameSourceFix -> "${candidateSource.name} (новый URL)"
-                        gapFillHit && aheadCount == 0 -> "${candidateSource.name} (без пропусков: $remoteLogicalCount гл.)"
+                        gapFillHit && aheadCount == 0 -> "${candidateSource.name} (доступно пропущенных: ${coveredMissing.size})"
                         aheadCount == 0 -> "${candidateSource.name} (замена)"
                         else -> candidateSource.name
                     }
@@ -426,13 +430,15 @@ class SourceRadar(
                             remoteUrl = remoteSManga.url,
                             remoteTitle = remoteSManga.title.ifBlank { searchTitle },
                             remoteThumbnailUrl = remoteSManga.thumbnail_url,
+                            coveredMissingChapters = coveredMissing,
                         ),
                     )
                     val prevBest = bestMatch
                     val isBetter = prevBest == null ||
                         (isSameSourceFix && prevBest.sourceId != manga.source && remoteMax >= currentMax - 0.5) ||
                         (!isSameSourceFix && prevBest.sourceId != manga.source && aheadCount > prevBest.aheadBy) ||
-                        (aheadCount == prevBest.aheadBy && remoteMax > prevBest.remoteMaxChapter)
+                        (aheadCount == prevBest.aheadBy && coveredMissing.size > prevBest.coveredMissingChapters.size) ||
+                        (aheadCount == prevBest.aheadBy && coveredMissing.size == prevBest.coveredMissingChapters.size && remoteMax > prevBest.remoteMaxChapter)
                     if (isBetter) {
                         bestMatch = RadarMatch(
                             mangaId = manga.id,
@@ -446,6 +452,7 @@ class SourceRadar(
                             remoteUrl = remoteSManga.url,
                             remoteTitle = remoteSManga.title.ifBlank { searchTitle },
                             remoteThumbnailUrl = remoteSManga.thumbnail_url,
+                            coveredMissingChapters = coveredMissing,
                         )
                     }
                 }
@@ -463,6 +470,7 @@ class SourceRadar(
             .distinctBy { it.sourceId }
             .sortedWith(
                 compareByDescending<RadarAlternative> { it.aheadBy }
+                    .thenByDescending { it.coveredMissingChapters.size }
                     .thenByDescending { it.remoteMaxChapter },
             )
             .take(3)
@@ -561,6 +569,14 @@ class SourceRadar(
         return candTags != expTags
     }
 
+    private data class RemoteChapterHit(
+        val first: Double,
+        val second: Int,
+        val third: SManga,
+        val integerChapterNumbers: Set<Int>,
+        val hasSeasonMarkers: Boolean,
+    )
+
     private suspend fun findRemoteMaxChapter(
         source: CatalogueSource,
         searchQueries: List<String>,
@@ -569,7 +585,7 @@ class SourceRadar(
         expectedArtist: String?,
         currentMaxChapter: Double,
         excludeUrl: String? = null,
-    ): Triple<Double, Int, SManga>? {
+    ): RemoteChapterHit? {
         var matchedSManga: SManga? = null
         var matchedQuery = searchQueries.firstOrNull().orEmpty()
         val referenceTitles = expectedTitles.filter { it.isNotBlank() }.distinct()
@@ -692,7 +708,15 @@ class SourceRadar(
             logicalCount > maxParsed * 1.25 -> logicalCount.toDouble()
             else -> maxParsed
         }
-        return resolvedMax.takeIf { it > 0.0 }?.let { maxCh -> Triple(maxCh, logicalCount.coerceAtLeast(chapters.size), targetManga) }
+        val integerNumbers = parsedPairs.mapNotNull { (_, number) ->
+            number.takeIf { it.isFinite() && it in 1.0..<10_000.0 && it == floor(it) &&
+                !(it in 2018.0..2030.0 && max(currentMaxChapter, chapters.size.toDouble()) < 250.0)
+            }?.toInt()
+        }.toSet()
+        return resolvedMax.takeIf { it > 0.0 }?.let { maxCh ->
+            RemoteChapterHit(maxCh, logicalCount.coerceAtLeast(chapters.size), targetManga,
+                integerNumbers, parsedPairs.any { extractSeasonKey(it.first).isNotEmpty() })
+        }
     }
 
     private fun estimateMaxChapter(manga: Manga, localChapters: List<Chapter>): Double {
