@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.ui.manga.RadarErrorCategory
+import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.ui.manga.RadarRepairCandidate
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
@@ -164,6 +165,7 @@ fun TakimiErrorRepairDialog(
                 )
 
                 val candidate = withIOContext {
+                    if (!includeTemporary && SourceRateLimiter.remainingCooldownMillis(manga.source) > 0L) return@withIOContext null
                     radar.findRepairCandidate(
                         manga = manga,
                         localChapters = localChapters,
@@ -179,7 +181,7 @@ fun TakimiErrorRepairDialog(
                     maxReadChapter = maxRead,
                     candidate = candidate,
                     hasProgressWarning = progressWarn,
-                    checked = candidate != null && !progressWarn,
+                    checked = candidate != null && !progressWarn && cat != RadarErrorCategory.TEMPORARY_OR_AUTH,
                 )
                 progressDone++
             }
@@ -214,6 +216,9 @@ fun TakimiErrorRepairDialog(
                 currentTitle = row.manga.title
                 val migrated = withIOContext {
                     runCatching {
+                        val current = getManga.await(row.manga.id) ?: return@runCatching false
+                        if (!current.favorite || current.source != row.manga.source || current.url != row.manga.url) return@runCatching false
+                        if (SourceRateLimiter.remainingCooldownMillis(cand.sourceId) > 0L) return@runCatching false
                         val target = networkToLocal.invoke(
                             manga = Manga.create().copy(
                                 source = cand.sourceId,
@@ -223,8 +228,7 @@ fun TakimiErrorRepairDialog(
                             ),
                             updateInfo = false,
                         )
-                        val current = getManga.await(row.manga.id) ?: return@runCatching false
-                        if (!current.favorite || target.id == current.id) return@runCatching false
+                        if (target.id == current.id) return@runCatching false
                         migrateUseCase(
                             current = current,
                             target = target,
