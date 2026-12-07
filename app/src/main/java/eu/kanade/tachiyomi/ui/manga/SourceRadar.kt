@@ -146,6 +146,16 @@ data class RadarMatch(
 )
 
 @Serializable
+private data class RememberedRadarDonor(
+    val primarySource: Long,
+    val primaryUrl: String,
+    val sourceId: Long,
+    val url: String,
+    val title: String,
+    val checkedAtMillis: Long,
+)
+
+@Serializable
 private data class RadarCacheEntry(
     val checkedAtMillis: Long,
     val match: RadarMatch? = null,
@@ -170,6 +180,25 @@ class SourceRadar(
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
+    }
+
+    private fun readRememberedDonors(): Map<String, RememberedRadarDonor> =
+        runCatching {
+            json.decodeFromString<Map<String, RememberedRadarDonor>>(
+                preferenceStore.getString(DONOR_MEMORY_KEY, "{}").get(),
+            )
+        }.getOrDefault(emptyMap())
+
+    private fun rememberDonor(manga: Manga, match: RadarMatch) {
+        if (match.sourceId == manga.source || match.remoteUrl.isBlank()) return
+        synchronized(cacheIoLock) {
+            val entry = RememberedRadarDonor(manga.source, manga.url, match.sourceId,
+                match.remoteUrl, match.remoteTitle, System.currentTimeMillis())
+            val updated = (readRememberedDonors() + (manga.id.toString() to entry))
+                .entries.sortedByDescending { it.value.checkedAtMillis }.take(1000)
+                .associate { it.key to it.value }
+            preferenceStore.getString(DONOR_MEMORY_KEY, "{}").set(json.encodeToString(updated))
+        }
     }
 
     private fun readCache(): MutableMap<String, RadarCacheEntry> {
@@ -267,6 +296,14 @@ class SourceRadar(
                     it.url.isNotBlank() && it.url == link.bridgeUrl
             }
         }
+        val remembered = if (!force && !effectiveReplacement && knownDonor == null) {
+            readRememberedDonors()[manga.id.toString()]?.takeIf {
+                it.primarySource == manga.source && it.primaryUrl == manga.url &&
+                    it.sourceId != manga.source && it.url.isNotBlank() &&
+                    System.currentTimeMillis() - it.checkedAtMillis in 0..DONOR_MEMORY_MAX_AGE_MS
+            }
+        } else null
+        val preferredDonorSource = knownDonor?.source ?: remembered?.sourceId
         val pinnedIds = sourcePreferences.pinnedSources().get()
             .mapNotNull { it.toLongOrNull() }
             .toSet()
@@ -302,7 +339,7 @@ class SourceRadar(
             // Сначала починка URL на том же сайте, затем приоритетные, затем закреплённые и популярные в библиотеке
             .sortedWith(
                 compareBy<CatalogueSource> { src -> if (allowSameSourceFix && src.id == manga.source) 0 else 1 }
-                    .thenBy { src -> if (src.id == knownDonor?.source) 0 else 1 }
+                    .thenBy { src -> if (src.id == preferredDonorSource) 0 else 1 }
                     .thenBy { src -> priorityRankForSourceName(src.name, priorityTokens) }
                     .thenBy { src -> if (src.id in pinnedIds) 0 else 1 }
                     .thenByDescending { src -> librarySourceCounts[src.id] ?: 0 }
@@ -360,7 +397,7 @@ class SourceRadar(
         val emptyDetails = mutableListOf<String>()
         val errorDetails = mutableListOf<String>()
 
-        val knownSource = candidateSources.firstOrNull { it.id == knownDonor?.source }
+        val knownSource = candidateSources.firstOrNull { it.id == preferredDonorSource }
         val batches = if (knownSource != null) {
             listOf(listOf(knownSource)) + candidateSources.filterNot { it.id == knownSource.id }.chunked(2)
         } else candidateSources.chunked(2)
@@ -397,6 +434,25 @@ class SourceRadar(
                                             thumbnail_url = donor.thumbnailUrl
                                         }
                                         fetchRemoteChapterHit(candidateSource, remote, donor.title, currentMax)
+                                    } else if (remembered?.sourceId == candidateSource.id) {
+                                        val remote = SManga.create().apply {
+                                            url = remembered.url
+                                            title = remembered.title
+                                        }
+                                        val detail = radarRequest(candidateSource.id) {
+                                            candidateSource.getMangaUpdate(
+                                                manga = remote,
+                                                chapters = emptyList(),
+                                                fetchDetails = true,
+                                                fetchChapters = false,
+                                            ).manga
+                                        }
+                                        val valid = detail.url == remembered.url &&
+                                            !isLikelyWrongEdition(detail.title, candidateTitles) &&
+                                            titleMatchScore(detail, candidateTitles) >= 0.98 &&
+                                            TakimiTitleEngine.compareCreators(manga.author, detail.author) != TakimiTitleEngine.CreatorMatch.CONFLICT &&
+                                            TakimiTitleEngine.compareCreators(manga.artist, detail.artist) != TakimiTitleEngine.CreatorMatch.CONFLICT
+                                        if (valid) fetchRemoteChapterHit(candidateSource, detail, detail.title, currentMax) else null
                                     } else findRemoteMaxChapter(
                                         source = candidateSource,
                                         searchQueries = searchQueries,
@@ -572,6 +628,7 @@ class SourceRadar(
                 // A partial or failed scan is not proof that no donor exists.
                 if (bestMatch != null || (checkedSources > 0 && failedSources == 0)) {
                     saveCache(manga.id, bestMatch)
+                    if (!effectiveReplacement) bestMatch?.let { rememberDonor(manga, it) }
                 }
                 bestMatch
             }
@@ -1193,6 +1250,8 @@ class SourceRadar(
 
     companion object {
         const val CACHE_PREF_KEY = "takimisu_source_radar_cache_v4"
+        private const val DONOR_MEMORY_KEY = "takimisu_radar_donor_memory_v1"
+        private const val DONOR_MEMORY_MAX_AGE_MS = 90L * 24L * 60L * 60L * 1000L
         const val AUTO_SCAN_PREF_KEY = "takimisu_source_radar_auto_scan_v1"
         const val MAX_SOURCES_PREF_KEY = "takimisu_source_radar_max_sources_v1"
         const val SHOW_BADGE_PREF_KEY = "takimisu_source_radar_show_badge_v1"
@@ -1559,6 +1618,7 @@ class SourceRadar(
             synchronized(cacheIoLock) {
                 writeCacheEntries(emptyMap(), preferenceStore)
                 preferenceStore.getString(CACHE_PREF_KEY, "{}").set("{}")
+                preferenceStore.getString(DONOR_MEMORY_KEY, "{}").set("{}")
                 _aheadMap.value = emptyMap()
                 _matchMap.value = emptyMap()
             }
