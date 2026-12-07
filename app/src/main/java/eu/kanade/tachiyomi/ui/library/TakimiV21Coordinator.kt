@@ -419,10 +419,56 @@ object TakimiV21Coordinator {
         primaryMangaId: Long,
         preloadedChapters: List<tachiyomi.domain.chapter.model.Chapter>? = null,
     ): Set<Long> {
-        if (TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) == null) return emptySet()
+        val link = TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) ?: return emptySet()
         val chapters = preloadedChapters ?: Injekt.get<GetChaptersByMangaId>()
             .await(primaryMangaId, applyFilter = false)
         if (chapters.isEmpty()) return emptySet()
+
+        if (link.readRecords.isNotEmpty()) {
+            // Structured reads must be resolved against complete, unfiltered local lists.
+            val getChapters = Injekt.get<GetChaptersByMangaId>()
+            val primary = getChapters.await(primaryMangaId, applyFilter = false)
+            if (primary.isEmpty()) return emptySet()
+            fun item(ch: tachiyomi.domain.chapter.model.Chapter, read: Boolean) =
+                ChapterCoverage.Item(ch.id, ChapterIdentity.identify(ch.name, ch.chapterNumber), read)
+            val destination = primary.map { item(it, it.read) }
+            val requested = mutableSetOf<Long>()
+            // Never combine parts belonging to different donor editions.
+            for ((donorId, records) in link.readRecords.groupBy { it.donorMangaId }) {
+                val donor = Injekt.get<GetManga>().await(donorId) ?: continue
+                val valid = records.filter { it.donorSourceId == donor.source && it.donorUrl == donor.url }
+                if (valid.isEmpty() || donorId == primaryMangaId) continue
+                val byChapter = valid.groupBy { it.chapterId }
+                val source = getChapters.await(donorId, applyFilter = false).map { ch ->
+                    val tracked = byChapter[ch.id].orEmpty().any {
+                        it.chapterUrl == ch.url && it.chapterName == ch.name &&
+                            it.chapterNumber == ch.chapterNumber
+                    }
+                    item(ch, ch.read && tracked)
+                }
+                if (source.isEmpty()) continue
+                for (target in destination) {
+                    if (target.read || target.id in requested) continue
+                    val evidence = ChapterCoverage.resolve(target, source, destination)
+                    if (evidence?.allRead == true) requested += target.id
+                }
+            }
+            if (requested.isEmpty()) return emptySet()
+            if (TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) != link) return emptySet()
+            val latest = getChapters.await(primaryMangaId, applyFilter = false)
+            val original = primary.associateBy { it.id }
+            val safeIds = latest.filter { ch ->
+                val old = original[ch.id]
+                ch.id in requested && !ch.read && old != null &&
+                    ch.mangaId == primaryMangaId && ch.url == old.url &&
+                    ch.name == old.name && ch.chapterNumber == old.chapterNumber
+            }.map { it.id }.toSet()
+            if (safeIds.isEmpty() || TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) != link) return emptySet()
+            Injekt.get<UpdateChapter>().awaitAll(safeIds.map { ChapterUpdate(id = it, read = true) })
+            // Retain the bridge until a separate coverage-based completion check is available.
+            return getChapters.await(primaryMangaId, applyFilter = false)
+                .filter { it.read && it.id in safeIds }.map { it.id }.toSet()
+        }
 
         val candidates = chapters.map { ch ->
             BridgeChapterCandidate(
