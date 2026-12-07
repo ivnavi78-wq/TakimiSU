@@ -2,7 +2,6 @@ package mihon.core.archive
 
 import me.zhanghai.android.libarchive.Archive
 import me.zhanghai.android.libarchive.ArchiveEntry
-import me.zhanghai.android.libarchive.ArchiveException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import kotlin.concurrent.Volatile
@@ -33,26 +32,34 @@ class ArchiveInputStream(
             Archive.readSupportFilterAll(archive)
             Archive.readSupportFormatAll(archive)
             Archive.readOpenMemoryUnsafe(archive, buffer, size)
-        } catch (e: ArchiveException) {
-            close()
+        } catch (e: Throwable) {
+            try {
+                close()
+            } catch (cleanupError: Throwable) {
+                e.addSuppressed(cleanupError)
+            }
             throw e
         }
     }
 
     private val oneByteBuffer = ByteBuffer.allocateDirect(1)
 
-    override fun read(): Int {
-        read(oneByteBuffer)
-        return if (oneByteBuffer.hasRemaining()) oneByteBuffer.get().toUByte().toInt() else -1
+    override fun read(): Int = synchronized(lock) {
+        check(!isClosed) { "Archive stream is closed" }
+        readBuffer(oneByteBuffer)
+        if (oneByteBuffer.hasRemaining()) oneByteBuffer.get().toUByte().toInt() else -1
     }
 
-    override fun read(b: ByteArray, off: Int, len: Int): Int {
-        val buffer = ByteBuffer.wrap(b, off, len)
-        read(buffer)
-        return if (buffer.hasRemaining()) buffer.remaining() else -1
+    override fun read(b: ByteArray, off: Int, len: Int): Int = synchronized(lock) {
+        check(!isClosed) { "Archive stream is closed" }
+        // slice keeps native reads inside the requested byte-array range.
+        val buffer = ByteBuffer.wrap(b, off, len).slice()
+        if (len == 0) return@synchronized 0
+        readBuffer(buffer)
+        if (buffer.hasRemaining()) buffer.remaining() else -1
     }
 
-    private fun read(buffer: ByteBuffer) {
+    private fun readBuffer(buffer: ByteBuffer) {
         buffer.clear()
         Archive.readData(archive, buffer)
         buffer.flip()
@@ -62,14 +69,14 @@ class ArchiveInputStream(
         synchronized(lock) {
             if (isClosed) return
             isClosed = true
+            Archive.readFree(archive)
         }
-
-        Archive.readFree(archive)
     }
 
-    fun getNextEntry(): MihonArchiveEntry? {
-        return Archive.readNextHeader(archive).takeUnless { it == 0L }?.let { entry ->
-            val name = ArchiveEntry.pathnameUtf8(entry) ?: ArchiveEntry.pathname(entry)?.decodeToString() ?: return null
+    fun getNextEntry(): MihonArchiveEntry? = synchronized(lock) {
+        check(!isClosed) { "Archive stream is closed" }
+        Archive.readNextHeader(archive).takeUnless { it == 0L }?.let { entry ->
+            val name = ArchiveEntry.pathnameUtf8(entry) ?: ArchiveEntry.pathname(entry)?.decodeToString() ?: return@synchronized null
             val isFile = ArchiveEntry.filetype(entry) == ArchiveEntry.AE_IFREG
             // SY -->
             val isEncrypted = ArchiveEntry.isEncrypted(entry)
