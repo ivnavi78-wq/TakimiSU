@@ -30,6 +30,7 @@ data class CategoryAutoRule(
     val exclusive: Boolean = false,
     val applyOnAdd: Boolean = true,
     val applyOnBulkSort: Boolean = true,
+    val useSynonyms: Boolean = true,
 )
 
 @Serializable
@@ -73,12 +74,11 @@ object TakimiCategoryRuleEngine {
     val BUILTIN_TEMPLATES: List<CategoryRuleTemplate> = listOf(
         CategoryRuleTemplate(
             id = "nsfw",
-            displayName = "18+ / Хентай / Эротика",
+            displayName = "Хентай / Додзинси",
             defaultTags = listOf(
-                "хентай", "hentai", "эротика", "erotica", "smut",
-                "додзинси", "doujinshi", "порно", "nsfw", "ecchi 18+",
+                "хентай", "hentai", "додзинси", "doujinshi",
             ),
-            defaultSources = listOf("nhentai", "pururin", "8muses", "hitomi", "e-hentai", "hentai"),
+            defaultSources = listOf("nhentai", "pururin", "8muses", "hitomi", "e-hentai"),
             exclusive = true,
         ),
         CategoryRuleTemplate(
@@ -99,14 +99,15 @@ object TakimiCategoryRuleEngine {
         ),
     )
 
-    // Двуязычные эквиваленты (любой тег из группы матчит остальные из этой же группы)
+    // Строгие 1-к-1 переводы RU<->EN (без скрытой склейки 18+ с «взрослое»/adult и «хентай» с nsfw/порно)
     private val BILINGUAL_SYNONYMS: List<Set<String>> = listOf(
-        setOf("хентай", "hentai", "nsfw", "порно"),
-        setOf("18+", "adult", "взрослое"),
-        setOf("эротика", "erotica", "smut"),
+        setOf("хентай", "hentai"),
+        setOf("18+", "+18"),
+        setOf("adult", "взрослое"),
+        setOf("эротика", "erotica"),
         setOf("этти", "ecchi"),
         setOf("додзинси", "doujinshi"),
-        setOf("вебтун", "webtoon", "long strip", "веб", "web"),
+        setOf("вебтун", "webtoon", "long strip"),
         setOf("манхва", "manhwa"),
         setOf("маньхуа", "manhua"),
         setOf("манга", "manga"),
@@ -162,10 +163,20 @@ object TakimiCategoryRuleEngine {
 
     fun saveRule(rule: CategoryAutoRule) {
         if (rule.categoryId <= 0L) return
+        val cleanExclude = rule.excludeTags
+            .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+            .distinctBy { normalize(it) }
+        val excludeNorms = cleanExclude.map { normalize(it) }.toSet()
+        val cleanInclude = rule.includeTags
+            .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+            .distinctBy { normalize(it) }
+            .filterNot { normalize(it) in excludeNorms }
         val cleaned = rule.copy(
-            includeTags = rule.includeTags.mapNotNull { it.trim().takeIf(String::isNotEmpty) }.distinct(),
-            excludeTags = rule.excludeTags.mapNotNull { it.trim().takeIf(String::isNotEmpty) }.distinct(),
-            includeSourceKeywords = rule.includeSourceKeywords.mapNotNull { it.trim().takeIf(String::isNotEmpty) }.distinct(),
+            includeTags = cleanInclude,
+            excludeTags = cleanExclude,
+            includeSourceKeywords = rule.includeSourceKeywords
+                .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+                .distinctBy { normalize(it) },
             minRating = rule.minRating.coerceIn(0, 10),
         )
         synchronized(lock) {
@@ -338,7 +349,7 @@ object TakimiCategoryRuleEngine {
         if (!hasAnyCondition) return false
 
         // Запрещающие теги имеют абсолютный приоритет
-        if (rule.excludeTags.isNotEmpty() && matchesTagList(candidate.genres, rule.excludeTags)) {
+        if (rule.excludeTags.isNotEmpty() && matchesTagList(candidate.genres, rule.excludeTags, useSynonyms = true)) {
             return false
         }
 
@@ -355,7 +366,7 @@ object TakimiCategoryRuleEngine {
         // Если заданы и теги, и источники — достаточно совпадения по одному из них
         val needTagOrSource = rule.includeTags.isNotEmpty() || rule.includeSourceKeywords.isNotEmpty()
         if (needTagOrSource) {
-            val tagMatched = matchesTagList(candidate.genres, rule.includeTags)
+            val tagMatched = matchesTagList(candidate.genres, rule.includeTags, useSynonyms = rule.useSynonyms)
             val normSource = normalize(candidate.sourceName)
             val sourceMatched = rule.includeSourceKeywords.any { kw ->
                 val needle = normalize(kw)
@@ -378,7 +389,11 @@ object TakimiCategoryRuleEngine {
         return result
     }
 
-    private fun matchesTagList(mangaGenres: List<String>, ruleTags: List<String>): Boolean {
+    private fun matchesTagList(
+        mangaGenres: List<String>,
+        ruleTags: List<String>,
+        useSynonyms: Boolean = true,
+    ): Boolean {
         if (ruleTags.isEmpty() || mangaGenres.isEmpty()) return false
         // Разбираем "Навыки / Способности" и "genre:action" на чистые части + целиком
         val mangaTokens = HashSet<String>()
@@ -391,7 +406,12 @@ object TakimiCategoryRuleEngine {
             }
         }
         return ruleTags.any { ruleTag ->
-            expandWithSynonyms(ruleTag).any { candidate -> candidate in mangaTokens }
+            if (useSynonyms) {
+                expandWithSynonyms(ruleTag).any { candidate -> candidate in mangaTokens }
+            } else {
+                val norm = normalize(ruleTag)
+                norm.isNotEmpty() && norm in mangaTokens
+            }
         }
     }
 

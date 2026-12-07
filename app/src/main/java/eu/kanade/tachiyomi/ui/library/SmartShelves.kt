@@ -137,9 +137,11 @@ private fun normalizeEpochMillis(timestamp: Long): Long {
     return if (timestamp in 1L..9_999_999_999L) timestamp * 1000L else timestamp
 }
 
+private val SMART_SHELF_TAG_SPLIT_REGEX = Regex("[/,:|]+")
+
 private fun parseTags(raw: String): List<String> {
     return raw.split(',', ';')
-        .map { it.trim().lowercase() }
+        .map { it.trim().lowercase().replace('ё', 'е') }
         .filter { it.isNotEmpty() }
 }
 
@@ -219,11 +221,19 @@ private fun matchesSmartShelf(
     val includeTags = parseTags(rule.includeGenres)
     val excludeTags = parseTags(rule.excludeGenres)
     if (includeTags.isNotEmpty() || excludeTags.isNotEmpty()) {
-        val genres = manga.genre.orEmpty().map { it.lowercase() }
-        if (includeTags.isNotEmpty() && includeTags.none { tag -> genres.any { it.contains(tag) } }) {
+        val genreTokens = HashSet<String>()
+        manga.genre.orEmpty().forEach { raw ->
+            val full = raw.trim().lowercase().replace('ё', 'е')
+            if (full.isNotEmpty()) genreTokens += full
+            raw.split(SMART_SHELF_TAG_SPLIT_REGEX).forEach { part ->
+                val p = part.trim().lowercase().replace('ё', 'е')
+                if (p.isNotEmpty()) genreTokens += p
+            }
+        }
+        if (includeTags.isNotEmpty() && includeTags.none { tag -> tag in genreTokens }) {
             return false
         }
-        if (excludeTags.isNotEmpty() && excludeTags.any { tag -> genres.any { it.contains(tag) } }) {
+        if (excludeTags.isNotEmpty() && excludeTags.any { tag -> tag in genreTokens }) {
             return false
         }
     }

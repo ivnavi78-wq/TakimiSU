@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.library
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -67,6 +69,7 @@ import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CategoryRuleEditorDialog(
     category: Category,
@@ -88,6 +91,7 @@ fun CategoryRuleEditorDialog(
     var exclusive by remember(category.id) { mutableStateOf(existing?.exclusive ?: false) }
     var applyOnAdd by remember(category.id) { mutableStateOf(existing?.applyOnAdd ?: true) }
     var applyOnBulkSort by remember(category.id) { mutableStateOf(existing?.applyOnBulkSort ?: true) }
+    var useSynonyms by remember(category.id) { mutableStateOf(existing?.useSynonyms ?: true) }
 
     var tagSearch by remember { mutableStateOf("") }
     var customExcludeText by remember(category.id) {
@@ -125,7 +129,7 @@ fun CategoryRuleEditorDialog(
                         FilterChip(
                             selected = false,
                             onClick = {
-                                includeTags = (includeTags + tpl.defaultTags).distinct()
+                                includeTags = (includeTags + tpl.defaultTags).distinctBy { it.trim().lowercase() }
                                 if (tpl.defaultSources.isNotEmpty()) {
                                     sourceKeywordsText = tpl.defaultSources.joinToString(", ")
                                 }
@@ -142,6 +146,7 @@ fun CategoryRuleEditorDialog(
                 RuleSwitchRow("Эксклюзивная полка (убирать с остальных)", exclusive) { exclusive = it }
                 RuleSwitchRow("Применять при добавлении тайтла", applyOnAdd) { applyOnAdd = it }
                 RuleSwitchRow("Применять при массовой сортировке", applyOnBulkSort) { applyOnBulkSort = it }
+                RuleSwitchRow("Авто-синонимы RU↔EN (выкл = строго точные теги)", useSynonyms) { useSynonyms = it }
 
                 HorizontalDivider()
 
@@ -151,14 +156,15 @@ fun CategoryRuleEditorDialog(
                     fontWeight = FontWeight.SemiBold,
                 )
                 if (includeTags.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         includeTags.forEach { tag ->
                             FilterChip(
                                 selected = true,
-                                onClick = { includeTags = includeTags - tag },
+                                onClick = { includeTags = includeTags.filterNot { it.equals(tag, ignoreCase = true) } },
                                 label = { Text(tag) },
                                 trailingIcon = {
                                     Icon(Icons.Outlined.Close, contentDescription = null)
@@ -184,7 +190,7 @@ fun CategoryRuleEditorDialog(
                         enabled = tagSearch.trim().isNotEmpty(),
                         onClick = {
                             val t = tagSearch.trim()
-                            if (t.isNotEmpty() && t !in includeTags) {
+                            if (t.isNotEmpty() && includeTags.none { it.equals(t, ignoreCase = true) }) {
                                 includeTags = includeTags + t
                             }
                             tagSearch = ""
@@ -235,7 +241,7 @@ fun CategoryRuleEditorDialog(
                 OutlinedTextField(
                     value = sourceKeywordsText,
                     onValueChange = { sourceKeywordsText = it },
-                    label = { Text("Источники (ключевые слова через запятую)") },
+                    label = { Text("Источники (ИЛИ — сработает и без тегов)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -291,6 +297,7 @@ fun CategoryRuleEditorDialog(
                             exclusive = exclusive,
                             applyOnAdd = applyOnAdd,
                             applyOnBulkSort = applyOnBulkSort,
+                            useSynonyms = useSynonyms,
                         ),
                     )
                     onSaved("Правило для «${category.name}» сохранено")
