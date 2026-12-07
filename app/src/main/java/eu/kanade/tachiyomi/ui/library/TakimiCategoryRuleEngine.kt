@@ -102,7 +102,6 @@ object TakimiCategoryRuleEngine {
     // Строгие 1-к-1 переводы RU<->EN (без скрытой склейки 18+ с «взрослое»/adult и «хентай» с nsfw/порно)
     private val BILINGUAL_SYNONYMS: List<Set<String>> = listOf(
         setOf("хентай", "hentai"),
-        setOf("18+", "+18"),
         setOf("adult", "взрослое"),
         setOf("эротика", "erotica"),
         setOf("этти", "ecchi"),
@@ -123,7 +122,7 @@ object TakimiCategoryRuleEngine {
         setOf("романтика", "romance"),
         setOf("комедия", "comedy"),
         setOf("драма", "drama"),
-        setOf("сёнен", "сенен", "shounen", "shonen"),
+        setOf("сенен", "shounen", "shonen"),
         setOf("сэйнэн", "сейнен", "seinen"),
     )
 
@@ -349,7 +348,7 @@ object TakimiCategoryRuleEngine {
         if (!hasAnyCondition) return false
 
         // Запрещающие теги имеют абсолютный приоритет
-        if (rule.excludeTags.isNotEmpty() && matchesTagList(candidate.genres, rule.excludeTags, useSynonyms = true)) {
+        if (rule.excludeTags.isNotEmpty() && matchesTagList(candidate.genres, rule.excludeTags, useSynonyms = rule.useSynonyms)) {
             return false
         }
 
@@ -416,10 +415,14 @@ object TakimiCategoryRuleEngine {
     }
 
     private fun normalize(raw: String): String {
-        return raw.trim()
+        val normalized = raw.trim()
             .lowercase()
             .replace('ё', 'е')
             .replace(multiSpaceRegex, " ")
+        return when (normalized) {
+            "+18", "+ 18", "18 +" -> "18+"
+            else -> normalized
+        }
     }
 
     private fun updateStateLocked(rules: Map<Long, CategoryAutoRule>, locked: Set<Long>) {
