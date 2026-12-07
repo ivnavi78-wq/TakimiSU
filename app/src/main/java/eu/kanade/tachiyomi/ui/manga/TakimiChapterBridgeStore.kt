@@ -116,13 +116,13 @@ object TakimiChapterBridgeStore {
             val existing = _linksByPrimary.value[primaryMangaId]
             val mergedNumbers = buildList {
                 existing?.readChapterNumbers?.forEach { add(it) }
-                initialReadNumbers.filter { it >= 0.0 }.forEach { num ->
+                initialReadNumbers.filter { it.isFinite() && it >= 0.0 }.forEach { num ->
                     if (none { abs(it - num) < EPS }) add(num)
                 }
             }.sorted()
             val maxFromNums = mergedNumbers.maxOrNull() ?: -1.0
-            val keptCursor = maxOf(existing?.maxBridgedChapter ?: -1.0, initialReadChapter, maxFromNums)
-            val keptActualRead = maxOf(existing?.maxReadBridgedChapter ?: -1.0, initialActuallyReadChapter, maxFromNums)
+            val keptCursor = maxOf(existing?.maxBridgedChapter ?: -1.0, initialReadChapter.takeIf { it.isFinite() } ?: -1.0, maxFromNums)
+            val keptActualRead = maxOf(existing?.maxReadBridgedChapter ?: -1.0, initialActuallyReadChapter.takeIf { it.isFinite() } ?: -1.0, maxFromNums)
             val link = ChapterBridgeLink(
                 primaryMangaId = primaryMangaId,
                 bridgeMangaId = bridgeMangaId,
@@ -143,7 +143,7 @@ object TakimiChapterBridgeStore {
      * Записывает точный номер прочитанной главы в readChapterNumbers и продвигает курсор.
      */
     fun onBridgeChapterRead(bridgeMangaId: Long, chapterNumber: Double) {
-        if (bridgeMangaId <= 0L || chapterNumber < 0.0) return
+        if (bridgeMangaId <= 0L || !chapterNumber.isFinite() || chapterNumber < 0.0) return
         synchronized(lock) {
             val primaryId = primaryByBridge[bridgeMangaId] ?: return
             val link = _linksByPrimary.value[primaryId] ?: return
@@ -203,10 +203,8 @@ object TakimiChapterBridgeStore {
             }
 
             // Keep the bridge until a fresh chapter snapshot confirms the read flags.
-            val completed = caughtUp && toMarkRead.isEmpty()
-            if (completed) {
+            val completed = caughtUp && toMarkRead.isEmpty() &&
                 updateStateLocked(_linksByPrimary.value - primaryMangaId)
-            }
             return BridgeReconcileResult(
                 chapterIdsToMarkRead = toMarkRead,
                 bridgeCompleted = completed,
@@ -268,10 +266,11 @@ object TakimiChapterBridgeStore {
         }
     }
 
-    private fun updateStateLocked(next: Map<Long, ChapterBridgeLink>) {
-        _linksByPrimary.value = next
+    private fun updateStateLocked(next: Map<Long, ChapterBridgeLink>): Boolean {
+        if (!saveToDiskLocked(next)) return false
         primaryByBridge = next.values.associate { it.bridgeMangaId to it.primaryMangaId }
-        saveToDiskLocked(next)
+        _linksByPrimary.value = next.toMap()
+        return true
     }
 
     private fun loadFromDiskLocked() {
@@ -297,11 +296,11 @@ object TakimiChapterBridgeStore {
         }
     }
 
-    private fun saveToDiskLocked(map: Map<Long, ChapterBridgeLink>) {
-        val file = storageFile ?: return
+    private fun saveToDiskLocked(map: Map<Long, ChapterBridgeLink>): Boolean {
+        val file = storageFile ?: return false
         if (!loaded) {
             Log.e("TakimiChapterBridgeStore", "Refusing to overwrite unreadable bridges")
-            return
+            return false
         }
         val atomicFile = AtomicFile(file)
         try {
@@ -314,8 +313,10 @@ object TakimiChapterBridgeStore {
                 atomicFile.failWrite(stream)
                 throw e
             }
+            return true
         } catch (e: Exception) {
             Log.e("TakimiChapterBridgeStore", "Cannot save chapter bridges", e)
+            return false
         }
     }
 }
