@@ -43,16 +43,14 @@ class ChapterCache(
     private val scope = CoroutineScope(Job() + Dispatchers.Main)
 
     /** Cache class used for cache management.  */
-    private var diskCache = setupDiskCache(readerPreferences.cacheSize().get().toLong())
+    private val diskCache = setupDiskCache(readerPreferences.cacheSize().get().toLong())
 
     init {
         readerPreferences.cacheSize().changes()
             .drop(1)
             .onEach {
-                // Save old cache for destruction later
-                val oldCache = diskCache
-                diskCache = setupDiskCache(it.toLong())
-                oldCache.close()
+                // Resize the existing journal instead of opening a second cache over it.
+                diskCache.maxSize = it.toLong().coerceAtLeast(1L) * 1024 * 1024
             }
             .launchIn(scope)
     }
@@ -82,7 +80,7 @@ class ChapterCache(
             File(context.cacheDir, "chapter_disk_cache"),
             PARAMETER_APP_VERSION,
             PARAMETER_VALUE_COUNT,
-            cacheSize * 1024 * 1024,
+            cacheSize.coerceAtLeast(1L) * 1024 * 1024,
         )
     }
     // <-- EH
