@@ -419,10 +419,20 @@ object TakimiV21Coordinator {
         primaryMangaId: Long,
         preloadedChapters: List<tachiyomi.domain.chapter.model.Chapter>? = null,
     ): Set<Long> {
-        val link = TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) ?: return emptySet()
+        var link = TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) ?: return emptySet()
         val chapters = preloadedChapters ?: Injekt.get<GetChaptersByMangaId>()
             .await(primaryMangaId, applyFilter = false)
         if (chapters.isEmpty()) return emptySet()
+
+        if (link.readChapterNumbers.any { number -> link.readRecords.none { it.chapterNumber == number } }) {
+            val donor = Injekt.get<GetManga>().await(link.bridgeMangaId)
+            if (donor != null && donor.source == link.bridgeSourceId && donor.url == link.bridgeUrl) {
+                val donorChapters = Injekt.get<GetChaptersByMangaId>().await(donor.id, applyFilter = false)
+                val recovered = TakimiChapterBridgeStore.recoverLegacyReads(link, donor, donorChapters)
+                if (TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) != recovered) return emptySet()
+                link = recovered
+            }
+        }
 
         if (link.readRecords.isNotEmpty()) {
             // Structured reads must be resolved against complete, unfiltered local lists.
