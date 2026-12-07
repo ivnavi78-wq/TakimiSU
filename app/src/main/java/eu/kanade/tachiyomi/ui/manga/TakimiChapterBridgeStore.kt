@@ -12,6 +12,18 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 
+/** Raw donor metadata is retained so future matching rules can re-evaluate it. */
+@Serializable
+data class BridgeReadRecord(
+    val donorMangaId: Long,
+    val donorSourceId: Long,
+    val donorUrl: String,
+    val chapterId: Long,
+    val chapterUrl: String,
+    val chapterName: String,
+    val chapterNumber: Double,
+)
+
 @Serializable
 data class ChapterBridgeLink(
     val primaryMangaId: Long,
@@ -23,13 +35,15 @@ data class ChapterBridgeLink(
     val maxReadBridgedChapter: Double = -1.0,
     val readChapterNumbers: List<Double> = emptyList(),
     val updatedAtMillis: Long = System.currentTimeMillis(),
+    val readRecords: List<BridgeReadRecord> = emptyList(),
 ) {
     fun isChapterReadViaBridge(chapterNumber: Double): Boolean {
         if (chapterNumber < 0.0) return false
         if (readChapterNumbers.isNotEmpty()) {
             return readChapterNumbers.any { abs(it - chapterNumber) < 0.001 }
         }
-        return maxReadBridgedChapter >= 0.0 && chapterNumber <= maxReadBridgedChapter + 0.001
+        // Legacy maximum is a cursor, not evidence that every earlier chapter was read.
+        return false
     }
 }
 
@@ -132,6 +146,7 @@ object TakimiChapterBridgeStore {
                 maxBridgedChapter = keptCursor,
                 maxReadBridgedChapter = keptActualRead,
                 readChapterNumbers = mergedNumbers,
+                readRecords = existing?.readRecords.orEmpty(),
                 updatedAtMillis = System.currentTimeMillis(),
             )
             updateStateLocked(_linksByPrimary.value + (primaryMangaId to link))
@@ -142,11 +157,36 @@ object TakimiChapterBridgeStore {
      * Вызывается из ReaderViewModel, когда глава реально помечена прочитанной.
      * Записывает точный номер прочитанной главы в readChapterNumbers и продвигает курсор.
      */
-    fun onBridgeChapterRead(bridgeMangaId: Long, chapterNumber: Double) {
+    fun onBridgeChapterRead(bridgeMangaId: Long, chapterNumber: Double) =
+        recordBridgeRead(bridgeMangaId, chapterNumber, null)
+
+    fun onBridgeChapterRead(chapter: tachiyomi.domain.chapter.model.Chapter) {
+        if (!chapter.read || chapter.id <= 0L || chapter.url.isBlank()) return
+        recordBridgeRead(chapter.mangaId, chapter.chapterNumber, chapter)
+    }
+
+    private fun recordBridgeRead(
+        bridgeMangaId: Long,
+        chapterNumber: Double,
+        chapter: tachiyomi.domain.chapter.model.Chapter?,
+    ) {
         if (bridgeMangaId <= 0L || !chapterNumber.isFinite() || chapterNumber < 0.0) return
         synchronized(lock) {
             val primaryId = primaryByBridge[bridgeMangaId] ?: return
             val link = _linksByPrimary.value[primaryId] ?: return
+            if (link.bridgeMangaId != bridgeMangaId) return
+            val record = chapter?.let {
+                BridgeReadRecord(
+                    donorMangaId = bridgeMangaId,
+                    donorSourceId = link.bridgeSourceId,
+                    donorUrl = link.bridgeUrl,
+                    chapterId = it.id,
+                    chapterUrl = it.url,
+                    chapterName = it.name,
+                    chapterNumber = chapterNumber,
+                )
+            }
+            val records = if (record == null || record in link.readRecords) link.readRecords else link.readRecords + record
             val alreadyTracked = link.readChapterNumbers.any { abs(it - chapterNumber) < EPS }
             val nextNumbers = if (alreadyTracked) {
                 link.readChapterNumbers
@@ -155,7 +195,7 @@ object TakimiChapterBridgeStore {
             }
             val nextRead = maxOf(link.maxReadBridgedChapter, chapterNumber)
             val nextCursor = maxOf(link.maxBridgedChapter, chapterNumber)
-            if (alreadyTracked && nextRead <= link.maxReadBridgedChapter + EPS && nextCursor <= link.maxBridgedChapter + EPS) {
+            if (records == link.readRecords && alreadyTracked && nextRead <= link.maxReadBridgedChapter + EPS && nextCursor <= link.maxBridgedChapter + EPS) {
                 return
             }
 
@@ -163,6 +203,7 @@ object TakimiChapterBridgeStore {
                 maxBridgedChapter = nextCursor,
                 maxReadBridgedChapter = nextRead,
                 readChapterNumbers = nextNumbers,
+                readRecords = records,
                 updatedAtMillis = System.currentTimeMillis(),
             )
             updateStateLocked(_linksByPrimary.value + (primaryId to updated))
@@ -183,7 +224,9 @@ object TakimiChapterBridgeStore {
             val link = _linksByPrimary.value[primaryMangaId]
                 ?: return BridgeReconcileResult(emptyList(), bridgeCompleted = false)
 
-            val hasTrackedReads = link.readChapterNumbers.isNotEmpty() || link.maxReadBridgedChapter >= 0.0
+            // Do not consume structured records with the legacy number-only reconciler.
+            if (link.readRecords.isNotEmpty()) return BridgeReconcileResult(emptyList(), bridgeCompleted = false)
+            val hasTrackedReads = link.readChapterNumbers.isNotEmpty()
             if (!hasTrackedReads || primaryChapters.isEmpty()) {
                 return BridgeReconcileResult(emptyList(), bridgeCompleted = false)
             }
