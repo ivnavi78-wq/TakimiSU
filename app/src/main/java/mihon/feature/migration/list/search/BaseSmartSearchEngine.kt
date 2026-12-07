@@ -1,6 +1,6 @@
 package mihon.feature.migration.list.search
 
-import com.aallam.similarity.NormalizedLevenshtein
+import tachiyomi.core.common.util.TakimiTitleEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
@@ -13,7 +13,6 @@ abstract class BaseSmartSearchEngine<T>(
     private val extraSearchParams: String? = null,
     private val eligibleThreshold: Double = MIN_ELIGIBLE_THRESHOLD,
 ) {
-    private val normalizedLevenshtein = NormalizedLevenshtein()
 
     protected abstract fun getTitle(result: T): String
 
@@ -27,9 +26,9 @@ abstract class BaseSmartSearchEngine<T>(
             .filter { it.isNotBlank() }
             .distinct()
         if (refs.isEmpty()) return null
-        return baseSearch(searchAction, listOf(title).filter { it.isNotBlank() }) { candidate ->
+        return baseSearch(searchAction, refs.take(5)) { candidate ->
             val candTitle = getTitle(candidate)
-            if (candTitle.isBlank()) 0.0 else refs.maxOf { ref -> normalizedLevenshtein.similarity(ref.lowercase(), candTitle.lowercase()) }
+            if (candTitle.isBlank()) 0.0 else refs.maxOf { ref -> TakimiTitleEngine.similarity(ref, candTitle).score }
         }
     }
 
@@ -39,18 +38,20 @@ abstract class BaseSmartSearchEngine<T>(
         referenceTitles: List<String> = emptyList(),
     ): T? {
         val cleanedTitle = cleanDeepSearchTitle(title)
-        val cleanedRefs = (listOf(title) + referenceTitles)
-            .map { cleanDeepSearchTitle(it) }
+        val refs = (listOf(title) + referenceTitles)
+            .map { it.trim() }
             .filter { it.isNotBlank() }
             .distinct()
-            .ifEmpty { listOf(cleanedTitle) }
+        if (refs.isEmpty()) return null
 
-        if (cleanedTitle.isBlank()) return null
-        val queries = getDeepSearchQueries(cleanedTitle)
-
+        // Query shortening is useful for discovery, but never for identity scoring.
+        val queries = (refs.take(5) + getDeepSearchQueries(cleanedTitle))
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(10)
         return baseSearch(searchAction, queries) { candidate ->
-            val cleanedMangaTitle = cleanDeepSearchTitle(getTitle(candidate))
-            if (cleanedMangaTitle.isBlank()) 0.0 else cleanedRefs.maxOf { ref -> normalizedLevenshtein.similarity(ref, cleanedMangaTitle) }
+            val candidateTitle = getTitle(candidate)
+            refs.maxOf { ref -> TakimiTitleEngine.similarity(ref, candidateTitle).score }
         }
     }
 
