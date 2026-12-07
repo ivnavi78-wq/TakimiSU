@@ -5,6 +5,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okio.buffer
 import okio.source
 import java.io.InputStream
@@ -63,6 +65,7 @@ object TakimiTextCruiseControl {
 
     private val densityCache = LruCache<String, FloatArray>(CACHE_SIZE)
     private val pendingKeys = ConcurrentHashMap.newKeySet<String>()
+    private val asyncAnalysisMutex = Mutex()
     private val bgScope = CoroutineScope(SupervisorJob() + backgroundDispatcher)
 
     fun reloadFromStore(preferenceStore: PreferenceStore = Injekt.get()) {
@@ -184,9 +187,12 @@ object TakimiTextCruiseControl {
             try {
                 if (!enabledFlag || densityCache.get(key) != null) return@launch
                 runCatching {
-                    withContext(Dispatchers.IO) {
-                        streamFn().source().buffer().use { src ->
-                            analyzeAndCache(chapterId, pageIndex, src)
+                    asyncAnalysisMutex.withLock {
+                        if (!enabledFlag || densityCache.get(key) != null) return@withLock
+                        withContext(Dispatchers.IO) {
+                            streamFn().source().buffer().use { src ->
+                                analyzeAndCache(chapterId, pageIndex, src)
+                            }
                         }
                     }
                 }.onFailure { if (it is CancellationException) throw it }
@@ -200,13 +206,17 @@ object TakimiTextCruiseControl {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         runCatching {
             source.peek().inputStream().use { BitmapFactory.decodeStream(it, null, bounds) }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
         val origW = bounds.outWidth
         val origH = bounds.outHeight
         if (origW < 48 || origH < 48) return null
 
         var sample = 1
         while (origW / (sample * 2) >= TARGET_WIDTH) {
+            sample *= 2
+        }
+        // Extremely tall webtoons can still decode to huge bitmaps after width sampling.
+        while ((origW.toLong() / sample) * (origH.toLong() / sample) > 4_000_000L) {
             sample *= 2
         }
 
@@ -216,7 +226,7 @@ object TakimiTextCruiseControl {
         }
         val bmp = runCatching {
             source.peek().inputStream().use { BitmapFactory.decodeStream(it, null, decodeOpts) }
-        }.getOrNull() ?: return null
+        }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return null
 
         return try {
             analyzeBitmap(bmp)
