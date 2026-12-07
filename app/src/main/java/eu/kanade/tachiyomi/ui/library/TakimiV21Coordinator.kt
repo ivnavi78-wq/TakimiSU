@@ -450,6 +450,14 @@ object TakimiV21Coordinator {
         val sourceManager = Injekt.get<SourceManager>()
         val coverCache = Injekt.get<CoverCache>()
         val library = getLibraryManga.await().distinctBy { it.manga.id }
+        // Only public catalog trackers: server-local IDs may overlap across installations.
+        val publicCatalogs = setOf(1L, 2L, 3L, 4L, 5L, 7L)
+        val tracksByManga = library.map { it.manga.id }.chunked(400)
+            .flatMap { ids ->
+                Injekt.get<tachiyomi.domain.track.repository.TrackRepository>().getTracksByMangaIds(ids)
+            }
+            .filter { it.trackerId in publicCatalogs && it.remoteId > 0L }
+            .groupBy { it.mangaId }
         val snapshots = library.map { lib ->
             val m = lib.manga
             val altTitles = buildList {
@@ -482,6 +490,9 @@ object TakimiV21Coordinator {
                 coverDHash = coverHash,
                 author = m.author,
                 artist = m.artist,
+                catalogIds = tracksByManga[m.id].orEmpty().map {
+                    tachiyomi.core.common.util.TakimiTitleEngine.CatalogId(it.trackerId, it.remoteId)
+                }.toSet(),
             )
         }
         val rawPairs = TakimiLibraryAudit.findPotentialDuplicates(snapshots)
