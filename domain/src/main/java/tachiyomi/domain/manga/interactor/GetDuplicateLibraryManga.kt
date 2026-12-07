@@ -2,7 +2,6 @@ package tachiyomi.domain.manga.interactor
 
 import tachiyomi.core.common.util.TakimiTitleEngine
 
-import kotlinx.coroutines.flow.first
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaWithChapterCount
 import tachiyomi.domain.manga.repository.MangaRepository
@@ -12,70 +11,45 @@ class GetDuplicateLibraryManga(
 ) {
 
     suspend operator fun invoke(manga: Manga): List<MangaWithChapterCount> {
-        val resultMap = LinkedHashMap<Long, MangaWithChapterCount>()
         val targetEditionTags = extractEditionTags(manga.title)
-
-        suspend fun collectByTitle(rawTitle: String) {
-            val clean = rawTitle.trim()
-            if (clean.length < 2) return
-            val hits = mangaRepository.getDuplicateLibraryManga(manga.id, clean.lowercase())
-            for (hit in hits) {
-                if (hit.manga.id != manga.id &&
-                    hit.manga.id !in resultMap &&
-                    extractEditionTags(hit.manga.title) == targetEditionTags
-                ) {
-                    resultMap[hit.manga.id] = hit
-                }
-            }
-        }
-
-        collectByTitle(manga.title)
-        if (manga.ogTitle.isNotBlank() && !manga.ogTitle.equals(manga.title, ignoreCase = true)) {
-            collectByTitle(manga.ogTitle)
-        }
-
-        val targetAllTitles = buildList {
-            add(manga.title)
-            if (manga.ogTitle.isNotBlank() && manga.ogTitle != manga.title) add(manga.ogTitle)
-            addAll(extractAltTitles(manga.description))
-        }
-        val targetNorms = targetAllTitles.map { normalizeTitle(it) }.filter { it.length >= 4 }.toSet()
+        val targetTitles = titlesOf(manga)
+        val targetNorms = targetTitles.map(TakimiTitleEngine::normalize).filter { it.length >= 2 }.toSet()
+        if (targetNorms.isEmpty()) return emptyList()
         val targetCompacts = targetNorms.map { it.replace(" ", "") }.filter { it.length >= 6 }.toSet()
 
-        if (targetNorms.isNotEmpty()) {
-            val library = runCatching { mangaRepository.getLibraryMangaAsFlow().first() }
-                .getOrDefault(emptyList())
-                .distinctBy { it.manga.id }
+        // Use the actual matching library row rather than searching again by its title.
+        // A second SQL lookup may return a different work with the same display name.
+        return mangaRepository.getLibraryManga()
+            .distinctBy { it.manga.id }
+            .mapNotNull { lib ->
+                val candidate = lib.manga
+                if (candidate.id == manga.id || !candidate.favorite) return@mapNotNull null
+                if (extractEditionTags(candidate.title) != targetEditionTags) return@mapNotNull null
 
-            for (lib in library) {
-                val libManga = lib.manga
-                if (libManga.id == manga.id || libManga.id in resultMap) continue
-                if (extractEditionTags(libManga.title) != targetEditionTags) continue
+                val candidateTitles = titlesOf(candidate)
+                val norms = candidateTitles.map(TakimiTitleEngine::normalize).filter { it.length >= 2 }.toSet()
+                val exact = norms.any { it in targetNorms }
+                val compact = norms.any { it.replace(" ", "") in targetCompacts }
+                if (!exact && !compact) return@mapNotNull null
 
-                val libAllTitles = buildList {
-                    add(libManga.title)
-                    if (libManga.ogTitle.isNotBlank() && libManga.ogTitle != libManga.title) add(libManga.ogTitle)
-                    addAll(extractAltTitles(libManga.description))
-                }
-                val libNorms = libAllTitles.map { normalizeTitle(it) }.filter { it.length >= 4 }.toSet()
-                val libCompacts = libNorms.map { it.replace(" ", "") }.filter { it.length >= 6 }.toSet()
+                val author = TakimiTitleEngine.compareCreators(manga.author, candidate.author)
+                val artist = TakimiTitleEngine.compareCreators(manga.artist, candidate.artist)
+                val conflict = author == TakimiTitleEngine.CreatorMatch.CONFLICT ||
+                    artist == TakimiTitleEngine.CreatorMatch.CONFLICT
+                // Keep exact names as manual warnings even when credits differ.
+                // Do not accept weaker compact-only matches with conflicting credits.
+                if (!exact && conflict) return@mapNotNull null
 
-                val matched = targetNorms.any { it in libNorms } || targetCompacts.any { it in libCompacts }
-                if (matched) {
-                    collectByTitle(libManga.title)
-                    if (libManga.id !in resultMap && libManga.ogTitle.isNotBlank()) {
-                        collectByTitle(libManga.ogTitle)
-                    }
-                }
+                MangaWithChapterCount(candidate, lib.totalChapters)
             }
-        }
-
-        return resultMap.values.toList()
     }
 
-    companion object {
-        private fun normalizeTitle(raw: String): String = TakimiTitleEngine.normalize(raw)
+    private fun titlesOf(manga: Manga): List<String> =
+        (listOf(manga.title, manga.ogTitle) + TakimiTitleEngine.extractAltTitles(manga.description))
+            .filter { it.isNotBlank() }
+            .distinct()
 
+    companion object {
         private fun extractEditionTags(raw: String): Set<String> {
             val low = raw.lowercase()
             val tags = mutableSetOf<String>()
@@ -90,7 +64,5 @@ class GetDuplicateLibraryManga(
             if (Regex("""(?:\bsequel\b|сиквел|\bprequel\b|приквел)""").containsMatchIn(low)) tags += "sequel"
             return tags
         }
-
-        private fun extractAltTitles(description: String?): List<String> = TakimiTitleEngine.extractAltTitles(description)
     }
 }
