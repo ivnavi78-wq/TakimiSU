@@ -104,7 +104,8 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import java.time.Instant
+import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicReference
 import java.util.Date
 
 /**
@@ -244,7 +245,7 @@ class ReaderViewModel @JvmOverloads constructor(
     /**
      * The time the chapter was started reading
      */
-    private var chapterReadStartTime: Long? = null
+    private val chapterReadStartTime = AtomicReference<Long?>(null)
 
     private var chapterToDownload: Download? = null
 
@@ -965,23 +966,19 @@ class ReaderViewModel @JvmOverloads constructor(
     }
 
     fun restartReadTimer() {
-        chapterReadStartTime = Instant.now().toEpochMilli()
+        chapterReadStartTime.compareAndSet(null, SystemClock.elapsedRealtime())
     }
 
     /**
      * Saves the chapter last read history if incognito mode isn't on.
      */
     suspend fun updateHistory() {
-        getCurrentChapter()?.let { readerChapter ->
-            if (incognitoMode) return@let
-
-            val chapterId = readerChapter.chapter.id!!
-            val endTime = Date()
-            val sessionReadDuration = chapterReadStartTime?.let { endTime.time - it } ?: 0
-            chapterReadStartTime = null
-
-            upsertHistory.await(HistoryUpdate(chapterId, endTime, sessionReadDuration))
-        }
+        val startedAt = chapterReadStartTime.getAndSet(null) ?: return
+        if (incognitoMode) return
+        val chapterId = getCurrentChapter()?.chapter?.id ?: return
+        val endTime = Date()
+        val sessionReadDuration = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+        upsertHistory.await(HistoryUpdate(chapterId, endTime, sessionReadDuration))
     }
 
     /**
