@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.network
 
 import android.os.SystemClock
+import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -105,7 +106,23 @@ object SourceRateLimiter {
             }
 
             currentCoroutineContext().ensureActive()
-            return block()
+            try {
+                return block()
+            } catch (e: Exception) {
+                val hostCooldown = generateSequence<Throwable>(e) { cause ->
+                    cause.cause?.takeUnless { it === cause }
+                }.take(8).filterIsInstance<HostCooldownException>().firstOrNull()
+                if (hostCooldown != null) {
+                    synchronized(bucket.stateLock) {
+                        bucket.cooldownUntilElapsedMs = maxOf(
+                            bucket.cooldownUntilElapsedMs, hostCooldown.untilElapsedMillis,
+                        )
+                    }
+                    currentCoroutineContext().ensureActive()
+                    throw SourceCooldownException(sourceId, remainingCooldownMillis(sourceId))
+                }
+                throw e
+            }
         } finally {
             if (priority == SourceRequestPriority.READER) {
                 bucket.activeReaderRequests.decrementAndGet()
