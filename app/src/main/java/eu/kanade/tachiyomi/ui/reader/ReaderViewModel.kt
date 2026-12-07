@@ -290,10 +290,16 @@ class ReaderViewModel @JvmOverloads constructor(
         }
         // SY <--
 
-        val selectedChapter = chapters.find { it.id == chapterId }
+        val selectedChapter = (chapters + unfilteredChapterList).find { it.id == chapterId }
             ?: error("Requested chapter of id $chapterId not found in chapter list")
 
+        val bridgePart = eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.isBridgeManga(manga.id) &&
+            tachiyomi.domain.chapter.service.ChapterIdentity.identify(selectedChapter.name, selectedChapter.chapterNumber).kind ==
+                tachiyomi.domain.chapter.service.ChapterIdentity.Kind.PART
         val chaptersForReader = when {
+            bridgePart -> (chapters + unfilteredChapterList.filter {
+                it.mangaId == selectedChapter.mangaId && it.scanlator == selectedChapter.scanlator
+            }).distinctBy { it.id }
             (readerPreferences.skipRead().get() || readerPreferences.skipFiltered().get()) -> {
                 val filteredChapters = chapters.filterNot {
                     when {
@@ -330,6 +336,7 @@ class ReaderViewModel @JvmOverloads constructor(
         chaptersForReader
             .sortedWith(getChapterSort(manga, sortDescending = false))
             .run {
+                if (bridgePart) return@run this
                 val skipByPin = Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
                     .getBoolean(eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.SKIP_DUPE_BY_PIN_PREF_KEY, true)
                     .get()
@@ -958,12 +965,15 @@ class ReaderViewModel @JvmOverloads constructor(
             .get()
         if (!markDuplicateAsRead && !hasScanlatorPinDedupe) return
 
-        val duplicateUnreadChapters = unfilteredChapterList
+        val completedChapter = readerChapter.chapter.toDomainChapter() ?: return
+        val sameManga = unfilteredChapterList.filter { it.mangaId == completedChapter.mangaId }
+        val variants = tachiyomi.domain.chapter.service.ChapterVariants.group(sameManga)
+            .firstOrNull { group -> group.key != null && group.versions.any { it.id == completedChapter.id } }
+            ?.versions.orEmpty()
+        val duplicateUnreadChapters = variants
             .mapNotNull { chapter ->
                 if (
-                    !chapter.read &&
-                    chapter.isRecognizedNumber &&
-                    chapter.chapterNumber.toFloat() == readerChapter.chapter.chapter_number
+                    !chapter.read && chapter.id != completedChapter.id
                 ) {
                     ChapterUpdate(id = chapter.id, read = true)
                         // KMK -->
