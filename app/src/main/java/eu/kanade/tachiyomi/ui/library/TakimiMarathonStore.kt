@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.ui.library
 
 import android.content.Context
+import android.util.AtomicFile
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -187,25 +189,44 @@ object TakimiMarathonStore {
     }
 
     private fun loadFromDiskLocked() {
-        loaded = true
         val file = storageFile ?: return
-        if (!file.exists()) return
-        val parsed = runCatching {
-            json.decodeFromString<MarathonQueueStateFile>(file.readText(Charsets.UTF_8))
-        }.getOrNull() ?: return
-        _queue.value = parsed.mangaIds.filter { it > 0L }.distinct()
+        val atomicFile = AtomicFile(file)
+        try {
+            val parsed = json.decodeFromString<MarathonQueueStateFile>(
+                atomicFile.readFully().toString(Charsets.UTF_8),
+            )
+            _queue.value = parsed.mangaIds.filter { it > 0L }.distinct()
+            loaded = true
+        } catch (e: java.io.FileNotFoundException) {
+            if (!file.exists() && !File(file.path + ".bak").exists()) {
+                loaded = true
+            } else {
+                Log.e("TakimiMarathonStore", "Cannot read marathon queue", e)
+            }
+        } catch (e: Exception) {
+            Log.e("TakimiMarathonStore", "Cannot read marathon queue", e)
+        }
     }
 
     private fun saveToDiskLocked(list: List<Long>) {
         val file = storageFile ?: return
-        runCatching {
+        if (!loaded) {
+            Log.e("TakimiMarathonStore", "Refusing to overwrite an unreadable queue")
+            return
+        }
+        val atomicFile = AtomicFile(file)
+        try {
             val payload = json.encodeToString(MarathonQueueStateFile(mangaIds = list))
-            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
-            tmp.writeText(payload, Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(payload, Charsets.UTF_8)
-                tmp.delete()
+            val stream = atomicFile.startWrite()
+            try {
+                stream.write(payload.toByteArray(Charsets.UTF_8))
+                atomicFile.finishWrite(stream)
+            } catch (e: Exception) {
+                atomicFile.failWrite(stream)
+                throw e
             }
+        } catch (e: Exception) {
+            Log.e("TakimiMarathonStore", "Cannot save marathon queue", e)
         }
     }
 }
