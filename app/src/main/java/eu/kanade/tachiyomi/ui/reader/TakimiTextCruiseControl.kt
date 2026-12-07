@@ -3,6 +3,9 @@ package eu.kanade.tachiyomi.ui.reader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -64,9 +67,11 @@ object TakimiTextCruiseControl {
     val liveMultiplier: StateFlow<Float> = _liveMultiplier.asStateFlow()
 
     private val densityCache = LruCache<String, FloatArray>(CACHE_SIZE)
-    private val pendingKeys = ConcurrentHashMap.newKeySet<String>()
+    private val pendingKeys = ConcurrentHashMap<String, Any>()
+    private var analysisGeneration = 0L
+    private val analysisJob = SupervisorJob()
     private val asyncAnalysisMutex = Mutex()
-    private val bgScope = CoroutineScope(SupervisorJob() + backgroundDispatcher)
+    private val bgScope = CoroutineScope(analysisJob + backgroundDispatcher)
 
     fun reloadFromStore(preferenceStore: PreferenceStore = Injekt.get()) {
         synchronized(lock) {
@@ -92,6 +97,15 @@ object TakimiTextCruiseControl {
         loaded = true
     }
 
+    fun cancelPendingAnalysis() {
+        synchronized(lock) {
+            analysisGeneration++
+            analysisJob.cancelChildren()
+            pendingKeys.clear()
+            _liveMultiplier.value = 1.0f
+        }
+    }
+
     fun isEnabled(): Boolean = enabledFlag
 
     fun onEnabledChanged(value: Boolean) {
@@ -100,6 +114,7 @@ object TakimiTextCruiseControl {
             enabledFlag = value
             _enabled.value = value
             if (!value) {
+                cancelPendingAnalysis()
                 densityCache.evictAll()
                 _liveMultiplier.value = 1.0f
             }
@@ -162,44 +177,51 @@ object TakimiTextCruiseControl {
     fun analyzeAndCacheFromBitmap(chapterId: Long, pageIndex: Int, bmp: Bitmap) {
         if (!enabledFlag || chapterId <= 0L || pageIndex < 0 || bmp.isRecycled) return
         val key = cacheKey(chapterId, pageIndex)
-        if (densityCache.get(key) != null) return
+        val generation = synchronized(lock) {
+            if (!enabledFlag || densityCache.get(key) != null) return
+            analysisGeneration
+        }
         val profile = analyzeBitmap(bmp) ?: return
         synchronized(lock) {
-            if (enabledFlag) densityCache.put(key, profile)
+            if (enabledFlag && generation == analysisGeneration) densityCache.put(key, profile)
         }
     }
 
     fun analyzeAndCache(chapterId: Long, pageIndex: Int, source: BufferedSource) {
         if (!enabledFlag || chapterId <= 0L || pageIndex < 0) return
         val key = cacheKey(chapterId, pageIndex)
-        if (densityCache.get(key) != null) return
+        val generation = synchronized(lock) {
+            if (!enabledFlag || densityCache.get(key) != null) return
+            analysisGeneration
+        }
 
         val profile = computeProfileFromSource(source) ?: return
         synchronized(lock) {
-            if (enabledFlag) densityCache.put(key, profile)
+            if (enabledFlag && generation == analysisGeneration) densityCache.put(key, profile)
         }
     }
 
     fun ensureAnalyzedAsync(chapterId: Long, pageIndex: Int, streamFn: (() -> InputStream)?) {
         if (!enabledFlag || chapterId <= 0L || pageIndex < 0 || streamFn == null) return
         val key = cacheKey(chapterId, pageIndex)
-        if (densityCache.get(key) != null || !pendingKeys.add(key)) return
-        bgScope.launch {
-            try {
-                if (!enabledFlag || densityCache.get(key) != null) return@launch
+        synchronized(lock) {
+            if (!enabledFlag || densityCache.get(key) != null) return
+            val token = Any()
+            if (pendingKeys.putIfAbsent(key, token) != null) return
+            val job = bgScope.launch {
                 runCatching {
                     asyncAnalysisMutex.withLock {
                         if (!enabledFlag || densityCache.get(key) != null) return@withLock
                         withContext(Dispatchers.IO) {
+                            currentCoroutineContext().ensureActive()
                             streamFn().source().buffer().use { src ->
                                 analyzeAndCache(chapterId, pageIndex, src)
                             }
                         }
                     }
                 }.onFailure { if (it is CancellationException) throw it }
-            } finally {
-                pendingKeys.remove(key)
             }
+            job.invokeOnCompletion { pendingKeys.remove(key, token) }
         }
     }
 
