@@ -889,7 +889,13 @@ object TakimiV21Coordinator {
             bridgeUrl = bridgeUrl,
             maxBridgedChapter = afterChapterNumber,
         )
-        val effectiveLink = TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) ?: link
+        val effectiveLink = if (primaryMangaId > 0L) {
+            TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId)
+                ?.takeIf { it.bridgeMangaId == donorManga.id }
+                ?: return false
+        } else {
+            link
+        }
         return openNextChapterViaBridgeLink(context, effectiveLink)
     }
 
@@ -1218,22 +1224,21 @@ object TakimiV21Coordinator {
         mangaId: Long,
     ): Boolean {
         if (mangaId <= 0L) return false
-        val nextChapterId = withIOContext {
+        val selection = runBridgeCatching { withIOContext {
             // Reconcile donor reads before selecting the next unread primary chapter.
             reconcileBridgeReturningMarkedIds(mangaId)
             val getChapters = Injekt.get<GetChaptersByMangaId>()
-            val chapters = runBridgeCatching { getChapters.await(mangaId, applyFilter = true) }
-                .getOrDefault(emptyList())
-                .ifEmpty {
-                    runBridgeCatching { getChapters.await(mangaId, applyFilter = false) }.getOrDefault(emptyList())
-                }
+            val chapters = getChapters.await(mangaId, applyFilter = true)
+                .ifEmpty { getChapters.await(mangaId, applyFilter = false) }
             val ordered = chapters.sortedWith(
                 compareBy<tachiyomi.domain.chapter.model.Chapter> {
                     if (it.isRecognizedNumber) it.chapterNumber else Double.MAX_VALUE
                 }.thenByDescending { it.sourceOrder },
             )
             ordered.firstOrNull { !it.read }?.id
-        }
+        } }
+        if (selection.isFailure) return false
+        val nextChapterId = selection.getOrThrow()
 
         if (nextChapterId != null) {
             withUIContext {
