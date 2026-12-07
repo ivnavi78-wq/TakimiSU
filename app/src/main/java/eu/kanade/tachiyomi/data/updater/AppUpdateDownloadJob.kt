@@ -170,7 +170,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             val apkFile = File(context.externalCacheDir ?: context.cacheDir, "update.apk")
 
             // KMK -->
-            network.downloadFileWithResume(url, apkFile, progressListener)
+            network.downloadFileWithResumeCancellable(url, apkFile, progressListener)
             ensureActive()
             if (isStopped) throw CancellationException("Update worker stopped")
             check(apkFile.isFile && apkFile.length() > 0L) { "Downloaded APK is empty or missing" }
