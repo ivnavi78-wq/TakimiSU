@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import eu.kanade.core.util.addOrRemove
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.presentation.libraryUpdateError.components.LibraryUpdateErrorUiModel
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.flow.collectLatest
@@ -151,18 +152,23 @@ class LibraryUpdateErrorScreenModel(
 
     @OptIn(DelicateCoroutinesApi::class)
     fun deleteSelected() {
+        val ids = selectedErrorIds.toList()
+        val mangaIds = state.value.items.filter { it.error.errorId in ids }.map { it.error.mangaId }
         launchIO {
-            deleteLibraryUpdateErrors.delete(selectedErrorIds.toList())
+            deleteLibraryUpdateErrors.delete(ids)
+            mangaIds.forEach { SourceRadar.clearBrokenError(it) }
             withUIContext {
-                selectedErrorIds.clear()
+                selectedErrorIds.removeAll(ids.toSet())
             }
         }
     }
 
     @OptIn(DelicateCoroutinesApi::class)
     fun delete(errorId: Long) {
+        val mangaId = state.value.items.firstOrNull { it.error.errorId == errorId }?.error?.mangaId
         launchIO {
             deleteLibraryUpdateErrors.delete(listOf(errorId))
+            mangaId?.let { SourceRadar.clearBrokenError(it) }
             withUIContext {
                 selectedErrorIds.remove(errorId)
             }
@@ -185,7 +191,7 @@ data class LibraryUpdateErrorScreenState(
         val errorMap = items.groupBy { it.error.messageId }
         errorMap.forEach { (messageId, errors) ->
             val message = messages.find { it.id == messageId }
-            uiModels.add(LibraryUpdateErrorUiModel.Header(message!!.message, errors.size))
+            uiModels.add(LibraryUpdateErrorUiModel.Header(message?.message ?: "Неизвестная ошибка", errors.size))
             uiModels.addAll(errors.map { LibraryUpdateErrorUiModel.Item(it) })
         }
         return uiModels
