@@ -282,7 +282,7 @@ class SourceRadar(
                     langMatches &&
                     srcIdStr !in disabledSources &&
                     srcIdStr !in ignoredSources &&
-                    (force || allowSameSourceFix || !isSourceInCooldown(src.id))
+                    !isSourceInCooldown(src.id)
             }
             // Сначала починка URL на том же сайте, затем приоритетные, затем закреплённые и популярные в библиотеке
             .sortedWith(
@@ -522,6 +522,7 @@ class SourceRadar(
         val msg = e.message.orEmpty()
         return when {
             msg.contains("403") || msg.contains("Cloudflare", ignoreCase = true) -> "403/CF"
+            Regex("""\b401\b""").containsMatchIn(msg) -> "401 авторизация"
             msg.contains("429") -> "429 лимит"
             msg.contains("404") -> "404"
             msg.contains("500") || msg.contains("502") || msg.contains("503") || msg.contains("522") -> "5xx"
@@ -532,6 +533,15 @@ class SourceRadar(
         }
     }
 
+    private fun isSourceRestriction(error: Throwable): Boolean =
+        generateSequence(error) { cause -> cause.cause?.takeUnless { it === cause } }
+            .take(8)
+            .any { cause ->
+                val message = cause.message.orEmpty()
+                Regex("""\b(?:401|403|429)\b""").containsMatchIn(message) ||
+                    message.contains("Cloudflare", ignoreCase = true)
+            }
+
     private suspend fun <T> retryOnceOnIoError(block: suspend () -> T): T {
         return try {
             block()
@@ -541,7 +551,7 @@ class SourceRadar(
             val msg = e.message.orEmpty()
             val isHttpStatus = msg.contains("403") || msg.contains("404") || msg.contains("429") ||
                 msg.contains("Cloudflare", ignoreCase = true)
-            if (isHttpStatus) throw e
+            if (isHttpStatus || isSourceRestriction(e)) throw e
             delay(750L)
             block()
         }
@@ -616,6 +626,7 @@ class SourceRadar(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                if (isSourceRestriction(e)) throw e
                 lastError = e
                 continue
             }
@@ -652,7 +663,8 @@ class SourceRadar(
                         ).manga
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        if (isSourceRestriction(e)) throw e
                         continue
                     }
                     if (detail.url.isNotBlank() && detail.url != excludeUrl &&
@@ -952,7 +964,7 @@ class SourceRadar(
         // Step 1: Try repairing broken URL on the SAME source first
         if (trySameSourceFirst) {
             val sameSource = sourceManager.get(manga.source) as? CatalogueSource
-            if (sameSource != null) {
+            if (sameSource != null && !isSourceInCooldown(sameSource.id)) {
                 val sameHit = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
                     runCatching {
                         findRemoteMaxChapter(
@@ -964,7 +976,10 @@ class SourceRadar(
                             currentMaxChapter = currentMax,
                             excludeUrl = manga.url,
                         )
-                    }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                    }.onFailure {
+                        if (it is CancellationException) throw it
+                        recordSourceFailure(sameSource.id, sameSource.name, shortErrorLabel(it))
+                    }.getOrNull()
                 }
                 if (sameHit != null && sameHit.third.url.isNotBlank() && sameHit.third.url != manga.url) {
                     val sameCandidate = RadarRepairCandidate(
@@ -1325,13 +1340,14 @@ class SourceRadar(
         private fun recordSourceFailure(sourceId: Long, sourceName: String = "", reason: String = "") {
             val count = (sourceFailCounts[sourceId] ?: 0) + 1
             sourceFailCounts[sourceId] = count
-            if (count >= SOURCE_FAILURE_THRESHOLD) {
+            if (count >= SOURCE_FAILURE_THRESHOLD || "429" in reason || "403" in reason || "CF" in reason || "401" in reason) {
                 sourceCooldownUntil[sourceId] = System.currentTimeMillis() + SOURCE_COOLDOWN_MILLIS
             }
             if (reason != "404") {
                 val code = when {
                     "429" in reason -> 429
                     "403" in reason || "CF" in reason -> 403
+                    "401" in reason -> 401
                     "5xx" in reason -> 503
                     else -> null
                 }
