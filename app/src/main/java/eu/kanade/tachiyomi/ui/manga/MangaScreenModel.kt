@@ -28,7 +28,6 @@ import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import eu.kanade.core.preference.asState
 import eu.kanade.core.util.addOrRemove
-import eu.kanade.core.util.insertSeparators
 import eu.kanade.domain.chapter.interactor.GetAvailableScanlators
 import eu.kanade.domain.chapter.interactor.SetReadStatus
 import eu.kanade.domain.manga.interactor.GetExcludedScanlators
@@ -129,7 +128,7 @@ import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.model.NoChaptersException
-import tachiyomi.domain.chapter.service.calculateChapterGap
+import tachiyomi.domain.chapter.service.missingChapterRanges
 import tachiyomi.domain.chapter.service.getChapterSort
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.libraryUpdateError.interactor.DeleteLibraryUpdateErrors
@@ -2281,35 +2280,46 @@ class MangaScreenModel(
             }
 
             val chapterListItems by lazy {
-                if (hideMissingChapters) {
+                // The upstream query already excludes filtered scanlators. Do not
+                // infer source gaps from that incomplete snapshot.
+                if (hideMissingChapters || scanlatorFilterActive) {
                     return@lazy processedChapters
                 }
 
-                processedChapters.insertSeparators { before, after ->
-                    val (lowerChapter, higherChapter) = if (manga.sortDescending()) {
-                        after to before
-                    } else {
-                        before to after
-                    }
-                    if (higherChapter == null) return@insertSeparators null
+                val fullNumbers = chapters.asSequence()
+                    .map { it.chapter }
+                    .filter { it.isRecognizedNumber && it.chapterNumber.isFinite() && it.chapterNumber >= 0.0 }
+                    .map { it.chapterNumber }
+                    .toList()
+                val ranges = fullNumbers.missingChapterRanges()
+                val visible = processedChapters
+                val before = mutableMapOf<Long, MutableList<ChapterList.MissingCount>>()
+                val after = mutableMapOf<Long, MutableList<ChapterList.MissingCount>>()
+                val visibleByNumber = visible.filter {
+                    it.chapter.isRecognizedNumber && it.chapter.chapterNumber.isFinite() &&
+                        it.chapter.chapterNumber >= 0.0
+                }.groupBy { floor(it.chapter.chapterNumber).toInt() }
 
-                    if (lowerChapter == null) {
-                        floor(higherChapter.chapter.chapterNumber)
-                            .toInt()
-                            .minus(1)
-                            .coerceAtLeast(0)
-                    } else {
-                        calculateChapterGap(higherChapter.chapter, lowerChapter.chapter)
+                for (range in ranges) {
+                    val higher = visibleByNumber[range.last + 1]?.firstOrNull()
+                    val lower = visibleByNumber[range.first - 1]?.firstOrNull()
+                    val anchor = higher ?: lower ?: continue
+                    val marker = ChapterList.MissingCount(
+                        id = "gap-${range.first}-${range.last}",
+                        count = range.count,
+                        lowerChapterNumber = (range.first - 1).toDouble(),
+                        higherChapterNumber = (range.last + 1).toDouble(),
+                    )
+                    val insertBefore = if (manga.sortDescending()) higher == null else higher != null
+                    (if (insertBefore) before else after).getOrPut(anchor.id) { mutableListOf() }.add(marker)
+                }
+
+                buildList<ChapterList> {
+                    for (item in visible) {
+                        addAll(before[item.id].orEmpty())
+                        add(item)
+                        addAll(after[item.id].orEmpty())
                     }
-                        .takeIf { it > 0 }
-                        ?.let { missingCount ->
-                            ChapterList.MissingCount(
-                                id = "${lowerChapter?.id}-${higherChapter.id}",
-                                count = missingCount,
-                                lowerChapterNumber = lowerChapter?.chapter?.chapterNumber ?: 0.0,
-                                higherChapterNumber = higherChapter.chapter.chapterNumber,
-                            )
-                        }
                 }
             }
 
