@@ -158,6 +158,10 @@ object TakimiBannerFilterStore {
         return recentPageHashes.get("${chapterId}_${pageIndex}")
     }
 
+    fun clearRecentPageStreams() {
+        recentPageStreams.evictAll()
+    }
+
     fun rememberPageStream(chapterId: Long, pageIndex: Int, streamFn: () -> InputStream) {
         if (chapterId <= 0L || pageIndex < 0) return
         recentPageStreams.put("${chapterId}_${pageIndex}", streamFn)
