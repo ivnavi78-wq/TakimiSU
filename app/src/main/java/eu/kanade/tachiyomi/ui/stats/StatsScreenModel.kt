@@ -351,19 +351,16 @@ class StatsScreenModel(
             )
             .take(5)
 
-        // Любимые команды переводчиков (по прочитанным главам топ-60 активных тайтлов + закреплённые)
+        // Любимые команды переводчиков по прочитанным главам выбранных тайтлов и активных доноров.
         val scanlatorCanonical = HashMap<String, String>()
         val scanlatorCounts = HashMap<String, Int>()
         val getChapters = Injekt.get<GetChaptersByMangaId>()
-        val topReadMangas = libraryManga
-            .filter { it.readCount > 0L }
-            .sortedByDescending { it.readCount }
-            .take(60)
+        val scanlatorMangaIds = (libraryManga.filter { it.readCount > 0L }.map { it.id } + donorIds).distinct()
         val perMangaScanlators = coroutineScope {
-            topReadMangas.map { lm ->
+            scanlatorMangaIds.map { mangaId ->
                 async {
                     dbSem.withPermit {
-                        val chs = runCatching { getChapters.await(lm.id, applyFilter = false) }
+                        val chs = runCatching { getChapters.await(mangaId, applyFilter = false) }
                             .onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
                         chs.mapNotNull { ch ->
                             if (!ch.read) return@mapNotNull null
@@ -380,7 +377,7 @@ class StatsScreenModel(
             }
         }
         if (scanlatorCounts.isEmpty()) {
-            TakimiScanlatorPinStore.exportPins().forEach { pin ->
+            TakimiScanlatorPinStore.exportPins().filter { it.mangaId in libraryIds }.forEach { pin ->
                 val rawSc = pin.scanlator.trim()
                 if (rawSc.length >= 2) {
                     val sc = scanlatorCanonical.getOrPut(rawSc.lowercase()) { rawSc }
@@ -413,9 +410,9 @@ class StatsScreenModel(
             val aheadCnt = list.count { (radarMatches[it.manga.id]?.aheadBy ?: 0) > 0 }
             val health = healthMap[sourceId]
             val inCooldown = health?.isInCooldown(now) == true
-            val failures = health?.consecutiveFailures ?: 0
+            val failures = (health?.consecutiveFailures ?: 0).coerceAtLeast(0)
             val aheadRatio = aheadCnt.toDouble() / list.size.coerceAtLeast(1).toDouble()
-            val score = (100 - (if (inCooldown) 45 else 0) - (failures * 12).coerceAtMost(36) - (aheadRatio * 35.0).toInt())
+            val score = (100 - (if (inCooldown) 45 else 0) - failures.coerceAtMost(3) * 12 - (aheadRatio * 35.0).toInt())
                 .coerceIn(0, 100)
 
             sourceHealthList.add(
