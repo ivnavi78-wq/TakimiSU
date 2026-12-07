@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.library
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -21,7 +22,6 @@ import uy.kohesive.injekt.api.get
 import java.io.File
 import java.time.DayOfWeek
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.abs
 
@@ -199,10 +199,10 @@ object TakimiReleasePredictor {
         val elapsedMs = (nowMs - lastReleaseMs).coerceAtLeast(0L)
         val overdueRatio = elapsedMs.toDouble() / cycleMs.toDouble()
 
-        val todayEndMs = LocalDate.now(zoneId).plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+        val todayEndMs = Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate().plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
         val bucket = when {
             overdueRatio >= 2.5 && elapsedMs >= 14L * DAY_MS -> ReleaseBucket.OVERDUE
-            predictedNextMs <= todayEndMs -> ReleaseBucket.DUE_OR_TODAY
+            predictedNextMs < todayEndMs -> ReleaseBucket.DUE_OR_TODAY
             daysUntil <= 7.0 -> ReleaseBucket.SOON_7_DAYS
             else -> ReleaseBucket.LATER
         }
@@ -226,7 +226,7 @@ object TakimiReleasePredictor {
     }
 
     suspend fun computeAllOngoingPredictions(): List<MangaReleasePrediction> = withIOContext {
-        val library = runCatching { Injekt.get<GetLibraryManga>().await() }.getOrDefault(emptyList())
+        val library = Injekt.get<GetLibraryManga>().await()
         val getChapters = Injekt.get<GetChaptersByMangaId>()
         val sourceManager = Injekt.get<SourceManager>()
         val nowMs = System.currentTimeMillis()
@@ -248,9 +248,7 @@ object TakimiReleasePredictor {
                 async {
                     dbSem.withPermit {
                         val manga = lm.manga
-                        val chapters = runCatching {
-                            getChapters.await(manga.id, applyFilter = false)
-                        }.getOrDefault(emptyList())
+                        val chapters = getChapters.await(manga.id, applyFilter = false)
                         val sourceName = sourceManager.getOrStub(manga.source).name.ifBlank { "#${manga.source}" }
                         computeForChapters(
                             mangaId = manga.id,
@@ -303,15 +301,16 @@ object TakimiReleasePredictor {
 
     suspend fun refreshCacheIfStale(force: Boolean = false) {
         val nowMs = System.currentTimeMillis()
-        if (!force && lastCacheUpdatedAtMs > 0L && (nowMs - lastCacheUpdatedAtMs) < CACHE_REFRESH_INTERVAL_MS) {
+        if (!force && lastCacheUpdatedAtMs > 0L && (nowMs - lastCacheUpdatedAtMs) in 0 until CACHE_REFRESH_INTERVAL_MS) {
             return
         }
         runCatching { computeAllOngoingPredictions() }
+            .onFailure { if (it is CancellationException) throw it }
     }
 
     fun isDueSoon(mangaId: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
         val entry = cachedWindows[mangaId] ?: return false
-        if (nowMs - entry.computedAtMs > MAX_CACHE_AGE_MS) return false
+        if (nowMs - entry.computedAtMs !in 0..MAX_CACHE_AGE_MS) return false
         return entry.predictedNextMs <= nowMs + DAY_MS
     }
 
@@ -327,11 +326,11 @@ object TakimiReleasePredictor {
     ): Boolean {
         if (!isOngoing) return false
         val entry = cachedWindows[mangaId] ?: return false
-        if (nowMs - entry.computedAtMs > MAX_CACHE_AGE_MS) return false
+        if (nowMs - entry.computedAtMs !in 0..MAX_CACHE_AGE_MS) return false
         if (entry.medianCycleDays < 2.0) return false
         // Адаптивная страховка: пропорционально циклу (14..45 дн.), чтобы не ломать ежемесячные тайтлы
         val staleCheckLimitMs = ((entry.medianCycleDays * 1.15).coerceIn(14.0, 45.0) * DAY_MS.toDouble()).toLong()
-        if (lastUpdateMs <= 0L || (nowMs - lastUpdateMs) >= staleCheckLimitMs) return false
+        if (lastUpdateMs <= 0L || (nowMs - lastUpdateMs) !in 0 until staleCheckLimitMs) return false
         // Если расчётный выход дальше чем через 18 часов — откладываем
         return entry.predictedNextMs > nowMs + SMART_WINDOW_LEAD_MS
     }
