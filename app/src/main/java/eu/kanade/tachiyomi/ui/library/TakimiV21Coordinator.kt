@@ -23,6 +23,9 @@ import tachiyomi.domain.track.interactor.InsertTrack
 import kotlin.math.abs
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import eu.kanade.tachiyomi.network.SourceRateLimiter
+import eu.kanade.tachiyomi.network.SourceRequestPriority
+import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
 import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
 import eu.kanade.tachiyomi.util.system.toast
 import okio.buffer
@@ -969,13 +972,15 @@ object TakimiV21Coordinator {
                         donorSourceMissing = true
                     } else {
                         val fetchRes = runBridgeCatching {
-                            updateFromRemote(
-                                source = source,
-                                manga = donor,
-                                fetchDetails = false,
-                                fetchChapters = true,
-                                manualFetch = true,
-                            ).getOrThrow()
+                            SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.USER_ACTION) {
+                                updateFromRemote(
+                                    source = source,
+                                    manga = donor,
+                                    fetchDetails = false,
+                                    fetchChapters = true,
+                                    manualFetch = true,
+                                ).getOrThrow()
+                            }
                         }
                         donorFetchError = fetchRes.exceptionOrNull()
                         chapters = runBridgeCatching { getChapters.await(donor.id, applyFilter = false) }.getOrDefault(emptyList())
@@ -992,12 +997,28 @@ object TakimiV21Coordinator {
 
             // Авто-починка донора Моста при 404 / смене slug / удалённом источнике / пустых главах
             val errMsg = donorFetchError?.message.orEmpty()
-            val errCategory = if (errMsg.isNotBlank()) SourceRadar.classifyErrorMessage(errMsg) else null
-            val shouldAutoRepair = donor == null ||
+            val causes = generateSequence(donorFetchError) { cause ->
+                cause.cause?.takeUnless { it === cause }
+            }.take(8).toList()
+            val categories = causes.mapNotNull { cause ->
+                cause.message?.takeIf { it.isNotBlank() }?.let(SourceRadar::classifyErrorMessage)
+            }
+            val deferred = causes.any {
+                it is HostCooldownException || it is SourceRateLimiter.SourceCooldownException
+            } || SourceRateLimiter.remainingCooldownMillis(link.bridgeSourceId) > 0L
+            val errCategory = when {
+                deferred || RadarErrorCategory.TEMPORARY_OR_AUTH in categories -> RadarErrorCategory.TEMPORARY_OR_AUTH
+                RadarErrorCategory.URL_OR_404 in categories -> RadarErrorCategory.URL_OR_404
+                RadarErrorCategory.DEAD_OR_MISSING_SOURCE in categories -> RadarErrorCategory.DEAD_OR_MISSING_SOURCE
+                else -> null
+            }
+            // Empty chapter responses alone are not proof of a permanently dead source.
+            val shouldAutoRepair = !deferred && (
                 donorSourceMissing ||
-                errCategory == RadarErrorCategory.URL_OR_404 ||
-                errCategory == RadarErrorCategory.DEAD_OR_MISSING_SOURCE ||
-                donorFetchError is NoChaptersException
+                    errCategory == RadarErrorCategory.URL_OR_404 ||
+                    (errCategory == RadarErrorCategory.DEAD_OR_MISSING_SOURCE &&
+                        causes.none { it is NoChaptersException })
+                )
 
             if (shouldAutoRepair) {
                 withUIContext {
@@ -1056,16 +1077,19 @@ object TakimiV21Coordinator {
                         if (repairedDonor != null && repairedDonor.id != link.primaryMangaId) {
                             val repairedSource = sourceManager.get(repairedDonor.source)
                             if (repairedSource != null) {
-                                runBridgeCatching {
-                                    updateFromRemote(
-                                        source = repairedSource,
-                                        manga = repairedDonor,
-                                        fetchDetails = false,
-                                        fetchChapters = true,
-                                        manualFetch = true,
-                                    ).getOrThrow()
+                                val refreshed = runBridgeCatching {
+                                    SourceRateLimiter.withPermitOrDefer(repairedSource.id, SourceRequestPriority.USER_ACTION) {
+                                        updateFromRemote(
+                                            source = repairedSource,
+                                            manga = repairedDonor,
+                                            fetchDetails = false,
+                                            fetchChapters = true,
+                                            manualFetch = true,
+                                        ).getOrThrow()
+                                    }
                                 }
-                            }
+                                if (refreshed.isFailure) return@withIOContext null
+                            } else return@withIOContext null
                             val repairedChapters = runBridgeCatching {
                                 getChapters.await(repairedDonor.id, applyFilter = false)
                             }.getOrDefault(emptyList())
@@ -1081,6 +1105,11 @@ object TakimiV21Coordinator {
                                         initialReadChapter = link.maxBridgedChapter,
                                     )
                                 }
+                                val registered = TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId)
+                                if (registered?.bridgeMangaId != repairedDonor.id ||
+                                    registered.bridgeSourceId != candidate.sourceId ||
+                                    registered.bridgeUrl != candidate.remoteUrl
+                                ) return@withIOContext null
                                 withUIContext {
                                     context.toast("Мост: донор починен → ${candidate.sourceName}")
                                 }
