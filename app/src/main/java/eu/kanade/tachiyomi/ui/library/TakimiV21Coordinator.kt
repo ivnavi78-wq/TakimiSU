@@ -302,9 +302,12 @@ object TakimiV21Coordinator {
         val setMangaCategories = Injekt.get<SetMangaCategories>()
 
         val library = getLibraryManga.await().distinctBy { it.manga.id }
-        val snapshots = library.map { lib ->
+        val snapshots = library.mapNotNull { lib ->
             val m = lib.manga
-            val chapters = runCatching { getChapters.await(m.id, applyFilter = false) }.getOrDefault(emptyList())
+            // An active bridge means the primary's release dates alone are insufficient.
+            if (TakimiChapterBridgeStore.getLinkForPrimary(m.id) != null) return@mapNotNull null
+            val chapters = runBridgeCatching { getChapters.await(m.id, applyFilter = false) }
+                .getOrNull() ?: return@mapNotNull null
             val maxNum = chapters.maxOfOrNull { it.chapterNumber } ?: -1.0
             val maxTs = chapters.maxOfOrNull { ch -> if (ch.dateUpload > 0L) ch.dateUpload else ch.dateFetch } ?: 0L
             AuditMangaSnapshot(
@@ -331,6 +334,7 @@ object TakimiV21Coordinator {
         var frozenCount = 0
         for (plan in plans) {
             val snap = snapshotById[plan.mangaId] ?: continue
+            if (TakimiChapterBridgeStore.getLinkForPrimary(plan.mangaId) != null) continue
             setMangaCategories.await(plan.mangaId, plan.targetCategoryIds)
             TakimiLibraryAudit.commitFrozen(snap, frozenCatId)
             frozenCount++
