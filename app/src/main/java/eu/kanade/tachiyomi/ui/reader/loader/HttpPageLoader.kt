@@ -5,6 +5,9 @@ import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
 import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import tachiyomi.core.common.preference.PreferenceStore
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.cache.ChapterCache
@@ -143,7 +146,8 @@ internal class HttpPageLoader(
     /**
      * Loads a page through the queue. Handles re-enqueueing pages if they were evicted from the cache.
      */
-    override suspend fun loadPage(page: ReaderPage) = withIOContext {
+    override suspend fun loadPage(page: ReaderPage): Unit = withIOContext {
+        if (!scope.isActive) return@withIOContext
         val imageUrl = page.imageUrl
 
         // Check if the image has been deleted
@@ -177,6 +181,7 @@ internal class HttpPageLoader(
      * Retries a page. This method is only called from user interaction on the viewer.
      */
     override fun retryPage(page: ReaderPage) {
+        if (!scope.isActive || inFlightPages.containsKey(page.index)) return
         if (page.status is Page.State.Error) {
             page.status = Page.State.Queue
         }
@@ -195,6 +200,7 @@ internal class HttpPageLoader(
     }
 
     override fun recycle() {
+        if (isRecycled) return
         super.recycle()
         scope.cancel()
         queue.clear()
@@ -223,10 +229,10 @@ internal class HttpPageLoader(
     private fun preloadNextPages(currentPage: ReaderPage, amount: Int): List<PriorityPage> {
         val pageIndex = currentPage.index
         val pages = currentPage.chapter.pages ?: return emptyList()
-        if (pageIndex == pages.lastIndex) return emptyList()
+        if (pageIndex !in pages.indices || pageIndex == pages.lastIndex || amount <= 0) return emptyList()
 
         return pages
-            .subList(pageIndex + 1, min(pageIndex + 1 + amount, pages.size))
+            .subList(pageIndex + 1, (pageIndex + 1) + min(amount, pages.size - pageIndex - 1))
             .mapNotNull {
                 if (it.status == Page.State.Queue) {
                     PriorityPage(it, 0).apply { queue.offer(this) }
@@ -249,6 +255,7 @@ internal class HttpPageLoader(
 
         var refreshedImageUrl = false
         for (attempt in 0..maxRetries) {
+            currentCoroutineContext().ensureActive()
             try {
                 if (page.imageUrl.isNullOrEmpty()) {
                     page.status = Page.State.LoadPage
@@ -283,12 +290,13 @@ internal class HttpPageLoader(
                 if (useLimiter) {
                     SourceRateLimiter.onResponseCode(source.id, 200)
                 }
+                currentCoroutineContext().ensureActive()
                 page.stream = { chapterCache.getImageFile(imageUrl).inputStream() }
                 page.status = Page.State.Ready
                 return
             } catch (e: Throwable) {
                 if (e is CancellationException) {
-                    page.status = Page.State.Error(e)
+                    page.status = Page.State.Queue
                     throw e
                 }
                 val msg = e.message.orEmpty()
@@ -329,10 +337,8 @@ internal class HttpPageLoader(
 
     // EXH -->
     fun boostPage(page: ReaderPage) {
-        if (page.status == Page.State.Queue) {
-            scope.launchIO {
-                loadPage(page)
-            }
+        if (scope.isActive && page.status == Page.State.Queue) {
+            queue.offer(PriorityPage(page, 2))
         }
     }
     // EXH <--
