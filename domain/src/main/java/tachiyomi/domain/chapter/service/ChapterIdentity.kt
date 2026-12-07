@@ -17,11 +17,11 @@ object ChapterIdentity {
         val kind: Kind,
     )
 
-    private val seasonPattern = Regex("""(?:\bseason|\bсезон)\s*[:.]?\s*(\d+)""")
-    private val volumePattern = Regex("""(?:\bvolume|\bvol\.?|\bтом)\s*[:.]?\s*(\d+)""")
-    private val partPattern = Regex("""(?:\bpart|\bчасть)\s*[:.]?\s*(\d+)(?:\s*(?:of|из|/)\s*(\d+))?""")
+    private val seasonPattern = Regex("""(?:(?<![\p{L}\p{N}])season|(?<![\p{L}\p{N}])сезон)\s*[:.]?\s*(\d+)""")
+    private val volumePattern = Regex("""(?:(?<![\p{L}\p{N}])volume|(?<![\p{L}\p{N}])vol\.?|(?<![\p{L}\p{N}])том)\s*[:.]?\s*(\d+)""")
+    private val partPattern = Regex("""(?:(?<![\p{L}\p{N}])part|(?<![\p{L}\p{N}])часть)\s*[:.]?\s*(\d+)(?:\s*(?:of|из|/)\s*(\d+))?""")
     private val extraPattern = Regex("""(?<![\p{L}\p{N}])(?:extra|bonus|omake|special|экстра|бонус|спецвыпуск)(?![\p{L}\p{N}])""")
-    private val namedNumber = Regex("""(?:\bchapter|\bch\.?|\bглава|\bгл\.?)\s*[:#]?\s*(\d+(?:[.,]\d+)?)""")
+    private val namedNumber = Regex("""(?:(?<![\p{L}\p{N}])chapter|(?<![\p{L}\p{N}])ch\.?|(?<![\p{L}\p{N}])глава|(?<![\p{L}\p{N}])гл\.?)\s*[:#]?\s*(\d+(?:[.,]\d+)?)""")
 
     fun identify(name: String, number: Double): Key {
         val text = Normalizer.normalize(name, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
