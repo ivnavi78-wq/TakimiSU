@@ -553,7 +553,7 @@ fun BoxScope.TakimiReaderOverlay(
         val observer = LifecycleEventObserver { _, _ ->
             readerResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             if (!readerResumed) {
-                TakimiTextCruiseControl.resetLiveMultiplier()
+                TakimiTextCruiseControl.cancelPendingAnalysis()
             }
         }
         lifecycle.addObserver(observer)
@@ -601,6 +601,8 @@ fun BoxScope.TakimiReaderOverlay(
         TakimiReaderSession.activeSessionToken = sessionToken
         onDispose {
             if (TakimiReaderSession.activeSessionToken == sessionToken) {
+                TakimiTextCruiseControl.cancelPendingAnalysis()
+                TakimiBannerFilterStore.clearRecentPageStreams()
                 if (!TakimiReaderSession.shouldPreserveSessionOnDispose()) {
                     TakimiReaderSession.cancel()
                     TakimiReaderSession.clearAutoScrollEnded()
@@ -631,6 +633,9 @@ fun BoxScope.TakimiReaderOverlay(
     }
 
     LaunchedEffect(Unit) { TakimiTextCruiseControl.reloadFromStore(prefStore) }
+    LaunchedEffect(autoScrollActive, autoScrollPaused) {
+        if (!autoScrollActive || autoScrollPaused) TakimiTextCruiseControl.cancelPendingAnalysis()
+    }
     val textCruiseEnabled by TakimiTextCruiseControl.enabled.collectAsState()
     val liveCruiseMultiplier by TakimiTextCruiseControl.liveMultiplier.collectAsState()
 
