@@ -539,7 +539,7 @@ object TakimiScanEnhancer {
         var currentBmp: Bitmap? = null
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeStream(imageSource.peek().inputStream(), null, bounds)
+            imageSource.peek().inputStream().use { BitmapFactory.decodeStream(it, null, bounds) }
             val w = bounds.outWidth
             val h = bounds.outHeight
             if (w <= 0 || h <= 0 || w.toLong() * h.toLong() > 48_000_000L) {
@@ -550,7 +550,7 @@ object TakimiScanEnhancer {
                 inMutable = true
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            var bmp = BitmapFactory.decodeStream(imageSource.peek().inputStream(), null, opts)
+            var bmp = imageSource.peek().inputStream().use { BitmapFactory.decodeStream(it, null, opts) }
                 ?: return null
             currentBmp = bmp
 
@@ -666,7 +666,14 @@ object TakimiScanEnhancer {
 
         val newH = h - topCut - botCut
         if ((topCut == 0 && botCut == 0) || newH < 24) return bmp
-        return Bitmap.createBitmap(bmp, 0, topCut, w, newH)
+        val result = Bitmap.createBitmap(w, newH, Bitmap.Config.ARGB_8888)
+        try {
+            Canvas(result).drawBitmap(bmp, Rect(0, topCut, w, h - botCut), Rect(0, 0, w, newH), null)
+            return result
+        } catch (e: Throwable) {
+            result.recycle()
+            throw e
+        }
     }
 
     private fun collapseWebtoonGaps(bmp: Bitmap): Bitmap {
@@ -772,17 +779,22 @@ object TakimiScanEnhancer {
         if (savedPx < 40 || (h - savedPx) < 32) return bmp
         val newH = h - savedPx
         val result = Bitmap.createBitmap(w, newH, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(result)
-        var dstY = 0
-        for (seg in keepSegments) {
-            val segH = seg.last - seg.first + 1
-            if (segH <= 0) continue
-            val srcRect = Rect(0, seg.first, w, seg.last + 1)
-            val dstRect = Rect(0, dstY, w, dstY + segH)
-            canvas.drawBitmap(bmp, srcRect, dstRect, null)
-            dstY += segH
+        try {
+            val canvas = Canvas(result)
+            var dstY = 0
+            for (seg in keepSegments) {
+                val segH = seg.last - seg.first + 1
+                if (segH <= 0) continue
+                val srcRect = Rect(0, seg.first, w, seg.last + 1)
+                val dstRect = Rect(0, dstY, w, dstY + segH)
+                canvas.drawBitmap(bmp, srcRect, dstRect, null)
+                dstY += segH
+            }
+            return result
+        } catch (e: Throwable) {
+            result.recycle()
+            throw e
         }
-        return result
     }
 
     private fun isGrayscalePage(bmp: Bitmap): Boolean {
