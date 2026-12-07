@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.ui.library
 
 import android.content.Context
+import android.util.AtomicFile
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -426,39 +428,56 @@ object TakimiCategoryRuleEngine {
     }
 
     private fun updateStateLocked(rules: Map<Long, CategoryAutoRule>, locked: Set<Long>) {
-        _rulesByCategoryId.value = rules
-        _manualLockedIds.value = locked
-        saveToDiskLocked(rules, locked)
+        if (!saveToDiskLocked(rules, locked)) return
+        _rulesByCategoryId.value = rules.toMap()
+        _manualLockedIds.value = locked.toSet()
     }
 
     private fun loadFromDiskLocked() {
-        loaded = true
         val file = storageFile ?: return
-        if (!file.exists()) return
-        val parsed = runCatching {
-            json.decodeFromString<CategoryRuleStateFile>(file.readText(Charsets.UTF_8))
-        }.getOrNull() ?: return
-        _rulesByCategoryId.value = parsed.rules
-            .filter { it.categoryId > 0L }
-            .associateBy { it.categoryId }
-        _manualLockedIds.value = parsed.manualLockedMangaIds
+        try {
+            val parsed = json.decodeFromString<CategoryRuleStateFile>(
+                AtomicFile(file).readFully().toString(Charsets.UTF_8),
+            )
+            _rulesByCategoryId.value = parsed.rules
+                .filter { it.categoryId > 0L }
+                .associateBy { it.categoryId }
+            _manualLockedIds.value = parsed.manualLockedMangaIds.filter { it > 0L }.toSet()
+            loaded = true
+        } catch (e: java.io.FileNotFoundException) {
+            if (!file.exists() && !File(file.path + ".bak").exists()) {
+                loaded = true
+            } else {
+                Log.e("TakimiCategoryRules", "Cannot read category rules", e)
+            }
+        } catch (e: Exception) {
+            Log.e("TakimiCategoryRules", "Cannot read category rules", e)
+        }
     }
 
-    private fun saveToDiskLocked(rules: Map<Long, CategoryAutoRule>, locked: Set<Long>) {
-        val file = storageFile ?: return
-        runCatching {
+    private fun saveToDiskLocked(rules: Map<Long, CategoryAutoRule>, locked: Set<Long>): Boolean {
+        val file = storageFile ?: return false
+        if (!loaded) return false
+        val atomic = AtomicFile(file)
+        return try {
             val payload = json.encodeToString(
                 CategoryRuleStateFile(
                     rules = rules.values.toList(),
                     manualLockedMangaIds = locked,
                 ),
             )
-            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
-            tmp.writeText(payload, Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(payload, Charsets.UTF_8)
-                tmp.delete()
+            val stream = atomic.startWrite()
+            try {
+                stream.write(payload.toByteArray(Charsets.UTF_8))
+                atomic.finishWrite(stream)
+            } catch (e: Exception) {
+                atomic.failWrite(stream)
+                throw e
             }
+            true
+        } catch (e: Exception) {
+            Log.e("TakimiCategoryRules", "Cannot save category rules", e)
+            false
         }
     }
 }
