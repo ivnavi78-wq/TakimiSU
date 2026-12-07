@@ -9,6 +9,9 @@ import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.library.LibraryUpdateNotifier
 import eu.kanade.tachiyomi.data.notification.NotificationHandler
+import eu.kanade.tachiyomi.network.SourceRateLimiter
+import eu.kanade.tachiyomi.network.SourceRequestPriority
+import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
 import eu.kanade.tachiyomi.source.UnmeteredSource
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -342,6 +345,40 @@ class Downloader(
      *
      * @param download the chapter to be downloaded.
      */
+    // Keep the current chapter in its source's queue during a server cooldown.
+    // Other source jobs remain independent; cancellation still interrupts delay.
+    private suspend fun <T> downloadRequest(sourceId: Long, block: suspend () -> T): T {
+        while (true) {
+            try {
+                return SourceRateLimiter.withPermitOrDefer(sourceId, SourceRequestPriority.BACKGROUND) {
+                    try {
+                        block()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        val causes = generateSequence<Throwable>(e) { cause ->
+                            cause.cause?.takeUnless { it === cause }
+                        }.take(8).toList()
+                        if (causes.none { it is HostCooldownException }) {
+                            val code = causes.firstNotNullOfOrNull { cause ->
+                                Regex("""\b(?:401|403|429|502|503|504)\b""")
+                                    .find(cause.message.orEmpty())?.value?.toIntOrNull()
+                            }
+                            if (code != null) {
+                                SourceRateLimiter.onResponseCode(sourceId, code)
+                                val remaining = SourceRateLimiter.remainingCooldownMillis(sourceId)
+                                if (remaining > 0L) throw SourceRateLimiter.SourceCooldownException(sourceId, remaining)
+                            }
+                        }
+                        throw e
+                    }
+                }
+            } catch (e: SourceRateLimiter.SourceCooldownException) {
+                delay(e.remainingMillis.coerceAtLeast(250L))
+            }
+        }
+    }
+
     private suspend fun downloadChapter(download: Download) {
         // KMK -->
         if (download.source.id == MERGED_SOURCE_ID) return
@@ -376,7 +413,7 @@ class Downloader(
             // If the page list already exists, start from the file
             val pageList = download.pages ?: run {
                 // Otherwise, pull page list from network and add them to download object
-                val pages = download.source.getPageList(download.chapter.toSChapter())
+                val pages = downloadRequest(download.source.id) { download.source.getPageList(download.chapter.toSChapter()) }
 
                 if (pages.isEmpty()) {
                     throw Exception(context.stringResource(MR.strings.page_list_empty_error))
@@ -407,8 +444,9 @@ class Downloader(
                     if (page.imageUrl.isNullOrEmpty()) {
                         page.status = Page.State.LoadPage
                         try {
-                            page.imageUrl = download.source.getImageUrl(page)
+                            page.imageUrl = downloadRequest(download.source.id) { download.source.getImageUrl(page) }
                         } catch (e: Throwable) {
+                            if (e is CancellationException) throw e
                             page.status = Page.State.Error(e)
                         }
                     }
@@ -524,7 +562,7 @@ class Downloader(
         page.status = Page.State.DownloadImage
         page.progress = 0
         return flow {
-            val response = source.getImage(page, dataSaver)
+            val response = downloadRequest(source.id) { source.getImage(page, dataSaver) }
             val file = tmpDir.createFile("$filename.tmp")!!
             try {
                 response.body.source().saveTo(file.openOutputStream())
@@ -538,11 +576,12 @@ class Downloader(
             emit(file)
         }
             // Retry 3 times, waiting 2, 4 and 8 seconds between attempts.
-            .retryWhen { _, attempt ->
+            .retryWhen { cause, attempt ->
+                if (cause is CancellationException) throw cause
                 if (attempt < 3) {
                     delay((2L shl attempt.toInt()) * 1000)
                     if (source.isEhBasedSource()) {
-                        page.imageUrl = source.getImageUrl(page)
+                        page.imageUrl = downloadRequest(source.id) { source.getImageUrl(page) }
                     }
                     true
                 } else {
