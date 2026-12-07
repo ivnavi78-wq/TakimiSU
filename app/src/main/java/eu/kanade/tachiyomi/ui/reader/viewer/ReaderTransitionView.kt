@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.ui.library.TakimiMarathonStore
 import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
 import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import tachiyomi.core.common.preference.PreferenceStore
@@ -181,7 +182,8 @@ class ReaderTransitionView @JvmOverloads constructor(
 
                                 LaunchedEffect(nextMarathonId) {
                                     nextTitle = withIOContext {
-                                        runCatching { Injekt.get<GetManga>().await(nextMarathonId)?.title }.getOrNull()
+                                        runCatching { Injekt.get<GetManga>().await(nextMarathonId)?.title }
+                                            .onFailure { if (it is CancellationException) throw it }.getOrNull()
                                     }
                                 }
 
@@ -200,16 +202,19 @@ class ReaderTransitionView @JvmOverloads constructor(
                                             TakimiReaderSession.markRelaunchPreserveSession(resumeAutoScroll = true)
                                         }
                                         var openedId: Long? = null
-                                        for (candId in candidates) {
-                                            if (TakimiV21Coordinator.openNextUnreadChapterForManga(ctx, candId)) {
-                                                openedId = candId
-                                                break
+                                        try {
+                                            for (candId in candidates) {
+                                                if (TakimiV21Coordinator.openNextUnreadChapterForManga(ctx, candId)) {
+                                                    openedId = candId
+                                                    break
+                                                }
                                             }
+                                        } finally {
+                                            if (openedId == null && fromAutoCountdown) {
+                                                TakimiReaderSession.clearRelaunchPreserveSession()
+                                            }
+                                            jumping = false
                                         }
-                                        if (openedId == null && fromAutoCountdown) {
-                                            TakimiReaderSession.clearRelaunchPreserveSession()
-                                        }
-                                        jumping = false
                                         if (openedId != null) {
                                             if (isCurrentInMarathon) {
                                                 TakimiMarathonStore.remove(effectiveMangaId)
