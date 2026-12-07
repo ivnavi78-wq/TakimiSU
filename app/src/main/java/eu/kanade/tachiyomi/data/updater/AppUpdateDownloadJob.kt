@@ -4,6 +4,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.content.pm.PackageInfo
 import android.content.pm.ServiceInfo
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -172,6 +174,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             ensureActive()
             if (isStopped) throw CancellationException("Update worker stopped")
             check(apkFile.isFile && apkFile.length() > 0L) { "Downloaded APK is empty or missing" }
+            validateUpdateApk(apkFile)
             // KMK <--
 
             notifier.cancel()
@@ -206,6 +209,39 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
     }
 
     // KMK -->
+    @Suppress("DEPRECATION")
+    private fun validateUpdateApk(file: File) {
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        val candidate = pm.getPackageArchiveInfo(file.absolutePath, flags)
+            ?: error("Invalid update APK")
+        val installed = pm.getPackageInfo(context.packageName, flags)
+        check(candidate.packageName == context.packageName) { "Update package does not match installed application" }
+        fun version(info: PackageInfo): Long = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            info.versionCode.toLong()
+        }
+        check(version(candidate) > version(installed)) { "Update version code is not newer" }
+
+        fun signerSet(info: PackageInfo): Set<android.content.pm.Signature> {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.signingInfo?.apkContentsSigners?.toSet().orEmpty()
+            } else {
+                info.signatures?.toSet().orEmpty()
+            }
+        }
+        val currentSigners = signerSet(installed)
+        val updateSigners = signerSet(candidate)
+        check(currentSigners.isNotEmpty() && updateSigners == currentSigners) {
+            "Update signing certificate does not match installed application"
+        }
+    }
+
     @RequiresApi(31)
     private suspend fun startInstalling(file: File, title: String) {
         val packageInstaller = context.packageManager.packageInstaller
