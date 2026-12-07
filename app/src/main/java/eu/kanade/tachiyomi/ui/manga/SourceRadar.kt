@@ -1138,12 +1138,20 @@ class SourceRadar(
         fun classifyErrorMessage(rawMessage: String): RadarErrorCategory {
             val msg = rawMessage.lowercase()
             return when {
-                "404" in msg ||
+                Regex("""\b(?:401|403|429|5[0-9]{2})\b""").containsMatchIn(msg) ||
+                    "cloudflare" in msg || "captcha" in msg ||
+                    "too many requests" in msg || "rate limit" in msg ||
+                    "timeout" in msg || "timed out" in msg || "таймаут" in msg ||
+                    "unable to resolve host" in msg || "failed to connect" in msg ||
+                    "connection reset" in msg || "connection refused" in msg ||
+                    "предохранителем" in msg || "авториз" in msg ||
+                    "login" in msg || "webview" in msg -> RadarErrorCategory.TEMPORARY_OR_AUTH
+                Regex("""\b(?:404|410)\b""").containsMatchIn(msg) ||
                     "url серии изменился" in msg ||
                     "старого api" in msg ||
                     "перенесите/мигрируйте" in msg ||
                     "manga not found" in msg ||
-                    "not found" in msg && "source" !in msg && "источник" !in msg -> RadarErrorCategory.URL_OR_404
+                    "series not found" in msg || "title not found" in msg -> RadarErrorCategory.URL_OR_404
                 "источник не найден" in msg ||
                     "source not found" in msg ||
                     "451" in msg ||
