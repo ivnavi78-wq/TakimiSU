@@ -121,8 +121,6 @@ class StatsScreenModel(
             // TakimiSU -->
             val takimiAnalytics = computeTakimiAnalytics(
                 libraryManga = distinctLibraryManga,
-                totalReadDuration = overviewStatData.totalReadDuration,
-                totalReadChapters = chaptersStatData.readChapterCount,
             )
             // TakimiSU <--
 
@@ -200,16 +198,14 @@ class StatsScreenModel(
     // TakimiSU -->
     private suspend fun computeTakimiAnalytics(
         libraryManga: List<LibraryManga>,
-        totalReadDuration: Long,
-        totalReadChapters: Int,
     ): StatsData.TakimiAnalytics = withIOContext {
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         val todayDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val todayDay = todayDate.toEpochDay()
 
-        val day7Cutoff = now - 7L * 86_400_000L
-        val day30Cutoff = now - 30L * 86_400_000L
+        val day7Cutoff = todayDate.minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli()
+        val day30Cutoff = todayDate.minusDays(29).atStartOfDay(zone).toInstant().toEpochMilli()
 
         val activeDays = HashSet<Long>()
         val dailyCounts = HashMap<Long, Int>()
@@ -217,13 +213,15 @@ class StatsScreenModel(
         var chapters30 = 0
         var duration7Ms = 0L
         var duration30Ms = 0L
+        var scopedDurationMs = 0.0
+        var scopedHistoryCount = 0
 
         val dbSem = Semaphore(6)
         val libraryIds = libraryManga.map { it.id }.toSet()
         val donorIds = TakimiChapterBridgeStore.linksByPrimary.value.values
             .filter { it.primaryMangaId in libraryIds }
             .map { it.bridgeMangaId }
-        val historyMangaIds = (libraryManga.filter { it.hasStarted || it.lastRead > 0L }.map { it.id } + donorIds).distinct()
+        val historyMangaIds = (libraryManga.map { it.id } + donorIds).distinct()
         val allHistoryLists = coroutineScope {
             historyMangaIds.map { mangaId ->
                 async {
@@ -242,6 +240,10 @@ class StatsScreenModel(
                 activeDays.add(epochDay)
                 dailyCounts[epochDay] = (dailyCounts[epochDay] ?: 0) + 1
                 val dur = h.readDuration.coerceAtLeast(0L)
+                if (dur > 0L) {
+                    scopedDurationMs += dur.toDouble()
+                    scopedHistoryCount++
+                }
                 if (ts >= day7Cutoff) {
                     chapters7++
                     duration7Ms += dur
@@ -291,8 +293,8 @@ class StatsScreenModel(
         }
 
         val unreadBacklog = libraryManga.sumOf { it.unreadCount }.toInt().coerceAtLeast(0)
-        val avgMsPerChapter = if (totalReadChapters > 0 && totalReadDuration > 0L) {
-            (totalReadDuration.toDouble() / totalReadChapters.toDouble()).coerceIn(90_000.0, 900_000.0)
+        val avgMsPerChapter = if (scopedHistoryCount > 0) {
+            (scopedDurationMs / scopedHistoryCount).coerceIn(90_000.0, 900_000.0)
         } else {
             210_000.0
         }
