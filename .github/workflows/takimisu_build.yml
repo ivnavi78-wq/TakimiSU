@@ -2,6 +2,11 @@ name: TakimiSU Build
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_update:
+        description: Publish verified APKs to the test update channel
+        type: boolean
+        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -11,6 +16,8 @@ jobs:
   build:
     name: Build TakimiSU Optimized APK
     runs-on: 'ubuntu-24.04'
+    permissions:
+      contents: write
 
     steps:
       - name: Clone repo
@@ -44,7 +51,7 @@ jobs:
         env:
           TAKIMISU_BUILD_NUMBER: ${{ github.run_number }}
           TAKIMISU_KEYSTORE_PATH: ${{ runner.temp }}/takimisu-debug.keystore
-        run: ./gradlew assembleDevRelease --no-daemon
+        run: ./gradlew assembleDevRelease -Penable-updater --no-daemon
 
       - name: Verify APK signature
         run: |
@@ -70,3 +77,41 @@ jobs:
         with:
           name: TakimiSU-devRelease-apk
           path: app/build/outputs/apk/devRelease/*.apk
+
+      - name: Publish verified TakimiSU test update
+        if: github.ref == 'refs/heads/fix/full-audit' && inputs.publish_update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          AAPT=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name aapt | sort -V | tail -n 1)
+          test -x "$AAPT"
+          EXPECTED_CODE=$((82 + GITHUB_RUN_NUMBER))
+          TAG="takimi-dev-$EXPECTED_CODE"
+          mkdir -p release-apks
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/devRelease/*.apk)
+          test "${#apks[@]}" -gt 0
+          for apk in "${apks[@]}"; do
+            metadata=$("$AAPT" dump badging "$apk" | sed -n '1p')
+            [[ "$metadata" == *"name='app.takimisu.dev'"* && "$metadata" == *"versionCode='$EXPECTED_CODE'"* ]]
+            case "$(basename "$apk")" in
+              *arm64-v8a*) abi=arm64-v8a ;;
+              *armeabi-v7a*) abi=armeabi-v7a ;;
+              *x86_64*) abi=x86_64 ;;
+              *x86*) abi=x86 ;;
+              *universal*) abi=universal ;;
+              *) echo "::error::Unknown APK ABI: $apk"; exit 1 ;;
+            esac
+            cp "$apk" "release-apks/TakimiSU-dev-$abi.apk"
+          done
+          test -s release-apks/TakimiSU-dev-universal.apk
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists; start a new build rather than replacing published APKs."
+            exit 1
+          fi
+          gh release create "$TAG" release-apks/*.apk \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "TakimiSU test build $EXPECTED_CODE" \
+            --notes "Test channel fix/full-audit. Commit: $GITHUB_SHA. Android versionCode: $EXPECTED_CODE. Not a final stable release."
