@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.library
 
+import tachiyomi.core.common.util.TakimiTitleEngine
+
 import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 
@@ -1418,7 +1420,7 @@ class LibraryScreenModel(
         unfiltered: List<LibraryItem>,
         rawQuery: String,
     ): List<LibraryItem> {
-        fun norm(s: String): String = s.lowercase().replace('ё', 'е').trim()
+        fun norm(s: String): String = TakimiTitleEngine.normalize(s)
         fun matchesWordPrefix(haystack: String, token: String): Boolean {
             var idx = haystack.indexOf(token)
             while (idx >= 0) {
@@ -1429,7 +1431,8 @@ class LibraryScreenModel(
         }
 
         val qNorm = norm(rawQuery)
-        if (qNorm.isEmpty()) return unfiltered
+        if (qNorm.isEmpty()) return if (rawQuery.isBlank()) unfiltered else emptyList()
+        val qCompact = qNorm.replace(" ", "")
         val tokens = qNorm.split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return unfiltered
 
@@ -1444,7 +1447,7 @@ class LibraryScreenModel(
             val titleNorm = norm(manga.title)
             val ogTitleNorm = norm(manga.ogTitle)
             val customQ = norm(eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.getRadarQuery(manga.id))
-            val altNorms = eu.kanade.tachiyomi.ui.manga.SourceRadar.extractAltTitlesPublic(manga.description)
+            val altNorms = TakimiTitleEngine.extractAltTitles(manga.description)
                 .map { norm(it) }
             val genresNorm = manga.genre.orEmpty().map { norm(it) }
             val authorNorm = norm(manga.author.orEmpty())
@@ -1483,6 +1486,24 @@ class LibraryScreenModel(
                 else if (titleNorm.startsWith(qNorm) || ogTitleNorm.startsWith(qNorm)) totalScore += 50
                 else if (titleNorm.contains(qNorm) || ogTitleNorm.contains(qNorm)) totalScore += 25
                 scored.add(item to totalScore)
+            } else {
+                // Whole-title fallback only: never apply fuzzy matching to notes or metadata.
+                val titleVariants = (listOf(titleNorm, ogTitleNorm) + altNorms)
+                    .filter { it.isNotBlank() }.distinct()
+                val compactMatch = qCompact.length >= 4 && titleVariants.any {
+                    it.replace(" ", "").contains(qCompact)
+                }
+                val fuzzyScore = if (qNorm.length >= 5 && !compactMatch) {
+                    titleVariants.maxOfOrNull {
+                        TakimiTitleEngine.similarity(qNorm, it).score
+                    } ?: 0.0
+                } else {
+                    0.0
+                }
+                when {
+                    compactMatch -> scored.add(item to 45)
+                    fuzzyScore >= 0.72 -> scored.add(item to (fuzzyScore * 40).toInt())
+                }
             }
         }
         return scored
