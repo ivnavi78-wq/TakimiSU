@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.util.system.toast
 import android.os.Build
+import android.os.SystemClock
 import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.Window
@@ -189,7 +190,7 @@ object TakimiReaderSession {
     private var pendingResumeAutoScroll = false
 
     fun markRelaunchPreserveSession(resumeAutoScroll: Boolean = false) {
-        preserveSessionUntilMs = System.currentTimeMillis() + 3_500L
+        preserveSessionUntilMs = SystemClock.elapsedRealtime() + 3_500L
         if (resumeAutoScroll) {
             pendingResumeAutoScroll = true
         }
@@ -200,7 +201,7 @@ object TakimiReaderSession {
         pendingResumeAutoScroll = false
     }
 
-    fun shouldPreserveSessionOnDispose(): Boolean = System.currentTimeMillis() < preserveSessionUntilMs
+    fun shouldPreserveSessionOnDispose(): Boolean = SystemClock.elapsedRealtime() < preserveSessionUntilMs
 
     fun consumePendingAutoScrollResume(mangaId: Long, prefStore: PreferenceStore = Injekt.get()) {
         if (pendingResumeAutoScroll && mangaId > 0L) {
@@ -213,7 +214,7 @@ object TakimiReaderSession {
     }
 
     fun touchBarInteraction() {
-        _lastBarInteractionMillis.value = System.currentTimeMillis()
+        _lastBarInteractionMillis.value = SystemClock.elapsedRealtime()
     }
 
     fun getSpeedSlots(prefStore: PreferenceStore = Injekt.get()): List<Pair<String, Float>> {
@@ -364,12 +365,12 @@ object TakimiReaderSession {
     fun onUserTouchUp() {
         if (fingerDown) {
             fingerDown = false
-            touchResumeAtMillis = System.currentTimeMillis() + 700L
+            touchResumeAtMillis = SystemClock.elapsedRealtime() + 700L
         }
     }
 
     fun isTouchPausedNow(): Boolean {
-        return fingerDown || _autoScrollPausedByButton.value || System.currentTimeMillis() < touchResumeAtMillis
+        return fingerDown || _autoScrollPausedByButton.value || SystemClock.elapsedRealtime() < touchResumeAtMillis
     }
 
     fun startMinutes(minutes: Int) {
@@ -803,7 +804,7 @@ fun BoxScope.TakimiReaderOverlay(
 
     var lastChapterId by remember { mutableStateOf<Long?>(null) }
     var lastPageNum by remember { mutableIntStateOf(1) }
-    var lastPageTimestamp by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var lastPageTimestamp by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var avgSecPerPage by remember { mutableDoubleStateOf(8.0) }
 
     val parsedPage = remember(currentPageText) {
@@ -820,12 +821,12 @@ fun BoxScope.TakimiReaderOverlay(
         if (currentChapterId != null) {
             lastChapterId = currentChapterId
             lastPageNum = parsedPage
-            lastPageTimestamp = System.currentTimeMillis()
+            lastPageTimestamp = SystemClock.elapsedRealtime()
         }
     }
 
     LaunchedEffect(parsedPage, currentChapterId) {
-        val now = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime()
         val pageDelta = (parsedPage - lastPageNum).let { if (it > 0) it else 0 }
         if (pageDelta in 1..4) {
             val elapsedSec = (now - lastPageTimestamp) / 1000.0
