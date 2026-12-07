@@ -16,6 +16,9 @@ enum class SourceRequestPriority(val baseDelayMs: Long) {
 object SourceRateLimiter {
     private const val MAX_INTERVAL_MS = 6_000L
     private const val READER_CAP_MS = 450L
+    private const val RATE_LIMIT_COOLDOWN_MS = 60_000L
+    private const val ACCESS_DENIED_COOLDOWN_MS = 15 * 60_000L
+    private const val MIN_READER_INTERVAL_MS = 100L
 
     private class Bucket {
         val stateLock = Any()
@@ -55,8 +58,8 @@ object SourceRateLimiter {
                     val cooldownWait = (bucket.cooldownUntilElapsedMs - now).coerceAtLeast(0L)
                     if (cooldownWait > 0L) {
                         cooldownWait
-                    } else if (priority == SourceRequestPriority.READER && bucket.dynamicPenaltyMs == 0L) {
-                        0L
+                    } else if (priority == SourceRequestPriority.BACKGROUND && bucket.activeReaderRequests.get() > 0) {
+                        450L
                     } else {
                         val remaining = (bucket.nextAllowedElapsedMs - now).coerceAtLeast(0L)
                         if (remaining > 0L) {
@@ -64,7 +67,7 @@ object SourceRateLimiter {
                         } else {
                             val step = when (priority) {
                                 SourceRequestPriority.READER -> (bucket.dynamicPenaltyMs / 4L)
-                                    .coerceAtMost(READER_CAP_MS)
+                                    .coerceIn(MIN_READER_INTERVAL_MS, READER_CAP_MS)
                                 else -> (priority.baseDelayMs + bucket.dynamicPenaltyMs)
                                     .coerceAtMost(MAX_INTERVAL_MS)
                             }
@@ -86,8 +89,8 @@ object SourceRateLimiter {
         }
     }
 
-    fun onResponseCode(sourceId: Long, httpCode: Int) {
-        val bucket = buckets[sourceId] ?: return
+    fun onResponseCode(sourceId: Long, httpCode: Int, retryAfterMillis: Long? = null) {
+        val bucket = bucketFor(sourceId)
         synchronized(bucket.stateLock) {
             when (httpCode) {
             429 -> {
@@ -99,12 +102,21 @@ object SourceRateLimiter {
                 }
                 bucket.cooldownUntilElapsedMs = maxOf(
                     bucket.cooldownUntilElapsedMs,
-                    SystemClock.elapsedRealtime() + bucket.dynamicPenaltyMs,
+                    SystemClock.elapsedRealtime() + maxOf(RATE_LIMIT_COOLDOWN_MS, retryAfterMillis?.coerceIn(0L, Long.MAX_VALUE / 2) ?: 0L),
                 )
+            }
+            401, 403 -> {
+                bucket.successStreak = 0
+                bucket.cooldownUntilElapsedMs = maxOf(bucket.cooldownUntilElapsedMs,
+                    SystemClock.elapsedRealtime() + ACCESS_DENIED_COOLDOWN_MS)
             }
             503, 502, 504 -> {
                 bucket.successStreak = 0
                 bucket.dynamicPenaltyMs = (bucket.dynamicPenaltyMs + 500L).coerceAtMost(MAX_INTERVAL_MS)
+                if (retryAfterMillis != null && retryAfterMillis > 0) {
+                    bucket.cooldownUntilElapsedMs = maxOf(bucket.cooldownUntilElapsedMs,
+                        SystemClock.elapsedRealtime() + retryAfterMillis.coerceAtMost(Long.MAX_VALUE / 2))
+                }
             }
             in 200..299 -> {
                 if (bucket.dynamicPenaltyMs > 0L && SystemClock.elapsedRealtime() >= bucket.cooldownUntilElapsedMs) {
