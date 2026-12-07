@@ -2,8 +2,8 @@ package eu.kanade.tachiyomi.network
 
 import android.os.SystemClock
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -18,9 +18,9 @@ object SourceRateLimiter {
     private const val READER_CAP_MS = 450L
 
     private class Bucket {
-        val mutex = Mutex()
         val stateLock = Any()
         var nextAllowedElapsedMs: Long = 0L
+        var cooldownUntilElapsedMs: Long = 0L
         @Volatile
         var dynamicPenaltyMs: Long = 0L
         var successStreak: Int = 0
@@ -46,28 +46,38 @@ object SourceRateLimiter {
                 delay(450L)
             }
 
-            val waitMs = if (priority == SourceRequestPriority.READER && bucket.dynamicPenaltyMs == 0L) {
-                0L
-            } else {
-                bucket.mutex.withLock {
+            // Grant only when the request can actually start. Cancelled waiters do
+            // not reserve slots, and a new penalty is observed by waiting requests.
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val waitMs = synchronized(bucket.stateLock) {
                     val now = SystemClock.elapsedRealtime()
-                    val effectiveStep = when (priority) {
-                        SourceRequestPriority.READER -> (bucket.dynamicPenaltyMs / 4L)
-                            .coerceAtMost(READER_CAP_MS)
-                        else -> (priority.baseDelayMs + bucket.dynamicPenaltyMs)
-                            .coerceAtMost(MAX_INTERVAL_MS)
+                    val cooldownWait = (bucket.cooldownUntilElapsedMs - now).coerceAtLeast(0L)
+                    if (cooldownWait > 0L) {
+                        cooldownWait
+                    } else if (priority == SourceRequestPriority.READER && bucket.dynamicPenaltyMs == 0L) {
+                        0L
+                    } else {
+                        val remaining = (bucket.nextAllowedElapsedMs - now).coerceAtLeast(0L)
+                        if (remaining > 0L) {
+                            remaining
+                        } else {
+                            val step = when (priority) {
+                                SourceRequestPriority.READER -> (bucket.dynamicPenaltyMs / 4L)
+                                    .coerceAtMost(READER_CAP_MS)
+                                else -> (priority.baseDelayMs + bucket.dynamicPenaltyMs)
+                                    .coerceAtMost(MAX_INTERVAL_MS)
+                            }
+                            bucket.nextAllowedElapsedMs = now + step
+                            0L
+                        }
                     }
-                    val maxScheduled = now + MAX_INTERVAL_MS
-                    val scheduled = maxOf(now, bucket.nextAllowedElapsedMs).coerceAtMost(maxScheduled)
-                    bucket.nextAllowedElapsedMs = (scheduled + effectiveStep).coerceAtMost(maxScheduled + effectiveStep)
-                    (scheduled - now).coerceAtLeast(0L)
                 }
-            }
-
-            if (waitMs > 0L) {
+                if (waitMs == 0L) break
                 delay(waitMs)
             }
 
+            currentCoroutineContext().ensureActive()
             return block()
         } finally {
             if (priority == SourceRequestPriority.READER) {
@@ -87,13 +97,17 @@ object SourceRateLimiter {
                 } else {
                     (bucket.dynamicPenaltyMs * 2L).coerceAtMost(MAX_INTERVAL_MS)
                 }
+                bucket.cooldownUntilElapsedMs = maxOf(
+                    bucket.cooldownUntilElapsedMs,
+                    SystemClock.elapsedRealtime() + bucket.dynamicPenaltyMs,
+                )
             }
             503, 502, 504 -> {
                 bucket.successStreak = 0
                 bucket.dynamicPenaltyMs = (bucket.dynamicPenaltyMs + 500L).coerceAtMost(MAX_INTERVAL_MS)
             }
             in 200..299 -> {
-                if (bucket.dynamicPenaltyMs > 0L) {
+                if (bucket.dynamicPenaltyMs > 0L && SystemClock.elapsedRealtime() >= bucket.cooldownUntilElapsedMs) {
                     bucket.successStreak++
                     if (bucket.successStreak >= 2) {
                         bucket.dynamicPenaltyMs = (bucket.dynamicPenaltyMs / 2L).let { if (it < 150L) 0L else it }
