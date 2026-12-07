@@ -3,6 +3,8 @@ package eu.kanade.tachiyomi.ui.reader
 import kotlin.math.abs
 import tachiyomi.domain.chapter.model.Chapter
 import android.content.Context
+import android.util.AtomicFile
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -79,7 +81,7 @@ object TakimiPageBookmarkStore {
             id = id,
             mangaId = mangaId,
             chapterId = chapterId,
-            chapterNumber = chapterNumber,
+            chapterNumber = chapterNumber.takeIf { it.isFinite() } ?: -1.0,
             chapterName = chapterName.trim(),
             pageIndex = pageIndex,
             label = label.trim().take(80),
@@ -172,9 +174,10 @@ object TakimiPageBookmarkStore {
             val map = _bookmarks.value.associateBy { it.id }.toMutableMap()
             entries.forEach { entry ->
                 if (entry.mangaId > 0L && entry.chapterId > 0L && entry.pageIndex >= 0) {
-                    val prev = map[entry.id]
-                    if (prev == null || entry.createdAtMillis >= prev.createdAtMillis) {
-                        map[entry.id] = entry
+                    val normalized = entry.copy(id = makeId(entry.mangaId, entry.chapterId, entry.pageIndex))
+                    val prev = map[normalized.id]
+                    if (prev == null || normalized.createdAtMillis >= prev.createdAtMillis) {
+                        map[normalized.id] = normalized
                     }
                 }
             }
@@ -187,30 +190,46 @@ object TakimiPageBookmarkStore {
     }
 
     private fun updateStateLocked(next: List<PageBookmarkEntry>) {
-        _bookmarks.value = next
-        saveToDiskLocked(next)
+        if (!saveToDiskLocked(next)) return
+        _bookmarks.value = next.toList()
     }
 
     private fun loadFromDiskLocked() {
-        loaded = true
         val file = storageFile ?: return
-        if (!file.exists()) return
-        val parsed = runCatching {
-            json.decodeFromString<List<PageBookmarkEntry>>(file.readText(Charsets.UTF_8))
-        }.getOrDefault(emptyList())
-        _bookmarks.value = parsed.distinctBy { it.id }
+        val atomic = AtomicFile(file)
+        try {
+            val parsed = json.decodeFromString<List<PageBookmarkEntry>>(atomic.readFully().toString(Charsets.UTF_8))
+            _bookmarks.value = parsed.filter { it.mangaId > 0L && it.chapterId > 0L && it.pageIndex >= 0 }.map { it.copy(id = makeId(it.mangaId, it.chapterId, it.pageIndex)) }.distinctBy { it.id }
+            loaded = true
+        } catch (e: java.io.FileNotFoundException) {
+            if (!file.exists() && !File(file.path + ".bak").exists()) {
+                loaded = true
+            } else {
+                Log.e("TakimiPageBookmarkStore", "Cannot read stored data", e)
+            }
+        } catch (e: Exception) {
+            Log.e("TakimiPageBookmarkStore", "Cannot read stored data", e)
+        }
     }
 
-    private fun saveToDiskLocked(list: List<PageBookmarkEntry>) {
-        val file = storageFile ?: return
-        runCatching {
+    private fun saveToDiskLocked(list: List<PageBookmarkEntry>): Boolean {
+        val file = storageFile ?: return false
+        if (!loaded) return false
+        val atomic = AtomicFile(file)
+        return try {
             val payload = json.encodeToString(list)
-            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
-            tmp.writeText(payload, Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(payload, Charsets.UTF_8)
-                tmp.delete()
+            val stream = atomic.startWrite()
+            try {
+                stream.write(payload.toByteArray(Charsets.UTF_8))
+                atomic.finishWrite(stream)
+            } catch (e: Exception) {
+                atomic.failWrite(stream)
+                throw e
             }
+            true
+        } catch (e: Exception) {
+            Log.e("TakimiPageBookmarkStore", "Cannot save stored data", e)
+            false
         }
     }
 }
