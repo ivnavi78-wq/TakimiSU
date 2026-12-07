@@ -453,8 +453,39 @@ object TakimiV21Coordinator {
                     if (evidence?.allRead == true) requested += target.id
                 }
             }
-            if (requested.isEmpty()) return emptySet()
             if (TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) != link) return emptySet()
+            if (requested.isEmpty()) {
+                // Close only when the current donor's entire known chapter list is
+                // represented on primary, including internal gaps, and all tracked reads
+                // are confirmed there. Unknown mappings keep the bridge alive.
+                val donor = Injekt.get<GetManga>().await(link.bridgeMangaId) ?: return emptySet()
+                if (donor.source != link.bridgeSourceId || donor.url != link.bridgeUrl) return emptySet()
+                val donorChapters = getChapters.await(donor.id, applyFilter = false)
+                val donorItems = donorChapters.map { item(it, it.read) }
+                if (donorItems.isEmpty()) return emptySet()
+                if (link.readRecords.any { it.donorMangaId != donor.id ||
+                        it.donorSourceId != donor.source || it.donorUrl != donor.url }) return emptySet()
+                val donorById = donorChapters.associateBy { it.id }
+                val trackedIds = link.readRecords.map { record ->
+                    val ch = donorById[record.chapterId] ?: return emptySet()
+                    if (!ch.read || ch.url != record.chapterUrl || ch.name != record.chapterName ||
+                        ch.chapterNumber != record.chapterNumber) return emptySet()
+                    ch.id
+                }.toSet()
+                if (link.readChapterNumbers.any { number ->
+                        link.readRecords.none { it.chapterNumber == number }
+                    }) return emptySet()
+                if (donorChapters.none { it.chapterNumber >= link.maxBridgedChapter }) return emptySet()
+                val covered = donorItems.all { target ->
+                    val evidence = ChapterCoverage.resolve(target, destination, donorItems)
+                    evidence != null && (target.id !in trackedIds || evidence.allRead)
+                }
+                if (covered &&
+                    getChapters.await(primaryMangaId, applyFilter = false) == primary &&
+                    getChapters.await(donor.id, applyFilter = false) == donorChapters
+                ) TakimiChapterBridgeStore.completeVerifiedBridge(link)
+                return emptySet()
+            }
             val latest = getChapters.await(primaryMangaId, applyFilter = false)
             val original = primary.associateBy { it.id }
             val safeIds = latest.filter { ch ->
