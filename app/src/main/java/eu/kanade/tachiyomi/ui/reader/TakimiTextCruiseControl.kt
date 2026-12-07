@@ -1,8 +1,10 @@
 package eu.kanade.tachiyomi.ui.reader
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okio.buffer
 import okio.source
 import java.io.InputStream
@@ -96,7 +98,6 @@ object TakimiTextCruiseControl {
             _enabled.value = value
             if (!value) {
                 densityCache.evictAll()
-                pendingKeys.clear()
                 _liveMultiplier.value = 1.0f
             }
         }
@@ -159,7 +160,9 @@ object TakimiTextCruiseControl {
         val key = cacheKey(chapterId, pageIndex)
         if (densityCache.get(key) != null) return
         val profile = analyzeBitmap(bmp) ?: return
-        densityCache.put(key, profile)
+        synchronized(lock) {
+            if (enabledFlag) densityCache.put(key, profile)
+        }
     }
 
     fun analyzeAndCache(chapterId: Long, pageIndex: Int, source: BufferedSource) {
@@ -168,7 +171,9 @@ object TakimiTextCruiseControl {
         if (densityCache.get(key) != null) return
 
         val profile = computeProfileFromSource(source) ?: return
-        densityCache.put(key, profile)
+        synchronized(lock) {
+            if (enabledFlag) densityCache.put(key, profile)
+        }
     }
 
     fun ensureAnalyzedAsync(chapterId: Long, pageIndex: Int, streamFn: (() -> InputStream)?) {
@@ -179,10 +184,12 @@ object TakimiTextCruiseControl {
             try {
                 if (!enabledFlag || densityCache.get(key) != null) return@launch
                 runCatching {
-                    streamFn().source().buffer().use { src ->
-                        analyzeAndCache(chapterId, pageIndex, src)
+                    withContext(Dispatchers.IO) {
+                        streamFn().source().buffer().use { src ->
+                            analyzeAndCache(chapterId, pageIndex, src)
+                        }
                     }
-                }
+                }.onFailure { if (it is CancellationException) throw it }
             } finally {
                 pendingKeys.remove(key)
             }
