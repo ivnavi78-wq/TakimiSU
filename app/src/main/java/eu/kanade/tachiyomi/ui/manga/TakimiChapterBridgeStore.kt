@@ -2,6 +2,8 @@ package eu.kanade.tachiyomi.ui.manga
 
 import kotlin.math.abs
 import android.content.Context
+import android.util.AtomicFile
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -200,12 +202,14 @@ object TakimiChapterBridgeStore {
                 primaryMax >= link.maxReadBridgedChapter - EPS
             }
 
-            if (caughtUp) {
+            // Keep the bridge until a fresh chapter snapshot confirms the read flags.
+            val completed = caughtUp && toMarkRead.isEmpty()
+            if (completed) {
                 updateStateLocked(_linksByPrimary.value - primaryMangaId)
             }
             return BridgeReconcileResult(
                 chapterIdsToMarkRead = toMarkRead,
-                bridgeCompleted = caughtUp,
+                bridgeCompleted = completed,
             )
         }
     }
@@ -271,30 +275,47 @@ object TakimiChapterBridgeStore {
     }
 
     private fun loadFromDiskLocked() {
-        loaded = true
         val file = storageFile ?: return
-        if (!file.exists()) return
-        val parsed = runCatching {
-            val raw = file.readText(Charsets.UTF_8)
-            json.decodeFromString<List<ChapterBridgeLink>>(raw)
-        }.getOrDefault(emptyList())
-        val map = parsed
-            .filter { it.primaryMangaId > 0L && it.bridgeMangaId > 0L && it.primaryMangaId != it.bridgeMangaId }
-            .associateBy { it.primaryMangaId }
-        _linksByPrimary.value = map
-        primaryByBridge = map.values.associate { it.bridgeMangaId to it.primaryMangaId }
+        try {
+            val parsed = json.decodeFromString<List<ChapterBridgeLink>>(
+                AtomicFile(file).readFully().toString(Charsets.UTF_8),
+            )
+            val map = parsed
+                .filter { it.primaryMangaId > 0L && it.bridgeMangaId > 0L && it.primaryMangaId != it.bridgeMangaId }
+                .associateBy { it.primaryMangaId }
+            primaryByBridge = map.values.associate { it.bridgeMangaId to it.primaryMangaId }
+            _linksByPrimary.value = map
+            loaded = true
+        } catch (e: java.io.FileNotFoundException) {
+            if (!file.exists() && !File(file.path + ".bak").exists()) {
+                loaded = true
+            } else {
+                Log.e("TakimiChapterBridgeStore", "Cannot read chapter bridges", e)
+            }
+        } catch (e: Exception) {
+            Log.e("TakimiChapterBridgeStore", "Cannot read chapter bridges", e)
+        }
     }
 
     private fun saveToDiskLocked(map: Map<Long, ChapterBridgeLink>) {
         val file = storageFile ?: return
-        runCatching {
+        if (!loaded) {
+            Log.e("TakimiChapterBridgeStore", "Refusing to overwrite unreadable bridges")
+            return
+        }
+        val atomicFile = AtomicFile(file)
+        try {
             val payload = json.encodeToString(map.values.toList())
-            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
-            tmp.writeText(payload, Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(payload, Charsets.UTF_8)
-                tmp.delete()
+            val stream = atomicFile.startWrite()
+            try {
+                stream.write(payload.toByteArray(Charsets.UTF_8))
+                atomicFile.finishWrite(stream)
+            } catch (e: Exception) {
+                atomicFile.failWrite(stream)
+                throw e
             }
+        } catch (e: Exception) {
+            Log.e("TakimiChapterBridgeStore", "Cannot save chapter bridges", e)
         }
     }
 }
