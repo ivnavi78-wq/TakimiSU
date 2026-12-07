@@ -224,34 +224,9 @@ object TakimiChapterBridgeStore {
             val link = _linksByPrimary.value[primaryMangaId]
                 ?: return BridgeReconcileResult(emptyList(), bridgeCompleted = false)
 
-            // Do not consume structured records with the legacy number-only reconciler.
-            if (link.readRecords.isNotEmpty()) return BridgeReconcileResult(emptyList(), bridgeCompleted = false)
-            val hasTrackedReads = link.readChapterNumbers.isNotEmpty()
-            if (!hasTrackedReads || primaryChapters.isEmpty()) {
-                return BridgeReconcileResult(emptyList(), bridgeCompleted = false)
-            }
-
-            val toMarkRead = primaryChapters
-                .filter { !it.isRead && it.chapterNumber >= 0.0 && link.isChapterReadViaBridge(it.chapterNumber) }
-                .map { it.chapterId }
-
-            val primaryMax = primaryChapters.maxOfOrNull { it.chapterNumber } ?: -1.0
-            val caughtUp = if (link.readChapterNumbers.isNotEmpty()) {
-                val allPresentOnPrimary = link.readChapterNumbers.all { readNum ->
-                    primaryChapters.any { it.chapterNumber >= 0.0 && abs(it.chapterNumber - readNum) < EPS }
-                }
-                allPresentOnPrimary && primaryMax >= link.maxBridgedChapter - EPS
-            } else {
-                primaryMax >= link.maxReadBridgedChapter - EPS
-            }
-
-            // Keep the bridge until a fresh chapter snapshot confirms the read flags.
-            val completed = caughtUp && toMarkRead.isEmpty() &&
-                updateStateLocked(_linksByPrimary.value - primaryMangaId)
-            return BridgeReconcileResult(
-                chapterIdsToMarkRead = toMarkRead,
-                bridgeCompleted = completed,
-            )
+            // Numeric-only historical records cannot prove identity across seasons or parts.
+            // Preserve them until the coordinator can verify the original donor.
+            return BridgeReconcileResult(emptyList(), bridgeCompleted = false)
         }
     }
 
@@ -268,6 +243,12 @@ object TakimiChapterBridgeStore {
             .sortedBy { it.chapterNumber }
             .firstOrNull()
             ?.chapterId
+    }
+
+    /** Compare-and-remove: do not close a bridge that changed during reconciliation. */
+    fun completeVerifiedBridge(expected: ChapterBridgeLink): Boolean = synchronized(lock) {
+        if (_linksByPrimary.value[expected.primaryMangaId] != expected) return@synchronized false
+        updateStateLocked(_linksByPrimary.value - expected.primaryMangaId)
     }
 
     fun removeBridge(primaryMangaId: Long) {
