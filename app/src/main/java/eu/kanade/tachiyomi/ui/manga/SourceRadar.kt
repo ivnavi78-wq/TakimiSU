@@ -186,14 +186,14 @@ class SourceRadar(
     fun getCachedMatch(mangaId: Long, maxAgeMillis: Long = RADAR_CACHE_TTL_MILLIS): RadarMatch? {
         val now = System.currentTimeMillis()
         val entry = readCache()[mangaId.toString()] ?: return null
-        if ((now - entry.checkedAtMillis) > maxAgeMillis) return null
+        if (now - entry.checkedAtMillis !in 0..maxAgeMillis) return null
         return entry.match?.takeIf { it.mangaId == mangaId }
     }
 
     fun hasFreshCache(mangaId: Long): Boolean {
         val now = System.currentTimeMillis()
         val entry = readCache()[mangaId.toString()] ?: return false
-        return (now - entry.checkedAtMillis) <= RADAR_CACHE_TTL_MILLIS
+        return now - entry.checkedAtMillis in 0..RADAR_CACHE_TTL_MILLIS
     }
 
     private fun saveCache(mangaId: Long, match: RadarMatch?) {
@@ -305,7 +305,8 @@ class SourceRadar(
                 manga.id,
                 "Нет других активных источников (язык: ${currentLang ?: "любой"}). Проверьте настройки Радара.",
             )
-            saveCache(manga.id, null)
+            // No eligible source may simply mean that all sources are cooling down.
+            // Do not cache this as a verified negative search.
             return@withIOContext null
         }
 
@@ -375,6 +376,9 @@ class SourceRadar(
                                     res
                                 } catch (e: CancellationException) {
                                     throw e
+                                } catch (e: SourceRateLimiter.SourceCooldownException) {
+                                    errorReason = "Отложено: cooldown"
+                                    null
                                 } catch (e: Throwable) {
                                     errorReason = shortErrorLabel(e)
                                     null
@@ -399,7 +403,9 @@ class SourceRadar(
                     if (errorDetails.size < 4) {
                         errorDetails.add("${candidateSource.name} ($errorReason)")
                     }
-                    recordSourceFailure(candidateSource.id, candidateSource.name, errorReason)
+                    if (errorReason != "Отложено: cooldown") {
+                        recordSourceFailure(candidateSource.id, candidateSource.name, errorReason)
+                    }
                     continue
                 } else {
                     recordSourceSuccess(candidateSource.id)
@@ -529,7 +535,10 @@ class SourceRadar(
                 setStatus(manga.id, "Список глав изменился; результат проверки устарел")
                 null
             } else {
-                saveCache(manga.id, bestMatch)
+                // A partial or failed scan is not proof that no donor exists.
+                if (bestMatch != null || (checkedSources > 0 && failedSources == 0)) {
+                    saveCache(manga.id, bestMatch)
+                }
                 bestMatch
             }
         }
@@ -562,7 +571,7 @@ class SourceRadar(
     // Extension calls may perform multiple HTTP requests internally. This gate
     // limits logical operations; HTTP-level limiting is a separate concern.
     private suspend fun <T> radarRequest(sourceId: Long, block: suspend () -> T): T =
-        SourceRateLimiter.withPermit(sourceId, SourceRequestPriority.BACKGROUND) {
+        SourceRateLimiter.withPermitOrDefer(sourceId, SourceRequestPriority.BACKGROUND) {
             try {
                 block()
             } catch (e: CancellationException) {
@@ -664,7 +673,7 @@ class SourceRadar(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                if (isSourceRestriction(e)) throw e
+                if (e is SourceRateLimiter.SourceCooldownException || isSourceRestriction(e)) throw e
                 lastError = e
                 continue
             }
@@ -704,7 +713,7 @@ class SourceRadar(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        if (isSourceRestriction(e)) throw e
+                        if (e is SourceRateLimiter.SourceCooldownException || isSourceRestriction(e)) throw e
                         continue
                     }
                     if (detail.url.isNotBlank() && detail.url != excludeUrl &&
