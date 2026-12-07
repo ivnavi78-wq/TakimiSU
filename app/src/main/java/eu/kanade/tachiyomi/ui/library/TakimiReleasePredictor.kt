@@ -63,6 +63,7 @@ private data class CachedPredictionWindow(
     val medianCycleDays: Double,
     val predictedNextMs: Long,
     val computedAtMs: Long,
+    val stableEnoughToDefer: Boolean = false,
 )
 
 @Serializable
@@ -275,6 +276,7 @@ object TakimiReleasePredictor {
                 medianCycleDays = pred.medianCycleDays,
                 predictedNextMs = pred.predictedNextMs,
                 computedAtMs = nowMs,
+                stableEnoughToDefer = pred.stability == ReleaseStability.HIGH && pred.sampleCount >= 5,
             )
         }
 
@@ -317,7 +319,10 @@ object TakimiReleasePredictor {
             return
         }
         runCatching { computeAllOngoingPredictions() }
-            .onFailure { if (it is CancellationException) throw it }
+            .onFailure {
+                if (it is CancellationException) throw it
+                Log.w("TakimiReleasePredictor", "Cannot refresh prediction cache", it)
+            }
     }
 
     fun isDueSoon(mangaId: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
@@ -339,12 +344,15 @@ object TakimiReleasePredictor {
         if (!isOngoing) return false
         val entry = cachedWindows[mangaId] ?: return false
         if (nowMs - entry.computedAtMs !in 0..MAX_CACHE_AGE_MS) return false
-        if (entry.medianCycleDays < 2.0) return false
+        if (!entry.stableEnoughToDefer || !entry.medianCycleDays.isFinite() || entry.medianCycleDays < 2.0) return false
         // Адаптивная страховка: пропорционально циклу (14..45 дн.), чтобы не ломать ежемесячные тайтлы
         val staleCheckLimitMs = ((entry.medianCycleDays * 1.15).coerceIn(14.0, 45.0) * DAY_MS.toDouble()).toLong()
         if (lastUpdateMs <= 0L || (nowMs - lastUpdateMs) !in 0 until staleCheckLimitMs) return false
         // Если расчётный выход дальше чем через 18 часов — откладываем
-        return entry.predictedNextMs > nowMs + SMART_WINDOW_LEAD_MS
+        // Never defer a release predicted for the current local calendar day.
+        val todayEndMs = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault())
+            .toLocalDate().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        return entry.predictedNextMs > maxOf(nowMs + SMART_WINDOW_LEAD_MS, todayEndMs - 1)
     }
 
     private fun median(values: List<Double>): Double {
