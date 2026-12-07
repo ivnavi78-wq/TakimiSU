@@ -8,6 +8,7 @@ import android.content.pm.ServiceInfo
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -33,7 +34,8 @@ import eu.kanade.tachiyomi.util.system.workManager
 import exh.log.xLogE
 import exh.source.ExhPreferences
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -93,20 +95,15 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             return Result.failure()
         }
 
-        setForegroundSafely()
-        // KMK -->
-        instance = WeakReference(this)
-        // KMK <--
-
-        withIOContext {
-            downloadApk(title, url)
+        if (!workerMutex.tryLock()) return Result.retry()
+        try {
+            setForegroundSafely()
+            instance = WeakReference(this)
+            return withIOContext { downloadApk(title, url) }
+        } finally {
+            instance = null
+            workerMutex.unlock()
         }
-
-        // KMK -->
-        instance = null
-        // KMK <--
-
-        return Result.success()
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
@@ -126,7 +123,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
      *
      * @param url url location of file
      */
-    private suspend fun downloadApk(title: String, url: String) = coroutineScope {
+    private suspend fun downloadApk(title: String, url: String): Result = coroutineScope {
         // Show notification download starting.
         with(notifier) {
             onDownloadStarted(title)
@@ -157,8 +154,9 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                     downloadedSize = totalSize - contentLength + bytesRead
                 }
                 // KMK <--
-                val progress = (100 * (downloadedSize.toFloat() / totalSize)).toInt()
-                val currentTime = System.currentTimeMillis()
+                if (totalSize <= 0L) return
+                val progress = (100 * (downloadedSize.toDouble() / totalSize)).toInt().coerceIn(0, 100)
+                val currentTime = SystemClock.elapsedRealtime()
                 if (progress > savedProgress && currentTime - 200 > lastTick) {
                     savedProgress = progress
                     lastTick = currentTime
@@ -169,14 +167,13 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
 
         try {
             // File where the apk will be saved.
-            val apkFile = File(context.externalCacheDir, "update.apk")
+            val apkFile = File(context.externalCacheDir ?: context.cacheDir, "update.apk")
 
             // KMK -->
             network.downloadFileWithResume(url, apkFile, progressListener)
-            if (isStopped) {
-                cancel()
-                return@coroutineScope
-            }
+            ensureActive()
+            if (isStopped) throw CancellationException("Update worker stopped")
+            check(apkFile.isFile && apkFile.length() > 0L) { "Downloaded APK is empty or missing" }
             // KMK <--
 
             notifier.cancel()
@@ -187,6 +184,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                 // KMK <--
                 notifier.promptInstall(apkFile.getUriCompat(context))
             }
+            Result.success()
         } catch (e: Exception) {
             xLogE("App update stopped:", e)
             val shouldCancel = e is CancellationException ||
@@ -194,6 +192,9 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                 (e is StreamResetException && e.errorCode == ErrorCode.CANCEL)
             if (shouldCancel) {
                 notifier.cancel()
+                if (e is CancellationException) throw e
+                if (isStopped) throw CancellationException("Update worker stopped")
+                Result.failure()
             } else {
                 notifier.onDownloadError(
                     url,
@@ -201,6 +202,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                     e.message,
                     // KMK <--
                 )
+                Result.failure()
             }
         }
     }
@@ -261,6 +263,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
     // KMK <--
 
     companion object {
+        private val workerMutex = Mutex()
         private const val TAG = "AppUpdateDownload"
 
         // KMK -->
