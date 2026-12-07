@@ -247,7 +247,7 @@ class SourceRadar(
             Injekt.get<GetLibraryManga>().await()
                 .groupingBy { it.manga.source }
                 .eachCount()
-        }.getOrDefault(emptyMap())
+        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyMap())
 
         val currentLang = sourceManager.get(manga.source)?.lang?.lowercase()?.takeIf { it.isNotBlank() && it != "all" }
         val sameLangOnly = sameLangOnlyPref.get()
@@ -992,7 +992,7 @@ class SourceRadar(
                             altTitles = altTitles,
                             excludeUrl = manga.url,
                         )
-                    }.getOrNull()
+                    }.onFailure { if (it is CancellationException) throw it }.getOrNull()
                 }
                 if (sameHit != null && sameHit.third.url.isNotBlank() && sameHit.third.url != manga.url) {
                     val sameCandidate = RadarRepairCandidate(
@@ -1061,9 +1061,8 @@ class SourceRadar(
                                     altTitles = altTitles,
                                 )
                             }.onFailure {
-                                if (it !is CancellationException) {
-                                    recordSourceFailure(src.id, src.name, shortErrorLabel(it))
-                                }
+                                if (it is CancellationException) throw it
+                                recordSourceFailure(src.id, src.name, shortErrorLabel(it))
                             }.onSuccess {
                                 recordSourceSuccess(src.id)
                             }.getOrNull()
@@ -1161,7 +1160,7 @@ class SourceRadar(
                 val err = errors.firstOrNull { it.mangaId == mangaId } ?: return@runCatching null
                 val msgs = Injekt.get<GetLibraryUpdateErrorMessages>().await()
                 msgs.firstOrNull { it.id == err.messageId }?.message
-            }.getOrNull()
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
         }
 
         private val ALT_TITLE_STOP_WORDS = setOf(
@@ -1734,6 +1733,7 @@ class SourceRadar(
                 )
 
                 val candidates = runCatching { getLibraryManga.await() }
+                    .onFailure { if (it is CancellationException) throw it }
                     .getOrDefault(emptyList())
                     .distinctBy { it.manga.id }
                     .filter { it.manga.id in idSet }
@@ -1751,15 +1751,16 @@ class SourceRadar(
                     for ((index, libManga) in candidates.withIndex()) {
                         val chapters = runCatching {
                             getChaptersByMangaId.await(libManga.manga.id)
-                        }.getOrDefault(emptyList())
+                        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
 
                         val match = runCatching {
+                            if (chapters == null) return@runCatching null
                             radar.scanIfNeeded(
                                 manga = libManga.manga,
                                 localChapters = chapters,
                                 force = true,
                             )
-                        }.getOrNull()
+                        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
 
                         if (match != null) {
                             foundCount++
@@ -1846,6 +1847,7 @@ class SourceRadar(
                     .toSet()
 
                 val candidates = runCatching { getLibraryManga.await() }
+                    .onFailure { if (it is CancellationException) throw it }
                     .getOrDefault(emptyList())
                     .distinctBy { it.manga.id }
                     .filter { libManga ->
@@ -1876,15 +1878,16 @@ class SourceRadar(
                         }
                         val chapters = runCatching {
                             getChaptersByMangaId.await(libManga.manga.id)
-                        }.getOrDefault(emptyList())
+                        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
 
                         val match = runCatching {
+                            if (chapters == null) return@runCatching null
                             radar.scanIfNeeded(
                                 manga = libManga.manga,
                                 localChapters = chapters,
                                 force = false,
                             )
-                        }.getOrNull()
+                        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
 
                         if (match != null) {
                             foundCount++
