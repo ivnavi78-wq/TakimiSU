@@ -18,6 +18,7 @@ import android.content.pm.ServiceInfo
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import android.os.SystemClock
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -192,7 +193,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         // Unique work names do not serialize manual and periodic workers.
         if (!workerMutex.tryLock()) return Result.retry()
         try {
-            return radarNetworkGate.withLock { runUpdate() }
+            return radarNetworkGate.withLock {
+                try {
+                    runUpdate()
+                } finally {
+                    lastLibraryUpdateFinishedElapsedMs = SystemClock.elapsedRealtime()
+                }
+            }
         } finally {
             workerMutex.unlock()
         }
@@ -1110,7 +1117,34 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     companion object {
         private val workerMutex = Mutex()
         // Shared with radar scans: never run a library update and radar network scan together.
-        internal val radarNetworkGate = Mutex()
+        private val radarNetworkGate = Mutex()
+        private const val RADAR_QUIET_PERIOD_MS = 60_000L
+        @Volatile
+        private var lastLibraryUpdateFinishedElapsedMs: Long = -1L
+
+        private fun radarWaitMillis(automatic: Boolean): Long {
+            if (workerMutex.isLocked) return 250L
+            val finished = lastLibraryUpdateFinishedElapsedMs
+            if (!automatic || finished < 0L) return 0L
+            return (RADAR_QUIET_PERIOD_MS - (SystemClock.elapsedRealtime() - finished)).coerceAtLeast(0L)
+        }
+
+        internal suspend fun <T> withRadarNetworkAccess(
+            automatic: Boolean,
+            block: suspend () -> T,
+        ): T {
+            while (true) {
+                val wait = radarWaitMillis(automatic)
+                if (wait > 0L) {
+                    delay(wait.coerceAtMost(1_000L))
+                    continue
+                }
+                radarNetworkGate.withLock {
+                    // A worker may have arrived while this scan waited for the gate.
+                    if (radarWaitMillis(automatic) == 0L) return block()
+                }
+            }
+        }
         private const val TAG = "LibraryUpdate"
         private const val WORK_NAME_AUTO = "LibraryUpdate-auto"
         private const val WORK_NAME_MANUAL = "LibraryUpdate-manual"
