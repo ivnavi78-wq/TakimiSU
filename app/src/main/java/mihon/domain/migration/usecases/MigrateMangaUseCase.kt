@@ -58,6 +58,7 @@ class MigrateMangaUseCase(
         throttleFunc: suspend () -> Unit = {},
         // SY <--
     ) {
+        if (current.id == target.id) return
         val targetSource = sourceManager.get(target.source) ?: return
         val currentSource = sourceManager.get(current.source)
         val flags = /* KMK --> */ presetFlags ?: /* KMK <-- */ sourcePreferences.migrationFlags().get()
@@ -73,8 +74,8 @@ class MigrateMangaUseCase(
 
             // Update chapters read, bookmark and dateFetch
             if (MigrationFlag.CHAPTER in flags) {
-                val prevMangaChapters = getChaptersByMangaId.await(current.id)
-                val mangaChapters = getChaptersByMangaId.await(target.id)
+                val prevMangaChapters = getChaptersByMangaId.await(current.id, applyFilter = false)
+                val mangaChapters = getChaptersByMangaId.await(target.id, applyFilter = false)
 
                 val bridgeLink = eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
                     .getLinkForPrimary(current.id)
@@ -106,11 +107,11 @@ class MigrateMangaUseCase(
                             updatedChapter = updatedChapter.copy(
                                 // SY -->
                                 // If chapters match then mark new manga's chapters read/unread as old one
-                                read = anyRead || readViaBridge,
+                                read = mangaChapter.read || anyRead || readViaBridge,
                                 // SY <--
                                 dateFetch = bestPrev.dateFetch,
-                                bookmark = anyBookmark,
-                                lastPageRead = if (anyRead || readViaBridge) bestPrev.lastPageRead else prevMatches.maxOf { it.lastPageRead },
+                                bookmark = mangaChapter.bookmark || anyBookmark,
+                                lastPageRead = maxOf(mangaChapter.lastPageRead, prevMatches.maxOf { it.lastPageRead }),
                             )
                             // SY -->
                             // KMK -->
@@ -143,6 +144,12 @@ class MigrateMangaUseCase(
 
                 val chapterUpdates = updatedMangaChapters.map { it.toChapterUpdate() }
                 updateChapter.awaitAll(chapterUpdates)
+                val persisted = getChaptersByMangaId.await(target.id, applyFilter = false).associateBy { it.id }
+                check(updatedMangaChapters.all { expected ->
+                    val actual = persisted[expected.id]
+                    actual != null && (!expected.read || actual.read) &&
+                        (!expected.bookmark || actual.bookmark) && actual.lastPageRead >= expected.lastPageRead
+                }) { "Migration chapter progress was not saved" }
                 // SY -->
                 upsertHistory.awaitAll(historyUpdates)
                 // SY <--
@@ -212,7 +219,7 @@ class MigrateMangaUseCase(
                 eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.migrateMangaId(current.id, target.id, replace)
-                val targetChaptersForBm = runCatching { getChaptersByMangaId.await(target.id) }.getOrDefault(emptyList())
+                val targetChaptersForBm = getChaptersByMangaId.await(target.id, applyFilter = false)
                 eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore.migrateMangaIdWithChapters(current.id, target.id, targetChaptersForBm, replace)
                 eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.library.TakimiMarathonStore.migrateMangaId(current.id, target.id, replace)
@@ -223,7 +230,7 @@ class MigrateMangaUseCase(
                     eu.kanade.tachiyomi.ui.manga.SourceRadar.clearCacheForManga(current.id)
                     eu.kanade.tachiyomi.ui.manga.SourceRadar.clearBrokenError(current.id)
                 }
-            }
+            }.onFailure { if (it is CancellationException) throw it }
             // TakimiSU <--
         } catch (e: Throwable) {
             if (e is CancellationException) {
