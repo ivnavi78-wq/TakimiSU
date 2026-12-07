@@ -8,6 +8,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import tachiyomi.source.local.isLocal
 import android.content.Context
+import android.util.AtomicFile
+import android.util.Log
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -82,6 +84,7 @@ object TakimiReleasePredictor {
     }
 
     private val lock = Any()
+    private var cacheGeneration = 0L
 
     @Volatile
     private var storageFile: File? = null
@@ -226,6 +229,7 @@ object TakimiReleasePredictor {
     }
 
     suspend fun computeAllOngoingPredictions(): List<MangaReleasePrediction> = withIOContext {
+        val generation = synchronized(lock) { ++cacheGeneration }
         val library = Injekt.get<GetLibraryManga>().await()
         val getChapters = Injekt.get<GetChaptersByMangaId>()
         val sourceManager = Injekt.get<SourceManager>()
@@ -275,9 +279,11 @@ object TakimiReleasePredictor {
         }
 
         synchronized(lock) {
-            cachedWindows = cacheEntries.associateBy { it.mangaId }
-            lastCacheUpdatedAtMs = nowMs
-            saveToDiskLocked(nowMs, cacheEntries)
+            if (generation == cacheGeneration) {
+                cachedWindows = cacheEntries.associateBy { it.mangaId }
+                lastCacheUpdatedAtMs = nowMs
+                saveToDiskLocked(nowMs, cacheEntries)
+            }
         }
 
         results.sortedWith(
@@ -287,15 +293,21 @@ object TakimiReleasePredictor {
     }
 
     fun invalidateCache() {
-        lastCacheUpdatedAtMs = 0L
+        synchronized(lock) {
+            cacheGeneration++
+            lastCacheUpdatedAtMs = 0L
+            cachedWindows = emptyMap()
+            saveToDiskLocked(0L, emptyList())
+        }
     }
 
     fun invalidateManga(mangaId: Long) {
         if (mangaId <= 0L) return
         synchronized(lock) {
-            if (cachedWindows.containsKey(mangaId)) {
-                cachedWindows = cachedWindows - mangaId
-            }
+            cacheGeneration++
+            cachedWindows = cachedWindows - mangaId
+            lastCacheUpdatedAtMs = 0L
+            saveToDiskLocked(0L, cachedWindows.values.toList())
         }
     }
 
@@ -349,10 +361,10 @@ object TakimiReleasePredictor {
     private fun loadFromDiskLocked() {
         loaded = true
         val file = storageFile ?: return
-        if (!file.exists()) return
+        if (!file.exists() && !File(file.path + ".bak").exists()) return
         val parsed = runCatching {
-            json.decodeFromString<ReleasePredictorCacheFile>(file.readText(Charsets.UTF_8))
-        }.getOrNull() ?: return
+            json.decodeFromString<ReleasePredictorCacheFile>(AtomicFile(file).readFully().toString(Charsets.UTF_8))
+        }.onFailure { Log.w("TakimiReleasePredictor", "Cannot load prediction cache", it) }.getOrNull() ?: return
         lastCacheUpdatedAtMs = parsed.updatedAtMs
         cachedWindows = parsed.entries.associateBy { it.mangaId }
     }
@@ -366,12 +378,15 @@ object TakimiReleasePredictor {
                     entries = entries,
                 ),
             )
-            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
-            tmp.writeText(payload, Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(payload, Charsets.UTF_8)
-                tmp.delete()
+            val atomic = AtomicFile(file)
+            val stream = atomic.startWrite()
+            try {
+                stream.write(payload.toByteArray(Charsets.UTF_8))
+                atomic.finishWrite(stream)
+            } catch (e: Exception) {
+                atomic.failWrite(stream)
+                throw e
             }
-        }
+        }.onFailure { Log.w("TakimiReleasePredictor", "Cannot save prediction cache", it) }
     }
 }
