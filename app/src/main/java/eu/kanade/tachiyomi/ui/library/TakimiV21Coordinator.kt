@@ -8,6 +8,8 @@ import tachiyomi.domain.history.interactor.GetTotalReadDuration
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.ui.manga.RadarErrorCategory
 import tachiyomi.domain.chapter.model.NoChaptersException
+import tachiyomi.domain.chapter.service.ChapterIdentity
+import tachiyomi.domain.chapter.service.ChapterCoverage
 import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
 import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
 import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
@@ -1233,11 +1235,29 @@ object TakimiV21Coordinator {
                 }.getOrDefault(emptyList())
                 if (donorChapters.isEmpty()) continue
 
-                // Never silently skip the broken chapter or guess an unrecognized number.
-                val targetDonorChapter = donorChapters.firstOrNull {
-                    it.isRecognizedNumber && it.chapterNumber.isFinite() &&
-                        abs(it.chapterNumber - targetChNum) < 0.001
-                } ?: continue
+                // The persisted bridge still tracks numeric cursors. Until it stores
+                // full identities, only exact unscoped matches are safe to register.
+                val requestedKey = ChapterIdentity.identify(brokenChapter.name, brokenChapter.chapterNumber)
+                if (requestedKey.kind != ChapterIdentity.Kind.WHOLE &&
+                    requestedKey.kind != ChapterIdentity.Kind.FRACTION
+                ) continue
+                if (requestedKey.season != null || requestedKey.volume != null) continue
+                fun coverageItem(chapter: tachiyomi.domain.chapter.model.Chapter) =
+                    ChapterCoverage.Item(
+                        chapter.id,
+                        ChapterIdentity.identify(chapter.name, chapter.chapterNumber),
+                        chapter.read,
+                    )
+                val donorItems = donorChapters.map(::coverageItem)
+                val currentItems = currentChapters.map(::coverageItem)
+                val evidence = ChapterCoverage.resolve(coverageItem(brokenChapter), donorItems, currentItems)
+                    ?: continue
+                if (evidence.mode != ChapterCoverage.Mode.EXACT) continue
+                val targetDonorChapter = donorChapters
+                    .filter { it.id in evidence.sourceIds && it.chapterNumber == targetChNum }
+                    .sortedWith(compareBy<tachiyomi.domain.chapter.model.Chapter> { it.scanlator != brokenChapter.scanlator }
+                        .thenBy { it.read }.thenByDescending { it.sourceOrder })
+                    .firstOrNull() ?: continue
 
                 if (effectivePrimaryId > 0L && effectivePrimaryId != donorManga.id) {
                     val cursorPos = if (targetChNum > 0.0) (targetChNum - 1.0).coerceAtLeast(0.0) else 0.0
