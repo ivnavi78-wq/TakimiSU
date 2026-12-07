@@ -214,7 +214,9 @@ class SourceRadar(
         localChapters: List<Chapter>,
         force: Boolean = false,
         replacementMode: Boolean = false,
-    ): RadarMatch? = LibraryUpdateJob.radarNetworkGate.withLock { scanUnlocked(manga, localChapters, force, replacementMode) }
+    ): RadarMatch? = LibraryUpdateJob.withRadarNetworkAccess(automatic = !force) {
+        scanUnlocked(manga, localChapters, force, replacementMode)
+    }
 
     private suspend fun scanUnlocked(
         manga: Manga,
@@ -953,7 +955,7 @@ class SourceRadar(
         localChapters: List<Chapter>,
         trySameSourceFirst: Boolean,
         maxCandidates: Int = 3,
-    ): List<RadarRepairCandidate> = LibraryUpdateJob.radarNetworkGate.withLock {
+    ): List<RadarRepairCandidate> = LibraryUpdateJob.withRadarNetworkAccess(automatic = true) {
         findRepairCandidatesUnlocked(manga, localChapters, trySameSourceFirst, maxCandidates)
     }
 
