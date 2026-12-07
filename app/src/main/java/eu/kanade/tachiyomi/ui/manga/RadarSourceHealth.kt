@@ -1,6 +1,9 @@
 package eu.kanade.tachiyomi.ui.manga
 
 import android.content.Context
+import android.util.AtomicFile
+import android.util.Log
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -82,7 +85,9 @@ object RadarSourceHealth {
 
     fun recordSuccess(sourceId: Long) {
         synchronized(lock) {
-            if (!_entries.value.containsKey(sourceId)) return
+            val entry = _entries.value[sourceId] ?: return
+            // A concurrent successful request must not cancel a live cooldown.
+            if (entry.isInCooldown()) return
             updateStateLocked(_entries.value - sourceId)
         }
     }
@@ -94,7 +99,7 @@ object RadarSourceHealth {
         httpCode: Int? = null,
     ) {
         // Отмена корутины пользователем не является сбоем источника
-        if (error is CancellationException) return
+        if (error is CancellationException && error !is TimeoutCancellationException) return
 
         val now = System.currentTimeMillis()
         val reason = classifyFailureReason(error, httpCode)
@@ -102,7 +107,10 @@ object RadarSourceHealth {
 
         synchronized(lock) {
             val prev = _entries.value[sourceId]
-            val nextFailures = (prev?.consecutiveFailures ?: 0) + 1
+            val previousFailures = prev?.takeIf {
+                now - it.lastUpdatedMillis in 0..TimeUnit.HOURS.toMillis(24)
+            }?.consecutiveFailures ?: 0
+            val nextFailures = previousFailures.coerceIn(0, 1000) + 1
 
             val cooldownUntil = when {
                 isRateLimit -> {
@@ -120,7 +128,7 @@ object RadarSourceHealth {
                 sourceId = sourceId,
                 sourceName = sourceName.ifBlank { prev?.sourceName ?: "#$sourceId" },
                 consecutiveFailures = nextFailures,
-                cooldownUntilMillis = cooldownUntil,
+                cooldownUntilMillis = maxOf(cooldownUntil, prev?.cooldownUntilMillis ?: 0L),
                 lastReason = reason,
                 lastUpdatedMillis = now,
             )
@@ -145,7 +153,7 @@ object RadarSourceHealth {
     private fun classifyFailureReason(error: Throwable?, httpCode: Int?): String {
         if (httpCode != null) {
             return when (httpCode) {
-                403 -> "HTTP 403 / Cloudflare"
+                403 -> "HTTP 403 (доступ запрещён)"
                 429 -> "HTTP 429 (лимит запросов)"
                 in 500..599 -> "HTTP $httpCode (ошибка сервера)"
                 else -> "HTTP $httpCode"
@@ -154,7 +162,8 @@ object RadarSourceHealth {
         val msg = error?.message.orEmpty().lowercase()
         val cls = error?.javaClass?.simpleName.orEmpty().lowercase()
         return when {
-            "cloudflare" in msg || "403" in msg -> "Cloudflare / 403"
+            "cloudflare" in msg -> "Cloudflare"
+            Regex("""\b403\b""").containsMatchIn(msg) -> "HTTP 403 (доступ запрещён)"
             "429" in msg || "too many requests" in msg -> "Лимит запросов (429)"
             "timeout" in msg || "timeout" in cls -> "Таймаут ответа"
             "unknownhost" in cls || "connect" in cls -> "Нет связи с сайтом"
@@ -171,10 +180,9 @@ object RadarSourceHealth {
     private fun loadFromDiskLocked() {
         loaded = true
         val file = storageFile ?: return
-        if (!file.exists()) return
         val now = System.currentTimeMillis()
         val parsed = runCatching {
-            val raw = file.readText(Charsets.UTF_8)
+            val raw = AtomicFile(file).readFully().toString(Charsets.UTF_8)
             json.decodeFromString<List<SourceHealthEntry>>(raw)
         }.getOrDefault(emptyList())
         // Убираем протухшие записи старше 24 часов
@@ -188,12 +196,15 @@ object RadarSourceHealth {
         val file = storageFile ?: return
         runCatching {
             val payload = json.encodeToString(map.values.toList())
-            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
-            tmp.writeText(payload, Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(payload, Charsets.UTF_8)
-                tmp.delete()
+            val atomic = AtomicFile(file)
+            val stream = atomic.startWrite()
+            try {
+                stream.write(payload.toByteArray(Charsets.UTF_8))
+                atomic.finishWrite(stream)
+            } catch (e: Exception) {
+                atomic.failWrite(stream)
+                throw e
             }
-        }
+        }.onFailure { Log.e("RadarSourceHealth", "Cannot save source health", it) }
     }
 }
