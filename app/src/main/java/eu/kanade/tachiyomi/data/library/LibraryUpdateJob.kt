@@ -9,6 +9,8 @@ import java.util.concurrent.atomic.AtomicBoolean as JAtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import eu.kanade.tachiyomi.network.SourceRateLimiter
+import eu.kanade.tachiyomi.network.SourceRequestPriority
 import tachiyomi.core.common.preference.PreferenceStore
 
 import android.content.Context
@@ -778,14 +780,29 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     private suspend fun updateManga(manga: Manga, fetchWindow: Pair<Long, Long>): List<Chapter> {
         val source = sourceManager.getOrStub(manga.source)
 
-        val update = updateMangaFromRemote(
-            source = source,
-            manga = manga,
-            fetchDetails = libraryPreferences.autoUpdateMetadata().get(),
-            fetchChapters = true,
-            fetchWindow = fetchWindow,
-        )
-            .getOrThrow()
+        val update = SourceRateLimiter.withPermit(manga.source, SourceRequestPriority.BACKGROUND) {
+            try {
+                updateMangaFromRemote(
+                    source = source,
+                    manga = manga,
+                    fetchDetails = libraryPreferences.autoUpdateMetadata().get(),
+                    fetchChapters = true,
+                    fetchWindow = fetchWindow,
+                ).getOrThrow()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val code = generateSequence<Throwable>(e) { cause ->
+                    cause.cause?.takeUnless { it === cause }
+                }.take(8).mapNotNull { cause ->
+                    val message = cause.message.orEmpty()
+                    Regex("""\b(?:401|403|429|502|503|504)\b""").find(message)?.value?.toIntOrNull()
+                        ?: if (message.contains("Cloudflare", ignoreCase = true)) 403 else null
+                }.firstOrNull()
+                if (code != null) SourceRateLimiter.onResponseCode(manga.source, code)
+                throw e
+            }
+        }
 
         return if (update.manga.favorite) update.newChapters else emptyList()
     }
