@@ -85,6 +85,7 @@ class MigrateMangaUseCase(
 
                 // SY -->
                 val historyUpdates = mutableListOf<HistoryUpdate>()
+                val targetHistoryByChapter = getHistory.await(target.id).associateBy { it.chapterId }
                 val prevHistoryList = getHistory.await(current.id)
                     // SY <--
                     // KMK -->
@@ -119,7 +120,7 @@ class MigrateMangaUseCase(
                                 .mapNotNull { prevHistoryList[it.id] }
                                 .filter { it.readAt != null }
                                 .maxByOrNull { it.readAt!! }
-                            bestHist?.let { prevHistory ->
+                            bestHist?.takeIf { targetHistoryByChapter[mangaChapter.id]?.readAt == null }?.let { prevHistory ->
                                 // KMK <--
                                 historyUpdates += HistoryUpdate(
                                     mangaChapter.id,
@@ -226,7 +227,11 @@ class MigrateMangaUseCase(
                 eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.migratePrimaryMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.reconcileBridgeForPrimary(target.id)
+                eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateManga(target.id)
+                eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateCache()
+                eu.kanade.tachiyomi.ui.manga.SourceRadar.clearCacheForManga(target.id)
                 if (replace) {
+                    eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateManga(current.id)
                     eu.kanade.tachiyomi.ui.manga.SourceRadar.clearCacheForManga(current.id)
                     eu.kanade.tachiyomi.ui.manga.SourceRadar.clearBrokenError(current.id)
                 }
