@@ -76,7 +76,7 @@ object SmartAheadDownloadPlanner {
     fun getActiveMangaIds(activeWindowDays: Int = 5, nowMillis: Long = System.currentTimeMillis()): Set<Long> {
         val cutoff = nowMillis - TimeUnit.DAYS.toMillis(activeWindowDays.coerceIn(1, 30).toLong())
         return synchronized(lock) {
-            recentReadMap.filterValues { it >= cutoff }.keys.toSet()
+            recentReadMap.filterValues { it in cutoff..nowMillis }.keys.toSet()
         }
     }
 
@@ -87,7 +87,7 @@ object SmartAheadDownloadPlanner {
         minBatteryPercent: Int = 30,
     ): Boolean {
         if (wifiOnly && !isOnWifi) return false
-        if (batteryPercent in 0..100 && batteryPercent < minBatteryPercent) return false
+        if (batteryPercent !in 0..100 || batteryPercent < minBatteryPercent.coerceIn(0, 100)) return false
         return true
     }
 
