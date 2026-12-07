@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.manga.interactor.GetLibraryManga
+import tachiyomi.domain.manga.repository.MangaRepository
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -256,6 +257,16 @@ class SourceRadar(
         val localGapRanges = initialChapters.filter { it.isRecognizedNumber && it.chapterNumber in 0.0..<10_000.0 }
             .map { it.chapterNumber }.missingChapterRanges(includeLeading = false).filter { it.count <= 200 }
         val localHasSeasonMarkers = initialChapters.any { extractSeasonKey(it.name).isNotEmpty() }
+        // Reuse a persisted bridge only while its source and URL agree with the donor row.
+        val knownLink = if (!force && !effectiveReplacement) {
+            TakimiChapterBridgeStore.getLinkForPrimary(manga.id)
+        } else null
+        val knownDonor = knownLink?.let { link ->
+            Injekt.get<MangaRepository>().getMangaById(link.bridgeMangaId)?.takeIf {
+                it.id != manga.id && it.source == link.bridgeSourceId &&
+                    it.url.isNotBlank() && it.url == link.bridgeUrl
+            }
+        }
         val pinnedIds = sourcePreferences.pinnedSources().get()
             .mapNotNull { it.toLongOrNull() }
             .toSet()
@@ -291,6 +302,7 @@ class SourceRadar(
             // Сначала починка URL на том же сайте, затем приоритетные, затем закреплённые и популярные в библиотеке
             .sortedWith(
                 compareBy<CatalogueSource> { src -> if (allowSameSourceFix && src.id == manga.source) 0 else 1 }
+                    .thenBy { src -> if (src.id == knownDonor?.source) 0 else 1 }
                     .thenBy { src -> priorityRankForSourceName(src.name, priorityTokens) }
                     .thenBy { src -> if (src.id in pinnedIds) 0 else 1 }
                     .thenByDescending { src -> librarySourceCounts[src.id] ?: 0 }
@@ -348,8 +360,19 @@ class SourceRadar(
         val emptyDetails = mutableListOf<String>()
         val errorDetails = mutableListOf<String>()
 
-        val orderedCandidates = candidateSources
-        for (batch in orderedCandidates.chunked(2)) {
+        val knownSource = candidateSources.firstOrNull { it.id == knownDonor?.source }
+        val batches = if (knownSource != null) {
+            listOf(listOf(knownSource)) + candidateSources.filterNot { it.id == knownSource.id }.chunked(2)
+        } else candidateSources.chunked(2)
+        for (batch in batches) {
+            val confirmed = bestMatch
+            if (!force && !effectiveReplacement && confirmed != null) {
+                val coversGaps = localGapRanges.all { range ->
+                    (range.first..range.last).all { it in confirmed.coveredMissingChapters }
+                }
+                val needsContinuation = !isCompletedAndRead && initialChapters.count { !it.read } <= 1
+                if (coversGaps && (!needsContinuation || confirmed.aheadBy > 0)) break
+            }
             if (!effectiveReplacement && localGapRanges.isEmpty() && priorityTokens.isNotEmpty() && bestMatch != null) {
                 val allNonPriority = batch.all { priorityRankForSourceName(it.name, priorityTokens) == Int.MAX_VALUE }
                 if (allNonPriority) break
@@ -363,7 +386,18 @@ class SourceRadar(
                             var completedNormally = false
                             val remoteHit = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
                                 try {
-                                    val res = findRemoteMaxChapter(
+                                    val donor = knownDonor?.takeIf {
+                                        it.source == candidateSource.id &&
+                                            TakimiChapterBridgeStore.getLinkForPrimary(manga.id) == knownLink
+                                    }
+                                    val res = if (donor != null) {
+                                        val remote = SManga.create().apply {
+                                            url = donor.url
+                                            title = donor.ogTitle
+                                            thumbnail_url = donor.thumbnailUrl
+                                        }
+                                        fetchRemoteChapterHit(candidateSource, remote, donor.title, currentMax)
+                                    } else findRemoteMaxChapter(
                                         source = candidateSource,
                                         searchQueries = searchQueries,
                                         expectedTitles = candidateTitles,
@@ -738,6 +772,15 @@ class SourceRadar(
         }
 
         val targetManga = matchedSManga ?: return null
+        return fetchRemoteChapterHit(source, targetManga, matchedQuery, currentMaxChapter)
+    }
+
+    private suspend fun fetchRemoteChapterHit(
+        source: CatalogueSource,
+        targetManga: SManga,
+        matchedQuery: String,
+        currentMaxChapter: Double,
+    ): RemoteChapterHit? {
         val chapters = retryOnceOnIoError {
             radarRequest(source.id) {
                 source.getMangaUpdate(
