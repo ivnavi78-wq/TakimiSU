@@ -52,6 +52,7 @@ import eu.kanade.tachiyomi.source.online.all.MergedSource
 import exh.source.MERGED_SOURCE_ID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.withLock
+import eu.kanade.tachiyomi.network.InFlightRequests
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
@@ -838,31 +839,42 @@ class SourceRadar(
         matchedQuery: String,
         currentMaxChapter: Double,
     ): RemoteChapterHit? {
-        val chapters = retryOnceOnIoError {
-            radarRequest(source.id) {
-                source.getMangaUpdate(
-                    manga = targetManga,
-                    chapters = emptyList(),
-                    fetchDetails = false,
-                    fetchChapters = true,
-                ).chapters
+        // Only radar's read-only, empty-existing-chapters requests share results.
+        // Incremental updates with existing chapter state are deliberately separate.
+        val key = RadarChapterRequestKey(source, listOf(
+            targetManga.url, targetManga.title, targetManga.originalTitle,
+            targetManga.author, targetManga.originalAuthor, targetManga.artist, targetManga.originalArtist,
+            targetManga.thumbnail_url, targetManga.originalThumbnailUrl,
+            targetManga.description, targetManga.originalDescription,
+            targetManga.genre, targetManga.originalGenre, targetManga.status, targetManga.originalStatus,
+            targetManga.update_strategy, targetManga.initialized, targetManga.memo,
+        ))
+        val chapters = radarChapterRequests.await(key) {
+            retryOnceOnIoError {
+                radarRequest(source.id) {
+                    source.getMangaUpdate(
+                        manga = targetManga,
+                        chapters = emptyList(),
+                        fetchDetails = false,
+                        fetchChapters = true,
+                    ).chapters.map { it.name to it.chapter_number.toDouble() }
+                }
             }
         }
         if (chapters.isEmpty()) return null
 
         val titleForParse = targetManga.title.ifBlank { matchedQuery }
-        val parsedPairs = chapters.map { ch ->
-            val rawNum = ch.chapter_number.toDouble()
+        val parsedPairs = chapters.map { (name, rawNum) ->
             val num = if (rawNum > 0.0) {
                 rawNum
             } else {
                 ChapterRecognition.parseChapterNumber(
                     mangaTitle = titleForParse,
-                    chapterName = ch.name,
+                    chapterName = name,
                     chapterNumber = null,
                 )
             }
-            ch.name to num
+            name to num
         }
 
         val maxParsed = parsedPairs
@@ -1525,6 +1537,11 @@ class SourceRadar(
         }
 
         private val batchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private class RadarChapterRequestKey(val source: CatalogueSource, val fields: List<Any?>) {
+            override fun equals(other: Any?): Boolean = other is RadarChapterRequestKey && source === other.source && fields == other.fields
+            override fun hashCode(): Int = 31 * System.identityHashCode(source) + fields.hashCode()
+        }
+        private val radarChapterRequests = InFlightRequests<RadarChapterRequestKey, List<Pair<String, Double>>>(batchScope)
         private val _batchState = MutableStateFlow(RadarBatchState())
         val batchState: StateFlow<RadarBatchState> = _batchState.asStateFlow()
 
