@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.library
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.chapter.model.NoChaptersException
@@ -47,14 +48,14 @@ object TakimiUpdateAccelerator {
     }
 
     fun isRateLimitOrCloudflareError(e: Throwable, message: String?): Boolean {
+        if (e is CancellationException) return false
         val msg = (message ?: e.message).orEmpty().lowercase()
-        return "429" in msg ||
+        return Regex("""\b429\b""").containsMatchIn(msg) ||
             "too many requests" in msg ||
             "rate limit" in msg ||
             "cloudflare" in msg ||
             "just a moment" in msg ||
             "challenge" in msg ||
-            "503" in msg ||
             "ddos" in msg ||
             "captcha" in msg
     }
@@ -66,12 +67,11 @@ object TakimiUpdateAccelerator {
      */
     fun isCircuitBreakerTrippableError(e: Throwable, message: String?): Boolean {
         if (e is NoChaptersException || e is SourceNotInstalledException) return false
+        if (e is CancellationException && e !is TimeoutCancellationException) return false
+        if (isRateLimitOrCloudflareError(e, message)) return true
         val msg = (message ?: e.message).orEmpty().lowercase()
         if (
-            "404" in msg ||
-            "401" in msg ||
-            "403" in msg ||
-            "451" in msg ||
+            Regex("""\b(?:401|403|404|410|451)\b""").containsMatchIn(msg) ||
             "not found" in msg ||
             "url серии изменился" in msg ||
             "старого api" in msg ||
