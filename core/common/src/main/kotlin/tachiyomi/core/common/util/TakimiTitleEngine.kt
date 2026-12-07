@@ -92,6 +92,64 @@ object TakimiTitleEngine {
 
     private val numberRegex = Regex("\\p{N}+")
 
+    enum class CreatorMatch { UNKNOWN, MATCH, CONFLICT }
+
+    private val creatorSeparators = Regex("[,;|/、，；\\n]+")
+    private val unknownCreators = setOf("unknown", "none", "n a", "неизвестно", "неизвестен", "нет", "未详", "不明")
+
+    private fun creatorKeys(raw: String?): Set<String> =
+        raw.orEmpty().split(creatorSeparators)
+            .map { normalize(it) }
+            .filter { it.length >= 2 && it !in unknownCreators }
+            .map { it.replace(" ", "") }
+            .toSet()
+
+    /** Different scripts or incomplete credits are not evidence of a conflict. */
+    fun compareCreators(first: String?, second: String?): CreatorMatch {
+        val a = creatorKeys(first)
+        val b = creatorKeys(second)
+        if (a.isEmpty() || b.isEmpty()) return CreatorMatch.UNKNOWN
+        if (a.any { it in b }) return CreatorMatch.MATCH
+        // Disagreement is only a caution signal, even within the same script:
+        // sources may credit different contributors or transliterations.
+        fun scripts(keys: Set<String>) = keys.flatMap { key ->
+            key.map { Character.UnicodeScript.of(it.code) }
+        }.filter { it != Character.UnicodeScript.COMMON && it != Character.UnicodeScript.INHERITED }.toSet()
+        val sa = scripts(a)
+        val sb = scripts(b)
+        return if (sa.isNotEmpty() && sa == sb) CreatorMatch.CONFLICT else CreatorMatch.UNKNOWN
+    }
+
+    data class IdentityEvidence(
+        val title: Similarity,
+        val author: CreatorMatch,
+        val artist: CreatorMatch,
+    ) {
+        val hasCreatorConflict: Boolean
+            get() = author == CreatorMatch.CONFLICT || artist == CreatorMatch.CONFLICT
+        val hasCreatorAgreement: Boolean
+            get() = author == CreatorMatch.MATCH || artist == CreatorMatch.MATCH
+    }
+
+    fun identityEvidence(
+        firstTitles: Iterable<String>,
+        secondTitles: Iterable<String>,
+        firstAuthor: String?,
+        secondAuthor: String?,
+        firstArtist: String?,
+        secondArtist: String?,
+    ): IdentityEvidence {
+        val right = secondTitles.toList()
+        var best = Similarity(Match.NONE, 0.0, false)
+        for (a in firstTitles) {
+            for (b in right) {
+                val candidate = similarity(a, b)
+                if (candidate.score > best.score) best = candidate
+            }
+        }
+        return IdentityEvidence(best, compareCreators(firstAuthor, secondAuthor), compareCreators(firstArtist, secondArtist))
+    }
+
     private val headerRegex = Regex(
         """^(?:альтернативн\p{L}*\s+названи\p{L}*|други\p{L}*\s+названи\p{L}*|синоним\p{L}*|alternative\s+(?:titles?|names?)|alt\.?\s+titles?|also\s+known\s+as|associated\s+names?|other\s+(?:names?|titles?)|original\s+titles?|оригинальн\p{L}*\s+названи\p{L}*|别名|又名|其他名称|其他名稱|原名|別名|原題|別タイトル|다른\s*제목|대체\s*제목|원제)\s*[:：\-]?\s*(.*)$""",
         RegexOption.IGNORE_CASE,
