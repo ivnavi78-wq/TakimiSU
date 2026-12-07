@@ -49,10 +49,20 @@ jobs:
       - name: Verify APK signature
         run: |
           APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          if [ ! -x "$APKSIGNER" ]; then
+            echo "::error::apksigner not found"
+            exit 1
+          fi
           echo "apksigner: $APKSIGNER"
-          for apk in app/build/outputs/apk/devRelease/*.apk; do
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/devRelease/*.apk)
+          if [ "${#apks[@]}" -eq 0 ]; then
+            echo "::error::No APK files found"
+            exit 1
+          fi
+          for apk in "${apks[@]}"; do
             echo "=== $(basename "$apk") ==="
-            "$APKSIGNER" verify --print-certs "$apk" 2>&1 || true
+            "$APKSIGNER" verify --print-certs "$apk" 2>&1 || exit 1
           done
 
       - name: Upload APK
