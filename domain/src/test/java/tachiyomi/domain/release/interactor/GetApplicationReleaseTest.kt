@@ -150,4 +150,45 @@ class GetApplicationReleaseTest {
         coVerify(exactly = 0) { releaseService.releaseNotes(any()) }
         result shouldBe GetApplicationRelease.Result.NoNewUpdate
     }
+    @Test
+    fun `Dev channel selects highest newer version code and ignores other channels`() = runTest {
+        every { preference.get() } returns 0
+        every { preference.set(any()) }.answers { }
+        fun release(tag: String, draft: Boolean = false) = Release(
+            tag, "info", "https://example.com/release", "https://example.com/update.apk",
+            preRelease = true, draft = draft,
+        )
+        coEvery { releaseService.releaseNotes(any()) } returns listOf(
+            release("takimi-dev-102"),
+            release("takimi-dev-105"),
+            release("takimi-dev-999", draft = true),
+            release("v99.0.0"),
+            release("r999"),
+            release("takimi-dev-100"),
+        )
+        val result = getApplicationRelease.await(
+            GetApplicationRelease.Arguments(
+                isFoss = false, isPreview = false, commitCount = 0,
+                versionName = "1.14.2", repository = "test", devVersionCode = 100,
+            ),
+        )
+        (result as GetApplicationRelease.Result.NewUpdate).release.version shouldBe "takimi-dev-105"
+    }
+
+    @Test
+    fun `Dev channel never offers equal or older version codes`() = runTest {
+        every { preference.get() } returns 0
+        every { preference.set(any()) }.answers { }
+        coEvery { releaseService.releaseNotes(any()) } returns listOf(
+            Release("takimi-dev-100", "", "", "", preRelease = true),
+            Release("takimi-dev-99", "", "", "", preRelease = true),
+            Release("v99.0.0", "", "", ""),
+        )
+        getApplicationRelease.await(
+            GetApplicationRelease.Arguments(
+                isFoss = false, isPreview = false, commitCount = 0,
+                versionName = "1.14.2", repository = "test", devVersionCode = 100,
+            ),
+        ) shouldBe GetApplicationRelease.Result.NoNewUpdate
+    }
 }
