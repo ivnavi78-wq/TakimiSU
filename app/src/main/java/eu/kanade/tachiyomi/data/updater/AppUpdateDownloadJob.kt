@@ -33,12 +33,10 @@ import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.workManager
 import exh.log.xLogE
 import exh.source.ExhPreferences
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import okhttp3.internal.http2.ErrorCode
 import okhttp3.internal.http2.StreamResetException
 import tachiyomi.core.common.i18n.stringResource
@@ -210,54 +208,65 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
     // KMK -->
     @RequiresApi(31)
     private suspend fun startInstalling(file: File, title: String) {
+        val packageInstaller = context.packageManager.packageInstaller
+        var createdSessionId: Int? = null
+        var committed = false
         try {
-            val packageInstaller = context.packageManager.packageInstaller
-            val data = file.inputStream()
-
             val installParams = PackageInstaller.SessionParams(
                 PackageInstaller.SessionParams.MODE_FULL_INSTALL,
             )
             installParams.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             val sessionId = packageInstaller.createSession(installParams)
-            val session = packageInstaller.openSession(sessionId)
-            session.openWrite("package", 0, -1).use { packageInSession ->
-                data.copyTo(packageInSession)
+            createdSessionId = sessionId
+            packageInstaller.openSession(sessionId).use { session ->
+                file.inputStream().use { data ->
+                    session.openWrite("package", 0, file.length()).use { packageInSession ->
+                        data.copyTo(packageInSession)
+                        session.fsync(packageInSession)
+                    }
+                }
+
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (isStopped) throw CancellationException("Update worker stopped")
+                val newIntent = Intent(context, AppUpdateBroadcast::class.java)
+                    .setAction(PACKAGE_INSTALLED_ACTION)
+                    .putExtra(EXTRA_FILE_URI, file.getUriCompat(context).toString())
+                    .putExtra(EXTRA_DOWNLOAD_TITLE, title)
+
+                val pendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    sessionId,
+                    newIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                )
+                session.commit(pendingIntent.intentSender)
+                committed = true
             }
-
-            val newIntent = Intent(context, AppUpdateBroadcast::class.java)
-                .setAction(PACKAGE_INSTALLED_ACTION)
-                .putExtra(EXTRA_FILE_URI, file.getUriCompat(context).toString())
-                .putExtra(EXTRA_DOWNLOAD_TITLE, title)
-
-            val pendingIntent = PendingIntent.getBroadcast(
-                context,
-                sessionId,
-                newIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-            )
-            val statusReceiver = pendingIntent.intentSender
-            session.commit(statusReceiver)
             notifier.onInstalling(file.getUriCompat(context))
-            withContext(Dispatchers.IO) {
-                data.close()
-            }
             launchUI {
                 delay(1000)
                 val hasNotification = context.notificationManager
                     .activeNotifications.any { it.id == Notifications.ID_APP_INSTALL }
-                // If the package manager crashes for whatever reason (china phone)
-                // set a timeout and let the user manually install
                 if (packageInstaller.getSessionInfo(sessionId) == null && !hasNotification) {
                     notifier.cancelInstallNotification()
                     notifier.promptInstall(file.getUriCompat(context))
                 }
             }
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
-            // Either install package can't be found (probably bots) or there's a security exception
-            // with the download manager. Nothing we can workaround.
             context.toast(error.message)
-            notifier.cancelInstallNotification()
-            notifier.promptInstall(file.getUriCompat(context))
+            if (!committed) {
+                notifier.cancelInstallNotification()
+                notifier.promptInstall(file.getUriCompat(context))
+            }
+        } finally {
+            if (!committed) {
+                createdSessionId?.let { sessionId ->
+                    runCatching { packageInstaller.abandonSession(sessionId) }
+                        .onFailure { xLogE("Failed to abandon APK installation session", it) }
+                }
+            }
         }
     }
     // KMK <--
