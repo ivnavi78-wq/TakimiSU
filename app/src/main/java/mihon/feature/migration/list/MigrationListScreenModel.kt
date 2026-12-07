@@ -57,7 +57,7 @@ class MigrationListScreenModel(
     private val updateMangaFromRemote: UpdateMangaFromRemote = Injekt.get(),
 ) : StateScreenModel<MigrationListScreenModel.State>(State()) {
 
-    private val smartSearchEngine = SmartSourceSearchEngine(extraSearchQuery)
+    private val smartSearchEngine = SmartSourceSearchEngine(extraSearchQuery, strictSelection = true)
 
     // SY -->
     private val throttleManager = ThrottleManager()
