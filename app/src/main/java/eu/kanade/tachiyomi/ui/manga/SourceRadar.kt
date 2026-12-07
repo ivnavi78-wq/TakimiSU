@@ -50,6 +50,8 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.all.MergedSource
 import exh.source.MERGED_SOURCE_ID
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withLock
+import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -210,6 +212,13 @@ class SourceRadar(
         localChapters: List<Chapter>,
         force: Boolean = false,
         replacementMode: Boolean = false,
+    ): RadarMatch? = LibraryUpdateJob.radarNetworkGate.withLock { scanUnlocked(manga, localChapters, force, replacementMode) }
+
+    private suspend fun scanUnlocked(
+        manga: Manga,
+        localChapters: List<Chapter>,
+        force: Boolean,
+        replacementMode: Boolean,
     ): RadarMatch? = withIOContext {
         if (manga.isLocal() || manga.source == MERGED_SOURCE_ID) return@withIOContext null
         val detectedErrMsg = detectUpdateErrorForManga(manga.id)
@@ -905,6 +914,15 @@ class SourceRadar(
         localChapters: List<Chapter>,
         trySameSourceFirst: Boolean,
         maxCandidates: Int = 3,
+    ): List<RadarRepairCandidate> = LibraryUpdateJob.radarNetworkGate.withLock {
+        findRepairCandidatesUnlocked(manga, localChapters, trySameSourceFirst, maxCandidates)
+    }
+
+    private suspend fun findRepairCandidatesUnlocked(
+        manga: Manga,
+        localChapters: List<Chapter>,
+        trySameSourceFirst: Boolean,
+        maxCandidates: Int,
     ): List<RadarRepairCandidate> = withIOContext {
         if (manga.isLocal() || manga.source == MERGED_SOURCE_ID) return@withIOContext emptyList()
 
