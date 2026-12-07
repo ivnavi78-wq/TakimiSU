@@ -55,8 +55,7 @@ object TakimiMarathonStore {
         if (mangaId <= 0L) return false
         synchronized(lock) {
             if (mangaId in _queue.value) return false
-            updateStateLocked(_queue.value + mangaId)
-            return true
+            return updateStateLocked(_queue.value + mangaId)
         }
     }
 
@@ -67,8 +66,7 @@ object TakimiMarathonStore {
             val existing = _queue.value.toSet()
             val toAdd = clean.filter { it !in existing }
             if (toAdd.isEmpty()) return 0
-            updateStateLocked(_queue.value + toAdd)
-            return toAdd.size
+            return if (updateStateLocked(_queue.value + toAdd)) toAdd.size else 0
         }
     }
 
@@ -77,11 +75,9 @@ object TakimiMarathonStore {
         synchronized(lock) {
             val cur = _queue.value
             return if (mangaId in cur) {
-                updateStateLocked(cur.filterNot { it == mangaId })
-                false
+                !updateStateLocked(cur.filterNot { it == mangaId })
             } else {
                 updateStateLocked(cur + mangaId)
-                true
             }
         }
     }
@@ -150,7 +146,7 @@ object TakimiMarathonStore {
                 list.firstOrNull()
             }
             if (idx >= 0) {
-                updateStateLocked(list.filterNot { it == finishedMangaId })
+                if (!updateStateLocked(list.filterNot { it == finishedMangaId })) return null
             }
             return nextId
         }
@@ -183,9 +179,10 @@ object TakimiMarathonStore {
         }
     }
 
-    private fun updateStateLocked(next: List<Long>) {
-        _queue.value = next
-        saveToDiskLocked(next)
+    private fun updateStateLocked(next: List<Long>): Boolean {
+        if (!saveToDiskLocked(next)) return false
+        _queue.value = next.toList()
+        return true
     }
 
     private fun loadFromDiskLocked() {
@@ -208,11 +205,11 @@ object TakimiMarathonStore {
         }
     }
 
-    private fun saveToDiskLocked(list: List<Long>) {
-        val file = storageFile ?: return
+    private fun saveToDiskLocked(list: List<Long>): Boolean {
+        val file = storageFile ?: return false
         if (!loaded) {
             Log.e("TakimiMarathonStore", "Refusing to overwrite an unreadable queue")
-            return
+            return false
         }
         val atomicFile = AtomicFile(file)
         try {
@@ -225,8 +222,10 @@ object TakimiMarathonStore {
                 atomicFile.failWrite(stream)
                 throw e
             }
+            return true
         } catch (e: Exception) {
             Log.e("TakimiMarathonStore", "Cannot save marathon queue", e)
+            return false
         }
     }
 }
