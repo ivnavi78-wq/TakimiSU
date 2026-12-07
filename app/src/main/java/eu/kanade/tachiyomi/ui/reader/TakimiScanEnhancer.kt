@@ -483,7 +483,7 @@ object TakimiScanEnhancer {
 
         return try {
             val out = Buffer()
-            modifiedBmp.compress(Bitmap.CompressFormat.JPEG, 88, out.outputStream())
+            check(modifiedBmp.compress(Bitmap.CompressFormat.JPEG, 88, out.outputStream()))
             modifiedBmp.recycle()
             runCatching { imageSource.close() }
             out
@@ -504,7 +504,7 @@ object TakimiScanEnhancer {
 
         return try {
             val out = Buffer()
-            modifiedBmp.compress(Bitmap.CompressFormat.JPEG, 92, out.outputStream())
+            check(modifiedBmp.compress(Bitmap.CompressFormat.JPEG, 92, out.outputStream()))
             modifiedBmp.recycle()
             runCatching { imageSource.close() }
             out
@@ -555,7 +555,7 @@ object TakimiScanEnhancer {
             currentBmp = bmp
 
             if (onOriginalBitmap != null) {
-                runCatching { onOriginalBitmap(bmp) }
+                runCatching { onOriginalBitmap(bmp) }.onFailure { if (it is CancellationException) throw it }
             }
 
             var modified = false
@@ -591,7 +591,7 @@ object TakimiScanEnhancer {
             }
 
             if (onFinalBitmap != null) {
-                runCatching { onFinalBitmap(bmp) }
+                runCatching { onFinalBitmap(bmp) }.onFailure { if (it is CancellationException) throw it }
             }
 
             if (!modified) {
