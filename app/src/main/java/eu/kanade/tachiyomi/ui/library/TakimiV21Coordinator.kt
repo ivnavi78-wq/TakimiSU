@@ -873,8 +873,10 @@ object TakimiV21Coordinator {
         bridgeThumbnailUrl: String?,
         bridgeSourceName: String,
         afterChapterNumber: Double,
+        beforeChapterNumber: Double? = null,
     ): Boolean {
-        if (bridgeUrl.isBlank()) return false
+        if (bridgeUrl.isBlank() || !afterChapterNumber.isFinite()) return false
+        if (beforeChapterNumber != null && (!beforeChapterNumber.isFinite() || beforeChapterNumber <= afterChapterNumber)) return false
         val donorManga = withIOContext {
             runBridgeCatching {
                 Injekt.get<NetworkToLocalManga>().invoke(
@@ -896,7 +898,7 @@ object TakimiV21Coordinator {
                 bridgeSourceId = bridgeSourceId,
                 bridgeSourceName = bridgeSourceName,
                 bridgeUrl = bridgeUrl,
-                initialReadChapter = afterChapterNumber,
+                initialReadChapter = if (beforeChapterNumber == null) afterChapterNumber else -1.0,
             )
         }
 
@@ -915,13 +917,23 @@ object TakimiV21Coordinator {
         } else {
             link
         }
-        return openNextChapterViaBridgeLink(context, effectiveLink)
+        return openNextChapterViaBridgeLink(context, effectiveLink, afterChapterNumber = if (beforeChapterNumber != null) afterChapterNumber else effectiveLink.maxBridgedChapter, beforeChapterNumber = beforeChapterNumber)
     }
 
     suspend fun openNextChapterViaBridgeLink(
         context: Context,
         link: ChapterBridgeLink,
+        afterChapterNumber: Double = link.maxBridgedChapter,
+        beforeChapterNumber: Double? = null,
     ): Boolean {
+        if (!afterChapterNumber.isFinite() || (beforeChapterNumber != null &&
+                (!beforeChapterNumber.isFinite() || beforeChapterNumber <= afterChapterNumber))
+        ) return false
+        fun inRequestedRange(chapter: tachiyomi.domain.chapter.model.Chapter): Boolean =
+            chapter.isRecognizedNumber && chapter.chapterNumber.isFinite() &&
+                chapter.chapterNumber > afterChapterNumber + 0.001 &&
+                (beforeChapterNumber == null || chapter.chapterNumber < beforeChapterNumber - 0.001)
+
         val openTarget = withIOContext {
             val getManga = Injekt.get<GetManga>()
             val getChapters = Injekt.get<GetChaptersByMangaId>()
@@ -932,10 +944,10 @@ object TakimiV21Coordinator {
                 list: List<tachiyomi.domain.chapter.model.Chapter>,
             ): tachiyomi.domain.chapter.model.Chapter? {
                 return list
-                    .filter { it.chapterNumber > link.maxBridgedChapter + 0.001 && !it.read }
+                    .filter { inRequestedRange(it) && !it.read }
                     .minByOrNull { it.chapterNumber }
                     ?: list
-                        .filter { it.chapterNumber > link.maxBridgedChapter + 0.001 }
+                        .filter { inRequestedRange(it) }
                         .minByOrNull { it.chapterNumber }
             }
 
@@ -949,7 +961,7 @@ object TakimiV21Coordinator {
             var donorFetchError: Throwable? = null
             var donorSourceMissing = false
 
-            val hasCandidate = chapters.any { it.chapterNumber > link.maxBridgedChapter + 0.001 && !it.read }
+            val hasCandidate = chapters.any { inRequestedRange(it) && !it.read }
             if (!hasCandidate) {
                 if (donor != null) {
                     val source = sourceManager.get(donor.source)
