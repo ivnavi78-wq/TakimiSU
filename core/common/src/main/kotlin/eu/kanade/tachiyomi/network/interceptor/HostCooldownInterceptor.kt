@@ -8,6 +8,13 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 
+/** A locally deferred request, not a new server failure. Deadline uses elapsedRealtime. */
+class HostCooldownException(
+    val host: String,
+    val httpCode: Int,
+    val untilElapsedMillis: Long,
+) : IOException("Host cooldown: $host")
+
 /**
  * Shared server-requested cooldown across clients and extensions using NetworkHelper.
  * No extra pacing for healthy hosts, and no sleeping on OkHttp dispatcher threads.
@@ -20,7 +27,7 @@ internal class HostCooldownInterceptor : Interceptor {
         val limit = cooldowns[host]
         if (limit != null) {
             if (limit.until > now) {
-                throw IOException("HTTP ${limit.code}: host cooldown (${limit.until - now}ms remaining)")
+                throw HostCooldownException(host, limit.code, limit.until)
             }
             cooldowns.remove(host, limit)
         }
