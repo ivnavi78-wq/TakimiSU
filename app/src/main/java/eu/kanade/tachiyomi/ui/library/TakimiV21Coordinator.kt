@@ -424,6 +424,16 @@ object TakimiV21Coordinator {
             .await(primaryMangaId, applyFilter = false)
         if (chapters.isEmpty()) return emptySet()
 
+        if (link.pendingPortableReads.isNotEmpty()) {
+            val donors = link.pendingPortableReads.map { it.donorSourceId to it.donorUrl }.distinct()
+            for ((sourceId, url) in donors) {
+                val donor = Injekt.get<GetManga>().await(url, sourceId) ?: continue
+                val donorChapters = Injekt.get<GetChaptersByMangaId>().await(donor.id, applyFilter = false)
+                val recovered = TakimiChapterBridgeStore.resolvePortableReads(link, donor, donorChapters)
+                if (TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) != recovered) return emptySet()
+                link = recovered
+            }
+        }
         if (link.readChapterNumbers.any { number -> link.readRecords.none { it.chapterNumber == number } }) {
             val donor = Injekt.get<GetManga>().await(link.bridgeMangaId)
             if (donor != null && donor.source == link.bridgeSourceId && donor.url == link.bridgeUrl) {
