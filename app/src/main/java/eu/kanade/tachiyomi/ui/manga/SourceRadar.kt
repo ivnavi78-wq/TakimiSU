@@ -58,6 +58,7 @@ import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.service.ChapterRecognition
+import tachiyomi.domain.chapter.service.missingChapterRanges
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
@@ -737,22 +738,14 @@ class SourceRadar(
         return estimateLogicalChapterCount(parsedPairs).coerceAtLeast(localChapters.size)
     }
 
-    private fun countMissingChapters(localChapters: List<Chapter>): Int {
-        val nums = localChapters
-            .asSequence()
+    private fun countMissingChapters(localChapters: List<Chapter>): Int =
+        localChapters.asSequence()
             .filter { it.isRecognizedNumber && it.chapterNumber > 0.0 && it.chapterNumber < 10_000.0 }
-            .map { floor(it.chapterNumber).toInt() }
-            .distinct()
-            .sorted()
+            .map { it.chapterNumber }
             .toList()
-        if (nums.size < 2) return 0
-        var missing = 0
-        for (i in 1 until nums.size) {
-            val gap = nums[i] - nums[i - 1] - 1
-            if (gap in 1..200) missing += gap
-        }
-        return missing
-    }
+            .missingChapterRanges(includeLeading = false)
+            .filter { it.count <= 200 }
+            .sumOf { it.count }
 
     private fun isSaneChapterJump(
         currentMax: Double,
