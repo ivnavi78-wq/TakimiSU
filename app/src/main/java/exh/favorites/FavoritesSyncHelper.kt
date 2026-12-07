@@ -1,7 +1,6 @@
 package exh.favorites
 
 import android.content.Context
-import android.net.wifi.WifiManager
 import android.os.PowerManager
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.tachiyomi.network.POST
@@ -19,8 +18,10 @@ import exh.source.ExhPreferences
 import exh.source.isEhBasedManga
 import exh.util.ThrottleManager
 import exh.util.createPartialWakeLock
-import exh.util.createWifiLock
 import exh.util.ignore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,7 +72,6 @@ class FavoritesSyncHelper(val context: Context) {
 
     private val throttleManager by lazy { ThrottleManager() }
 
-    private var wifiLock: WifiManager.WifiLock? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
     // KMK -->
@@ -88,7 +88,21 @@ class FavoritesSyncHelper(val context: Context) {
 
         status.value = FavoritesSyncStatus.Initializing
 
-        scope.launch(Dispatchers.IO) { beginSync() }
+        scope.launch(Dispatchers.IO) {
+            try {
+                beginSync()
+            } catch (e: CancellationException) {
+                status.value = FavoritesSyncStatus.Idle
+                throw e
+            } catch (e: Exception) {
+                status.value = FavoritesSyncStatus.SyncError.UnknownSyncError(e.message.orEmpty())
+                logger()?.e("Error initializing favorites sync", e)
+            }
+        }.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
+                status.compareAndSet(FavoritesSyncStatus.Initializing, FavoritesSyncStatus.Idle)
+            }
+        }
     }
 
     private suspend fun beginSync() {
@@ -121,6 +135,8 @@ class FavoritesSyncHelper(val context: Context) {
         val favorites = try {
             status.value = FavoritesSyncStatus.Processing.DownloadingFavorites
             exh.fetchFavorites()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             status.value = FavoritesSyncStatus.SyncError.FailedToFetchFavorites
             logger()?.e(context.stringResource(SYMR.strings.favorites_sync_could_not_fetch), e)
@@ -130,11 +146,9 @@ class FavoritesSyncHelper(val context: Context) {
         val errorList = mutableListOf<FavoritesSyncStatus.SyncError.GallerySyncError>()
 
         try {
-            // Take wake + wifi locks
-            ignore { wakeLock?.release() }
-            wakeLock = ignore { context.createPartialWakeLock("teh:ExhFavoritesSyncWakelock") }
-            ignore { wifiLock?.release() }
-            wifiLock = ignore { context.createWifiLock("teh:ExhFavoritesSyncWifi") }
+            // Acquire a bounded CPU wake lock
+            ignore { wakeLock?.takeIf { it.isHeld }?.release() }
+            wakeLock = ignore { context.createPartialWakeLock("teh:ExhFavoritesSyncWakelock").apply { acquire(10 * 60 * 1000L) } }
 
             // Do not update galleries while syncing favorites
             EHentaiUpdateWorker.cancelBackground(context)
@@ -164,6 +178,8 @@ class FavoritesSyncHelper(val context: Context) {
             withUIContext {
                 context.toast(SYMR.strings.favorites_sync_complete)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: IgnoredException) {
             // Do not display error as this error has already been reported
             logger()?.w(context.stringResource(SYMR.strings.favorites_sync_ignoring_exception), e)
@@ -173,14 +189,10 @@ class FavoritesSyncHelper(val context: Context) {
             logger()?.e(context.stringResource(SYMR.strings.favorites_sync_sync_error), e)
             return
         } finally {
-            // Release wake + wifi locks
+            // Release CPU wake lock
             ignore {
-                wakeLock?.release()
+                wakeLock?.takeIf { it.isHeld }?.release()
                 wakeLock = null
-            }
-            ignore {
-                wifiLock?.release()
-                wifiLock = null
             }
 
             // Update galleries again!
@@ -255,12 +267,16 @@ class FavoritesSyncHelper(val context: Context) {
 
         for (i in 1..retryCount) {
             try {
-                val resp = withIOContext { exh.client.newCall(request).await() }
-
-                if (resp.isSuccessful) {
+                currentCoroutineContext().ensureActive()
+                val successful = withIOContext {
+                    exh.client.newCall(request).await().use { it.isSuccessful }
+                }
+                if (successful) {
                     success = true
                     break
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logger()?.w(context.stringResource(SYMR.strings.favorites_sync_network_error), e)
             }
