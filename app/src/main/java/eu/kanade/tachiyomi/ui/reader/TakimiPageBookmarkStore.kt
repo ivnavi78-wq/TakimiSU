@@ -134,13 +134,11 @@ object TakimiPageBookmarkStore {
         replace: Boolean,
     ) {
         if (fromId <= 0L || toId <= 0L || fromId == toId) return
-        if (targetChapters.isEmpty()) {
-            migrateMangaId(fromId, toId, replace)
-            return
-        }
+        if (targetChapters.isEmpty()) return
         synchronized(lock) {
             val sourceEntries = _bookmarks.value.filter { it.mangaId == fromId }
             if (sourceEntries.isEmpty()) return
+            val migratedIds = mutableSetOf<String>()
             val remapped = sourceEntries.mapNotNull { entry ->
                 val matched = targetChapters.firstOrNull {
                     entry.chapterNumber >= 0.0 && it.isRecognizedNumber &&
@@ -149,6 +147,7 @@ object TakimiPageBookmarkStore {
                     entry.chapterName.isNotBlank() && it.name.equals(entry.chapterName, ignoreCase = true)
                 }
                 if (matched != null) {
+                    migratedIds += entry.id
                     entry.copy(
                         id = makeId(toId, matched.id, entry.pageIndex),
                         mangaId = toId,
@@ -160,7 +159,7 @@ object TakimiPageBookmarkStore {
                     null
                 }
             }
-            val base = if (replace) _bookmarks.value.filterNot { it.mangaId == fromId } else _bookmarks.value
+            val base = if (replace) _bookmarks.value.filterNot { it.id in migratedIds } else _bookmarks.value
             updateStateLocked((base + remapped).distinctBy { it.id })
         }
     }
