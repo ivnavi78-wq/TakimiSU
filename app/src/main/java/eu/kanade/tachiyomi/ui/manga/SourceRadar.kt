@@ -62,7 +62,6 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
-import java.text.Normalizer
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
@@ -571,11 +570,9 @@ class SourceRadar(
     ): Triple<Double, Int, SManga>? {
         var matchedSManga: SManga? = null
         var matchedQuery = searchQueries.firstOrNull().orEmpty()
-        val altNormSet = altTitles.map { normalizeTitle(it) }.filter { it.length >= 4 }.toSet()
-        val expectedStems = expectedTitles
-            .flatMap { extractStems(normalizeTitle(it)) }
-            .filter { it.length >= 5 }
-            .toSet()
+        val referenceTitles = (expectedTitles + altTitles).filter { it.isNotBlank() }.distinct()
+        val checkedDetails = HashSet<String>()
+        var detailsBudget = 3
 
         var lastError: Throwable? = null
         var anyQuerySucceeded = false
@@ -599,35 +596,44 @@ class SourceRadar(
             val validMangas = page.mangas.filterNot { (excludeUrl != null && it.url == excludeUrl) || isLikelyWrongEdition(it.title, expectedTitles) }
             if (validMangas.isEmpty()) continue
 
-            val directHit = validMangas
-                .mapNotNull { candidate ->
-                    val score = titleMatchScore(candidate.title, expectedTitles)
-                    if (score > 0.0) candidate to score else null
-                }
-                .maxByOrNull { it.second }
-                ?.first
-
-            val queryNorm = normalizeTitle(query)
-            val isAltQuery = queryNorm in altNormSet
-            val fallbackHit = if (directHit == null && isAltQuery && queryNorm.length >= 6) {
-                val queryMeaningful = extractMeaningfulStems(queryNorm)
-                if (queryMeaningful.isNotEmpty()) {
-                    validMangas.take(5).firstOrNull { cand ->
-                        val candMeaningful = extractMeaningfulStems(normalizeTitle(cand.title))
-                        val common = candMeaningful.intersect(queryMeaningful).size
-                        val maxSz = maxOf(candMeaningful.size, queryMeaningful.size).coerceAtLeast(1)
-                        val ratio = common.toDouble() / maxSz.toDouble()
-                        (queryMeaningful.size >= 2 && common >= 2 && ratio >= 0.50) ||
-                            (queryMeaningful.size == 1 && candMeaningful.size == 1 && common == 1)
+            val ranked = validMangas.distinctBy { it.url }
+                .map { candidate -> candidate to titleMatchScore(candidate, referenceTitles) }
+                .sortedByDescending { it.second }
+            val exactHits = ranked.filter { it.second >= 0.98 }
+            // Multiple equally plausible cards are not safe to select automatically.
+            val directHit = exactHits.singleOrNull()?.first
+            var found = directHit
+            if (found == null && exactHits.isEmpty()) {
+                // Search results often omit alternative titles. Inspect only a bounded
+                // number of plausible candidates, never accept fuzzy similarity alone.
+                val confirmed = mutableListOf<SManga>()
+                for ((candidate, score) in ranked.take(3)) {
+                    if (detailsBudget <= 0) break
+                    if (score < 0.4 || !checkedDetails.add(candidate.url)) continue
+                    detailsBudget--
+                    delay(250L)
+                    val detail = try {
+                        source.getMangaUpdate(
+                            manga = candidate,
+                            chapters = emptyList(),
+                            fetchDetails = true,
+                            fetchChapters = false,
+                        ).manga
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        continue
                     }
-                } else {
-                    null
+                    if (detail.url.isNotBlank() && detail.url != excludeUrl &&
+                        !isLikelyWrongEdition(detail.title, referenceTitles) &&
+                        titleMatchScore(detail, referenceTitles) >= 0.98
+                    ) {
+                        confirmed.add(detail)
+                    }
                 }
-            } else {
-                null
+                found = confirmed.distinctBy { it.url }.singleOrNull()
             }
 
-            val found = directHit ?: fallbackHit
             if (found != null) {
                 matchedSManga = found
                 matchedQuery = query
@@ -755,88 +761,17 @@ class SourceRadar(
         return abs(diff) >= 1.0
     }
 
-    private fun extractStems(normalized: String): Set<String> {
-        val stopWords = setOf(
-            "the", "and", "for", "with", "from", "that", "this",
-            "или", "для", "под", "над", "при", "про", "без", "как", "что", "это",
-        )
-        return normalized
-            .split(' ')
-            .asSequence()
-            .filter { it.length >= 3 && it !in stopWords }
-            .map { word -> if (word.length >= 6) word.take(5) else word }
-            .toSet()
-    }
-
-    private fun extractMeaningfulStems(normTitle: String): Set<String> {
-        val stopWords = setOf(
-            "что", "чтобы", "то", "не", "ни", "так", "со", "на", "по", "из", "от", "до",
-            "за", "во", "об", "обо", "для", "как", "это", "эти", "этот", "эта", "все", "всё",
-            "его", "ее", "её", "их", "мой", "моя", "мое", "моё", "мои", "мной", "мне", "меня",
-            "твой", "твоя", "тебя", "тебе", "наш", "наша", "наше", "наши", "ваш", "ваша",
-            "или", "но", "да", "нет", "без", "под", "над", "про", "при", "где", "кто", "чем",
-            "был", "была", "было", "были", "быть", "стал", "стала", "стать", "раз", "еще", "ещё",
-            "the", "and", "for", "with", "from", "that", "this", "not", "are", "was", "were",
-            "you", "your", "our", "his", "her", "its", "into", "about", "what", "who", "how",
-            "why", "when", "one", "all", "but", "out", "can", "will", "just", "than", "then",
-            "tom", "vol", "part", "season", "chapter",
-        )
-        return normTitle.split(' ')
-            .asSequence()
-            .filter { it.length >= 3 && it !in stopWords }
-            .map { w -> if (w.length > 6) w.substring(0, 6) else w }
-            .toSet()
-    }
-
-    private fun titleMatchScore(candidateTitle: String, expectedTitles: List<String>): Double {
-        val candNorm = normalizeTitle(candidateTitle)
-        if (candNorm.length < 2) return 0.0
-        val candCompact = candNorm.replace(" ", "")
-        val candMeaningful = extractMeaningfulStems(candNorm)
-
-        var best = 0.0
-        for (expected in expectedTitles) {
-            val expNorm = normalizeTitle(expected)
-            if (expNorm.length < 2) continue
-            val expCompact = expNorm.replace(" ", "")
-            val expMeaningful = extractMeaningfulStems(expNorm)
-
-            val minLen = minOf(candNorm.length, expNorm.length)
-            val maxLen = maxOf(candNorm.length, expNorm.length)
-            val lenRatio = minLen.toDouble() / maxLen.toDouble()
-
-            val score = when {
-                candNorm == expNorm -> 1.0
-                candCompact.length >= 5 && candCompact == expCompact -> 0.98
-                minLen >= 6 && lenRatio >= 0.58 && (candNorm.contains(expNorm) || expNorm.contains(candNorm)) -> 0.90
-                else -> {
-                    if (candMeaningful.isEmpty() || expMeaningful.isEmpty()) {
-                        0.0
-                    } else {
-                        val common = candMeaningful.intersect(expMeaningful).size
-                        val minSize = minOf(candMeaningful.size, expMeaningful.size)
-                        val maxSize = maxOf(candMeaningful.size, expMeaningful.size)
-                        val overlapMin = common.toDouble() / minSize.toDouble()
-                        val overlapMax = common.toDouble() / maxSize.toDouble()
-                        when {
-                            minSize >= 2 && common >= 2 && overlapMin >= 0.65 && overlapMax >= 0.50 ->
-                                0.55 + 0.35 * overlapMax
-                            minSize == 1 && maxSize == 1 && common == 1 && minLen >= 4 ->
-                                0.82
-                            minSize == 1 && maxSize == 2 && common == 1 && (candMeaningful.intersect(expMeaningful).firstOrNull()?.length ?: 0) >= 5 && lenRatio >= 0.55 ->
-                                0.62
-                            else -> 0.0
-                        }
-                    }
-                }
-            }
-            if (score > best) best = score
-        }
-        return best
-    }
-
-    private fun titlesMatch(candidateTitle: String, expectedTitles: List<String>): Boolean {
-        return titleMatchScore(candidateTitle, expectedTitles) > 0.0
+    private fun titleMatchScore(candidate: SManga, expectedTitles: List<String>): Double {
+        val titles = (listOf(candidate.title, candidate.originalTitle) +
+            TakimiTitleEngine.extractAltTitles(candidate.description) +
+            TakimiTitleEngine.extractAltTitles(candidate.originalDescription))
+            .filter { TakimiTitleEngine.normalize(it).length >= 2 }
+            .distinct()
+        return titles.maxOfOrNull { title ->
+            expectedTitles.maxOfOrNull { expected ->
+                TakimiTitleEngine.similarity(title, expected).score
+            } ?: 0.0
+        } ?: 0.0
     }
 
     private fun extractAltTitlesFromDescription(description: String?): List<String> {
@@ -920,13 +855,7 @@ class SourceRadar(
         return (pickedMain + pickedAlts).take(7)
     }
 
-    private fun normalizeTitle(raw: String): String {
-        val decomposed = Normalizer.normalize(raw.lowercase(), Normalizer.Form.NFD)
-        return decomposed
-            .replace(Regex("""\p{Mn}+"""), "")
-            .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
-            .trim()
-    }
+    private fun normalizeTitle(raw: String): String = TakimiTitleEngine.normalize(raw)
 
     @Immutable
     data class RadarBatchState(
