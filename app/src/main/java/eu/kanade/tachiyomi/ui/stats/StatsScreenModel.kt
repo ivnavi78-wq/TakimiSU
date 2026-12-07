@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.ui.stats
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
@@ -13,7 +15,6 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import java.time.DayOfWeek
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 import tachiyomi.domain.source.service.SourceManager
@@ -204,7 +205,7 @@ class StatsScreenModel(
     ): StatsData.TakimiAnalytics = withIOContext {
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
-        val todayDate = LocalDate.now(zone)
+        val todayDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val todayDay = todayDate.toEpochDay()
 
         val day7Cutoff = now - 7L * 86_400_000L
@@ -218,12 +219,17 @@ class StatsScreenModel(
         var duration30Ms = 0L
 
         val dbSem = Semaphore(6)
-        val startedMangas = libraryManga.filter { it.hasStarted || it.lastRead > 0L }
+        val libraryIds = libraryManga.map { it.id }.toSet()
+        val donorIds = TakimiChapterBridgeStore.linksByPrimary.value.values
+            .filter { it.primaryMangaId in libraryIds }
+            .map { it.bridgeMangaId }
+        val historyMangaIds = (libraryManga.filter { it.hasStarted || it.lastRead > 0L }.map { it.id } + donorIds).distinct()
         val allHistoryLists = coroutineScope {
-            startedMangas.map { lm ->
+            historyMangaIds.map { mangaId ->
                 async {
                     dbSem.withPermit {
-                        runCatching { getHistory.await(lm.id) }.getOrDefault(emptyList())
+                        runCatching { getHistory.await(mangaId) }
+                            .onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
                     }
                 }
             }.awaitAll()
@@ -231,7 +237,7 @@ class StatsScreenModel(
         for (historyList in allHistoryLists) {
             for (h in historyList) {
                 val ts = h.readAt?.time ?: continue
-                if (ts <= 0L) continue
+                if (ts <= 0L || ts > now) continue
                 val epochDay = Instant.ofEpochMilli(ts).atZone(zone).toLocalDate().toEpochDay()
                 activeDays.add(epochDay)
                 dailyCounts[epochDay] = (dailyCounts[epochDay] ?: 0) + 1
@@ -355,7 +361,8 @@ class StatsScreenModel(
             topReadMangas.map { lm ->
                 async {
                     dbSem.withPermit {
-                        val chs = runCatching { getChapters.await(lm.id, applyFilter = false) }.getOrDefault(emptyList())
+                        val chs = runCatching { getChapters.await(lm.id, applyFilter = false) }
+                            .onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
                         chs.mapNotNull { ch ->
                             if (!ch.read) return@mapNotNull null
                             ch.scanlator?.trim()?.takeIf { it.length >= 2 }
