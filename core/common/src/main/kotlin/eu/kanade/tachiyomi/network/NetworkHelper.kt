@@ -124,45 +124,65 @@ import kotlin.random.Random
             callTimeout = 120,
         )
 
-        var downloadedBytes: Long
+        // Resume only within this invocation and only with a strong entity validator.
+        // An old update.apk may belong to a different release.
+        RandomAccessFile(outputFile, "rw").use { it.setLength(0L) }
+        var validator: String? = null
+        var expectedTotal: Long? = null
 
-        var attempt = 0
-
-        while (attempt < MAX_RETRY) {
+        repeat(MAX_RETRY) { attempt ->
             try {
-                // Check how much has already been downloaded
-                downloadedBytes = outputFile.length()
-                // Set up request with Range header to resume from the last byte
-                val request = GET(
-                    url = url,
-                    headers = Headers.Builder()
-                        .add("Range", "bytes=$downloadedBytes-")
-                        .build(),
-                )
-
-                var failed = false
-                client.newCachelessCallWithProgress(request, progressListener).execute().use { response ->
-                    if (response.isSuccessful || response.code == 206) { // 206 indicates partial content
-                        saveResponseToFile(response, outputFile, downloadedBytes)
-                        if (response.isSuccessful) {
-                            return
-                        }
-                    } else {
-                        attempt++
-                        logcat(LogPriority.ERROR) { "Unexpected response code: ${response.code}. Retrying..." }
-                        if (response.code == 416) {
-                            // 416: Range Not Satisfiable
-                            outputFile.delete()
-                        }
-                        failed = true
-                    }
+                val downloadedBytes = if (validator != null) outputFile.length() else 0L
+                val headers = Headers.Builder().add("Accept-Encoding", "identity")
+                if (downloadedBytes > 0L) {
+                    headers.add("Range", "bytes=$downloadedBytes-")
+                    headers.add("If-Range", checkNotNull(validator))
                 }
-                if (failed) exponentialBackoff(attempt - 1)
+                val request = GET(url = url, headers = headers.build())
+                client.newCachelessCallWithProgress(request, progressListener).execute().use { response ->
+                    val responseTag = response.header("ETag")?.takeIf { it.startsWith("\"") && it.endsWith("\"") }
+                    when (response.code) {
+                        200 -> {
+                            validator = responseTag
+                            expectedTotal = response.body.contentLength().takeIf { it >= 0L }
+                            saveResponseToFile(response, outputFile, 0L)
+                        }
+                        206 -> {
+                            val range = Regex("""bytes (\d+)-(\d+)/(\d+)""")
+                                .matchEntire(response.header("Content-Range").orEmpty())
+                            val start = range?.groupValues?.get(1)?.toLongOrNull()
+                            val end = range?.groupValues?.get(2)?.toLongOrNull()
+                            val total = range?.groupValues?.get(3)?.toLongOrNull()
+                            if (downloadedBytes == 0L || start != downloadedBytes ||
+                                end == null || total == null || end < downloadedBytes ||
+                                end != total - 1L || responseTag != validator ||
+                                (expectedTotal != null && total != expectedTotal)
+                            ) {
+                                validator = null
+                                expectedTotal = null
+                                throw IOException("Invalid resumed response")
+                            }
+                            expectedTotal = total
+                            saveResponseToFile(response, outputFile, downloadedBytes)
+                        }
+                        416 -> {
+                            validator = null
+                            expectedTotal = null
+                            throw IOException("Range not satisfiable")
+                        }
+                        else -> throw IOException("Unexpected HTTP response: ${response.code}")
+                    }
+                    val actual = outputFile.length()
+                    if (actual <= 0L || expectedTotal?.let { it != actual } == true) {
+                        if (expectedTotal?.let { actual > it } == true) validator = null
+                        throw IOException("Incomplete or invalid download")
+                    }
+                    return
+                }
             } catch (e: IOException) {
-                logcat(LogPriority.ERROR) { "Download interrupted: ${e.message}. Retrying..." }
-                // Wait or handle as needed before retrying
-                attempt++
-                exponentialBackoff(attempt - 1)
+                logcat(LogPriority.ERROR) { "Download interrupted: ${e.message}" }
+                if (attempt == MAX_RETRY - 1) throw e
+                exponentialBackoff(attempt)
             }
         }
         throw IOException("Max retry attempts reached.")
@@ -174,6 +194,7 @@ import kotlin.random.Random
 
         // Use RandomAccessFile to write from specific position
         RandomAccessFile(outputFile, "rw").use { file ->
+            file.setLength(startPosition)
             file.seek(startPosition)
             body.byteStream().use { input ->
                 val buffer = ByteArray(8 * 1024)
