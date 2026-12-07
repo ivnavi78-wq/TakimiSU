@@ -40,7 +40,9 @@ import eu.kanade.tachiyomi.ui.manga.RadarRepairCandidate
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import mihon.domain.migration.models.MigrationFlag
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import mihon.domain.migration.usecases.MigrateMangaUseCase
@@ -148,7 +150,12 @@ fun TakimiErrorRepairDialog(
                 }
                 currentTitle = manga.title
                 val localChapters = withIOContext {
-                    runCatching { getChapters.await(manga.id, applyFilter = false) }.getOrDefault(emptyList())
+                    runCatching { getChapters.await(manga.id, applyFilter = false) }
+                        .onFailure { if (it is CancellationException) throw it }.getOrNull()
+                }
+                if (localChapters == null) {
+                    progressDone++
+                    continue
                 }
                 val bridgedMax = TakimiChapterBridgeStore.getLinkForPrimary(manga.id)?.maxReadBridgedChapter?.takeIf { it >= 0.0 } ?: 0.0
                 val maxRead = maxOf(
@@ -216,15 +223,18 @@ fun TakimiErrorRepairDialog(
                             ),
                             updateInfo = false,
                         )
+                        val current = getManga.await(row.manga.id) ?: return@runCatching false
+                        if (!current.favorite || target.id == current.id) return@runCatching false
                         migrateUseCase(
-                            current = row.manga,
+                            current = current,
                             target = target,
                             replace = true,
+                            presetFlags = Injekt.get<SourcePreferences>().migrationFlags().get() + MigrationFlag.CHAPTER,
                         )
                         val verified = getManga.await(target.id)
                         val oldAfter = getManga.await(row.manga.id)
-                        verified?.favorite == true && (target.id == row.manga.id || oldAfter?.favorite == false)
-                    }.getOrDefault(false)
+                        verified?.favorite == true && oldAfter?.favorite == false
+                    }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
                 }
                 if (migrated) {
                     okCount++
@@ -237,7 +247,8 @@ fun TakimiErrorRepairDialog(
 
             if (fixedMangaIds.isNotEmpty()) {
                 withIOContext {
-                    runCatching { deleteErrors.deleteMangaError(mangaIds = fixedMangaIds) }
+                    deleteErrors.deleteMangaError(mangaIds = fixedMangaIds)
+                    fixedMangaIds.forEach { SourceRadar.clearBrokenError(it) }
                 }
             }
 
