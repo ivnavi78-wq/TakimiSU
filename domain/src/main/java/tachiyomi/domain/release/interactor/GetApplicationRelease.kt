@@ -28,17 +28,20 @@ class GetApplicationRelease(
         // KMK -->
         val releases = service.releaseNotes(arguments)
             .filter {
-                !it.preRelease && !it.draft &&
+                !it.draft && (arguments.devVersionCode != null || !it.preRelease) &&
                     isNewVersion(
                         arguments.isPreview,
                         arguments.commitCount,
                         arguments.versionName,
                         it.version,
+                        arguments.devVersionCode,
                     )
             }
 
         lastChecked.set(now.toEpochMilli())
-        val latest = releases.getLatest() ?: return Result.NoNewUpdate
+        val latest = (if (arguments.devVersionCode != null) {
+            releases.sortedByDescending { devRevision(it.version) ?: -1L }
+        } else releases).getLatest() ?: return Result.NoNewUpdate
         // KMK <--
 
         // Check if latest version is different from current version
@@ -47,6 +50,7 @@ class GetApplicationRelease(
             commitCount = arguments.commitCount,
             versionName = arguments.versionName,
             versionTag = latest.version,
+            devVersionCode = arguments.devVersionCode,
         )
         return when {
             isNewVersion -> Result.NewUpdate(latest)
@@ -57,7 +61,7 @@ class GetApplicationRelease(
     // KMK -->
     suspend fun awaitReleaseNotes(arguments: Arguments): Result {
         val releases = service.releaseNotes(arguments)
-            .filter { !it.preRelease && !it.draft }
+            .filter { !it.draft && if (arguments.devVersionCode != null) devRevision(it.version) != null else !it.preRelease && devRevision(it.version) == null }
 
         val latest = releases.getLatest() ?: return Result.NoNewUpdate
         return Result.NewUpdate(latest)
@@ -78,7 +82,9 @@ class GetApplicationRelease(
         commitCount: Int,
         versionName: String,
         versionTag: String,
+        devVersionCode: Long? = null,
     ): Boolean {
+        if (devVersionCode != null) return (devRevision(versionTag) ?: return false) > devVersionCode
         if (isPreview) {
             val revision = Regex("""^[rR]?(\d+)$""").matchEntire(versionTag.trim())
                 ?.groupValues?.get(1)?.toIntOrNull() ?: return false
@@ -100,6 +106,9 @@ class GetApplicationRelease(
         return false
     }
 
+    private fun devRevision(tag: String): Long? = Regex("""^takimi-dev-(\d+)$""")
+        .matchEntire(tag)?.groupValues?.get(1)?.toLongOrNull()
+
     data class Arguments(
         val isFoss: Boolean,
         /** If current version is Preview (beta) build */
@@ -112,6 +121,7 @@ class GetApplicationRelease(
         val repository: String,
         /** Force check for new update */
         val forceCheck: Boolean = false,
+        val devVersionCode: Long? = null,
     )
 
     sealed interface Result {
