@@ -1101,10 +1101,12 @@ fun TakimiMissingChaptersDialog(
                                 context.toast("Мост: ищу гл. > ${fmtCh(afterNum)} на ${bridge.bridgeSourceName}...")
                                 val opened = TakimiV21Coordinator.openNextChapterViaBridgeLink(
                                     context = context,
-                                    link = bridge.copy(maxBridgedChapter = afterNum),
+                                    link = bridge,
+                                    afterChapterNumber = afterNum,
+                                    beforeChapterNumber = missing.higherChapterNumber,
                                 )
                                 if (!opened) {
-                                    navigator?.push(MangaScreen(bridge.bridgeMangaId))
+                                    context.toast("В этом диапазоне на доноре нет доступной главы")
                                 }
                             }
                         },
@@ -1125,6 +1127,7 @@ fun TakimiMissingChaptersDialog(
                                     bridgeThumbnailUrl = radarMatch.remoteThumbnailUrl,
                                     bridgeSourceName = radarMatch.sourceName,
                                     afterChapterNumber = afterNum,
+                                    beforeChapterNumber = missing.higherChapterNumber,
                                 )
                                 if (!opened) {
                                     context.toast("Не удалось открыть главу на ${radarMatch.sourceName}")
