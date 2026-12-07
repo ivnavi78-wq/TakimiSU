@@ -20,6 +20,10 @@ import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
@@ -46,23 +50,24 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             }
         }
 
-        // KMK -->
-        syncStatus.start()
-        // KMK <--
-
-        setForegroundSafely()
-
-        return try {
-            SyncManager(context).syncData()
-            Result.success()
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e)
-            notifier.showSyncError(e.message)
-            Result.success() // try again next time
+        if (!workerMutex.tryLock()) return Result.retry()
+        try {
+            syncStatus.start()
+            return try {
+                setForegroundSafely()
+                SyncManager(context).syncData()
+                Result.success()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR, e)
+                notifier.showSyncError(e.message)
+                Result.success() // Preserve existing scheduling behavior.
+            } finally {
+                withContext(NonCancellable) { syncStatus.stop() }
+            }
         } finally {
-            // KMK -->
-            syncStatus.stop()
-            // KMK <--
+            workerMutex.unlock()
         }
     }
 
@@ -79,6 +84,7 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
     }
 
     companion object {
+        private val workerMutex = Mutex()
         private const val TAG_JOB = "SyncDataJob"
         private const val TAG_AUTO = "$TAG_JOB:auto"
         const val TAG_MANUAL = "$TAG_JOB:manual"
