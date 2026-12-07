@@ -311,8 +311,7 @@ class SourceRadar(
         }
 
         val candidateTitles = buildList {
-            addAll(searchQueries)
-            addAll(altTitles)
+            addAll(extractAltTitlesFromDescription(manga.description))
             add(manga.title.trim())
             add(manga.ogTitle.trim())
         }.filter { it.isNotBlank() }.distinct()
@@ -347,8 +346,9 @@ class SourceRadar(
                                     source = candidateSource,
                                     searchQueries = searchQueries,
                                     expectedTitles = candidateTitles,
+                                    expectedAuthor = manga.author,
+                                    expectedArtist = manga.artist,
                                     currentMaxChapter = currentMax,
-                                    altTitles = altTitles,
                                     excludeUrl = if (candidateSource.id == manga.source) manga.url else null,
                                 )
                                 completedNormally = true
@@ -564,13 +564,14 @@ class SourceRadar(
         source: CatalogueSource,
         searchQueries: List<String>,
         expectedTitles: List<String>,
+        expectedAuthor: String?,
+        expectedArtist: String?,
         currentMaxChapter: Double,
-        altTitles: List<String> = emptyList(),
         excludeUrl: String? = null,
     ): Triple<Double, Int, SManga>? {
         var matchedSManga: SManga? = null
         var matchedQuery = searchQueries.firstOrNull().orEmpty()
-        val referenceTitles = (expectedTitles + altTitles).filter { it.isNotBlank() }.distinct()
+        val referenceTitles = expectedTitles.filter { it.isNotBlank() }.distinct()
         val checkedDetails = HashSet<String>()
         var detailsBudget = 3
 
@@ -599,7 +600,11 @@ class SourceRadar(
             val ranked = validMangas.distinctBy { it.url }
                 .map { candidate -> candidate to titleMatchScore(candidate, referenceTitles) }
                 .sortedByDescending { it.second }
-            val exactHits = ranked.filter { it.second >= 0.98 }
+            fun creatorConflict(candidate: SManga): Boolean =
+                TakimiTitleEngine.compareCreators(expectedAuthor, candidate.author) == TakimiTitleEngine.CreatorMatch.CONFLICT ||
+                    TakimiTitleEngine.compareCreators(expectedArtist, candidate.artist) == TakimiTitleEngine.CreatorMatch.CONFLICT
+
+            val exactHits = ranked.filter { it.second >= 0.98 && !creatorConflict(it.first) }
             // Multiple equally plausible cards are not safe to select automatically.
             val directHit = exactHits.singleOrNull()?.first
             var found = directHit
@@ -626,6 +631,7 @@ class SourceRadar(
                     }
                     if (detail.url.isNotBlank() && detail.url != excludeUrl &&
                         !isLikelyWrongEdition(detail.title, referenceTitles) &&
+                        !creatorConflict(detail) &&
                         titleMatchScore(detail, referenceTitles) >= 0.98
                     ) {
                         confirmed.add(detail)
@@ -901,8 +907,7 @@ class SourceRadar(
         if (searchQueries.isEmpty()) return@withIOContext emptyList()
 
         val candidateTitles = buildList {
-            addAll(searchQueries)
-            addAll(altTitles)
+            addAll(extractAltTitlesFromDescription(manga.description))
             add(manga.title.trim())
             add(manga.ogTitle.trim())
         }.filter { it.isNotBlank() }.distinct()
@@ -919,8 +924,9 @@ class SourceRadar(
                             source = sameSource,
                             searchQueries = searchQueries,
                             expectedTitles = candidateTitles,
+                            expectedAuthor = manga.author,
+                            expectedArtist = manga.artist,
                             currentMaxChapter = currentMax,
-                            altTitles = altTitles,
                             excludeUrl = manga.url,
                         )
                     }.onFailure { if (it is CancellationException) throw it }.getOrNull()
@@ -988,8 +994,9 @@ class SourceRadar(
                                     source = src,
                                     searchQueries = searchQueries,
                                     expectedTitles = candidateTitles,
+                                    expectedAuthor = manga.author,
+                                    expectedArtist = manga.artist,
                                     currentMaxChapter = currentMax,
-                                    altTitles = altTitles,
                                 )
                             }.onFailure {
                                 if (it is CancellationException) throw it
