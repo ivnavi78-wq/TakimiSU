@@ -2,6 +2,8 @@ package eu.kanade.tachiyomi.ui.manga
 
 import kotlin.math.roundToLong
 import android.content.Context
+import android.util.AtomicFile
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -163,7 +165,9 @@ object TakimiScanlatorPinStore {
             entries.forEach { entry ->
                 if (entry.mangaId > 0L && entry.scanlator.isNotBlank()) {
                     val prev = merged[entry.mangaId]
-                    if (prev == null || entry.isManualPin || entry.updatedAtMillis >= prev.updatedAtMillis) {
+                    if (prev == null || (entry.isManualPin && !prev.isManualPin) ||
+                        (entry.isManualPin == prev.isManualPin && entry.updatedAtMillis >= prev.updatedAtMillis)
+                    ) {
                         merged[entry.mangaId] = entry
                     }
                 }
@@ -185,32 +189,46 @@ object TakimiScanlatorPinStore {
     }
 
     private fun updateStateLocked(next: Map<Long, ScanlatorPinEntry>) {
-        _pinsByManga.value = next
-        saveToDiskLocked(next)
+        if (!saveToDiskLocked(next)) return
+        _pinsByManga.value = next.toMap()
     }
 
     private fun loadFromDiskLocked() {
-        loaded = true
         val file = storageFile ?: return
-        if (!file.exists()) return
-        val parsed = runCatching {
-            json.decodeFromString<List<ScanlatorPinEntry>>(file.readText(Charsets.UTF_8))
-        }.getOrDefault(emptyList())
-        _pinsByManga.value = parsed
-            .filter { it.mangaId > 0L && it.scanlator.isNotBlank() }
-            .associateBy { it.mangaId }
+        val atomic = AtomicFile(file)
+        try {
+            val parsed = json.decodeFromString<List<ScanlatorPinEntry>>(atomic.readFully().toString(Charsets.UTF_8))
+            _pinsByManga.value = parsed.filter { it.mangaId > 0L && it.scanlator.isNotBlank() }.associateBy { it.mangaId }
+            loaded = true
+        } catch (e: java.io.FileNotFoundException) {
+            if (!file.exists() && !File(file.path + ".bak").exists()) {
+                loaded = true
+            } else {
+                Log.e("TakimiScanlatorPinStore", "Cannot read stored data", e)
+            }
+        } catch (e: Exception) {
+            Log.e("TakimiScanlatorPinStore", "Cannot read stored data", e)
+        }
     }
 
-    private fun saveToDiskLocked(map: Map<Long, ScanlatorPinEntry>) {
-        val file = storageFile ?: return
-        runCatching {
+    private fun saveToDiskLocked(map: Map<Long, ScanlatorPinEntry>): Boolean {
+        val file = storageFile ?: return false
+        if (!loaded) return false
+        val atomic = AtomicFile(file)
+        return try {
             val payload = json.encodeToString(map.values.toList())
-            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
-            tmp.writeText(payload, Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(payload, Charsets.UTF_8)
-                tmp.delete()
+            val stream = atomic.startWrite()
+            try {
+                stream.write(payload.toByteArray(Charsets.UTF_8))
+                atomic.finishWrite(stream)
+            } catch (e: Exception) {
+                atomic.failWrite(stream)
+                throw e
             }
+            true
+        } catch (e: Exception) {
+            Log.e("TakimiScanlatorPinStore", "Cannot save stored data", e)
+            false
         }
     }
 
@@ -226,7 +244,7 @@ object TakimiScanlatorPinStore {
         if (chapters.size <= 1 || getPin(mangaId) == null) return chapters
 
         val grouped = chapters
-            .filter { chapterNumber(it) >= 0.0 }
+            .filter { chapterNumber(it).isFinite() && chapterNumber(it) >= 0.0 }
             .groupBy { (chapterNumber(it) * 1000.0).roundToLong() }
 
         val dropIds = HashSet<Long>()
