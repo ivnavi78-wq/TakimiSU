@@ -2,6 +2,9 @@ package eu.kanade.tachiyomi.ui.reader
 
 import tachiyomi.core.common.util.lang.withIOContext
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import kotlin.math.exp
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -542,6 +545,20 @@ fun BoxScope.TakimiReaderOverlay(
     val showFpsHud by showFpsPref.changes().collectAsState(initial = showFpsPref.get())
 
     val overlayContext = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var readerResumed by remember(lifecycle) {
+        mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, _ ->
+            readerResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            if (!readerResumed) {
+                TakimiTextCruiseControl.resetLiveMultiplier()
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     val timerMode by TakimiReaderSession.mode.collectAsState()
     val remainingSec by TakimiReaderSession.remainingSeconds.collectAsState()
     val remainingCh by TakimiReaderSession.remainingChapters.collectAsState()
@@ -619,9 +636,9 @@ fun BoxScope.TakimiReaderOverlay(
 
     // Native Choreographer autoscroll for WebtoonViewer (clean scrollBy without translationY jitter + Text Cruise v2)
     val basePxPerSec = with(density) { 48.dp.toPx() }
-    DisposableEffect(autoScrollActive, autoScrollPaused, menuVisible, viewer, basePxPerSec) {
+    DisposableEffect(autoScrollActive, autoScrollPaused, menuVisible, viewer, basePxPerSec, readerResumed) {
         val webtoonViewer = viewer as? WebtoonViewer
-        if (!autoScrollActive || autoScrollPaused || menuVisible || webtoonViewer == null) {
+        if (!readerResumed || !autoScrollActive || autoScrollPaused || menuVisible || webtoonViewer == null) {
             TakimiTextCruiseControl.resetLiveMultiplier()
             return@DisposableEffect onDispose { }
         }
@@ -661,7 +678,7 @@ fun BoxScope.TakimiReaderOverlay(
 
         val callback = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
-                if (!running) return
+                if (!running || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
                 if (TakimiReaderSession.isTouchPausedNow()) {
                     fractionalPx = 0f
                     lastNanos = frameTimeNanos
@@ -722,20 +739,20 @@ fun BoxScope.TakimiReaderOverlay(
     }
 
     // Pager autoscroll fallback
-    LaunchedEffect(autoScrollActive, menuVisible, viewer) {
+    LaunchedEffect(autoScrollActive, autoScrollPaused, menuVisible, viewer, readerResumed) {
         val pagerViewer = viewer as? PagerViewer ?: return@LaunchedEffect
-        if (!autoScrollActive || menuVisible) return@LaunchedEffect
+        if (!readerResumed || !autoScrollActive || autoScrollPaused || menuVisible) return@LaunchedEffect
         while (isActive) {
             val delayMs = (6000L / TakimiReaderSession.autoScrollSpeed.value).toLong().coerceIn(1200L, 15000L)
             delay(delayMs)
-            if (!TakimiReaderSession.isTouchPausedNow()) {
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !TakimiReaderSession.isTouchPausedNow()) {
                 pagerViewer.moveToNext()
             }
         }
     }
 
     // Optional Hz/FPS diagnostic HUD
-    if (showFpsHud && !menuVisible) {
+    if (showFpsHud && !menuVisible && readerResumed) {
         var measuredFps by remember { mutableIntStateOf(0) }
         var displayHz by remember { mutableIntStateOf(60) }
         var maxDisplayHz by remember { mutableIntStateOf(60) }
