@@ -613,7 +613,9 @@ fun BoxScope.TakimiReaderOverlay(
         )
     }
 
+    LaunchedEffect(Unit) { TakimiTextCruiseControl.reloadFromStore(prefStore) }
     val textCruiseEnabled by TakimiTextCruiseControl.enabled.collectAsState()
+    val liveCruiseMultiplier by TakimiTextCruiseControl.liveMultiplier.collectAsState()
 
     // Native Choreographer autoscroll for WebtoonViewer (clean scrollBy without translationY jitter + Text Cruise v2)
     val basePxPerSec = with(density) { 48.dp.toPx() }
@@ -872,9 +874,7 @@ fun BoxScope.TakimiReaderOverlay(
     if (!menuVisible && (autoScrollActive || timerLabel != null || (showPageNumber && etaLabel != null) || showEta)) {
         val pillText = buildList {
             if (autoScrollActive) {
-                val icon = if (autoScrollPaused) "⏸" else "▶"
-                val cruiseMark = if (textCruiseEnabled) "·Т" else ""
-                add("$icon %.1fx$cruiseMark".format(autoScrollSpeed))
+                // Speed and pause are owned by the bottom-left control bar.
             }
             if (showPageNumber && etaLabel != null) {
                 add(etaLabel)
@@ -902,24 +902,24 @@ fun BoxScope.TakimiReaderOverlay(
                             if (!autoScrollActive) {
                                 val effectiveId = TakimiChapterBridgeStore.resolvePrimaryMangaId(mangaId)
                                 TakimiReaderSession.startAutoScroll(effectiveId, prefStore)
-                            } else {
-                                TakimiReaderSession.toggleAutoScrollPause()
                             }
                         },
                         onLongClick = {
-                            TakimiReaderSession.cycleSpeedSlot(prefStore)
-                            val spd = TakimiReaderSession.autoScrollSpeed.value
-                            overlayContext.toast("Скорость автоскролла: %.1fx".format(spd))
+                            if (!autoScrollActive) {
+                                TakimiReaderSession.cycleSpeedSlot(prefStore)
+                                val spd = TakimiReaderSession.autoScrollSpeed.value
+                                overlayContext.toast("Скорость автоскролла: %.1fx".format(spd))
+                            }
                         },
                     )
                     .padding(horizontal = 9.dp, vertical = 4.dp),
             ) {
                 TakimiAutoScrollPillLabel(
                     basePillText = pillText,
-                    autoScrollActive = autoScrollActive,
+                    autoScrollActive = false,
                     autoScrollPaused = autoScrollPaused,
                     autoScrollSpeed = autoScrollSpeed,
-                    textCruiseEnabled = textCruiseEnabled,
+                    textCruiseEnabled = false,
                     showEta = showPageNumber && etaLabel != null,
                     etaLabel = etaLabel,
                     timerLabel = timerLabel,
@@ -960,7 +960,11 @@ fun BoxScope.TakimiReaderOverlay(
                 Icon(Icons.Outlined.Remove, contentDescription = "Медленнее", tint = Color.White, modifier = Modifier.size(16.dp))
             }
             Text(
-                text = "%.1fx".format(autoScrollSpeed),
+                text = if (textCruiseEnabled && !autoScrollPaused && liveCruiseMultiplier < 0.94f) {
+                    "%.1fx · Т".format(autoScrollSpeed * liveCruiseMultiplier)
+                } else {
+                    "%.1fx".format(autoScrollSpeed)
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White,
                 modifier = Modifier
