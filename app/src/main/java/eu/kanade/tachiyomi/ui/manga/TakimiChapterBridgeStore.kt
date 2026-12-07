@@ -36,6 +36,7 @@ data class ChapterBridgeLink(
     val readChapterNumbers: List<Double> = emptyList(),
     val updatedAtMillis: Long = System.currentTimeMillis(),
     val readRecords: List<BridgeReadRecord> = emptyList(),
+    val pendingPortableReads: List<PortableBridgeRead> = emptyList(),
 ) {
     fun isChapterReadViaBridge(chapterNumber: Double): Boolean {
         if (chapterNumber < 0.0) return false
@@ -124,6 +125,7 @@ object TakimiChapterBridgeStore {
         initialReadChapter: Double,
         initialActuallyReadChapter: Double = -1.0,
         initialReadNumbers: List<Double> = emptyList(),
+        initialPortableReads: List<PortableBridgeRead> = emptyList(),
     ) {
         if (primaryMangaId <= 0L || bridgeMangaId <= 0L || primaryMangaId == bridgeMangaId) return
         synchronized(lock) {
@@ -147,6 +149,7 @@ object TakimiChapterBridgeStore {
                 maxReadBridgedChapter = keptActualRead,
                 readChapterNumbers = mergedNumbers,
                 readRecords = existing?.readRecords.orEmpty(),
+                pendingPortableReads = (existing?.pendingPortableReads.orEmpty() + initialPortableReads).distinct(),
                 updatedAtMillis = System.currentTimeMillis(),
             )
             updateStateLocked(_linksByPrimary.value + (primaryMangaId to link))
@@ -263,6 +266,7 @@ object TakimiChapterBridgeStore {
                 it.donorMangaId != donor.id || it.donorSourceId != donor.source || it.donorUrl != donor.url
             }) return@synchronized current
         val recovered = current.readChapterNumbers.mapNotNull { number ->
+            if (current.pendingPortableReads.any { it.chapterNumber == number }) return@mapNotNull null
             if (!number.isFinite() || number < 0.0 ||
                 current.readRecords.any { it.chapterNumber == number }
             ) return@mapNotNull null
@@ -284,9 +288,35 @@ object TakimiChapterBridgeStore {
         if (updateStateLocked(_linksByPrimary.value + (current.primaryMangaId to updated))) updated else current
     }
 
+    /** Resolve portable identities only against actual local donor rows, never foreign DB IDs. */
+    fun resolvePortableReads(
+        expected: ChapterBridgeLink,
+        donor: tachiyomi.domain.manga.model.Manga,
+        chapters: List<tachiyomi.domain.chapter.model.Chapter>,
+    ): ChapterBridgeLink = synchronized(lock) {
+        val current = _linksByPrimary.value[expected.primaryMangaId] ?: return@synchronized expected
+        if (current != expected) return@synchronized current
+        val resolved = current.pendingPortableReads.mapNotNull { portable ->
+            if (portable.donorSourceId != donor.source || portable.donorUrl != donor.url) return@mapNotNull null
+            val ch = chapters.singleOrNull {
+                it.mangaId == donor.id && it.url == portable.chapterUrl &&
+                    it.name == portable.chapterName && it.chapterNumber == portable.chapterNumber
+            } ?: return@mapNotNull null
+            if (!ch.read || ch.id <= 0L || ch.url.isBlank() || !ch.chapterNumber.isFinite()) return@mapNotNull null
+            portable to BridgeReadRecord(donor.id, donor.source, donor.url, ch.id, ch.url, ch.name, ch.chapterNumber)
+        }
+        if (resolved.isEmpty()) return@synchronized current
+        val updated = current.copy(
+            readRecords = (current.readRecords + resolved.map { it.second }).distinct(),
+            pendingPortableReads = current.pendingPortableReads - resolved.map { it.first }.toSet(),
+            updatedAtMillis = System.currentTimeMillis(),
+        )
+        if (updateStateLocked(_linksByPrimary.value + (current.primaryMangaId to updated))) updated else current
+    }
+
     /** Compare-and-remove: do not close a bridge that changed during reconciliation. */
     fun completeVerifiedBridge(expected: ChapterBridgeLink): Boolean = synchronized(lock) {
-        if (_linksByPrimary.value[expected.primaryMangaId] != expected) return@synchronized false
+        if (_linksByPrimary.value[expected.primaryMangaId] != expected || expected.pendingPortableReads.isNotEmpty()) return@synchronized false
         updateStateLocked(_linksByPrimary.value - expected.primaryMangaId)
     }
 
