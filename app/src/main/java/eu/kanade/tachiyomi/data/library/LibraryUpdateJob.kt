@@ -232,15 +232,15 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                     eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.runAutoFreezeAudit(force = false)
                                     lastFreezePref.set(nowMs)
                                 }
-                            }
+                            }.onFailure { if (it is CancellationException) throw it }
                         }
                         runCatching {
                             eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.runSmartAheadDownloads(context, ignoreConstraints = false)
-                        }
+                        }.onFailure { if (it is CancellationException) throw it }
                         if (isGlobalChapterUpdate && TakimiUpdateAccelerator.isSmartWindowEnabled(prefStore)) {
                             runCatching {
                                 eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.refreshCacheIfStale(force = false)
-                            }
+                            }.onFailure { if (it is CancellationException) throw it }
                         }
                         if (isGlobalChapterUpdate &&
                             prefStore.getBoolean(SourceRadar.AUTO_AFTER_UPDATE_PREF_KEY, false).get()
@@ -252,8 +252,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                     Result.success()
                 } catch (e: Exception) {
                     if (e is CancellationException) {
-                        // Assume success although cancelled
-                        Result.success()
+                        throw e
                     } else {
                         logcat(LogPriority.ERROR, e)
                         Result.failure()
@@ -611,7 +610,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                 manga = manga,
                                                                 addedChaptersCount = newChapters.size,
                                                             )
-                                                        }.getOrDefault(emptySet())
+                                                        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptySet())
                                                         runCatching {
                                                             eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateManga(manga.id)
                                                         }
@@ -649,6 +648,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                         eu.kanade.tachiyomi.ui.manga.RadarSourceHealth.recordSuccess(sourceId)
                                                     }
                                                 } catch (e: TimeoutCancellationException) {
+                                                    ensureActive()
                                                     val sec = (mangaTimeoutMillis / 1000L).coerceAtLeast(1L)
                                                     val errorMessage = "Таймаут обновления (${sec}с)"
                                                     writeErrorToDB(manga to errorMessage)
