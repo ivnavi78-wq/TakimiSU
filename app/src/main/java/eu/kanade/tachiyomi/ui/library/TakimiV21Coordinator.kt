@@ -698,14 +698,14 @@ object TakimiV21Coordinator {
         val activeDays = preferenceStore.getInt(SmartAheadDownloadPlanner.ACTIVE_WINDOW_DAYS_PREF_KEY, 5).get()
         val cleanupRead = preferenceStore.getBoolean(SmartAheadDownloadPlanner.CLEANUP_READ_PREF_KEY, true).get()
 
-        if (!ignoreConstraints) {
+        fun constraintsMet(): Boolean {
+            if (ignoreConstraints) return true
             val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
-            val batteryPct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 100
+            val batteryPct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
             val onWifi = runCatching { context.isConnectedToWifi() }.getOrDefault(false)
-            if (!SmartAheadDownloadPlanner.canRunNow(onWifi, batteryPct, wifiOnly, minBattery)) {
-                return@withIOContext 0 to 0
-            }
+            return SmartAheadDownloadPlanner.canRunNow(onWifi, batteryPct, wifiOnly, minBattery)
         }
+        if (!constraintsMet()) return@withIOContext 0 to 0
 
         val activeIds = SmartAheadDownloadPlanner.getActiveMangaIds(activeDays)
         if (activeIds.isEmpty()) return@withIOContext 0 to 0
@@ -723,19 +723,21 @@ object TakimiV21Coordinator {
         var deletedCount = 0
 
         for (lib in library) {
+            if (!constraintsMet()) break
             val manga = lib.manga
             val source = sourceManager.get(manga.source) ?: continue
-            val chapters = runCatching { getChapters.await(manga.id, applyFilter = false) }
-                .getOrDefault(emptyList())
+            val chapters = runBridgeCatching { getChapters.await(manga.id, applyFilter = false) }
+                .getOrNull() ?: continue
+            val orderedChapters = chapters
                 .sortedWith(
                     compareBy<tachiyomi.domain.chapter.model.Chapter> {
                         if (it.isRecognizedNumber) it.chapterNumber else Double.MAX_VALUE
                     }.thenByDescending { it.sourceOrder },
                 )
-            if (chapters.isEmpty()) continue
+            if (orderedChapters.isEmpty()) continue
 
-            val byId = chapters.associateBy { it.id }
-            val items = chapters.map { ch ->
+            val byId = orderedChapters.associateBy { it.id }
+            val items = orderedChapters.map { ch ->
                 SmartAheadChapterItem(
                     chapterId = ch.id,
                     chapterNumber = ch.chapterNumber,
@@ -756,6 +758,7 @@ object TakimiV21Coordinator {
                 cleanupRead = cleanupRead,
             )
 
+            if (!constraintsMet()) break
             if (plan.chapterIdsToDelete.isNotEmpty()) {
                 val toDel = plan.chapterIdsToDelete.mapNotNull { byId[it] }
                 if (toDel.isNotEmpty()) {
@@ -765,6 +768,7 @@ object TakimiV21Coordinator {
                 }
             }
 
+            if (!constraintsMet()) break
             if (plan.chapterIdsToDownload.isNotEmpty()) {
                 val toDl = plan.chapterIdsToDownload.mapNotNull { byId[it] }
                 if (toDl.isNotEmpty()) {
