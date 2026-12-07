@@ -40,6 +40,7 @@ class AppUpdateChecker(
                     commitCount = BuildConfig.COMMIT_COUNT.toInt(),
                     versionName = BuildConfig.VERSION_NAME,
                     repository = getGithubRepo(peekIntoPreview),
+                    devVersionCode = if (BuildConfig.BUILD_TYPE == "devRelease") BuildConfig.VERSION_CODE.toLong() else null,
                     forceCheck = forceCheck,
                 ),
             )
@@ -86,6 +87,7 @@ class AppUpdateChecker(
                     commitCount = BuildConfig.COMMIT_COUNT.toInt(),
                     versionName = BuildConfig.VERSION_NAME,
                     repository = getGithubRepo(peekIntoPreview),
+                    devVersionCode = if (BuildConfig.BUILD_TYPE == "devRelease") BuildConfig.VERSION_CODE.toLong() else null,
                 ),
             )
         }
@@ -101,7 +103,9 @@ fun getGithubRepo(peekIntoPreview: Boolean = false): String =
 val RELEASE_TAG: String by lazy { getReleaseTag() }
 
 fun getReleaseTag(peekIntoPreview: Boolean = false): String =
-    if (isPreviewBuildType || peekIntoPreview) {
+    if (BuildConfig.BUILD_TYPE == "devRelease") {
+        "takimi-dev-${BuildConfig.VERSION_CODE}"
+    } else if (isPreviewBuildType || peekIntoPreview) {
         "r${BuildConfig.COMMIT_COUNT}"
     } else {
         "v${BuildConfig.VERSION_NAME}"
