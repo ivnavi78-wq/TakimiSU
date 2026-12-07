@@ -31,6 +31,8 @@ import mihon.domain.source.interactor.UpdateMangaFromRemote
 import mihon.feature.migration.list.models.MigratingManga
 import mihon.feature.migration.list.models.MigratingManga.SearchResult
 import mihon.feature.migration.list.search.SmartSourceSearchEngine
+import mihon.feature.migration.list.search.migrationRequest
+import eu.kanade.tachiyomi.network.SourceRateLimiter
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
@@ -181,12 +183,15 @@ class MigrationListScreenModel(
                 manga.searchingJob?.await()
                 // KMK <--
             } catch (_: CancellationException) {
+                currentCoroutineContext().ensureActive()
                 continue
             }
 
             if (result != null && result.first.thumbnailUrl == null) {
                 try {
-                    updateMangaFromRemote(result.first, fetchDetails = true, manualFetch = true).getOrThrow().manga
+                    migrationRequest(result.first.source) {
+                        updateMangaFromRemote(result.first, fetchDetails = true, manualFetch = true).getOrThrow().manga
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -214,6 +219,7 @@ class MigrationListScreenModel(
         source: Source,
         deepSearchMode: Boolean,
     ): Pair<Manga, ChapterInfo>? {
+        if (SourceRateLimiter.remainingCooldownMillis(source.id) > 0L) return null
         return try {
             val engine = tachiyomi.core.common.util.TakimiTitleEngine
             fun titlesOf(work: Manga) = (listOf(work.title, work.ogTitle) +
@@ -229,12 +235,14 @@ class MigrationListScreenModel(
             if (searchResult.url == manga.url && source.id == manga.source) return null
 
             val localManga = networkToLocalManga(searchResult)
-            val updated = updateMangaFromRemote(
-                manga = localManga,
-                fetchDetails = true,
-                fetchChapters = true,
-                throttleFunc = throttleManager::throttle,
-            ).getOrThrow().manga
+            val updated = migrationRequest(source.id) {
+                updateMangaFromRemote(
+                    manga = localManga,
+                    fetchDetails = true,
+                    fetchChapters = true,
+                    throttleFunc = throttleManager::throttle,
+                ).getOrThrow().manga
+            }
             val evidence = engine.identityEvidence(
                 referenceTitles, titlesOf(updated),
                 manga.author, updated.author, manga.artist, updated.artist,
@@ -282,14 +290,16 @@ class MigrationListScreenModel(
                 val manga = getManga.await(target) ?: return@async null
                 try {
                     val source = sourceManager.get(manga.source)!!
-                    updateMangaFromRemote(
-                        source = source,
-                        manga = manga,
-                        fetchChapters = true,
-                        // SY -->
-                        throttleFunc = throttleManager::throttle,
-                        // SY <--
-                    ).getOrThrow().manga
+                    migrationRequest(source.id) {
+                        updateMangaFromRemote(
+                            source = source,
+                            manga = manga,
+                            fetchChapters = true,
+                            throttleFunc = throttleManager::throttle,
+                        ).getOrThrow().manga
+                    }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     null
                 }
