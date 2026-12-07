@@ -1,6 +1,9 @@
 package eu.kanade.tachiyomi.ui.reader
 
 import android.util.LruCache
+import android.util.AtomicFile
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import okio.buffer
 import okio.source
 import java.io.InputStream
@@ -113,13 +116,13 @@ object TakimiBannerFilterStore {
             } finally {
                 if (small !== bmp && !small.isRecycled) small.recycle()
             }
-        }.getOrNull()
+        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
     }
 
     fun computeDHash(source: BufferedSource): Long? {
         return runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeStream(source.peek().inputStream(), null, bounds)
+            source.peek().inputStream().use { BitmapFactory.decodeStream(it, null, bounds) }
             val w = bounds.outWidth
             val h = bounds.outHeight
             if (w < 40 || h < 40) return null
@@ -129,17 +132,20 @@ object TakimiBannerFilterStore {
                 sample *= 2
             }
 
+            while ((w.toLong() / sample) * (h.toLong() / sample) > 1_000_000L) {
+                sample *= 2
+            }
             val opts = BitmapFactory.Options().apply {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.RGB_565
             }
-            val decoded = BitmapFactory.decodeStream(source.peek().inputStream(), null, opts) ?: return null
+            val decoded = source.peek().inputStream().use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
             try {
                 computeDHashFromBitmap(decoded)
             } finally {
                 if (!decoded.isRecycled) decoded.recycle()
             }
-        }.getOrNull()
+        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
     }
 
     fun rememberPageHash(chapterId: Long, pageIndex: Int, hash: Long) {
@@ -164,7 +170,7 @@ object TakimiBannerFilterStore {
         val streamFn = recentPageStreams.get(key) ?: return null
         val computed = runCatching {
             streamFn().source().buffer().use { src -> computeDHash(src) }
-        }.getOrNull() ?: return null
+        }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return null
         recentPageHashes.put(key, computed)
         return computed
     }
@@ -180,11 +186,8 @@ object TakimiBannerFilterStore {
         val list = blockedEntries
         if (list.isEmpty()) return false
         val chScan = normScanlator(scanlator)
-        val isEdgePage = if (pageIndex >= 0 && totalPages > 0) {
-            pageIndex <= 1 || pageIndex >= totalPages - 2
-        } else {
-            true
-        }
+        val isEdgePage = pageIndex >= 0 && totalPages > 0 && pageIndex < totalPages &&
+            (pageIndex <= 1 || pageIndex >= totalPages - 2)
         for (entry in list) {
             if (entry.edgeOnly && !isEdgePage) continue
             val entryScan = normScanlator(entry.scanlator)
@@ -192,9 +195,6 @@ object TakimiBannerFilterStore {
             if (entryScan.isNotEmpty()) {
                 val scanMatch = chScan.isNotEmpty() && (chScan == entryScan || (entryScan.length >= 4 && chScan.contains(entryScan)) || (chScan.length >= 4 && entryScan.contains(chScan)))
                 if (scanMatch && dist <= MAX_HAMMING_DISTANCE_SCANLATOR) {
-                    return true
-                }
-                if (chScan.isEmpty() && dist <= 5) {
                     return true
                 }
             } else if (dist <= MAX_HAMMING_DISTANCE) {
@@ -308,27 +308,41 @@ object TakimiBannerFilterStore {
     }
 
     private fun loadFromDiskLocked() {
-        loaded = true
         val file = storageFile ?: return
-        if (!file.exists()) return
+        val atomic = AtomicFile(file)
+        if (!file.exists() && !File(file.path + ".bak").exists()) {
+            loaded = true
+            return
+        }
         val parsed = runCatching {
-            json.decodeFromString<BannerFilterStateFile>(file.readText(Charsets.UTF_8))
+            json.decodeFromString<BannerFilterStateFile>(atomic.readFully().toString(Charsets.UTF_8))
+        }.onFailure {
+            if (it is CancellationException) throw it
+            Log.e("TakimiBannerFilter", "Cannot load banner hashes", it)
         }.getOrNull() ?: return
         _entries.value = parsed.entries
         blockedEntries = parsed.entries
         blockedHashes = parsed.entries.map { it.hash }.toLongArray()
+        loaded = true
     }
 
     private fun saveToDiskLocked(list: List<BannerHashEntry>) {
         val file = storageFile ?: return
+        if (!loaded) return
         runCatching {
             val payload = json.encodeToString(BannerFilterStateFile(entries = list))
-            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
-            tmp.writeText(payload, Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(payload, Charsets.UTF_8)
-                tmp.delete()
+            val atomic = AtomicFile(file)
+            val stream = atomic.startWrite()
+            try {
+                stream.write(payload.toByteArray(Charsets.UTF_8))
+                atomic.finishWrite(stream)
+            } catch (e: Throwable) {
+                atomic.failWrite(stream)
+                throw e
             }
+        }.onFailure {
+            if (it is CancellationException) throw it
+            Log.e("TakimiBannerFilter", "Cannot save banner hashes", it)
         }
     }
 }
