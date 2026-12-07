@@ -237,8 +237,34 @@ object TakimiV21Coordinator {
         )
 
         var moved = 0
+        val candidateById = candidates.associateBy { it.mangaId }
+        val getManga = Injekt.get<GetManga>()
         for (plan in plans) {
-            setMangaCategories.await(plan.mangaId, plan.targetCategoryIds)
+            val original = candidateById[plan.mangaId] ?: continue
+            val current = getManga.await(plan.mangaId) ?: continue
+            if (!current.favorite || TakimiMetadataStore.isPinned(plan.mangaId)) continue
+            if (TakimiLibraryAudit.isFrozen(plan.mangaId)) continue
+            if (respectManualLocks && plan.mangaId in TakimiCategoryRuleEngine.manualLockedIds.value) continue
+            val currentCategories = getCategories.await(plan.mangaId)
+                .filterNot(Category::isSystemCategory).map { it.id }.toSet()
+            if (currentCategories != original.currentCategoryIds.toSet()) continue
+            val currentValidIds = getCategories.await().filterNot(Category::isSystemCategory).map { it.id }.toSet()
+            val freshPlan = TakimiCategoryRuleEngine.planBulkSort(
+                library = listOf(original.copy(
+                    sourceId = current.source,
+                    sourceName = sourceManager.get(current.source)?.name.orEmpty(),
+                    title = current.title,
+                    genres = current.genre.orEmpty(),
+                    status = mapMangaStatus(current.status),
+                    rating = TakimiMetadataStore.getRating(current.id),
+                    currentCategoryIds = currentCategories.toList(),
+                    isPinned = TakimiMetadataStore.isPinned(current.id),
+                )),
+                validCategoryIds = currentValidIds,
+                frozenMangaIds = TakimiLibraryAudit.frozenByMangaId.value.keys,
+                respectManualLocks = respectManualLocks,
+            ).firstOrNull() ?: continue
+            setMangaCategories.await(plan.mangaId, freshPlan.targetCategoryIds)
             moved++
         }
         moved to library.size
@@ -351,7 +377,7 @@ object TakimiV21Coordinator {
         addedChaptersCount: Int,
     ): Set<Long> {
         val getChapters = Injekt.get<GetChaptersByMangaId>()
-        val chapters = runCatching { getChapters.await(manga.id, applyFilter = false) }.getOrDefault(emptyList())
+        val chapters = getChapters.await(manga.id, applyFilter = false)
 
         if (TakimiLibraryAudit.isFrozen(manga.id)) {
             val validCatIds = Injekt.get<GetCategories>().await()
@@ -795,17 +821,23 @@ object TakimiV21Coordinator {
         if (TakimiLibraryAudit.isFrozen(manga.id)) return false
 
         val getCategories = Injekt.get<GetCategories>()
-        val currentCats = runCatching { getCategories.await(manga.id) }
-            .getOrDefault(emptyList())
+        val currentCats = runBridgeCatching { getCategories.await(manga.id) }
+            .getOrNull()?.filterNot(Category::isSystemCategory) ?: return false
+        // Recheck below before writing.
+        val existingCats = currentCats
             .filterNot(Category::isSystemCategory)
-        if (currentCats.isNotEmpty()) return false
+        if (existingCats.isNotEmpty()) return false
 
-        val allCategories = runCatching { getCategories.await() }
-            .getOrDefault(emptyList())
+        val allCategories = runBridgeCatching { getCategories.await() }
+            .getOrNull() ?: return false
+        val validCategories = allCategories
             .filterNot(Category::isSystemCategory)
-        val autoCatIds = evaluateSilentAddCategories(manga, allCategories, preferenceStore) ?: return false
+        val autoCatIds = evaluateSilentAddCategories(manga, validCategories, preferenceStore) ?: return false
         if (autoCatIds.isEmpty()) return false
 
+        if (Injekt.get<GetManga>().await(manga.id)?.favorite != true) return false
+        if (getCategories.await(manga.id).any { !it.isSystemCategory }) return false
+        if (manga.id in TakimiCategoryRuleEngine.manualLockedIds.value || TakimiLibraryAudit.isFrozen(manga.id)) return false
         Injekt.get<SetMangaCategories>().await(manga.id, autoCatIds)
         return true
     }
