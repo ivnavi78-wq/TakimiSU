@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.library
 
+import eu.kanade.tachiyomi.util.TakimiTitleEngine
+
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -80,9 +82,6 @@ object TakimiLibraryAudit {
     }
 
     private val lock = Any()
-    private val bracketNoiseRegex = Regex("""\[[^\]]*\]|\([^)]*\)|\{[^}]*\}""")
-    private val nonWordRegex = Regex("""[^\p{L}\p{N}]+""")
-    private val multiSpaceRegex = Regex("""\s+""")
 
     @Volatile
     private var storageFile: File? = null
@@ -369,7 +368,7 @@ object TakimiLibraryAudit {
             val a = indexed[i]
             for (j in (i + 1) until indexed.size) {
                 val b = indexed[j]
-                if (a.item.mangaId == b.item.mangaId || a.item.sourceId == b.item.sourceId) continue
+                if (a.item.mangaId == b.item.mangaId) continue
                 if (a.editionTags != b.editionTags) continue
                 val pairKey = makePairKey(a.item.mangaId, b.item.mangaId)
                 if (pairKey in dismissed) continue
@@ -403,7 +402,13 @@ object TakimiLibraryAudit {
 
                 val strongAltMatch = allMatchedAlts.firstOrNull { alt ->
                     val isMultiWord = ' ' in alt && alt.length >= 7
-                    isMultiWord || allMatchedAlts.size >= 2 || coverDist <= 12 || authorsOverlap
+                    val isEastAsianTitle = alt.length >= 4 && alt.all { ch ->
+                        ch == ' ' || Character.UnicodeScript.of(ch.code) in setOf(
+                            Character.UnicodeScript.HAN, Character.UnicodeScript.HANGUL,
+                            Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA,
+                        )
+                    }
+                    isMultiWord || isEastAsianTitle || allMatchedAlts.size >= 2 || coverDist <= 12 || authorsOverlap
                 }
 
                 val reason = when {
@@ -529,15 +534,7 @@ object TakimiLibraryAudit {
         }
     }
 
-    private fun normalizeTitle(raw: String): String {
-        val cleaned = raw.lowercase()
-            .replace(bracketNoiseRegex, " ")
-            .replace('ё', 'е')
-            .replace(nonWordRegex, " ")
-            .replace(multiSpaceRegex, " ")
-            .trim()
-        return cleaned
-    }
+    private fun normalizeTitle(raw: String): String = TakimiTitleEngine.normalize(raw)
 
     private fun updateStateLocked(
         frozen: Map<Long, FrozenMangaRecord>,
