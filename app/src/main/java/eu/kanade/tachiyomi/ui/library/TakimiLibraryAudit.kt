@@ -43,6 +43,7 @@ data class AuditMangaSnapshot(
     val coverDHash: Long? = null,
     val author: String? = null,
     val artist: String? = null,
+    val catalogIds: Set<TakimiTitleEngine.CatalogId> = emptySet(),
 )
 
 data class FreezeActionPlan(
@@ -352,6 +353,8 @@ object TakimiLibraryAudit {
                     Int.MAX_VALUE
                 }
 
+                val catalogEvidence = TakimiTitleEngine.compareCatalogIds(a.item.catalogIds, b.item.catalogIds)
+
                 val authorMatch = TakimiTitleEngine.compareCreators(a.item.author, b.item.author)
                 val artistMatch = TakimiTitleEngine.compareCreators(a.item.artist, b.item.artist)
                 val authorsOverlap = authorMatch == TakimiTitleEngine.CreatorMatch.MATCH ||
@@ -360,7 +363,7 @@ object TakimiLibraryAudit {
                     artistMatch == TakimiTitleEngine.CreatorMatch.CONFLICT
                 val exactMainMatch = a.mainNorm.length >= 4 && a.mainNorm == b.mainNorm
                 val compactMainMatch = a.mainCompact.length >= 6 && a.mainCompact == b.mainCompact
-                if (creatorConflict && !exactMainMatch && !compactMainMatch) continue
+                if (creatorConflict && !exactMainMatch && !compactMainMatch && !catalogEvidence.agreement) continue
 
                 val matchedNormAlts = a.allNorms.intersect(b.allNorms)
                 val matchedCompactAlts = a.allCompacts.keys.intersect(b.allCompacts.keys)
@@ -381,6 +384,11 @@ object TakimiLibraryAudit {
                 }
 
                 val reason = when {
+                    catalogEvidence.agreement && catalogEvidence.conflict -> "Конфликт идентификаторов каталогов (проверить вручную)"
+                    catalogEvidence.agreement && creatorConflict -> "Совпадение ID каталога, разные авторы (проверить вручную)"
+                    catalogEvidence.agreement -> "Общий ID произведения в каталоге (проверить вручную)"
+                    catalogEvidence.conflict && (exactMainMatch || compactMainMatch || strongAltMatch != null) -> "Похожие названия, разные ID каталога (проверить вручную)"
+                    catalogEvidence.conflict -> null
                     (exactMainMatch || compactMainMatch) && creatorConflict -> "Похожее название, разные авторы (проверить вручную)"
                     exactMainMatch -> "Точное совпадение названия"
                     compactMainMatch -> "Совпадение без дефисов/пробелов"
