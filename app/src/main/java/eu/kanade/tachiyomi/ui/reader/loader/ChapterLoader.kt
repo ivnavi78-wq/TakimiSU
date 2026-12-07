@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.source.Source
@@ -50,8 +51,10 @@ class ChapterLoader(
         chapter.state = ReaderChapter.State.Loading
         withIOContext {
             logcat { "Loading pages for ${chapter.chapter.name}" }
+            var createdLoader: PageLoader? = null
             try {
                 val loader = getPageLoader(chapter)
+                createdLoader = loader
                 chapter.pageLoader = loader
 
                 val pages = loader.getPages()
@@ -74,7 +77,17 @@ class ChapterLoader(
 
                 chapter.state = ReaderChapter.State.Loaded(pages)
             } catch (e: Throwable) {
-                chapter.state = ReaderChapter.State.Error(e)
+                if (chapter.pageLoader === createdLoader) {
+                    chapter.pageLoader = null
+                }
+                try {
+                    createdLoader?.recycle()
+                } catch (cleanupError: Exception) {
+                    e.addSuppressed(cleanupError)
+                }
+                if (e !is CancellationException) {
+                    chapter.state = ReaderChapter.State.Error(e)
+                }
                 throw e
             }
         }
