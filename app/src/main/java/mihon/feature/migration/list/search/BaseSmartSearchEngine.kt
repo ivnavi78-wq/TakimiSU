@@ -26,9 +26,10 @@ abstract class BaseSmartSearchEngine<T>(
             .map { it.trim() }
             .filter { it.isNotBlank() }
             .distinct()
-        return baseSearch(searchAction, listOf(title)) { candidate ->
+        if (refs.isEmpty()) return null
+        return baseSearch(searchAction, listOf(title).filter { it.isNotBlank() }) { candidate ->
             val candTitle = getTitle(candidate)
-            refs.maxOf { ref -> normalizedLevenshtein.similarity(ref.lowercase(), candTitle.lowercase()) }
+            if (candTitle.isBlank()) 0.0 else refs.maxOf { ref -> normalizedLevenshtein.similarity(ref.lowercase(), candTitle.lowercase()) }
         }
     }
 
@@ -44,11 +45,12 @@ abstract class BaseSmartSearchEngine<T>(
             .distinct()
             .ifEmpty { listOf(cleanedTitle) }
 
+        if (cleanedTitle.isBlank()) return null
         val queries = getDeepSearchQueries(cleanedTitle)
 
         return baseSearch(searchAction, queries) { candidate ->
             val cleanedMangaTitle = cleanDeepSearchTitle(getTitle(candidate))
-            cleanedRefs.maxOf { ref -> normalizedLevenshtein.similarity(ref, cleanedMangaTitle) }
+            if (cleanedMangaTitle.isBlank()) 0.0 else cleanedRefs.maxOf { ref -> normalizedLevenshtein.similarity(ref, cleanedMangaTitle) }
         }
     }
 
@@ -74,11 +76,7 @@ abstract class BaseSmartSearchEngine<T>(
                     )
                     candidates
                         .map {
-                            val distance = if (queries.size > 1 || candidates.size > 1) {
-                                calculateDistance(it)
-                            } else {
-                                1.0
-                            }
+                            val distance = calculateDistance(it)
                             SearchEntry(it, distance)
                         }
                         .filter { it.distance >= eligibleThreshold }
