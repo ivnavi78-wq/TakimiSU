@@ -51,6 +51,8 @@ import eu.kanade.tachiyomi.source.online.all.MergedSource
 import exh.source.MERGED_SOURCE_ID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.withLock
+import eu.kanade.tachiyomi.network.SourceRateLimiter
+import eu.kanade.tachiyomi.network.SourceRequestPriority
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -542,6 +544,27 @@ class SourceRadar(
                     message.contains("Cloudflare", ignoreCase = true)
             }
 
+    // Extension calls may perform multiple HTTP requests internally. This gate
+    // limits logical operations; HTTP-level limiting is a separate concern.
+    private suspend fun <T> radarRequest(sourceId: Long, block: suspend () -> T): T =
+        SourceRateLimiter.withPermit(sourceId, SourceRequestPriority.BACKGROUND) {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val code = generateSequence(e as Throwable) { cause ->
+                    cause.cause?.takeUnless { it === cause }
+                }.take(8).mapNotNull { cause ->
+                    val message = cause.message.orEmpty()
+                    Regex("""\b(?:401|403|429|502|503|504)\b""").find(message)?.value?.toIntOrNull()
+                        ?: if (message.contains("Cloudflare", ignoreCase = true)) 403 else null
+                }.firstOrNull()
+                if (code != null) SourceRateLimiter.onResponseCode(sourceId, code)
+                throw e
+            }
+        }
+
     private suspend fun <T> retryOnceOnIoError(block: suspend () -> T): T {
         return try {
             block()
@@ -621,7 +644,7 @@ class SourceRadar(
             }
             val page = try {
                 retryOnceOnIoError {
-                    source.getSearchManga(page = 1, query = query, filters = filters)
+                    radarRequest(source.id) { source.getSearchManga(page = 1, query = query, filters = filters) }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -655,12 +678,14 @@ class SourceRadar(
                     detailsBudget--
                     delay(250L)
                     val detail = try {
-                        source.getMangaUpdate(
-                            manga = candidate,
-                            chapters = emptyList(),
-                            fetchDetails = true,
-                            fetchChapters = false,
-                        ).manga
+                        radarRequest(source.id) {
+                            source.getMangaUpdate(
+                                manga = candidate,
+                                chapters = emptyList(),
+                                fetchDetails = true,
+                                fetchChapters = false,
+                            ).manga
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -690,12 +715,14 @@ class SourceRadar(
 
         val targetManga = matchedSManga ?: return null
         val chapters = retryOnceOnIoError {
-            source.getMangaUpdate(
-                manga = targetManga,
-                chapters = emptyList(),
-                fetchDetails = false,
-                fetchChapters = true,
-            ).chapters
+            radarRequest(source.id) {
+                source.getMangaUpdate(
+                    manga = targetManga,
+                    chapters = emptyList(),
+                    fetchDetails = false,
+                    fetchChapters = true,
+                ).chapters
+            }
         }
         if (chapters.isEmpty()) return null
 
