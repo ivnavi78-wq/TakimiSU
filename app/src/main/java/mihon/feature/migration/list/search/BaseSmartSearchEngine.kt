@@ -16,6 +16,10 @@ abstract class BaseSmartSearchEngine<T>(
 
     protected abstract fun getTitle(result: T): String
 
+    protected open fun candidateKey(result: T): Any? = result
+
+    protected open fun rejectAmbiguousResults(): Boolean = false
+
     protected suspend fun regularSearch(
         searchAction: SearchAction<T>,
         title: String,
@@ -69,12 +73,9 @@ abstract class BaseSmartSearchEngine<T>(
                         query
                     }
 
-                    val candidates = searchAction(
-                        builtQuery
-                            // KMK -->
-                            .sanitize(),
-                        // KMK <--
-                    )
+                    val sanitized = builtQuery.sanitize()
+                    if (sanitized.isBlank()) return@async emptyList<SearchEntry<T>>()
+                    val candidates = searchAction(sanitized)
                     candidates
                         .map {
                             val distance = calculateDistance(it)
@@ -86,7 +87,15 @@ abstract class BaseSmartSearchEngine<T>(
                 .flatMap { it.await() }
         }
 
-        return eligibleManga.maxByOrNull { it.distance }?.entry
+        val ranked = eligibleManga.groupBy { candidateKey(it.entry) }
+            .values.mapNotNull { group -> group.maxByOrNull { it.distance } }
+            .sortedByDescending { it.distance }
+        val best = ranked.firstOrNull() ?: return null
+        val runnerUp = ranked.getOrNull(1)
+        if (rejectAmbiguousResults() && runnerUp != null && best.distance - runnerUp.distance < 0.02) {
+            return null
+        }
+        return best.entry
     }
 
     private fun cleanDeepSearchTitle(title: String): String {
