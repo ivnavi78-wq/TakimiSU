@@ -34,9 +34,32 @@ object SourceRateLimiter {
 
     private fun bucketFor(sourceId: Long): Bucket = buckets.computeIfAbsent(sourceId) { Bucket() }
 
+    class SourceCooldownException(val sourceId: Long, val remainingMillis: Long) :
+        Exception("Source $sourceId is cooling down")
+
+    fun remainingCooldownMillis(sourceId: Long): Long {
+        val bucket = buckets[sourceId] ?: return 0L
+        return synchronized(bucket.stateLock) {
+            (bucket.cooldownUntilElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        }
+    }
+
     suspend fun <T> withPermit(
         sourceId: Long,
         priority: SourceRequestPriority,
+        block: suspend () -> T,
+    ): T = acquire(sourceId, priority, false, block)
+
+    suspend fun <T> withPermitOrDefer(
+        sourceId: Long,
+        priority: SourceRequestPriority,
+        block: suspend () -> T,
+    ): T = acquire(sourceId, priority, true, block)
+
+    private suspend fun <T> acquire(
+        sourceId: Long,
+        priority: SourceRequestPriority,
+        deferOnCooldown: Boolean,
         block: suspend () -> T,
     ): T {
         val bucket = bucketFor(sourceId)
@@ -57,6 +80,7 @@ object SourceRateLimiter {
                     val now = SystemClock.elapsedRealtime()
                     val cooldownWait = (bucket.cooldownUntilElapsedMs - now).coerceAtLeast(0L)
                     if (cooldownWait > 0L) {
+                        if (deferOnCooldown) throw SourceCooldownException(sourceId, cooldownWait)
                         cooldownWait
                     } else if (priority == SourceRequestPriority.BACKGROUND && bucket.activeReaderRequests.get() > 0) {
                         450L
