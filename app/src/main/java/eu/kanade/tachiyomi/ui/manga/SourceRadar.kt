@@ -214,15 +214,6 @@ class SourceRadar(
         localChapters: List<Chapter>,
         force: Boolean = false,
         replacementMode: Boolean = false,
-    ): RadarMatch? = LibraryUpdateJob.withRadarNetworkAccess(automatic = !force) {
-        scanUnlocked(manga, localChapters, force, replacementMode)
-    }
-
-    private suspend fun scanUnlocked(
-        manga: Manga,
-        localChapters: List<Chapter>,
-        force: Boolean,
-        replacementMode: Boolean,
     ): RadarMatch? = withIOContext {
         if (manga.isLocal() || manga.source == MERGED_SOURCE_ID) return@withIOContext null
         val detectedErrMsg = detectUpdateErrorForManga(manga.id)
@@ -353,37 +344,39 @@ class SourceRadar(
                 val allNonPriority = batch.all { priorityRankForSourceName(it.name, priorityTokens) == Int.MAX_VALUE }
                 if (allNonPriority) break
             }
-            val batchResults = coroutineScope {
-                batch.map { candidateSource ->
-                    async {
-                        var errorReason: String? = null
-                        var completedNormally = false
-                        val remoteHit = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
-                            try {
-                                val res = findRemoteMaxChapter(
-                                    source = candidateSource,
-                                    searchQueries = searchQueries,
-                                    expectedTitles = candidateTitles,
-                                    expectedAuthor = manga.author,
-                                    expectedArtist = manga.artist,
-                                    currentMaxChapter = currentMax,
-                                    excludeUrl = if (candidateSource.id == manga.source) manga.url else null,
-                                )
-                                completedNormally = true
-                                res
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Throwable) {
-                                errorReason = shortErrorLabel(e)
-                                null
+            val batchResults = LibraryUpdateJob.withRadarNetworkAccess(automatic = !force) {
+                coroutineScope {
+                    batch.map { candidateSource ->
+                        async {
+                            var errorReason: String? = null
+                            var completedNormally = false
+                            val remoteHit = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
+                                try {
+                                    val res = findRemoteMaxChapter(
+                                        source = candidateSource,
+                                        searchQueries = searchQueries,
+                                        expectedTitles = candidateTitles,
+                                        expectedAuthor = manga.author,
+                                        expectedArtist = manga.artist,
+                                        currentMaxChapter = currentMax,
+                                        excludeUrl = if (candidateSource.id == manga.source) manga.url else null,
+                                    )
+                                    completedNormally = true
+                                    res
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Throwable) {
+                                    errorReason = shortErrorLabel(e)
+                                    null
+                                }
                             }
+                            if (!completedNormally && errorReason == null) {
+                                errorReason = "Таймаут"
+                            }
+                            Triple(candidateSource, errorReason, remoteHit)
                         }
-                        if (!completedNormally && errorReason == null) {
-                            errorReason = "Таймаут"
-                        }
-                        Triple(candidateSource, errorReason, remoteHit)
-                    }
-                }.awaitAll()
+                    }.awaitAll()
+                }
             }
 
             for ((candidateSource, errorReason, remoteHit) in batchResults) {
