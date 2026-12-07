@@ -419,30 +419,32 @@ object TakimiV21Coordinator {
         primaryMangaId: Long,
         preloadedChapters: List<tachiyomi.domain.chapter.model.Chapter>? = null,
     ): Set<Long> {
-        var link = TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) ?: return emptySet()
+        var recoveringLink = TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) ?: return emptySet()
         val chapters = preloadedChapters ?: Injekt.get<GetChaptersByMangaId>()
             .await(primaryMangaId, applyFilter = false)
         if (chapters.isEmpty()) return emptySet()
 
-        if (link.pendingPortableReads.isNotEmpty()) {
-            val donors = link.pendingPortableReads.map { it.donorSourceId to it.donorUrl }.distinct()
+        if (recoveringLink.pendingPortableReads.isNotEmpty()) {
+            val donors = recoveringLink.pendingPortableReads.map { it.donorSourceId to it.donorUrl }.distinct()
             for ((sourceId, url) in donors) {
                 val donor = Injekt.get<GetManga>().await(url, sourceId) ?: continue
                 val donorChapters = Injekt.get<GetChaptersByMangaId>().await(donor.id, applyFilter = false)
-                val recovered = TakimiChapterBridgeStore.resolvePortableReads(link, donor, donorChapters)
+                val recovered = TakimiChapterBridgeStore.resolvePortableReads(recoveringLink, donor, donorChapters)
                 if (TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) != recovered) return emptySet()
-                link = recovered
+                recoveringLink = recovered
             }
         }
-        if (link.readChapterNumbers.any { number -> link.readRecords.none { it.chapterNumber == number } }) {
-            val donor = Injekt.get<GetManga>().await(link.bridgeMangaId)
-            if (donor != null && donor.source == link.bridgeSourceId && donor.url == link.bridgeUrl) {
+        if (recoveringLink.readChapterNumbers.any { number -> recoveringLink.readRecords.none { it.chapterNumber == number } }) {
+            val donor = Injekt.get<GetManga>().await(recoveringLink.bridgeMangaId)
+            if (donor != null && donor.source == recoveringLink.bridgeSourceId && donor.url == recoveringLink.bridgeUrl) {
                 val donorChapters = Injekt.get<GetChaptersByMangaId>().await(donor.id, applyFilter = false)
-                val recovered = TakimiChapterBridgeStore.recoverLegacyReads(link, donor, donorChapters)
+                val recovered = TakimiChapterBridgeStore.recoverLegacyReads(recoveringLink, donor, donorChapters)
                 if (TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) != recovered) return emptySet()
-                link = recovered
+                recoveringLink = recovered
             }
         }
+
+        val link = recoveringLink
 
         if (link.readRecords.isNotEmpty()) {
             // Structured reads must be resolved against complete, unfiltered local lists.
@@ -1100,7 +1102,7 @@ object TakimiV21Coordinator {
                 cause.cause?.takeUnless { it === cause }
             }.take(8).toList()
             val categories = causes.mapNotNull { cause ->
-                cause.message?.takeIf { it.isNotBlank() }?.let(SourceRadar::classifyErrorMessage)
+                cause.message?.takeIf { it.isNotBlank() }?.let { SourceRadar.classifyErrorMessage(it) }
             }
             val deferred = causes.any {
                 it is HostCooldownException || it is SourceRateLimiter.SourceCooldownException
