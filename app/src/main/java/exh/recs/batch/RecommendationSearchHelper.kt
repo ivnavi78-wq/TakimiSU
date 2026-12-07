@@ -1,7 +1,6 @@
 package exh.recs.batch
 
 import android.content.Context
-import android.net.wifi.WifiManager
 import android.os.PowerManager
 import androidx.annotation.StringRes
 import androidx.core.net.toUri
@@ -16,7 +15,6 @@ import exh.recs.sources.TrackerRecommendationPagingSource
 import exh.smartsearch.SmartLibrarySearchEngine
 import exh.util.ThrottleManager
 import exh.util.createPartialWakeLock
-import exh.util.createWifiLock
 import exh.util.ignore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -48,7 +46,6 @@ class RecommendationSearchHelper(val context: Context) {
     private val networkToLocalManga: NetworkToLocalManga by injectLazy()
     private val preferences: SourcePreferences by injectLazy()
 
-    private var wifiLock: WifiManager.WifiLock? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
     private val smartSearchEngine by lazy { SmartLibrarySearchEngine() }
@@ -67,7 +64,23 @@ class RecommendationSearchHelper(val context: Context) {
 
         status.value = SearchStatus.Initializing
 
-        return scope.launch(Dispatchers.IO) { beginSearch(mangaList) }
+        return scope.launch(Dispatchers.IO) {
+            try {
+                beginSearch(mangaList)
+            } catch (e: CancellationException) {
+                status.value = SearchStatus.Idle
+                throw e
+            } catch (e: Exception) {
+                status.value = SearchStatus.Error(e.message.orEmpty())
+                logger()?.e("Error initializing recommendation search", e)
+            }
+        }.also { job ->
+            job.invokeOnCompletion {
+                if (job.isCancelled && status.value == SearchStatus.Initializing) {
+                    status.compareAndSet(SearchStatus.Initializing, SearchStatus.Idle)
+                }
+            }
+        }
     }
 
     private suspend fun beginSearch(mangaList: List<Manga>) {
@@ -86,11 +99,9 @@ class RecommendationSearchHelper(val context: Context) {
             )
 
         try {
-            // Take wake + wifi locks
-            ignore { wakeLock?.release() }
-            wakeLock = ignore { context.createPartialWakeLock("tsy:RecommendationSearchWakelock") }
-            ignore { wifiLock?.release() }
-            wifiLock = ignore { context.createWifiLock("tsy:RecommendationSearchWifiLock") }
+            // Bounded CPU wake lock; no high-performance Wi-Fi lock needed.
+            ignore { wakeLock?.takeIf { it.isHeld }?.release() }
+            wakeLock = ignore { context.createPartialWakeLock("tsy:RecommendationSearchWakelock").apply { acquire(10 * 60 * 1000L) } }
 
             // Map of results grouped by recommendation source
             val resultsMap = Collections.synchronizedMap(mutableMapOf<String, SearchResults>())
@@ -137,6 +148,8 @@ class RecommendationSearchHelper(val context: Context) {
                                 )
                             }.results.addAll(mangas)
                         } catch (_: NoResultsException) {
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             logger()?.e("Error while fetching recommendations for $recSourceId", e)
                         }
@@ -172,20 +185,17 @@ class RecommendationSearchHelper(val context: Context) {
                 rankedMap.isNotEmpty() -> SearchStatus.Finished.WithResults(rankedMap)
                 else -> SearchStatus.Finished.WithoutResults
             }
-        } catch (_: CancellationException) {
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             status.value = SearchStatus.Error(e.message.orEmpty())
             logger()?.e("Error during recommendation search", e)
             return
         } finally {
-            // Release wake + wifi locks
+            // Release CPU wake lock.
             ignore {
-                wakeLock?.release()
+                wakeLock?.takeIf { it.isHeld }?.release()
                 wakeLock = null
-            }
-            ignore {
-                wifiLock?.release()
-                wifiLock = null
             }
         }
     }
