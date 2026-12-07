@@ -150,6 +150,30 @@ object TakimiTitleEngine {
         return IdentityEvidence(best, compareCreators(firstAuthor, secondAuthor), compareCreators(firstArtist, secondArtist))
     }
 
+    /** IDs are scoped to a catalog, never to a user's list entry. */
+    data class CatalogId(val catalog: Long, val workId: Long)
+
+    data class CatalogEvidence(val agreement: Boolean, val conflict: Boolean)
+
+    fun compareCatalogIds(first: Set<CatalogId>, second: Set<CatalogId>): CatalogEvidence {
+        val a = first.filter { it.catalog > 0L && it.workId > 0L }.groupBy { it.catalog }
+        val b = second.filter { it.catalog > 0L && it.workId > 0L }.groupBy { it.catalog }
+        val common = a.keys.intersect(b.keys)
+        var agreement = false
+        var conflict = false
+        for (catalog in common) {
+            val left = a.getValue(catalog).map { it.workId }.toSet()
+            val right = b.getValue(catalog).map { it.workId }.toSet()
+            // Multiple different links to one catalog are themselves ambiguous.
+            if (left.size != 1 || right.size != 1 || left != right) {
+                conflict = true
+            } else {
+                agreement = true
+            }
+        }
+        return CatalogEvidence(agreement, conflict)
+    }
+
     private val headerRegex = Regex(
         """^(?:альтернативн\p{L}*\s+названи\p{L}*|други\p{L}*\s+названи\p{L}*|синоним\p{L}*|alternative\s+(?:titles?|names?)|alt\.?\s+titles?|also\s+known\s+as|associated\s+names?|other\s+(?:names?|titles?)|original\s+titles?|оригинальн\p{L}*\s+названи\p{L}*|别名|又名|其他名称|其他名稱|原名|別名|原題|別タイトル|다른\s*제목|대체\s*제목|원제)\s*[:：\-]?\s*(.*)$""",
         RegexOption.IGNORE_CASE,
