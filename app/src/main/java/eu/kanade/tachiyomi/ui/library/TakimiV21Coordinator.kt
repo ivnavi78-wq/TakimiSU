@@ -1166,7 +1166,12 @@ object TakimiV21Coordinator {
                 getChapters.await(mangaId, applyFilter = false)
             }.getOrDefault(emptyList())
             val brokenChapter = currentChapters.firstOrNull { it.id == chapterId }
-            val targetChNum = brokenChapter?.chapterNumber ?: -1.0
+                ?: return@withIOContext null
+            val targetChNum = brokenChapter.chapterNumber
+            if (!brokenChapter.isRecognizedNumber || !targetChNum.isFinite() || targetChNum < 0.0) {
+                return@withIOContext null
+            }
+            if (SourceRateLimiter.remainingCooldownMillis(currentManga.source) > 0L) return@withIOContext null
 
             // Если это донор существующего Моста — ищем по метаданным основного тайтла
             val existingBridgeAsDonor = TakimiChapterBridgeStore.getLinkForBridge(mangaId)
@@ -1210,29 +1215,28 @@ object TakimiV21Coordinator {
                 }.getOrNull() ?: continue
 
                 val donorSource = sourceManager.get(donorManga.source) ?: continue
-                runBridgeCatching {
-                    updateFromRemote(
-                        source = donorSource,
-                        manga = donorManga,
-                        fetchDetails = false,
-                        fetchChapters = true,
-                        manualFetch = true,
-                    ).getOrThrow()
+                val refreshed = runBridgeCatching {
+                    SourceRateLimiter.withPermitOrDefer(donorSource.id, SourceRequestPriority.USER_ACTION) {
+                        updateFromRemote(
+                            source = donorSource,
+                            manga = donorManga,
+                            fetchDetails = false,
+                            fetchChapters = true,
+                            manualFetch = true,
+                        ).getOrThrow()
+                    }
                 }
+                if (refreshed.isFailure) continue
 
                 val donorChapters = runBridgeCatching {
                     getChapters.await(donorManga.id, applyFilter = false)
                 }.getOrDefault(emptyList())
                 if (donorChapters.isEmpty()) continue
 
-                val targetDonorChapter = when {
-                    targetChNum >= 0.0 -> {
-                        donorChapters.firstOrNull { it.isRecognizedNumber && abs(it.chapterNumber - targetChNum) < 0.001 }
-                            ?: donorChapters
-                                .filter { it.isRecognizedNumber && it.chapterNumber >= targetChNum - 0.001 }
-                                .minByOrNull { it.chapterNumber }
-                    }
-                    else -> donorChapters.filter { !it.read }.minByOrNull { it.chapterNumber } ?: donorChapters.firstOrNull()
+                // Never silently skip the broken chapter or guess an unrecognized number.
+                val targetDonorChapter = donorChapters.firstOrNull {
+                    it.isRecognizedNumber && it.chapterNumber.isFinite() &&
+                        abs(it.chapterNumber - targetChNum) < 0.001
                 } ?: continue
 
                 if (effectivePrimaryId > 0L && effectivePrimaryId != donorManga.id) {
@@ -1245,6 +1249,11 @@ object TakimiV21Coordinator {
                         bridgeUrl = candidate.remoteUrl,
                         initialReadChapter = cursorPos,
                     )
+                    val registered = TakimiChapterBridgeStore.getLinkForPrimary(effectivePrimaryId)
+                    if (registered?.bridgeMangaId != donorManga.id ||
+                        registered.bridgeSourceId != candidate.sourceId ||
+                        registered.bridgeUrl != candidate.remoteUrl
+                    ) continue
                 }
                 return@withIOContext Triple(donorManga.id, targetDonorChapter.id, candidate.sourceName)
             }
