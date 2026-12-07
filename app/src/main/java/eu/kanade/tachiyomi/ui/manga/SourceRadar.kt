@@ -223,16 +223,25 @@ class SourceRadar(
             detectedCategory == RadarErrorCategory.DEAD_OR_MISSING_SOURCE
         val allowSameSourceFix = detectedCategory == RadarErrorCategory.URL_OR_404
 
-        if (!force && !effectiveReplacement && hasFreshCache(manga.id)) {
-            return@withIOContext getCachedMatch(manga.id)
-        }
+        // The UI and batch caller may supply scanlator-filtered or outdated chapters.
+        val initialChapters = Injekt.get<GetChaptersByMangaId>().await(manga.id, applyFilter = false)
+        fun signature(chapters: List<Chapter>) = chapters.map { Triple(it.id, it.chapterNumber, it.read) }.toSet()
+        val initialSignature = signature(initialChapters)
+        suspend fun snapshotStillCurrent(): Boolean =
+            signature(Injekt.get<GetChaptersByMangaId>().await(manga.id, applyFilter = false)) == initialSignature
 
         val isCompletedAndRead = (
             manga.status.toInt() == SManga.COMPLETED ||
                 manga.status.toInt() == SManga.PUBLISHING_FINISHED
-            ) && localChapters.isNotEmpty() && localChapters.all { it.read }
-        if (!force && !effectiveReplacement && isCompletedAndRead) {
+            ) && initialChapters.isNotEmpty() && initialChapters.all { it.read }
+        val hasGaps = countMissingChapters(initialChapters) > 0
+        if (!force && !effectiveReplacement &&
+            ((isCompletedAndRead && !hasGaps) || (initialChapters.count { !it.read } > 1 && !hasGaps))
+        ) {
             return@withIOContext null
+        }
+        if (!force && !effectiveReplacement && hasFreshCache(manga.id)) {
+            return@withIOContext getCachedMatch(manga.id)
         }
 
         if (!force && isMangaIgnored(manga.id)) {
@@ -242,11 +251,11 @@ class SourceRadar(
             unignoreManga(manga.id, preferenceStore)
         }
 
-        val currentMax = estimateMaxChapter(manga, localChapters)
-        val localMissingCount = countMissingChapters(localChapters)
-        val localGapRanges = localChapters.filter { it.isRecognizedNumber && it.chapterNumber in 0.0..<10_000.0 }
+        val currentMax = estimateMaxChapter(manga, initialChapters)
+        val localMissingCount = countMissingChapters(initialChapters)
+        val localGapRanges = initialChapters.filter { it.isRecognizedNumber && it.chapterNumber in 0.0..<10_000.0 }
             .map { it.chapterNumber }.missingChapterRanges(includeLeading = false).filter { it.count <= 200 }
-        val localHasSeasonMarkers = localChapters.any { extractSeasonKey(it.name).isNotEmpty() }
+        val localHasSeasonMarkers = initialChapters.any { extractSeasonKey(it.name).isNotEmpty() }
         val pinnedIds = sourcePreferences.pinnedSources().get()
             .mapNotNull { it.toLongOrNull() }
             .toSet()
@@ -345,6 +354,7 @@ class SourceRadar(
                 if (allNonPriority) break
             }
             val batchResults = LibraryUpdateJob.withRadarNetworkAccess(automatic = !force) {
+                if (!snapshotStillCurrent()) return@withRadarNetworkAccess null
                 coroutineScope {
                     batch.map { candidateSource ->
                         async {
@@ -377,6 +387,9 @@ class SourceRadar(
                         }
                     }.awaitAll()
                 }
+            } ?: run {
+                setStatus(manga.id, "Список глав изменился; проверка отложена")
+                return@withIOContext null
             }
 
             for ((candidateSource, errorReason, remoteHit) in batchResults) {
@@ -411,13 +424,13 @@ class SourceRadar(
 
                 val diff = remoteMax - currentMax
                 val isSameSourceFix = allowSameSourceFix && candidateSource.id == manga.source && remoteSManga.url != manga.url
-                val normalAheadHit = diff >= 1.0 && isSaneChapterJump(currentMax, remoteMax, localChapters.size)
+                val normalAheadHit = diff >= 1.0 && isSaneChapterJump(currentMax, remoteMax, initialChapters.size)
                 val gapFillHit = coveredMissing.isNotEmpty() &&
-                    (diff < 1.0 || isSaneChapterJump(currentMax, remoteMax, localChapters.size))
+                    (diff < 1.0 || isSaneChapterJump(currentMax, remoteMax, initialChapters.size))
                 val replacementHit = effectiveReplacement && remoteMax > 0.0 && (
                     isSameSourceFix ||
                         currentMax <= 0.0 ||
-                        (remoteMax >= currentMax * 0.75 && (diff < 1.0 || isSaneChapterJump(currentMax, remoteMax, localChapters.size)))
+                        (remoteMax >= currentMax * 0.75 && (diff < 1.0 || isSaneChapterJump(currentMax, remoteMax, initialChapters.size)))
                     )
                 if (normalAheadHit || gapFillHit || replacementHit) {
                     val aheadCount = if (diff >= 1.0) floor(diff).toInt().coerceAtLeast(1) else 0
@@ -511,8 +524,15 @@ class SourceRadar(
             setStatus(manga.id, fullStatus)
         }
 
-        saveCache(manga.id, bestMatch)
-        bestMatch
+        LibraryUpdateJob.withRadarNetworkAccess(automatic = !force) {
+            if (!snapshotStillCurrent()) {
+                setStatus(manga.id, "Список глав изменился; результат проверки устарел")
+                null
+            } else {
+                saveCache(manga.id, bestMatch)
+                bestMatch
+            }
+        }
     }
 
     private fun shortErrorLabel(e: Throwable): String {
