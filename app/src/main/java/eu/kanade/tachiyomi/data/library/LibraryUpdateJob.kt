@@ -173,7 +173,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         // Unique work names do not serialize manual and periodic workers.
         if (!workerMutex.tryLock()) return Result.retry()
         try {
-            return runUpdate()
+            return radarNetworkGate.withLock { runUpdate() }
         } finally {
             workerMutex.unlock()
         }
@@ -1026,6 +1026,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
     companion object {
         private val workerMutex = Mutex()
+        // Shared with radar scans: never run a library update and radar network scan together.
+        internal val radarNetworkGate = Mutex()
         private const val TAG = "LibraryUpdate"
         private const val WORK_NAME_AUTO = "LibraryUpdate-auto"
         private const val WORK_NAME_MANUAL = "LibraryUpdate-manual"
