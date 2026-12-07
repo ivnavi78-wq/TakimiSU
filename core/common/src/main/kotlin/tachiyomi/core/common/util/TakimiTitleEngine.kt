@@ -51,6 +51,47 @@ object TakimiTitleEngine {
         return best
     }
 
+    data class Similarity(val match: Match, val score: Double, val conflictingNumbers: Boolean)
+
+    /** Fuzzy similarity is for ranking suggestions, never proof of identity. */
+    fun similarity(first: String, second: String): Similarity {
+        val a = normalize(first)
+        val b = normalize(second)
+        if (a.isEmpty() || b.isEmpty()) return Similarity(Match.NONE, 0.0, false)
+        val numbersA = numberRegex.findAll(a).map { it.value }.toList()
+        val numbersB = numberRegex.findAll(b).map { it.value }.toList()
+        val conflicting = numbersA != numbersB
+        val match = compare(a, b)
+        if (conflicting) return Similarity(Match.NONE, 0.0, true)
+        if (match == Match.NORMALIZED) return Similarity(match, 1.0, false)
+        if (match == Match.COMPACT) return Similarity(match, 0.98, false)
+        // Limit quadratic work and avoid fuzzy matching very short names.
+        if (minOf(a.length, b.length) < 5 || maxOf(a.length, b.length) > 256) {
+            return Similarity(Match.NONE, 0.0, false)
+        }
+        val previous = IntArray(b.length + 1) { it }
+        val current = IntArray(b.length + 1)
+        for (i in a.indices) {
+            current[0] = i + 1
+            for (j in b.indices) {
+                current[j + 1] = minOf(
+                    current[j] + 1,
+                    previous[j + 1] + 1,
+                    previous[j] + if (a[i] == b[j]) 0 else 1,
+                )
+            }
+            current.copyInto(previous)
+        }
+        val editScore = 1.0 - previous[b.length].toDouble() / maxOf(a.length, b.length)
+        val tokensA = a.split(' ').toSet()
+        val tokensB = b.split(' ').toSet()
+        val overlap = tokensA.intersect(tokensB).size.toDouble() / tokensA.union(tokensB).size
+        val score = (0.8 * editScore + 0.2 * overlap).coerceIn(0.0, 0.85)
+        return Similarity(Match.NONE, score, false)
+    }
+
+    private val numberRegex = Regex("\\p{N}+")
+
     private val headerRegex = Regex(
         """^(?:альтернативн\p{L}*\s+названи\p{L}*|други\p{L}*\s+названи\p{L}*|синоним\p{L}*|alternative\s+(?:titles?|names?)|alt\.?\s+titles?|also\s+known\s+as|associated\s+names?|other\s+(?:names?|titles?)|original\s+titles?|оригинальн\p{L}*\s+названи\p{L}*|别名|又名|其他名称|其他名稱|原名|別名|原題|別タイトル|다른\s*제목|대체\s*제목|원제)\s*[:：\-]?\s*(.*)$""",
         RegexOption.IGNORE_CASE,
