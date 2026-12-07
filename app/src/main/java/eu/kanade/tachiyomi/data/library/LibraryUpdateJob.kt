@@ -152,6 +152,22 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     // KMK <--
 
     private var mangaToUpdate: List<LibraryManga> = mutableListOf()
+    private val deferredIdsPref by lazy {
+        Injekt.get<PreferenceStore>().getStringSet("takimisu_deferred_library_updates_v1", emptySet())
+    }
+    private val deferredIdsLock = Any()
+
+    private fun markDeferred(mangaId: Long) = synchronized(deferredIdsLock) {
+        val ids = deferredIdsPref.get()
+        val key = mangaId.toString()
+        if (key !in ids) deferredIdsPref.set(ids + key)
+    }
+
+    private fun clearDeferred(mangaId: Long) = synchronized(deferredIdsLock) {
+        val ids = deferredIdsPref.get()
+        val key = mangaId.toString()
+        if (key in ids) deferredIdsPref.set(ids - key)
+    }
     private val lastProgressNotifAtMs = AtomicLong(0L)
     private val progressNotifMutex = Mutex()
     private val updatesBadgeMutex = Mutex()
@@ -308,6 +324,17 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
      */
     private suspend fun addMangaToQueue(categoryId: Long, group: Int, groupExtra: String?) {
         val libraryManga = getLibraryManga.await()
+        if (inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } != Target.SYNC_FOLLOWS &&
+            inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } != Target.PUSH_FAVORITES
+        ) {
+            val favorites = libraryManga.mapTo(HashSet()) { it.manga.id.toString() }
+            synchronized(deferredIdsLock) {
+                val previous = deferredIdsPref.get()
+                val retained = previous.intersect(favorites)
+                if (retained != previous) deferredIdsPref.set(retained)
+            }
+        }
+        val deferredIds = deferredIdsPref.get()
         // SY -->
         val groupLibraryUpdateType = libraryPreferences.groupLibraryUpdateType().get()
         // SY <--
@@ -327,6 +354,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             else -> true
                         }
                 }
+                .sortedByDescending { it.manga.id.toString() in deferredIds }
 
             notifier.showQueueSizeWarningNotificationIfNeeded(mangaToUpdate)
             return
@@ -455,6 +483,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             }
             .sortedWith(
                 compareByDescending<LibraryManga> {
+                    it.manga.id.toString() in deferredIds
+                }.thenByDescending {
                     // Prefer manga due in predicted release window or updating today
                     eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.isDueSoon(it.manga.id, nowForSmartWindowMs) ||
                         it.manga.nextUpdate <= fetchWindowUpperBound
@@ -575,6 +605,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                             if ((cbEnabled && circuitTripped.get()) ||
                                                 SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
                                             ) {
+                                                markDeferred(manga.id)
                                                 logcat { "Library update deferred for manga ${manga.id}, source $sourceId (source protection)" }
                                                 val done = progressCount.incrementAndFetch()
                                                 maybeShowProgressNotification(
@@ -587,6 +618,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
                                             // Don't continue to update if manga is not in library
                                             if (getManga.await(manga.id)?.favorite != true) {
+                                                clearDeferred(manga.id)
                                                 val done = progressCount.incrementAndFetch()
                                                 maybeShowProgressNotification(
                                                     updatingManga = currentlyUpdatingManga,
@@ -652,10 +684,12 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     }
                                                     clearErrorFromDB(mangaId = manga.id)
                                                     SourceRadar.clearBrokenError(manga.id)
+                                                    clearDeferred(manga.id)
                                                     if (sourceId != MERGED_SOURCE_ID) {
                                                         eu.kanade.tachiyomi.ui.manga.RadarSourceHealth.recordSuccess(sourceId)
                                                     }
                                                 } catch (e: SourceRateLimiter.SourceCooldownException) {
+                                                    markDeferred(manga.id)
                                                     logcat { "Library update deferred for manga ${manga.id}: source cooldown ${e.remainingMillis}ms" }
                                                 } catch (e: TimeoutCancellationException) {
                                                     ensureActive()
@@ -691,6 +725,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     val isTemporaryRestriction = isRateOrCf ||
                                                         SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
                                                     if (isTemporaryRestriction) {
+                                                        markDeferred(manga.id)
                                                         logcat { "Library update deferred for manga ${manga.id}: source restriction" }
                                                     } else {
                                                         writeErrorToDB(manga to errorMessage)
