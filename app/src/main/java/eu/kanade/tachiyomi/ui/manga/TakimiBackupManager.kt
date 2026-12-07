@@ -135,6 +135,15 @@ data class PortablePageBookmark(
 )
 
 @Serializable
+data class PortableBridgeRead(
+    val donorSourceId: Long,
+    val donorUrl: String,
+    val chapterUrl: String,
+    val chapterName: String,
+    val chapterNumber: Double,
+)
+
+@Serializable
 data class PortableBridgeLink(
     val primarySourceId: Long,
     val primaryUrl: String,
@@ -145,6 +154,7 @@ data class PortableBridgeLink(
     val maxBridgedChapter: Double,
     val maxReadBridgedChapter: Double = -1.0,
     val readChapterNumbers: List<Double> = emptyList(),
+    val readRecords: List<PortableBridgeRead> = emptyList(),
 )
 
 @Serializable
@@ -541,6 +551,9 @@ object TakimiBackupManager {
                 maxBridgedChapter = link.maxBridgedChapter,
                 maxReadBridgedChapter = link.maxReadBridgedChapter,
                 readChapterNumbers = link.readChapterNumbers,
+                readRecords = (link.pendingPortableReads + link.readRecords.map {
+                    PortableBridgeRead(it.donorSourceId, it.donorUrl, it.chapterUrl, it.chapterName, it.chapterNumber)
+                }).distinct(),
             )
         }
 
@@ -763,8 +776,17 @@ object TakimiBackupManager {
                     initialReadChapter = b.maxBridgedChapter,
                     initialActuallyReadChapter = b.maxReadBridgedChapter,
                     initialReadNumbers = b.readChapterNumbers,
+                    initialPortableReads = b.readRecords,
                 )
-                restoredBridges++
+                val restored = TakimiChapterBridgeStore.getLinkForPrimary(newPrimaryId)
+                if (restored?.bridgeMangaId == donorId &&
+                    restored.bridgeSourceId == b.bridgeSourceId && restored.bridgeUrl == b.bridgeUrl &&
+                    b.readRecords.all { record -> record in restored.pendingPortableReads ||
+                        restored.readRecords.any { it.donorSourceId == record.donorSourceId &&
+                            it.donorUrl == record.donorUrl && it.chapterUrl == record.chapterUrl &&
+                            it.chapterName == record.chapterName && it.chapterNumber == record.chapterNumber }
+                    }
+                ) restoredBridges++
             }
             if (restoredBridges > 0) stats += "мостов: $restoredBridges"
         }
