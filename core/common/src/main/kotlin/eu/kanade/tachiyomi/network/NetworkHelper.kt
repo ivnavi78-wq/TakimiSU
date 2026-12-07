@@ -35,6 +35,7 @@ import kotlin.random.Random
         maxRequestsPerHost = 6
     }
     private val sharedConnectionPool = ConnectionPool(16, 5, TimeUnit.MINUTES)
+    private val sharedCache by lazy { Cache(File(context.cacheDir, "network_cache"), 5L * 1024 * 1024) }
     // TakimiSU v2.4.2 <--
 
     /**
@@ -56,12 +57,7 @@ import kotlin.random.Random
             .readTimeout(readTimeout, TimeUnit.SECONDS)
             .callTimeout(callTimeout, TimeUnit.SECONDS)
             // KMK <--
-            .cache(
-                Cache(
-                    directory = File(context.cacheDir, "network_cache"),
-                    maxSize = 5L * 1024 * 1024, // 5 MiB
-                ),
-            )
+            .cache(sharedCache)
             .addInterceptor(UncaughtExceptionInterceptor())
             // KMK -->
             .addUserAgentInterceptors(::defaultUserAgentProvider)
