@@ -6,7 +6,6 @@ import eu.kanade.tachiyomi.ui.reader.loader.PageLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
-import tachiyomi.core.common.util.system.logcat
 
 data class ReaderChapter(val chapter: Chapter) {
 
@@ -73,15 +72,14 @@ data class ReaderChapter(val chapter: Chapter) {
             references--
             if (references != 0) return
             generation++
-            pageLoader.also {
-                pageLoader = null
-                state = State.Wait
-            }
+            // During initialization the load attempt owns cleanup. Closing an archive
+            // here could race with getPages() or close the same reader twice.
+            val loader = pageLoader.takeUnless { state == State.Loading }
+            pageLoader = null
+            state = State.Wait
+            loader
         }
-        if (retired != null) {
-            logcat { "Recycling reader chapter" }
-            retired.recycle()
-        }
+        retired?.recycle()
     }
 
     sealed interface State {
