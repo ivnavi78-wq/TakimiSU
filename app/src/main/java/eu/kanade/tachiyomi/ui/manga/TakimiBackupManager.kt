@@ -31,7 +31,6 @@ import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import kotlin.math.abs
 
 @Serializable
 data class TakimiPrefBundle(
@@ -423,7 +422,7 @@ object TakimiBackupManager {
         val freezeExemptIds = TakimiLibraryAudit.exportExemptIds()
         val categoryLockedIds = TakimiCategoryRuleEngine.exportManualLockedIds()
 
-        val allBookmarks = TakimiPageBookmarkStore.exportAll()
+        val allBookmarks = TakimiPageBookmarkStore.exportAllStrict()
         val allBridges = TakimiChapterBridgeStore.exportLinksStrict()
         val allFrozen = TakimiLibraryAudit.exportFrozenRecords()
         val marathonIds = TakimiMarathonStore.exportQueue()
@@ -464,7 +463,7 @@ object TakimiBackupManager {
         seedMangas.forEach { mangaById[it.id] = it }
         for (id in referencedIds) {
             if (id > 0L && id !in mangaById) {
-                getManga.await(id)?.let { mangaById[id] = it }
+                getManga.awaitStrict(id)?.let { mangaById[id] = it }
             }
         }
 
@@ -532,7 +531,7 @@ object TakimiBackupManager {
         val chapterUrlByMangaAndId = HashMap<Long, Map<Long, String>>()
         allBookmarks.map { it.mangaId }.distinct().forEach { mId ->
             if (mId in mangaById) {
-                val chs = getChapters.await(mId, applyFilter = false)
+                val chs = getChapters.awaitStrict(mId, applyFilter = false)
                 chapterUrlByMangaAndId[mId] = chs.associate { it.id to it.url }
             }
         }
@@ -749,13 +748,11 @@ object TakimiBackupManager {
             val remappedBookmarks = mutableListOf<PageBookmarkEntry>()
             for ((key, bms) in byManga) {
                 val newMangaId = resolveMangaId(key.first, key.second) ?: continue
-                val chapters = getChapters.await(newMangaId, applyFilter = false)
-                if (chapters.isEmpty()) continue
+                val liveManga = getManga.awaitStrict(newMangaId) ?: continue
+                if (liveManga.source != key.first || liveManga.url != key.second) continue
+                val chapters = getChapters.awaitStrict(newMangaId, applyFilter = false)
                 for (bm in bms) {
-                    val ch = chapters.firstOrNull { bm.chapterUrl.isNotBlank() && it.url == bm.chapterUrl }
-                        ?: chapters.firstOrNull { bm.chapterNumber >= 0.0 && abs(it.chapterNumber - bm.chapterNumber) < 0.001 }
-                        ?: chapters.firstOrNull { bm.chapterName.isNotBlank() && it.name.equals(bm.chapterName, ignoreCase = true) }
-                        ?: continue
+                    val ch = PortableBookmarkPolicy.resolve(bm, newMangaId, chapters) ?: continue
                     remappedBookmarks += PageBookmarkEntry(
                         id = "${newMangaId}_${ch.id}_${bm.pageIndex}",
                         mangaId = newMangaId,
@@ -769,8 +766,14 @@ object TakimiBackupManager {
                 }
             }
             if (remappedBookmarks.isNotEmpty()) {
-                TakimiPageBookmarkStore.importAll(remappedBookmarks)
-                stats += "закладок: ${remappedBookmarks.size}"
+                if (TakimiPageBookmarkStore.importAllChecked(remappedBookmarks)) {
+                    stats += "закладок: ${remappedBookmarks.size}"
+                } else {
+                    warnings += "не удалось сохранить закладки страниц"
+                }
+            }
+            if (remappedBookmarks.size != snapshot.pageBookmarks.size) {
+                warnings += "сопоставлено закладок ${remappedBookmarks.size} из ${snapshot.pageBookmarks.size}"
             }
         }
 
