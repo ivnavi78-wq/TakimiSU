@@ -407,7 +407,7 @@ object TakimiV21Coordinator {
             if (latestNumber != snap.latestChapterNumber || latestDate != snap.latestChapterTimestamp) continue
             if (!force && !preferenceStore.getBoolean(TakimiLibraryAudit.AUTO_FREEZE_ENABLED_PREF_KEY, false).get()) break
             if (!TakimiLibraryAudit.commitFrozen(snap, frozenCatId)) continue
-            setMangaCategories.await(plan.mangaId, plan.targetCategoryIds)
+            if (!setMangaCategories.awaitIfUnchanged(live.id, live.source, live.url, currentCategories, plan.targetCategoryIds)) continue
             val actualCategories = Injekt.get<GetCategories>().await(plan.mangaId)
                 .filterNot(Category::isSystemCategory).map { it.id }.toSet()
             if (actualCategories == plan.targetCategoryIds.toSet()) frozenCount++
@@ -450,7 +450,8 @@ object TakimiV21Coordinator {
                     current.url == record.mangaUrl && currentCats == setOf(record.frozenCategoryId) &&
                     TakimiLibraryAudit.frozenByMangaId.value[manga.id] == record
                 ) {
-                    Injekt.get<SetMangaCategories>().await(manga.id, plan.restoreCategoryIds)
+                    if (!Injekt.get<SetMangaCategories>().awaitIfUnchanged(manga.id, manga.source, manga.url,
+                            currentCats, plan.restoreCategoryIds)) return@withLock
                     val actual = Injekt.get<GetCategories>().await(manga.id)
                         .filterNot(Category::isSystemCategory).map { it.id }.toSet()
                     if (actual == plan.restoreCategoryIds.toSet()) TakimiLibraryAudit.commitRestored(manga.id)
