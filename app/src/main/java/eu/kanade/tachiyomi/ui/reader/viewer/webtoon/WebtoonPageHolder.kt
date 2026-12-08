@@ -107,6 +107,7 @@ class WebtoonPageHolder(
     private val skipBannerMarker = Any()
 
     fun bind(page: ReaderPage) {
+        frame.recycle()
         this.page = page
         enoentRetriedUrl = null
         loadJob?.cancel()
@@ -145,6 +146,7 @@ class WebtoonPageHolder(
         bgAnalyzeJob?.cancel()
         bgAnalyzeJob = null
         enoentRetriedUrl = null
+        page = null
 
         removeErrorLayout()
         frame.recycle()
@@ -225,6 +227,7 @@ class WebtoonPageHolder(
         val curPageIdx = curPage.index
         TakimiBannerFilterStore.rememberPageStream(curChId, curPageIdx, streamFn)
 
+        var pendingDisplay: Any? = null
         try {
             var hashComputed = curChId > 0L && curPageIdx >= 0 &&
                 TakimiBannerFilterStore.getRememberedHash(curChId, curPageIdx) != null
@@ -297,9 +300,10 @@ class WebtoonPageHolder(
                 } else {
                     rawSource
                 }
+                pendingDisplay = data
                 Pair(data, isAnimated)
             }
-            if (displayData === Unit) return
+            if (page !== curPage || displayData === Unit) return
             if (displayData === skipBannerMarker) {
                 withUIContext {
                     progressContainer.isVisible = false
@@ -320,6 +324,8 @@ class WebtoonPageHolder(
                     (viewer.config.imageCropBorders && viewer.isContinuous) ||
                         (viewer.config.continuousCropBorders && !viewer.isContinuous),
                 )
+                if (page !== curPage) return@withUIContext
+                pendingDisplay = null // Ownership passes to the image view.
                 when (displayData) {
                     is android.graphics.drawable.BitmapDrawable -> frame.setImage(displayData, imgConfig)
                     is BufferedSource -> frame.setImage(displayData, isAnimated, imgConfig)
@@ -351,7 +357,12 @@ class WebtoonPageHolder(
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e)
             withUIContext {
-                setError(e)
+                if (page === curPage) setError(e)
+            }
+        } finally {
+            when (val pending = pendingDisplay) {
+                is android.graphics.drawable.BitmapDrawable -> pending.bitmap.recycle()
+                is BufferedSource -> pending.close()
             }
         }
     }
