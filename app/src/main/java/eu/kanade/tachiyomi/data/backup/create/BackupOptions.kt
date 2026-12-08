@@ -120,22 +120,25 @@ data class BackupOptions(
             ),
         )
 
-        fun fromBooleanArray(array: BooleanArray) = BackupOptions(
-            libraryEntries = array[0],
-            categories = array[1],
-            chapters = array[2],
-            tracking = array[3],
-            history = array[4],
-            readEntries = array[5],
-            appSettings = array[6],
-            extensionStores = array[7],
-            sourceSettings = array[8],
-            privateSettings = array[9],
-            // SY -->
-            customInfo = array[10],
-            savedSearchesFeeds = array[11],
-            // SY <--
-        )
+        fun fromBooleanArray(array: BooleanArray): BackupOptions {
+            require(array.size == 12) { "Invalid BackupOptions length" }
+            return BackupOptions(
+                libraryEntries = array[0],
+                categories = array[1],
+                chapters = array[2],
+                tracking = array[3],
+                history = array[4],
+                readEntries = array[5],
+                appSettings = array[6],
+                extensionStores = array[7],
+                sourceSettings = array[8],
+                privateSettings = array[9],
+                // SY -->
+                customInfo = array[10],
+                savedSearchesFeeds = array[11],
+                // SY <--
+            )
+        }
     }
 
     data class Entry(
