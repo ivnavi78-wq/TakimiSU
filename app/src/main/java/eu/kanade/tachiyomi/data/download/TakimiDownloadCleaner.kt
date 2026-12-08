@@ -8,6 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import tachiyomi.core.common.preference.PreferenceStore
@@ -86,6 +87,8 @@ object TakimiDownloadCleaner {
         var affectedMangas = 0
 
         for (libManga in libraryMangas) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (!force && prefStore.getInt(CLEANUP_DAYS_PREF_KEY, 0).get() != configuredDays) break
             val manga = libManga.manga
             if (manga.isLocal()) continue
             val isExcluded = excludedCategories.isNotEmpty() && (
@@ -129,7 +132,7 @@ object TakimiDownloadCleaner {
             }
 
             if (toDelete.isNotEmpty()) {
-                val deleted = downloadManager.deleteOldReadChapters(toDelete, manga, source)
+                val deleted = downloadManager.deleteOldReadChapters(toDelete, manga, source, readBeforeMillis = cutoffMillis)
                 totalDeleted += deleted.size
                 if (deleted.isNotEmpty()) affectedMangas++
             }
