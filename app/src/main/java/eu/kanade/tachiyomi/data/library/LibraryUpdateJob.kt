@@ -443,8 +443,16 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         } else emptySet<Long>()
         releasePriorityIds = if (smartWindowActive && group == LibraryGroup.BY_DEFAULT) {
             listToUpdate.asSequence()
-                .filter { it.manga.status.toInt() == SManga.ONGOING &&
-                    eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.isDueSoon(it.manga.id, nowForSmartWindowMs) }
+                .distinctBy { it.manga.id }
+                .filter {
+                    it.manga.status.toInt() == SManga.ONGOING &&
+                        eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.isDueSoon(
+                            mangaId = it.manga.id,
+                            nowMs = nowForSmartWindowMs,
+                            sourceId = it.manga.source,
+                            url = it.manga.url,
+                        )
+                }
                 .map { it.manga.id }.toSet()
         } else {
             emptySet()
@@ -490,11 +498,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                     smartWindowActive && it.manga.id !in failedMangaIds &&
                         it.manga.id.toString() !in deferredIds &&
                         eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.shouldDeferInSmartWindow(
-                        mangaId = it.manga.id,
-                        isOngoing = it.manga.status.toInt() == SManga.ONGOING,
-                        lastUpdateMs = it.manga.lastUpdate,
-                        nowMs = nowForSmartWindowMs,
-                    ) -> {
+                            mangaId = it.manga.id,
+                            isOngoing = it.manga.status.toInt() == SManga.ONGOING,
+                            lastUpdateMs = it.manga.lastUpdate,
+                            nowMs = nowForSmartWindowMs,
+                            sourceId = it.manga.source,
+                            url = it.manga.url,
+                        ) -> {
                         skippedUpdates.add(it.manga to "Вне умного окна релиза (TakimiSU)")
                         false
                     }
@@ -508,9 +518,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 }.thenByDescending {
                     it.manga.id.toString() in deferredIds
                 }.thenByDescending {
-                    // Prefer manga due in predicted release window or updating today
-                    eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.isDueSoon(it.manga.id, nowForSmartWindowMs) ||
-                        it.manga.nextUpdate <= fetchWindowUpperBound
+                    // Prediction priority is computed once above, only for automatic smart-window updates.
+                    it.manga.nextUpdate <= fetchWindowUpperBound
                 }.thenByDescending {
                     // Prefer manga the user has started
                     it.lastRead > 0L
@@ -531,7 +540,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 skippedUpdates
                     .groupBy { it.second }
                     .map { (reason, entries) ->
-                        "$reason: [${entries.map { it.first.title }.sorted().joinToString()}]"
+                        "$reason: ${entries.size}"
                     }
                     .joinToString()
             }
