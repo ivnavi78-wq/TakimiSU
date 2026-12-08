@@ -55,6 +55,7 @@ import eu.kanade.tachiyomi.source.online.all.MergedSource
 import exh.source.MERGED_SOURCE_ID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import eu.kanade.tachiyomi.network.InFlightRequests
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
@@ -251,7 +252,11 @@ class SourceRadar(
         localChapters: List<Chapter>,
         force: Boolean = false,
         replacementMode: Boolean = false,
-    ): RadarMatch? = withIOContext {
+    ): RadarMatch? = scanLocks[(manga.id.hashCode() and Int.MAX_VALUE) % scanLocks.size].withLock {
+        scanUnlocked(manga, force, replacementMode)
+    }
+
+    private suspend fun scanUnlocked(manga: Manga, force: Boolean, replacementMode: Boolean): RadarMatch? = withIOContext {
         if (manga.isLocal() || manga.source == MERGED_SOURCE_ID) return@withIOContext null
         val detectedErrMsg = detectUpdateErrorForManga(manga.id)
         val detectedCategory = detectedErrMsg?.let { classifyErrorMessage(it) }
@@ -1313,6 +1318,7 @@ class SourceRadar(
         const val PRIORITY_SOURCES_PREF_KEY = "takimisu_source_radar_priority_sources_v1"
 
         private val cacheIoLock = Any()
+        private val scanLocks = Array(64) { Mutex() }
         private val brokenErrorsByManga = ConcurrentHashMap<Long, String>()
 
         fun markBrokenError(mangaId: Long, message: String) {
