@@ -19,6 +19,7 @@ import exh.EXHMigrations
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.guava.await
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.core.common.preference.AndroidPreferenceStore
@@ -45,10 +46,11 @@ class PreferenceRestorer(
         backupCategories,
     )
 
-    fun rescheduleTasks() {
-        LibraryUpdateJob.setupTask(context)
+    suspend fun rescheduleTasks(awaitLibrarySchedule: Boolean) {
+        val operation = LibraryUpdateJob.setupTask(context)
         BackupCreateJob.setupTask(context)
         AppUpdateJob.setupTask(context)
+        if (awaitLibrarySchedule) operation.result.await()
     }
 
     suspend fun restoreSource(preferences: List<BackupSourcePreferences>): Int {
