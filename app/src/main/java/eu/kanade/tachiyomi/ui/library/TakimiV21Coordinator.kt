@@ -1275,32 +1275,11 @@ object TakimiV21Coordinator {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
 
             // Авто-починка донора Моста при 404 / смене slug / удалённом источнике / пустых главах
-            val errMsg = donorFetchError?.message.orEmpty()
-            val causes = generateSequence(donorFetchError) { cause ->
-                cause.cause?.takeUnless { it === cause }
-            }.take(8).toList()
-            val categories = causes.mapNotNull { cause ->
-                cause.message?.takeIf { it.isNotBlank() }?.let { SourceRadar.classifyErrorMessage(it) }
-            }
-            val deferred = causes.any {
-                it is HostCooldownException || it is SourceRateLimiter.SourceCooldownException
-            } || SourceRateLimiter.remainingCooldownMillis(link.bridgeSourceId) > 0L
-            val errCategory = when {
-                deferred || RadarErrorCategory.TEMPORARY_OR_AUTH in categories -> RadarErrorCategory.TEMPORARY_OR_AUTH
-                RadarErrorCategory.URL_OR_404 in categories -> RadarErrorCategory.URL_OR_404
-                RadarErrorCategory.DEAD_OR_MISSING_SOURCE in categories -> RadarErrorCategory.DEAD_OR_MISSING_SOURCE
-                else -> null
-            }
-            // Empty chapter responses alone are not proof of a permanently dead source.
-            val repairCategory = when {
-                deferred -> null
-                donorSourceMissing -> RadarErrorCategory.DEAD_OR_MISSING_SOURCE
-                errCategory == RadarErrorCategory.URL_OR_404 -> errCategory
-                errCategory == RadarErrorCategory.DEAD_OR_MISSING_SOURCE &&
-                    causes.none { it is NoChaptersException } &&
-                    ("source not found" in errMsg.lowercase() || "источник не найден" in errMsg.lowercase()) -> errCategory
-                else -> null
-            }
+            val repairCategory = eu.kanade.tachiyomi.ui.manga.AutomaticRepairPolicy.category(
+                error = donorFetchError,
+                sourceMissing = donorSourceMissing,
+                coolingDown = SourceRateLimiter.remainingCooldownMillis(link.bridgeSourceId) > 0L,
+            )
             val shouldAutoRepair = SourceRadar.confirmRepairFailure(
                 link.bridgeMangaId, link.bridgeSourceId, link.bridgeUrl, repairCategory,
             )
@@ -1323,7 +1302,7 @@ object TakimiV21Coordinator {
                 }
 
                 if (probeManga != null) {
-                    val trySameFirst = !donorSourceMissing && errCategory == RadarErrorCategory.URL_OR_404
+                    val trySameFirst = repairCategory == RadarErrorCategory.URL_OR_404
                     val refChapters = if (chapters.isNotEmpty()) {
                         chapters
                     } else if (primaryManga != null) {
