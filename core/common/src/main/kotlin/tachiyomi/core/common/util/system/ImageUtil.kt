@@ -773,7 +773,13 @@ object ImageUtil {
 
         val maxHeight = max(height, height2)
 
-        val result = createBitmap(width + width2 + centerMargin, max(height, height2))
+        val resultWidth = width.toLong() + width2 + centerMargin
+        require(resultWidth in 1L..Int.MAX_VALUE.toLong() &&
+            resultWidth * maxHeight <= (Runtime.getRuntime().maxMemory() / 16L).coerceAtMost(32_000_000L)) {
+            "Combined image exceeds memory budget"
+        }
+        val result = createBitmap(resultWidth.toInt(), maxHeight)
+        try {
         val canvas = Canvas(result)
         canvas.drawColor(background)
         val upperPart = Rect(
@@ -796,9 +802,12 @@ object ImageUtil {
         progressCallback?.invoke(99)
 
         val output = Buffer()
-        result.compress(Bitmap.CompressFormat.JPEG, 100, output.outputStream())
+        check(result.compress(Bitmap.CompressFormat.JPEG, 100, output.outputStream())) { "Cannot encode combined image" }
         progressCallback?.invoke(100)
         return output
+        } finally {
+            result.recycle()
+        }
     }
 
     private val Bitmap.rect: Rect
