@@ -189,7 +189,7 @@ class MainActivity : BaseActivity() {
         val isLaunch = savedInstanceState == null
 
         // Prevent splash screen showing up on configuration changes
-        if (isLaunch) installSplashScreen()
+        val splashScreen = if (isLaunch) installSplashScreen() else null
 
         super.onCreate(savedInstanceState)
 
