@@ -1,0 +1,40 @@
+-- Preserve all existing rows, including legacy duplicate identities.
+-- Replace prefix indexes only where the composite index covers the same prefix.
+CREATE INDEX idx_mangas_url_source ON mangas(url, source);
+DROP INDEX IF EXISTS mangas_url_index;
+CREATE INDEX idx_chapters_manga_url ON chapters(manga_id, url);
+DROP INDEX IF EXISTS chapters_manga_id_index;
+
+-- NULL transitions are real description changes. Preserve existing version protocol.
+DROP TRIGGER IF EXISTS update_manga_version;
+CREATE TRIGGER update_manga_version AFTER UPDATE ON mangas
+WHEN new.is_syncing = 0 AND (
+    new.url IS NOT old.url OR
+    new.description IS NOT old.description OR
+    new.favorite IS NOT old.favorite
+)
+BEGIN
+    UPDATE mangas SET version = version + 1
+    WHERE _id = new._id;
+END;
+
+-- Timestamp bookkeeping must not recurse when recursive_triggers is enabled.
+DROP TRIGGER IF EXISTS update_last_modified_at_mangas;
+CREATE TRIGGER update_last_modified_at_mangas
+AFTER UPDATE ON mangas
+FOR EACH ROW
+WHEN new.last_modified_at IS NOT CAST(strftime('%s', 'now') AS INTEGER)
+BEGIN
+    UPDATE mangas SET last_modified_at = strftime('%s', 'now')
+    WHERE _id = new._id;
+END;
+
+DROP TRIGGER IF EXISTS update_last_modified_at_chapters;
+CREATE TRIGGER update_last_modified_at_chapters
+AFTER UPDATE ON chapters
+FOR EACH ROW
+WHEN new.last_modified_at IS NOT CAST(strftime('%s', 'now') AS INTEGER)
+BEGIN
+    UPDATE chapters SET last_modified_at = strftime('%s', 'now')
+    WHERE _id = new._id;
+END;
