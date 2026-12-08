@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import tachiyomi.core.common.preference.PreferenceStore
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -131,9 +132,18 @@ object SettingsLibraryScreen : SearchableSettings {
     ): Preference.PreferenceGroup {
         val context = LocalContext.current
 
-        val summaryPreference = remember { LibraryUpdateSummary.preference(Injekt.get<PreferenceStore>()) }
+        val prefStore = remember { Injekt.get<PreferenceStore>() }
+        val summaryPreference = remember { LibraryUpdateSummary.preference(prefStore) }
+        val consentPreference = remember { LibraryUpdateSummary.consentPreference(prefStore) }
+        val consent by consentPreference.collectAsState()
         val summaryRaw by summaryPreference.collectAsState()
-        val summary = remember(summaryRaw) { LibraryUpdateSummary.decode(summaryRaw) }
+        val diagnosticsEnabled = consent.isNotEmpty()
+        val summary = remember(summaryRaw, diagnosticsEnabled) {
+            if (diagnosticsEnabled) LibraryUpdateSummary.decode(summaryRaw) else null
+        }
+        LaunchedEffect(diagnosticsEnabled) {
+            if (!diagnosticsEnabled) LibraryUpdateSummary.begin(prefStore)
+        }
 
         val autoUpdateIntervalPref = libraryPreferences.autoUpdateInterval()
         val autoUpdateCategoriesPref = libraryPreferences.updateCategories()
@@ -165,13 +175,19 @@ object SettingsLibraryScreen : SearchableSettings {
             title = stringResource(MR.strings.pref_category_library_update),
             preferenceItems = persistentListOf(
                 Preference.PreferenceItem.TextPreference(
+                    title = if (diagnosticsEnabled) "Выключить локальную диагностику" else "Включить локальную диагностику",
+                    subtitle = "Только время и суммарные счётчики обновления. Без названий, ссылок и отправки данных. При отключении отчёт удаляется.",
+                    onClick = { LibraryUpdateSummary.setEnabled(prefStore, !diagnosticsEnabled) },
+                ),
+                Preference.PreferenceItem.TextPreference(
                     title = "Последняя проверка глав",
-                    subtitle = summary?.displayText() ?: "Статистика появится после обновления библиотеки",
+                    subtitle = if (!diagnosticsEnabled) "Диагностика отключена" else
+                        summary?.displayText() ?: "Статистика появится после следующего обновления библиотеки",
                 ),
                 Preference.PreferenceItem.TextPreference(
                     title = "Очистить статистику обновления",
                     enabled = summary != null,
-                    onClick = { summaryPreference.delete() },
+                    onClick = { LibraryUpdateSummary.clear(prefStore) },
                 ),
                 Preference.PreferenceItem.ListPreference(
                     preference = autoUpdateIntervalPref,
