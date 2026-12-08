@@ -187,7 +187,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             }
             Result.success()
         } catch (e: Exception) {
-            xLogE("App update stopped:", e)
+            xLogE("App update stopped: ${e.javaClass.simpleName}")
             val shouldCancel = e is CancellationException ||
                 isStopped ||
                 (e is StreamResetException && e.errorCode == ErrorCode.CANCEL)
@@ -300,7 +300,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             if (!committed) {
                 createdSessionId?.let { sessionId ->
                     runCatching { packageInstaller.abandonSession(sessionId) }
-                        .onFailure { xLogE("Failed to abandon APK installation session", it) }
+                        .onFailure { xLogE("Failed to abandon APK installation session: ${it.javaClass.simpleName}") }
                 }
             }
         }
