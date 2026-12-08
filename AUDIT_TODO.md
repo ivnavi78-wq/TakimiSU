@@ -195,3 +195,12 @@
 - [ ] 28062fc: pace successive automatic network batches without delaying DB-only candidate checks. Verify source cooldown, host limits and library update gate.
 - [ ] Next: locate actual automatic migration entry points, verify persistent failure evidence and distinguish manual repair from automatic replacement; structured chapter coverage and network gate integration. Cache corrupt-file policy, source availability changes, and real coalescing of forced scans remain open.
 - [ ] Compilation, tests and profiling deferred; no verified runtime results for this checkpoint.
+
+### Radar migration and donor repair checkpoint
+- [ ] 3acdf25 / 6db2904 / f42f26b: user-confirmed radar migration rejects expired/mismatched/self candidates, uses all preservation flags except deletion of downloads, and retains alternative gap coverage. Verify localization and override semantics.
+- [ ] 00084b7 / e989f25: reject stale bridge links and donor row identity changes before opening or replacing; remaining race between snapshot validation and registration requires compare-and-set.
+- [ ] Live replacement identity validation fetches current details, checks URL, edition, title score and creator conflicts before confirmed radar migration. Test source-specific redirects and translated titles; no assumption of perfect identity detection.
+- [ ] Automatic donor repair requires two matching permanent failure observations separated by at least 60 seconds within 24h; temporary failures and empty chapters are not sufficient. Evidence is deliberately in-memory, forgotten on restart. Test recovery, cancellation and manual bridge alternatives.
+- [ ] Inspection found radar "Автомиграция" button requires manual confirmation, while automatic donor repair is separate; no unattended primary library replacement found in inspected library worker, reader and manga screen paths. Complete call-site inventory before introducing or enabling any unattended migration; do not invent a setting or claim full implementation.
+- [ ] Next: structured chapter gap coverage and donor replacement compatibility; check batch repair identity and shared network scheduling, per-source failure evidence and UI. Audit original Gemini requirements for auto-migration separately.
+- [ ] Build and tests deferred; no runtime validation yet.
