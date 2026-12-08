@@ -176,6 +176,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         if (key in ids) deferredIdsPref.set(ids - key)
     }
     private val lastProgressNotifAtMs = AtomicLong(0L)
+    private var lastShownCompletedCount = 0
     private val progressNotifMutex = Mutex()
     private val updatesBadgeMutex = Mutex()
 
@@ -359,6 +360,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             else -> true
                         }
                 }
+                .distinctBy { it.manga.id }
                 .sortedByDescending { it.manga.id.toString() in deferredIds }
 
             notifier.showQueueSizeWarningNotificationIfNeeded(mangaToUpdate)
@@ -563,7 +565,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val cbEnabled = TakimiUpdateAccelerator.isCircuitBreakerEnabled(prefStore)
         val cbThreshold = TakimiUpdateAccelerator.getCircuitBreakerThreshold(prefStore)
 
+        // Excluded sources must not inflate the progress denominator.
+        mangaToUpdate = mangaToUpdate.filterNot { it.manga.source in LIBRARY_UPDATE_EXCLUDED_SOURCES }
         lastProgressNotifAtMs.set(0L)
+        lastShownCompletedCount = 0
         val semaphore = Semaphore(maxConcurrentSources)
         val progressCount = AtomicInt(0)
         val currentlyUpdatingManga = CopyOnWriteArrayList<Manga>()
@@ -652,8 +657,15 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                 return@executeOne
                                             }
 
-                                            // Don't continue to update if manga is not in library
-                                            if (getManga.await(manga.id)?.favorite != true) {
+                                            if (throttledToSingle.get()) {
+                                                delay(1200L)
+                                            }
+
+                                            // Re-read after waiting; never fetch a stale queue identity.
+                                            val liveManga = getManga.await(manga.id)
+                                            if (liveManga?.favorite != true ||
+                                                liveManga.source != manga.source || liveManga.url != manga.url
+                                            ) {
                                                 clearDeferred(manga.id)
                                                 val done = progressCount.incrementAndFetch()
                                                 maybeShowProgressNotification(
@@ -664,17 +676,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                 return@executeOne
                                             }
 
-                                            if (throttledToSingle.get()) {
-                                                delay(1200L)
-                                            }
-
                                             withUpdateNotification(
                                                 currentlyUpdatingManga,
                                                 progressCount,
                                                 manga,
                                             ) {
                                                 try {
-                                                    val newChapters = updateManga(manga, fetchWindow, mangaTimeoutMillis)
+                                                    val newChapters = updateManga(liveManga, fetchWindow, mangaTimeoutMillis)
                                                         .sortedByDescending { it.sourceOrder }
 
                                                     consecutiveFailures.set(0)
@@ -745,7 +753,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     }
                                                 } catch (e: CancellationException) {
                                                     throw e
-                                                } catch (e: Throwable) {
+                                                } catch (e: Exception) {
+                                                    ensureActive()
                                                     val errorMessage = when (e) {
                                                         is NoChaptersException ->
                                                             context.stringResource(MR.strings.no_chapters_error)
@@ -823,12 +832,12 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         }
     }
 
-    private fun downloadChapters(manga: Manga, chapters: List<Chapter>) {
+    private suspend fun downloadChapters(manga: Manga, chapters: List<Chapter>) {
         // We don't want to start downloading while the library is updating, because websites
         // may don't like it and they could ban the user.
         // SY -->
         if (manga.source == MERGED_SOURCE_ID) {
-            val downloadingManga = runBlocking { getMergedMangaForDownloading.await(manga.id) }
+            val downloadingManga = getMergedMangaForDownloading.await(manga.id)
                 .associateBy { it.id }
             chapters.groupBy { it.mangaId }
                 .forEach {
@@ -1035,18 +1044,14 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         force: Boolean = false,
     ) {
         val total = mangaToUpdate.size.coerceAtLeast(1)
-        val now = System.currentTimeMillis()
-        val prev = lastProgressNotifAtMs.get()
-        if (force || now - prev >= 250L) {
-            if (force || lastProgressNotifAtMs.compareAndSet(prev, now)) {
-                if (force) lastProgressNotifAtMs.set(now)
-                progressNotifMutex.withLock {
-                    notifier.showProgressNotification(
-                        updatingManga.take(6),
-                        completedCount.coerceAtMost(total),
-                        total,
-                    )
-                }
+        progressNotifMutex.withLock {
+            val now = SystemClock.elapsedRealtime()
+            val prev = lastProgressNotifAtMs.get()
+            if (force || now - prev >= 250L) {
+                val visibleCount = maxOf(lastShownCompletedCount, completedCount.coerceAtMost(total))
+                notifier.showProgressNotification(updatingManga.take(6), visibleCount, total)
+                lastShownCompletedCount = visibleCount
+                lastProgressNotifAtMs.set(now)
             }
         }
     }
@@ -1060,10 +1065,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         ensureActive()
 
         updatingManga.add(manga)
-        val cur = completed.load()
-        maybeShowProgressNotification(updatingManga, cur, force = cur == 0 && updatingManga.size == 1)
-
         try {
+            val cur = completed.load()
+            maybeShowProgressNotification(updatingManga, cur, force = cur == 0 && updatingManga.size == 1)
             block()
         } finally {
             updatingManga.remove(manga)
