@@ -144,3 +144,4 @@ jobs:
 
 # Audit checkpoint: unmarked workflow pushes validate without publishing a release.
 # Audit checkpoint retry: corrected SyncYomi header block after CI 58.
+# Audit checkpoint retry: explicit sync test fixture after CI 59.
