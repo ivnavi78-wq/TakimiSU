@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.network
 import android.os.SystemClock
 import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.util.concurrent.ConcurrentHashMap
@@ -102,12 +103,14 @@ object SourceRateLimiter {
                     }
                 }
                 if (waitMs == 0L) break
-                delay(waitMs)
+                delay(waitMs.coerceAtMost(1_000L))
             }
 
             currentCoroutineContext().ensureActive()
             try {
                 return block()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val hostCooldown = generateSequence<Throwable>(e) { cause ->
                     cause.cause?.takeUnless { it === cause }
