@@ -54,17 +54,24 @@ internal class PageRequestQueue<K, V>(private val keyOf: (V) -> K) {
     }
 
     suspend fun take(): Work<K, V>? {
-        while (true) {
-            currentCoroutineContext().ensureActive()
-            val work = synchronized(lock) {
-                val entry = ordered.poll() ?: return@synchronized null
-                pending.remove(entry.key)
-                active.add(entry.key)
-                if (ordered.isNotEmpty()) signal.trySend(Unit)
-                Work(entry.key, entry.value, entry.priority)
+        try {
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val work = synchronized(lock) {
+                    val entry = ordered.poll() ?: return@synchronized null
+                    pending.remove(entry.key)
+                    active.add(entry.key)
+                    Work(entry.key, entry.value, entry.priority)
+                }
+                if (work != null) return work
+                if (signal.receiveCatching().isClosed) return null
             }
-            if (work != null) return work
-            if (signal.receiveCatching().isClosed) return null
+        } finally {
+            // A consumer can be cancelled just after consuming the wake-up. Pass the
+            // notification on if any work is still pending, even on cancellation.
+            synchronized(lock) {
+                if (ordered.isNotEmpty()) signal.trySend(Unit)
+            }
         }
     }
 
