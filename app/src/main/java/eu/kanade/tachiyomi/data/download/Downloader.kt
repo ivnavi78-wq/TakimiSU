@@ -413,9 +413,9 @@ class Downloader(
             download.chapter.scanlator,
             download.chapter.url,
         )
-        val tmpDir = mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)!!
-
         try {
+            val tmpDir = mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)
+                ?: error("Cannot create temporary download directory")
             // If the page list already exists, start from the file
             val pageList = download.pages ?: run {
                 // Otherwise, pull page list from network and add them to download object
@@ -482,16 +482,18 @@ class Downloader(
             )
 
             // Only rename the directory if it's downloaded
-            if (downloadPreferences.saveChaptersAsCBZ().get()) {
+            val archive = downloadPreferences.saveChaptersAsCBZ().get()
+            val finalName = if (archive) "$chapterDirname.cbz" else chapterDirname
+            check(mangaDir.findFile(finalName) == null) { "Download target already exists" }
+            if (archive) {
                 archiveChapter(mangaDir, chapterDirname, tmpDir)
             } else {
+                DiskUtil.createNoMediaFile(tmpDir, context)
                 check(tmpDir.renameTo(chapterDirname)) { "Failed to finalize downloaded chapter directory" }
             }
-            check(provider.findChapterDir(download.chapter.name, download.chapter.scanlator, download.chapter.url,
-                download.manga.ogTitle, download.source) != null) { "Finalized chapter not found" }
+            val finalized = checkNotNull(mangaDir.findFile(finalName)) { "Finalized chapter not found" }
+            check(if (archive) finalized.isFile else finalized.isDirectory) { "Invalid finalized artifact" }
             cache.addChapter(chapterDirname, mangaDir, download.manga)
-
-            DiskUtil.createNoMediaFile(tmpDir, context)
 
             synchronized(this) {
                 if (download.smartAheadOrigin && queueState.value.any { it === download }) {
