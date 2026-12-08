@@ -23,6 +23,13 @@ JOIN chapters C
 ON H.chapter_id = C._id
 WHERE C.manga_id = :mangaId AND C._id = H.chapter_id;
 
+-- Export history and its chapter identity in one query, rather than one lookup per row.
+getBackupHistoryByMangaId:
+SELECT H.chapter_id, C.url, H.last_read, H.time_read
+FROM history H
+JOIN chapters C ON H.chapter_id = C._id
+WHERE C.manga_id = :mangaId;
+
 getHistoryByChapterUrl:
 SELECT
 H._id,
