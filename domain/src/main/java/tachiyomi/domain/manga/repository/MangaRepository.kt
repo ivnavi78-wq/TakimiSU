@@ -34,6 +34,15 @@ interface MangaRepository {
 
     suspend fun setMangaCategories(mangaId: Long, categoryIds: List<Long>)
 
+    /** Compare current favorite identity and shelves in the same transaction as the write. */
+    suspend fun setMangaCategoriesIfUnchanged(
+        mangaId: Long,
+        sourceId: Long,
+        url: String,
+        expectedCategoryIds: Set<Long>,
+        categoryIds: List<Long>,
+    ): Boolean = false
+
     suspend fun update(update: MangaUpdate): Boolean
 
     suspend fun updateAll(mangaUpdates: List<MangaUpdate>): Boolean
