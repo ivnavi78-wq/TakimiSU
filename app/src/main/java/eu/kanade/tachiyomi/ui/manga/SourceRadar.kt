@@ -57,6 +57,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Mutex
 import eu.kanade.tachiyomi.network.InFlightRequests
+import eu.kanade.tachiyomi.network.SourceFailureSignal
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
@@ -711,14 +712,10 @@ class SourceRadar(
         }
     }
 
-    private fun isSourceRestriction(error: Throwable): Boolean =
-        generateSequence(error) { cause -> cause.cause?.takeUnless { it === cause } }
-            .take(8)
-            .any { cause ->
-                val message = cause.message.orEmpty()
-                Regex("""\b(?:401|403|429)\b""").containsMatchIn(message) ||
-                    message.contains("Cloudflare", ignoreCase = true)
-            }
+    private fun isSourceRestriction(error: Throwable): Boolean {
+        val signal = SourceFailureSignal.from(error)
+        return signal.deferred || signal.authentication || signal.challenge || signal.httpCode in setOf(401, 403, 429, 451)
+    }
 
     // Extension calls may perform multiple HTTP requests internally. This gate
     // limits logical operations; HTTP-level limiting is a separate concern.
@@ -729,14 +726,7 @@ class SourceRadar(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val code = generateSequence(e as Throwable) { cause ->
-                    cause.cause?.takeUnless { it === cause }
-                }.take(8).mapNotNull { cause ->
-                    val message = cause.message.orEmpty()
-                    Regex("""\b(?:401|403|429|502|503|504)\b""").find(message)?.value?.toIntOrNull()
-                        ?: if (message.contains("Cloudflare", ignoreCase = true)) 403 else null
-                }.firstOrNull()
-                if (code != null) SourceRateLimiter.onResponseCode(sourceId, code)
+                SourceRateLimiter.onRequestFailure(sourceId, SourceFailureSignal.from(e))
                 throw e
             }
         }
@@ -747,10 +737,7 @@ class SourceRadar(
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
-            val msg = e.message.orEmpty()
-            val isHttpStatus = msg.contains("403") || msg.contains("404") || msg.contains("429") ||
-                msg.contains("Cloudflare", ignoreCase = true)
-            if (isHttpStatus || isSourceRestriction(e)) throw e
+            if (SourceFailureSignal.from(e).stopImmediateRetry || isSourceRestriction(e)) throw e
             delay(750L)
             block()
         }
