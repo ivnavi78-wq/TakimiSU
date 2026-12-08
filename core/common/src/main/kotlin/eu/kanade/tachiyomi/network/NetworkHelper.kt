@@ -168,57 +168,61 @@ import kotlin.random.Random
                     try {
                         downloadContext.ensureActive()
                         call.execute().use { response ->
-                    downloadContext.ensureActive()
-                    if (response.code == 429 || response.code == 503 && response.header("Retry-After") != null ||
-                        response.code in 400..499 && response.code != 416
-                    ) {
-                        throw NonRetryableDownloadException(response.code)
-                    }
-                    if (response.code in listOf(200, 206) &&
-                        response.header("Content-Encoding")?.equals("identity", ignoreCase = true) == false
-                    ) {
-                        validator = null
-                        expectedTotal = null
-                        throw IOException("Unexpected download content encoding")
-                    }
-                    val responseTag = response.header("ETag")?.takeIf { it.startsWith("\"") && it.endsWith("\"") }
-                    when (response.code) {
-                        200 -> {
-                            validator = responseTag
-                            expectedTotal = response.body.contentLength().takeIf { it >= 0L }
-                            saveResponseToFile(response, outputFile, 0L, expectedTotal) { downloadContext.ensureActive() }
-                        }
-                        206 -> {
-                            val range = Regex("""bytes (\d+)-(\d+)/(\d+)""")
-                                .matchEntire(response.header("Content-Range").orEmpty())
-                            val start = range?.groupValues?.get(1)?.toLongOrNull()
-                            val end = range?.groupValues?.get(2)?.toLongOrNull()
-                            val total = range?.groupValues?.get(3)?.toLongOrNull()
-                            if (downloadedBytes == 0L || start != downloadedBytes ||
-                                end == null || total == null || end < downloadedBytes ||
-                                end != total - 1L || responseTag != validator ||
-                                (expectedTotal != null && total != expectedTotal)
+                            downloadContext.ensureActive()
+                            if (response.code == 429 || (response.code == 503 && response.header("Retry-After") != null) ||
+                                (response.code in 400..499 && response.code != 416)
+                            ) {
+                                throw NonRetryableDownloadException(response.code)
+                            }
+                            if ((response.code == 200 || response.code == 206) &&
+                                response.header("Content-Encoding")?.equals("identity", ignoreCase = true) == false
                             ) {
                                 validator = null
                                 expectedTotal = null
-                                throw IOException("Invalid resumed response")
+                                throw IOException("Unexpected download content encoding")
                             }
-                            expectedTotal = total
-                            saveResponseToFile(response, outputFile, downloadedBytes, expectedTotal) { downloadContext.ensureActive() }
-                        }
-                        416 -> {
-                            validator = null
-                            expectedTotal = null
-                            throw IOException("Range not satisfiable")
-                        }
-                        else -> throw IOException("Unexpected HTTP response: ${response.code}")
-                    }
-                    downloadContext.ensureActive()
-                    val actual = outputFile.length()
-                    if (actual <= 0L || expectedTotal?.let { it != actual } == true) {
-                        if (expectedTotal?.let { actual > it } == true) validator = null
-                        throw IOException("Incomplete or invalid download")
-                    }
+                            val responseTag = response.header("ETag")?.takeIf { it.startsWith("\"") && it.endsWith("\"") }
+                            when (response.code) {
+                                200 -> {
+                                    // Invalidate the old partial entity before recording a new validator.
+                                    validator = null
+                                    expectedTotal = null
+                                    RandomAccessFile(outputFile, "rw").use { it.setLength(0L) }
+                                    validator = responseTag
+                                    expectedTotal = response.body.contentLength().takeIf { it >= 0L }
+                                    saveResponseToFile(response, outputFile, 0L, expectedTotal) { downloadContext.ensureActive() }
+                                }
+                                206 -> {
+                                    val range = Regex("""bytes (\d+)-(\d+)/(\d+)""")
+                                        .matchEntire(response.header("Content-Range").orEmpty())
+                                    val start = range?.groupValues?.get(1)?.toLongOrNull()
+                                    val end = range?.groupValues?.get(2)?.toLongOrNull()
+                                    val total = range?.groupValues?.get(3)?.toLongOrNull()
+                                    if (downloadedBytes == 0L || start != downloadedBytes ||
+                                        end == null || total == null || end < downloadedBytes ||
+                                        end != total - 1L || responseTag != validator ||
+                                        (expectedTotal != null && total != expectedTotal)
+                                    ) {
+                                        validator = null
+                                        expectedTotal = null
+                                        throw IOException("Invalid resumed response")
+                                    }
+                                    expectedTotal = total
+                                    saveResponseToFile(response, outputFile, downloadedBytes, expectedTotal) { downloadContext.ensureActive() }
+                                }
+                                416 -> {
+                                    validator = null
+                                    expectedTotal = null
+                                    throw IOException("Range not satisfiable")
+                                }
+                                else -> throw IOException("Unexpected HTTP response: ${response.code}")
+                            }
+                            downloadContext.ensureActive()
+                            val actual = outputFile.length()
+                            if (actual <= 0L || expectedTotal?.let { it != actual } == true) {
+                                if (expectedTotal?.let { actual > it } == true) validator = null
+                                throw IOException("Incomplete or invalid download")
+                            }
                         }
                         continuation.resume(Unit)
                     } catch (e: Exception) {
