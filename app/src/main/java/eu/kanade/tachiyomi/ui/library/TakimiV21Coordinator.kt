@@ -275,8 +275,8 @@ object TakimiV21Coordinator {
                 frozenMangaIds = TakimiLibraryAudit.frozenByMangaId.value.keys,
                 respectManualLocks = respectManualLocks,
             ).firstOrNull() ?: continue
-            setMangaCategories.await(plan.mangaId, freshPlan.targetCategoryIds)
-            moved++
+            if (setMangaCategories.awaitIfUnchanged(current.id, current.source, current.url,
+                    currentCategories, freshPlan.targetCategoryIds)) moved++
         }
         moved to library.size
     }
@@ -1059,11 +1059,12 @@ object TakimiV21Coordinator {
         val autoCatIds = evaluateSilentAddCategories(manga, validCategories, preferenceStore) ?: return false
         if (autoCatIds.isEmpty()) return false
 
-        if (Injekt.get<GetManga>().await(manga.id)?.favorite != true) return false
+        val live = Injekt.get<GetManga>().await(manga.id) ?: return false
+        if (!live.favorite || live.source != manga.source || live.url != manga.url ||
+            live.genre != manga.genre || live.status != manga.status || live.title != manga.title) return false
         if (getCategories.await(manga.id).any { !it.isSystemCategory }) return false
         if (manga.id in TakimiCategoryRuleEngine.manualLockedIds.value || TakimiLibraryAudit.isFrozen(manga.id)) return false
-        Injekt.get<SetMangaCategories>().await(manga.id, autoCatIds)
-        return true
+        return Injekt.get<SetMangaCategories>().awaitIfUnchanged(manga.id, manga.source, manga.url, emptySet(), autoCatIds)
     }
 
     private inline fun <T> runBridgeCatching(block: () -> T): Result<T> =
