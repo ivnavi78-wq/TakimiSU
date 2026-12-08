@@ -38,8 +38,8 @@ private data class BannerFilterStateFile(
 object TakimiBannerFilterStore {
     const val ENABLED_PREF_KEY = "takimisu_banner_filter_enabled_v1"
     private const val FILE_NAME = "takimisu_banner_hashes.json"
-    private const val MAX_HAMMING_DISTANCE = 6
-    private const val MAX_HAMMING_DISTANCE_SCANLATOR = 10
+    private const val MAX_HAMMING_DISTANCE = 0
+    private const val MAX_HAMMING_DISTANCE_SCANLATOR = 3
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -112,7 +112,7 @@ object TakimiBannerFilterStore {
                         bit++
                     }
                 }
-                hash
+                if (java.lang.Long.bitCount(hash) !in 8..56) null else hash
             } finally {
                 if (small !== bmp && !small.isRecycled) small.recycle()
             }
@@ -197,7 +197,7 @@ object TakimiBannerFilterStore {
             val entryScan = normScanlator(entry.scanlator)
             val dist = java.lang.Long.bitCount(entry.hash xor hash)
             if (entryScan.isNotEmpty()) {
-                val scanMatch = chScan.isNotEmpty() && (chScan == entryScan || (entryScan.length >= 4 && chScan.contains(entryScan)) || (chScan.length >= 4 && entryScan.contains(chScan)))
+                val scanMatch = chScan.isNotEmpty() && chScan == entryScan
                 if (scanMatch && dist <= MAX_HAMMING_DISTANCE_SCANLATOR) {
                     return true
                 }
