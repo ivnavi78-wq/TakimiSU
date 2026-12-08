@@ -126,6 +126,7 @@ object TakimiChapterBridgeStore {
         initialActuallyReadChapter: Double = -1.0,
         initialReadNumbers: List<Double> = emptyList(),
         initialPortableReads: List<PortableBridgeRead> = emptyList(),
+        expectedExisting: ChapterBridgeLink? = null,
     ): Boolean {
         if (primaryMangaId <= 0L || bridgeMangaId <= 0L || primaryMangaId == bridgeMangaId) return false
         synchronized(lock) {
@@ -134,6 +135,7 @@ object TakimiChapterBridgeStore {
             if (primaryByBridge.containsKey(primaryMangaId) || links.containsKey(bridgeMangaId)) return false
             if (primaryByBridge[bridgeMangaId]?.let { it != primaryMangaId } == true) return false
             val existing = links[primaryMangaId]
+            if (expectedExisting != null && existing != expectedExisting) return false
             if (existing?.bridgeMangaId == bridgeMangaId &&
                 (existing.bridgeSourceId != bridgeSourceId || existing.bridgeUrl != bridgeUrl)
             ) return false
