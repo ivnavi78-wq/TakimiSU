@@ -139,6 +139,10 @@ class DownloadManager(
         downloader.queueChapters(manga, chapters, autoStart)
     }
 
+    fun downloadSmartAheadChapters(manga: Manga, chapters: List<Chapter>) {
+        downloader.queueChapters(manga, chapters, autoStart = true, smartAhead = true)
+    }
+
     /**
      * Tells the downloader to enqueue the given list of downloads at the start of the queue.
      *
