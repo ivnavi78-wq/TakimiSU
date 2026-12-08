@@ -213,3 +213,12 @@
 - [ ] 9b03d21: regression cases added for contiguous continuation, duplicate numbers, extras, parts and season/volume scopes; not executed.
 - [ ] Next: shared network access for repair/bridge refresh, library-update priority and cooldown interactions, structured season/part/fraction coverage, candidate ranking by requested gap, and planner audit. Retain original Gemini feature requirements and compare actual behavior.
 - [ ] No compile, tests or device performance measurements confirmed for this checkpoint.
+
+### Network arbitration checkpoint
+- [ ] 7797261 / d553583 / 9a9cd79: keep source buckets stable on reset (do not clear live server cooldowns), bound reader-preference wait to 5 seconds, periodically recheck deadlines and propagate cancellation. This is not strict priority scheduling; measure starvation, queue latency and bucket growth.
+- [ ] 3dcc828: await cancellation of last shared request before releasing caller gate. Verify non-cooperative extension calls, cancellation latency, shared waiter behavior and new requests arriving during cleanup.
+- [ ] 783ec20 / c55260a / 77da95a: release library exclusion gate between repair batches; manual repair and explicitly requested chapter recovery bypass post-update quiet period but not running library updates or cooldowns.
+- [ ] Source Radar cooldown checks now include shared limiter, use monotonic time for in-memory cooldowns, skip title-specific 404/410 and local deferrals, do not clear active cooldown on late success. Verify classification and persistent RadarSourceHealth synchronization.
+- [ ] Coordinate three bridge donor refresh calls with library update gate. Check lock order, reader latency and cancellation; do not wrap library-update-internal reconciliation recursively.
+- [ ] Next: inspect actual scheduler/WorkManager lifecycle and smart update window; source health persistence, host cooldown handling, shared downloads/migration network boundaries, complete structured chapter coverage and compile/test checkpoint remain open.
+- [ ] No build, regression execution or performance measurements confirmed.
