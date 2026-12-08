@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.util.PriorityQueue
 
 /**
@@ -39,7 +41,7 @@ internal class PageRequestQueue<K, V>(private val keyOf: (V) -> K) {
         ticket
     }
 
-    fun cancel(ticket: Ticket<K>) = synchronized(lock) {
+    fun cancel(ticket: Ticket<K>): Unit = synchronized(lock) {
         val entry = pending[ticket.key] ?: return@synchronized
         if (entry.demands.remove(ticket) == null) return@synchronized
         ordered.remove(entry)
@@ -53,6 +55,7 @@ internal class PageRequestQueue<K, V>(private val keyOf: (V) -> K) {
 
     suspend fun take(): Work<K, V>? {
         while (true) {
+            currentCoroutineContext().ensureActive()
             val work = synchronized(lock) {
                 val entry = ordered.poll() ?: return@synchronized null
                 pending.remove(entry.key)
