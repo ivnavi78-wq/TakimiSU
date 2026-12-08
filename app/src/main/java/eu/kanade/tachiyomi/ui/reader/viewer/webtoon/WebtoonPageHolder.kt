@@ -229,14 +229,12 @@ class WebtoonPageHolder(
 
         var pendingDisplay: Any? = null
         try {
-            var hashComputed = curChId > 0L && curPageIdx >= 0 &&
-                TakimiBannerFilterStore.getRememberedHash(curChId, curPageIdx) != null
             var cruiseComputed = curChId > 0L && curPageIdx >= 0 &&
                 eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.hasProfile(curChId, curPageIdx)
 
             val (displayData, isAnimated) = withIOContext {
-                val rawSource = try {
-                    streamFn().use { process(Buffer().readFrom(it)) }
+                val originalSource = try {
+                    streamFn().use { Buffer().readFrom(it) }
                 } catch (e: java.io.FileNotFoundException) {
                     if (!curPage.imageUrl.isNullOrBlank() && enoentRetriedUrl != curPage.imageUrl) {
                         enoentRetriedUrl = curPage.imageUrl
@@ -246,42 +244,32 @@ class WebtoonPageHolder(
                     }
                     throw e
                 }
-                val isAnimated = ImageUtil.isAnimatedAndSupported(rawSource)
-                if (!isAnimated) {
-                    val bannerFilterOn = Injekt.get<PreferenceStore>()
-                        .getBoolean(TakimiBannerFilterStore.ENABLED_PREF_KEY, true)
-                        .get()
-                    if (bannerFilterOn && TakimiBannerFilterStore.hasBlockedHashes()) {
-                        val dHash = TakimiBannerFilterStore.getRememberedHash(curChId, curPageIdx)
-                            ?: TakimiBannerFilterStore.computeDHash(rawSource.peek())
-                        if (dHash != null) {
-                            TakimiBannerFilterStore.rememberPageHash(curChId, curPageIdx, dHash)
-                            hashComputed = true
-                            val chScanlator = curPage.chapter.chapter.scanlator
-                            val chTotalPages = curPage.chapter.pages?.size ?: -1
-                            if (TakimiBannerFilterStore.isBlocked(dHash, chScanlator, curPageIdx, chTotalPages)) {
-                                runCatching { rawSource.close() }
-                                return@withIOContext Pair(skipBannerMarker, false)
-                            }
+                pendingDisplay = originalSource
+                val isAnimated = ImageUtil.isAnimatedAndSupported(originalSource)
+                val bannerFilterOn = Injekt.get<PreferenceStore>()
+                    .getBoolean(TakimiBannerFilterStore.ENABLED_PREF_KEY, true).get()
+                if (!isAnimated && bannerFilterOn && TakimiBannerFilterStore.hasBlockedHashes()) {
+                    val dHash = TakimiBannerFilterStore.computeDHash(originalSource.peek())
+                    if (dHash != null) {
+                        TakimiBannerFilterStore.rememberPageHash(curChId, curPageIdx, dHash)
+                        val scanlator = curPage.chapter.chapter.scanlator
+                        val total = curPage.chapter.pages?.size ?: -1
+                        if (TakimiBannerFilterStore.isBlocked(dHash, scanlator, curPageIdx, total)) {
+                            originalSource.close()
+                            pendingDisplay = null
+                            return@withIOContext Pair(skipBannerMarker, false)
                         }
                     }
                 }
+                val rawSource = if (isAnimated) originalSource else process(originalSource)
+                if (rawSource !== originalSource) originalSource.close()
+                pendingDisplay = rawSource
                 val data: Any = if (!isAnimated) {
                     eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.processImageForDisplay(
                         resources = context.resources,
                         imageSource = rawSource,
                         isWebtoon = true,
                         skipAnimatedCheck = true,
-                        onOriginalBitmap = if (!hashComputed && curChId > 0L && curPageIdx >= 0) {
-                            { bmp ->
-                                TakimiBannerFilterStore.computeDHashFromBitmap(bmp)?.let { h ->
-                                    TakimiBannerFilterStore.rememberPageHash(curChId, curPageIdx, h)
-                                    hashComputed = true
-                                }
-                            }
-                        } else {
-                            null
-                        },
                         onFinalBitmap = if (!cruiseComputed && curChId > 0L && curPageIdx >= 0 &&
                             eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.isEnabled()
                         ) {
