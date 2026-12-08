@@ -380,7 +380,7 @@ class SyncManager(
                 check(canApplyRemoteRemoval(local.favoriteModifiedAt, remote.favoriteModifiedAt)) {
                     "Remote removal conflicts with local library state"
                 }
-                mangasQueries.applySyncedFavoriteRemoval(requireNotNull(remote.favoriteModifiedAt), local.id)
+                mangasQueries.applySyncedFavoriteRemoval(local.id)
                 // The existing favorite trigger stamps wall time; retain the actual remote event time.
                 mangasQueries.setFavoriteModifiedAt(requireNotNull(remote.favoriteModifiedAt), local.id)
                 mangasQueries.resetIsSyncingForManga(local.id)
