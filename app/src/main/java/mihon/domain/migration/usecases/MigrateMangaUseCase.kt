@@ -1,6 +1,5 @@
 package mihon.domain.migration.usecases
 
-import kotlin.math.abs
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.manga.model.hasCustomCover
 import eu.kanade.domain.source.service.SourcePreferences
@@ -16,6 +15,8 @@ import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.toChapterUpdate
+import tachiyomi.domain.chapter.service.ChapterCoverage
+import tachiyomi.domain.chapter.service.ChapterMigrationPlan
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.UpsertHistory
 import tachiyomi.domain.history.model.HistoryUpdate
@@ -77,70 +78,41 @@ class MigrateMangaUseCase(
                 val prevMangaChapters = getChaptersByMangaId.await(current.id, applyFilter = false)
                 val mangaChapters = getChaptersByMangaId.await(target.id, applyFilter = false)
 
-                val bridgeLink = eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
-                    .getLinkForPrimary(current.id)
-                val maxChapterRead = prevMangaChapters
-                    .filter { it.read && it.isRecognizedNumber }
-                    .maxOfOrNull { it.chapterNumber }
-
-                // SY -->
+                check(mangaChapters.isNotEmpty() || prevMangaChapters.isEmpty()) {
+                    "Migration target has no chapters"
+                }
                 val historyUpdates = mutableListOf<HistoryUpdate>()
                 val targetHistoryByChapter = getHistory.await(target.id).associateBy { it.chapterId }
-                val prevHistoryList = getHistory.await(current.id)
-                    // SY <--
-                    // KMK -->
-                    .associateBy { it.chapterId }
-                // KMK <--
+                val prevHistoryList = getHistory.await(current.id).associateBy { it.chapterId }
+                val matches = ChapterMigrationPlan.resolve(prevMangaChapters, mangaChapters)
+                // Avoid duplicating accumulated reading time across multiple target versions.
+                val exactUsage = matches
+                    .filter { it.evidence?.mode == ChapterCoverage.Mode.EXACT }
+                    .flatMap { it.sourceChapters.map { source -> source.id } }
+                    .groupingBy { it }.eachCount()
 
-                val updatedMangaChapters = mangaChapters.map { mangaChapter ->
-                    var updatedChapter = mangaChapter
-                    if (updatedChapter.isRecognizedNumber) {
-                        val prevMatches = prevMangaChapters
-                            .filter { it.isRecognizedNumber && abs(it.chapterNumber - updatedChapter.chapterNumber) < 0.001 }
-
-                        if (prevMatches.isNotEmpty()) {
-                            val anyRead = prevMatches.any { it.read }
-                            val anyBookmark = prevMatches.any { it.bookmark }
-                            val bestPrev = prevMatches.firstOrNull { it.read }
-                                ?: prevMatches.maxByOrNull { it.lastPageRead }
-                                ?: prevMatches.first()
-                            val readViaBridge = bridgeLink?.isChapterReadViaBridge(updatedChapter.chapterNumber) == true
-                            updatedChapter = updatedChapter.copy(
-                                // SY -->
-                                // If chapters match then mark new manga's chapters read/unread as old one
-                                read = mangaChapter.read || anyRead || readViaBridge,
-                                // SY <--
-                                dateFetch = bestPrev.dateFetch,
-                                bookmark = mangaChapter.bookmark || anyBookmark,
-                                lastPageRead = maxOf(mangaChapter.lastPageRead, prevMatches.maxOf { it.lastPageRead }),
+                val updatedMangaChapters = matches.map { match ->
+                    val mangaChapter = match.target
+                    val pageSource = ChapterMigrationPlan.pagePositionSource(match, current.source == target.source)
+                    val exactSource = match.sourceChapters.singleOrNull()
+                        ?.takeIf { match.evidence?.mode == ChapterCoverage.Mode.EXACT }
+                    exactSource?.takeIf { exactUsage[it.id] == 1 }
+                        ?.let { prevHistoryList[it.id] }
+                        ?.takeIf { targetHistoryByChapter[mangaChapter.id]?.readAt == null }
+                        ?.let { previous ->
+                            historyUpdates += HistoryUpdate(
+                                mangaChapter.id,
+                                previous.readAt ?: return@let,
+                                previous.readDuration,
                             )
-                            // SY -->
-                            // KMK -->
-                            val bestHist = prevMatches
-                                .mapNotNull { prevHistoryList[it.id] }
-                                .filter { it.readAt != null }
-                                .maxByOrNull { it.readAt!! }
-                            bestHist?.takeIf { targetHistoryByChapter[mangaChapter.id]?.readAt == null }?.let { prevHistory ->
-                                // KMK <--
-                                historyUpdates += HistoryUpdate(
-                                    mangaChapter.id,
-                                    prevHistory.readAt ?: return@let,
-                                    prevHistory.readDuration,
-                                )
-                            }
-                            // SY <--
                         }
-                        // KMK -->
-                        // If chapters which only present on new manga then mark read up to latest read chapter number
-                        else /* KMK <-- */ if (
-                            (maxChapterRead != null && updatedChapter.chapterNumber <= maxChapterRead) ||
-                            bridgeLink?.isChapterReadViaBridge(updatedChapter.chapterNumber) == true
-                        ) {
-                            updatedChapter = updatedChapter.copy(read = true)
-                        }
-                    }
 
-                    updatedChapter
+                    mangaChapter.copy(
+                        read = match.read,
+                        bookmark = match.bookmark,
+                        dateFetch = exactSource?.dateFetch ?: mangaChapter.dateFetch,
+                        lastPageRead = maxOf(mangaChapter.lastPageRead, pageSource?.lastPageRead ?: 0L),
+                    )
                 }
 
                 val chapterUpdates = updatedMangaChapters.map { it.toChapterUpdate() }
