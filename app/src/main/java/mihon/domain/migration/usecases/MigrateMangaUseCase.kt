@@ -70,7 +70,21 @@ class MigrateMangaUseCase(
         }
     }
 
+    /** Explicit local retry. Never delete or replace unreadable recovery files. */
+    suspend fun retryInterruptedMigrations(context: android.content.Context) {
+        migrationLock.lock()
+        try {
+            TakimiMigrationJournal.init(context.applicationContext)
+            TakimiChapterBridgeStore.init(context.applicationContext)
+            recoverLocked()
+        } finally {
+            migrationLock.unlock()
+        }
+    }
+
     internal suspend fun recoverLocked() {
+        check(TakimiMigrationJournal.recoveryStatus().available) { "Migration journal is unavailable" }
+        check(TakimiChapterBridgeStore.isStorageAvailable()) { "Chapter bridge storage is unavailable" }
         val getManga = Injekt.get<GetManga>()
         for (entry in TakimiMigrationJournal.pending()) {
             currentCoroutineContext().ensureActive()
