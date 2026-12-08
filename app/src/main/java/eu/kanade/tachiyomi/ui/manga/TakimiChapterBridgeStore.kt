@@ -442,7 +442,20 @@ object TakimiChapterBridgeStore {
         }
     }
 
+    private fun validGraph(links: Map<Long, ChapterBridgeLink>): Boolean {
+        val donors = links.values.map { it.bridgeMangaId }
+        return donors.distinct().size == donors.size &&
+            links.all { (id, link) ->
+                id > 0L && id == link.primaryMangaId && link.bridgeMangaId > 0L &&
+                    link.bridgeMangaId !in links && link.bridgeUrl.isNotBlank()
+            }
+    }
+
     private fun updateStateLocked(next: Map<Long, ChapterBridgeLink>): Boolean {
+        if (!validGraph(next)) {
+            Log.w("TakimiChapterBridgeStore", "Rejected conflicting bridge graph")
+            return false
+        }
         if (!saveToDiskLocked(next)) return false
         primaryByBridge = next.values.associate { it.bridgeMangaId to it.primaryMangaId }
         _linksByPrimary.value = next.toMap()
