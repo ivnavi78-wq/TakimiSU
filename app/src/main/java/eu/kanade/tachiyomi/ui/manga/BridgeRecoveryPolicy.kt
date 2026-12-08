@@ -1,7 +1,28 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.manga.model.Manga
+
 /** Plan recovery from the currently persisted graph, not from a stale journal alone. */
 internal object BridgeRecoveryPolicy {
+    fun hasVerifiedDonorReads(snapshot: ChapterBridgeLink, donor: Manga, chapters: List<Chapter>): Boolean {
+        if (donor.id != snapshot.bridgeMangaId || donor.source != snapshot.bridgeSourceId ||
+            donor.url != snapshot.bridgeUrl || snapshot.pendingPortableReads.isNotEmpty() || chapters.isEmpty()
+        ) return false
+        val byId = chapters.associateBy { it.id }
+        if (snapshot.readChapterNumbers.any { number -> snapshot.readRecords.none { it.chapterNumber == number } }) return false
+        if (snapshot.maxReadBridgedChapter >= 0.0 &&
+            snapshot.readRecords.none { it.chapterNumber >= snapshot.maxReadBridgedChapter }
+        ) return false
+        return snapshot.readRecords.all { record ->
+            val chapter = byId[record.chapterId]
+            record.donorMangaId == donor.id && record.donorSourceId == donor.source &&
+                record.donorUrl == donor.url && chapter != null && chapter.mangaId == donor.id &&
+                chapter.read && chapter.url == record.chapterUrl && chapter.name == record.chapterName &&
+                chapter.chapterNumber == record.chapterNumber
+        }
+    }
+
     fun restore(
         links: Map<Long, ChapterBridgeLink>,
         snapshot: ChapterBridgeLink,
