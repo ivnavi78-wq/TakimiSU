@@ -69,7 +69,7 @@ class MigrateMangaUseCase(
         }
     }
 
-    private suspend fun recoverLocked() {
+    internal suspend fun recoverLocked() {
         val getManga = Injekt.get<GetManga>()
         for (entry in TakimiMigrationJournal.pending()) {
             currentCoroutineContext().ensureActive()
