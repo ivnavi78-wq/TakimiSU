@@ -17,6 +17,7 @@ import androidx.work.workDataOf
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
+import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.isRunning
@@ -47,12 +48,12 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
             ?: getAutomaticBackupLocation()
             ?: return Result.failure()
 
-        setForegroundSafely()
-
-        val options = inputData.getBooleanArray(OPTIONS_KEY)?.let { BackupOptions.fromBooleanArray(it) }
-            ?: BackupOptions()
-
+        if (!RestoreMutationGate.mutex.tryLock()) return Result.retry()
         return try {
+            setForegroundSafely()
+            val options = inputData.getBooleanArray(OPTIONS_KEY)?.let { BackupOptions.fromBooleanArray(it) }
+                ?: BackupOptions()
+            require(options.canCreate()) { "No backup sections selected" }
             val location = BackupCreator(context, isAutoBackup).backup(uri, options)
             if (!isAutoBackup) {
                 notifier.showBackupComplete(UniFile.fromUri(context, location.toUri())!!)
@@ -66,7 +67,11 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
             if (!isAutoBackup) notifier.showBackupError("Не удалось создать резервную копию ($category)")
             Result.failure()
         } finally {
-            context.cancelNotification(Notifications.ID_BACKUP_PROGRESS)
+            try {
+                context.cancelNotification(Notifications.ID_BACKUP_PROGRESS)
+            } finally {
+                RestoreMutationGate.mutex.unlock()
+            }
         }
     }
 
