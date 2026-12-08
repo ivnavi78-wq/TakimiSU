@@ -13,7 +13,7 @@ class HostCooldownException(
     val host: String,
     val httpCode: Int,
     val untilElapsedMillis: Long,
-) : IOException("Host cooldown: $host")
+) : IOException("Host cooldown (HTTP $httpCode)")
 
 /**
  * Shared server-requested cooldown across clients and extensions using NetworkHelper.
@@ -24,20 +24,15 @@ internal class HostCooldownInterceptor : Interceptor {
         val request = chain.request()
         val host = request.url.host
         val now = SystemClock.elapsedRealtime()
-        val limit = cooldowns[host]
+        // Read and remove expired state atomically; do not miss a concurrent extension.
+        val limit = cooldowns.computeIfPresent(host) { _, existing ->
+            existing.takeIf { it.until > now }
+        }
         if (limit != null) {
-            if (limit.until > now) {
-                throw HostCooldownException(host, limit.code, limit.until)
-            }
-            cooldowns.remove(host, limit)
+            throw HostCooldownException(host, limit.code, limit.until)
         }
         val response = chain.proceed(request)
-        val retryAfter = parseRetryAfterMillis(response.header("Retry-After"))
-        val duration = when (response.code) {
-            429 -> maxOf(60_000L, retryAfter ?: 0L)
-            503 -> retryAfter ?: 0L
-            else -> 0L
-        }
+        val duration = cooldownDurationMillis(response.code, response.header("Retry-After"))
         if (duration > 0L) {
             val deadline = SystemClock.elapsedRealtime() + duration
             cooldowns.compute(host) { _, existing ->
@@ -52,6 +47,13 @@ internal class HostCooldownInterceptor : Interceptor {
         private data class Cooldown(val until: Long, val code: Int)
         private val cooldowns = ConcurrentHashMap<String, Cooldown>()
 
+        internal fun cooldownDurationMillis(code: Int, value: String?, nowMillis: Long = System.currentTimeMillis()): Long =
+            when (code) {
+                429 -> maxOf(60_000L, parseRetryAfterMillis(value, nowMillis) ?: 0L)
+                503 -> parseRetryAfterMillis(value, nowMillis) ?: 0L
+                else -> 0L
+            }
+
         internal fun parseRetryAfterMillis(value: String?, nowMillis: Long = System.currentTimeMillis()): Long? {
             val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
             val maximum = Long.MAX_VALUE / 4
@@ -61,7 +63,11 @@ internal class HostCooldownInterceptor : Interceptor {
             }
             return runCatching {
                 val deadline = ZonedDateTime.parse(text, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
-                (deadline - nowMillis).coerceIn(0L, maximum)
+                if (deadline <= nowMillis) 0L else {
+                    // Subtraction can overflow with malformed or extreme timestamps.
+                    val difference = deadline - nowMillis
+                    if (difference < 0L) maximum else difference.coerceAtMost(maximum)
+                }
             }.getOrNull()
         }
     }
