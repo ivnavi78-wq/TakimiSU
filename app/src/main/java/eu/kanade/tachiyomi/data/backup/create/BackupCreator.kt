@@ -21,6 +21,8 @@ import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
+import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
+import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -95,14 +97,13 @@ class BackupCreator(
                 getFavorites.await() + nonFavoriteManga /* SY --> */ + mergedManga /* SY <-- */
             val backupManga = backupMangas(allMangasForBackup, options)
 
-            // TakimiSU --> Pack portable (sourceId, url) metadata into native .tachibk
-            eu.kanade.tachiyomi.ui.manga.TakimiBackupManager.preparePortableSnapshotForTachibk(allMangasForBackup)
-            val backupAppPrefs = try {
-                backupAppPreferences(options)
-            } finally {
-                eu.kanade.tachiyomi.ui.manga.TakimiBackupManager.clearPortableSnapshotPref()
+            // Preserve the native .tachibk key and format without publishing the payload to preferences.
+            val backupAppPrefs = backupAppPreferences(options).let { preferences ->
+                if (!options.appSettings) preferences else preferences + BackupPreference(
+                    TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY,
+                    StringPreferenceValue(TakimiBackupManager.encodePortableSnapshotForTachibk(allMangasForBackup)),
+                )
             }
-            // TakimiSU <--
 
             val backup = Backup(
                 backupManga = backupManga,
