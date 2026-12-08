@@ -32,6 +32,10 @@ interface HistoryRepository {
 
     suspend fun copyReadTimestamps(historyUpdates: List<HistoryUpdate>)
 
+    suspend fun recordReadingSession(session: HistoryUpdate) = upsertHistory(session)
+
+    suspend fun getReadingSessions(mangaIds: Set<Long>): List<HistoryUpdate> = emptyList()
+
     suspend fun upsertHistory(historyUpdate: HistoryUpdate)
 
     // SY -->
