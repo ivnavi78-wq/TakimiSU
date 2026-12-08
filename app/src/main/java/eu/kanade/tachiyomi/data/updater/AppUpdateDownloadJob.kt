@@ -33,7 +33,8 @@ import eu.kanade.tachiyomi.util.system.notificationManager
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.workManager
-import exh.log.xLogE
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 import exh.source.ExhPreferences
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -187,7 +188,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             }
             Result.success()
         } catch (e: Exception) {
-            xLogE("App update stopped: ${e.javaClass.simpleName}")
+            logcat(LogPriority.ERROR) { "App update stopped: ${e.javaClass.simpleName}" }
             val shouldCancel = e is CancellationException ||
                 isStopped ||
                 (e is StreamResetException && e.errorCode == ErrorCode.CANCEL)
@@ -300,7 +301,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             if (!committed) {
                 createdSessionId?.let { sessionId ->
                     runCatching { packageInstaller.abandonSession(sessionId) }
-                        .onFailure { xLogE("Failed to abandon APK installation session: ${it.javaClass.simpleName}") }
+                        .onFailure { logcat(LogPriority.ERROR) { "Failed to abandon APK installation session: ${it.javaClass.simpleName}" } }
                 }
             }
         }
