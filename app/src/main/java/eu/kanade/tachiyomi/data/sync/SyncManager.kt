@@ -1,16 +1,18 @@
 package eu.kanade.tachiyomi.data.sync
 
 import android.content.Context
-import android.net.Uri
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.models.SyncSettings
+import eu.kanade.tachiyomi.data.backup.BackupNotifier
+import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
-import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
@@ -18,7 +20,6 @@ import eu.kanade.tachiyomi.data.sync.service.SyncData
 import eu.kanade.tachiyomi.data.sync.service.SyncYomiSyncService
 import eu.kanade.tachiyomi.data.sync.service.WebDavSyncService
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
 import logcat.logcat
 import eu.kanade.tachiyomi.data.backup.BackupPreferencePolicy
@@ -30,8 +31,6 @@ import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.manga.model.Manga
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import java.io.File
-import java.io.IOException
 import java.util.Date
 import kotlin.system.measureTimeMillis
 
@@ -158,11 +157,8 @@ class SyncManager(
 
         val remoteBackup = syncService?.doSync(syncData)
 
-        if (remoteBackup == null) {
-            logcat(LogPriority.DEBUG) { "Skip restore due to network issues" }
-            // should we call showSyncError?
-            return
-        }
+        checkNotNull(remoteBackup) { "Sync exchange did not complete" }
+        currentCoroutineContext().ensureActive()
 
         if (remoteBackup === syncData.backup) {
             // nothing changed
@@ -172,27 +168,12 @@ class SyncManager(
             return
         }
 
-        // Stop the sync early if the remote backup is null or empty
-        if (remoteBackup.backupManga.isEmpty()) {
-            notifier.showSyncError("No data found on remote server.")
-            return
+        // The merged snapshot must be applied locally, even on a first sync or settings-only sync.
+        val (filteredFavorites, nonFavorites) = if (syncOptions.libraryEntries) {
+            filterFavoritesAndNonFavorites(remoteBackup)
+        } else {
+            emptyList<BackupManga>() to emptyList()
         }
-
-        // Check if it's first sync based on lastSyncTimestamp
-        if (syncPreferences.lastSyncTimestamp().get() == 0L && databaseManga.isNotEmpty()) {
-            // It's first sync no need to restore data. (just update remote data)
-            syncPreferences.lastSyncTimestamp().set(Date().time)
-            notifier.showSyncSuccess("Updated remote data successfully")
-            return
-        }
-
-        val (filteredFavorites, nonFavorites) = filterFavoritesAndNonFavorites(remoteBackup)
-        // KMK -->
-        // Removals from the library are library entries too, which this device may not sync
-        if (syncOptions.libraryEntries) {
-            updateNonFavorites(nonFavorites)
-        }
-        // KMK <--
 
         val newSyncData = backup.copy(
             // KMK -->
@@ -218,37 +199,25 @@ class SyncManager(
             // KMK <--
         )
 
-        // It's local sync no need to restore data. (just update remote data)
-        if (filteredFavorites.isEmpty()) {
-            // update the sync timestamp
-            syncPreferences.lastSyncTimestamp().set(Date().time)
-            notifier.showSyncSuccess("Sync completed successfully")
-            return
-        }
-
-        val backupUri = writeSyncDataToCache(context, newSyncData)
-        if (backupUri != null) {
-            BackupRestoreJob.start(
-                context,
-                backupUri,
-                sync = true,
-                options = RestoreOptions(
-                    // KMK -->
-                    libraryEntries = syncOptions.libraryEntries,
-                    categories = syncOptions.categories,
-                    appSettings = syncOptions.appSettings,
-                    extensionStores = syncOptions.extensionStores,
-                    sourceSettings = syncOptions.sourceSettings,
-                    savedSearchesFeeds = syncOptions.savedSearchesFeeds,
-                    // KMK <--
-                ),
-            )
-
-            // update the sync timestamp
-            syncPreferences.lastSyncTimestamp().set(Date().time)
-        } else {
-            logcat(LogPriority.ERROR) { "Failed to write sync data to file" }
-        }
+        val failures = BackupRestorer(context, BackupNotifier(context), isSync = true).restore(
+            newSyncData,
+            RestoreOptions(
+                libraryEntries = syncOptions.libraryEntries,
+                categories = syncOptions.categories,
+                appSettings = syncOptions.appSettings,
+                extensionStores = syncOptions.extensionStores,
+                sourceSettings = syncOptions.sourceSettings,
+                savedSearchesFeeds = syncOptions.savedSearchesFeeds,
+            ),
+            notifyCompletion = false,
+        )
+        check(failures == 0) { "Local sync restore incomplete" }
+        currentCoroutineContext().ensureActive()
+        // Apply explicit removals only after the other selected stages have completed.
+        if (syncOptions.libraryEntries) updateNonFavorites(nonFavorites)
+        currentCoroutineContext().ensureActive()
+        syncPreferences.lastSyncTimestamp().set(Date().time)
+        notifier.showSyncSuccess("Sync completed successfully")
     }
 
     // KMK -->
@@ -271,19 +240,6 @@ class SyncManager(
         }
     }
     // KMK <--
-
-    private fun writeSyncDataToCache(context: Context, backup: Backup): Uri? {
-        val cacheFile = File(context.cacheDir, "tachiyomi_sync_data.proto.gz")
-        return try {
-            cacheFile.outputStream().use { output ->
-                output.write(ProtoBuf.encodeToByteArray(Backup.serializer(), backup))
-                Uri.fromFile(cacheFile)
-            }
-        } catch (e: IOException) {
-            logcat(LogPriority.ERROR, throwable = e) { "Failed to write sync data to cache" }
-            null
-        }
-    }
 
     /**
      * Retrieves all manga from the local database.
@@ -380,15 +336,11 @@ class SyncManager(
                     // Checks if the manga is in favorites and needs updating or adding
                     remoteManga.favorite -> {
                         if (localManga == null || isMangaDifferent(localManga, remoteManga)) {
-                            logcat(LogPriority.DEBUG, logTag) { "Adding to favorites: ${remoteManga.title}" }
                             favorites.add(remoteManga)
-                        } else {
-                            logcat(LogPriority.DEBUG, logTag) { "Already up-to-date favorite: ${remoteManga.title}" }
                         }
                     }
                     // Handle non-favorites
                     !remoteManga.favorite -> {
-                        logcat(LogPriority.DEBUG, logTag) { "Adding to non-favorites: ${remoteManga.title}" }
                         nonFavorites.add(remoteManga)
                     }
                 }
