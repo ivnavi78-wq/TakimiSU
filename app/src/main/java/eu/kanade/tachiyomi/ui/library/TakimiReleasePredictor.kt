@@ -5,6 +5,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import tachiyomi.source.local.isLocal
 import android.content.Context
@@ -86,6 +88,7 @@ object TakimiReleasePredictor {
 
     private val lock = Any()
     private var cacheGeneration = 0L
+    private val refreshMutex = Mutex()
 
     @Volatile
     private var storageFile: File? = null
@@ -229,7 +232,11 @@ object TakimiReleasePredictor {
         )
     }
 
-    suspend fun computeAllOngoingPredictions(): List<MangaReleasePrediction> = withIOContext {
+    suspend fun computeAllOngoingPredictions(): List<MangaReleasePrediction> = refreshMutex.withLock {
+        computePredictionsLocked()
+    }
+
+    private suspend fun computePredictionsLocked(): List<MangaReleasePrediction> = withIOContext {
         val generation = synchronized(lock) { ++cacheGeneration }
         val library = Injekt.get<GetLibraryManga>().await()
         val getChapters = Injekt.get<GetChaptersByMangaId>()
@@ -313,16 +320,17 @@ object TakimiReleasePredictor {
         }
     }
 
-    suspend fun refreshCacheIfStale(force: Boolean = false) {
+    suspend fun refreshCacheIfStale(force: Boolean = false) = refreshMutex.withLock {
         val nowMs = System.currentTimeMillis()
         if (!force && lastCacheUpdatedAtMs > 0L && (nowMs - lastCacheUpdatedAtMs) in 0 until CACHE_REFRESH_INTERVAL_MS) {
-            return
+            return@withLock
         }
-        runCatching { computeAllOngoingPredictions() }
+        runCatching { computePredictionsLocked() }
             .onFailure {
                 if (it is CancellationException) throw it
                 Log.w("TakimiReleasePredictor", "Cannot refresh prediction cache", it)
             }
+        Unit
     }
 
     fun isDueSoon(mangaId: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
