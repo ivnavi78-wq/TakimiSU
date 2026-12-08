@@ -1,6 +1,7 @@
 package tachiyomi.domain.chapter.service
 
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.model.ChapterUpdate
 
 /** Logical read/bookmark coverage is distinct from physical page alignment. */
 object ChapterMigrationPlan {
@@ -100,6 +101,18 @@ object ChapterMigrationPlan {
                 (match?.let { pagePositionSource(it, sameSource) }?.lastPageRead ?: 0L) >= chapter.lastPageRead
             !logicalRead || !bookmark || !physical
         }.map { it.id }.toSet()
+    }
+
+    /** Only write fields that actually advance the destination snapshot. */
+    fun progressUpdate(previous: Chapter, expected: Chapter, copyDateFetch: Boolean = false): ChapterUpdate? {
+        require(previous.id == expected.id)
+        return ChapterUpdate(
+            id = previous.id,
+            read = true.takeIf { expected.read && !previous.read },
+            bookmark = true.takeIf { expected.bookmark && !previous.bookmark },
+            lastPageRead = expected.lastPageRead.takeIf { it > previous.lastPageRead },
+            dateFetch = expected.dateFetch.takeIf { copyDateFetch && it != previous.dateFetch },
+        ).takeIf { it.read != null || it.bookmark != null || it.lastPageRead != null || it.dateFetch != null }
     }
 
     // The same source and unchanged chapter URL are necessary for reusing page offsets.
