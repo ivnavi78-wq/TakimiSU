@@ -379,7 +379,8 @@ class MigrateMangaUseCase(
                 check(eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiMetadataStore migration state" }
                 check(eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiScanEnhancer migration state" }
                 check(eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiScanlatorPinStore migration state" }
-                check(eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiLibraryAudit migration state" }
+                check(eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.migrateMangaId(current.id, target.id, replace = false, from = current, to = target,
+                    targetCategories = getCategories.await(target.id).map { it.id }.toSet())) { "Unable to save TakimiLibraryAudit migration state" }
                 check(eu.kanade.tachiyomi.ui.library.TakimiMarathonStore.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiMarathonStore migration state" }
                 check(eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiCategoryRuleEngine migration state" }
                 advance(TakimiMigrationJournal.Stage.METADATA_SAVED)
