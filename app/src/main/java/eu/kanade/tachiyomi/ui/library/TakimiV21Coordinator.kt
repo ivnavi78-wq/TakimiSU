@@ -322,9 +322,18 @@ object TakimiV21Coordinator {
         }
     }
 
+    private val freezeMutex = Mutex()
+
     suspend fun runAutoFreezeAudit(
         force: Boolean = false,
         preferenceStore: PreferenceStore = Injekt.get(),
+    ): Pair<Int, Int> = freezeMutex.withLock {
+        runAutoFreezeLocked(force, preferenceStore)
+    }
+
+    private suspend fun runAutoFreezeLocked(
+        force: Boolean,
+        preferenceStore: PreferenceStore,
     ): Pair<Int, Int> = withIOContext {
         val enabled = preferenceStore.getBoolean(TakimiLibraryAudit.AUTO_FREEZE_ENABLED_PREF_KEY, false).get()
         if (!force && !enabled) return@withIOContext 0 to 0
@@ -406,7 +415,9 @@ object TakimiV21Coordinator {
         val getChapters = Injekt.get<GetChaptersByMangaId>()
         val chapters = getChapters.await(manga.id, applyFilter = false)
 
-        if (TakimiLibraryAudit.isFrozen(manga.id)) {
+        freezeMutex.withLock {
+        val record = TakimiLibraryAudit.frozenByMangaId.value[manga.id]
+        if (record != null && record.sourceId == manga.source && record.mangaUrl == manga.url) {
             val validCatIds = Injekt.get<GetCategories>().await()
                 .filterNot(Category::isSystemCategory)
                 .map { it.id }
@@ -421,9 +432,20 @@ object TakimiV21Coordinator {
                 existingValidCategoryIds = validCatIds,
             )
             if (plan != null) {
-                Injekt.get<SetMangaCategories>().await(manga.id, plan.restoreCategoryIds)
-                TakimiLibraryAudit.commitRestored(manga.id)
+                val current = Injekt.get<GetManga>().await(manga.id)
+                val currentCats = Injekt.get<GetCategories>().await(manga.id)
+                    .filterNot(Category::isSystemCategory).map { it.id }.toSet()
+                if (current?.favorite == true && current.source == record.sourceId &&
+                    current.url == record.mangaUrl && currentCats == setOf(record.frozenCategoryId) &&
+                    TakimiLibraryAudit.frozenByMangaId.value[manga.id] == record
+                ) {
+                    Injekt.get<SetMangaCategories>().await(manga.id, plan.restoreCategoryIds)
+                    val actual = Injekt.get<GetCategories>().await(manga.id)
+                        .filterNot(Category::isSystemCategory).map { it.id }.toSet()
+                    if (actual == plan.restoreCategoryIds.toSet()) TakimiLibraryAudit.commitRestored(manga.id)
+                }
             }
+        }
         }
 
         return reconcileBridgeReturningMarkedIds(manga.id, chapters)
