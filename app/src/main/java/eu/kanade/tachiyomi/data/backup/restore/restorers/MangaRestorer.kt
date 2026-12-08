@@ -202,7 +202,7 @@ class MangaRestorer(
     }
 
     private suspend fun restoreChapters(manga: Manga, backupChapters: List<BackupChapter>) {
-        val dbChaptersByUrl = getChaptersByMangaId.await(manga.id)
+        val dbChaptersByUrl = getChaptersByMangaId.await(manga.id, applyFilter = false)
             .associateBy { it.url }
 
         val (existingChapters, newChapters) = backupChapters
@@ -213,7 +213,7 @@ class MangaRestorer(
                 when {
                     dbChapter == null -> chapter // New chapter
                     chapter.forComparison() == dbChapter.forComparison() -> {
-                        if (isSync && chapter.version != dbChapter.version) {
+                        if (isSync && chapter.version > dbChapter.version) {
                             chapter.copy(id = dbChapter.id)
                         } else {
                             null // Same state; skip
@@ -233,8 +233,18 @@ class MangaRestorer(
             chapter.copy(
                 id = dbChapter.id,
                 bookmark = chapter.bookmark || dbChapter.bookmark,
-                read = chapter.read,
-                lastPageRead = chapter.lastPageRead,
+                read = when {
+                    dbChapter.version > chapter.version -> dbChapter.read
+                    dbChapter.version == chapter.version -> chapter.read || dbChapter.read
+                    else -> chapter.read
+                },
+                lastPageRead = when {
+                    dbChapter.version > chapter.version -> dbChapter.lastPageRead
+                    dbChapter.version == chapter.version -> max(chapter.lastPageRead, dbChapter.lastPageRead)
+                    else -> chapter.lastPageRead
+                },
+                version = max(chapter.version, dbChapter.version),
+                memo = if (dbChapter.version > chapter.version) dbChapter.memo else chapter.memo,
                 // KMK -->
                 sourceOrder = max(chapter.sourceOrder, dbChapter.sourceOrder),
                 dateUpload = min(chapter.dateUpload, dbChapter.dateUpload),
