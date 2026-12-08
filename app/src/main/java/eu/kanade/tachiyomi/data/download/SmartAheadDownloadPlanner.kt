@@ -11,9 +11,22 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 @Serializable
+data class SmartAheadCompletion(
+    val chapterId: Long,
+    val mangaId: Long,
+    val sourceId: Long,
+    val mangaUrl: String,
+    val chapterUrl: String,
+    val chapterName: String,
+    val scanlator: String?,
+    val completedAtMillis: Long,
+)
+
+@Serializable
 private data class SmartAheadStateFile(
     val recentReadAtByMangaId: Map<Long, Long> = emptyMap(),
     val autoDownloadedChapterIds: Set<Long> = emptySet(),
+    val verifiedCompletions: List<SmartAheadCompletion> = emptyList(),
 )
 
 data class SmartAheadChapterItem(
@@ -54,6 +67,7 @@ object SmartAheadDownloadPlanner {
 
     private var recentReadMap: Map<Long, Long> = emptyMap()
     private var autoDownloadedIds: Set<Long> = emptySet()
+    private var completions: Map<Long, SmartAheadCompletion> = emptyMap()
 
     fun init(context: Context) {
         synchronized(lock) {
@@ -135,6 +149,20 @@ object SmartAheadDownloadPlanner {
         )
     }
 
+    fun recordVerifiedCompletion(record: SmartAheadCompletion) {
+        if (record.chapterId <= 0L || record.mangaId <= 0L ||
+            record.mangaUrl.isBlank() || record.chapterUrl.isBlank()
+        ) return
+        synchronized(lock) {
+            if (!loaded) return
+            completions = completions + (record.chapterId to record)
+            saveToDiskLocked()
+        }
+    }
+
+    fun verifiedCompletion(chapterId: Long): SmartAheadCompletion? =
+        synchronized(lock) { completions[chapterId] }
+
     fun markAutoDownloaded(chapterIds: Collection<Long>) {
         if (chapterIds.isEmpty()) return
         synchronized(lock) {
@@ -147,6 +175,7 @@ object SmartAheadDownloadPlanner {
         if (chapterIds.isEmpty()) return
         synchronized(lock) {
             autoDownloadedIds = autoDownloadedIds - chapterIds.toSet()
+            completions = completions - chapterIds.toSet()
             saveToDiskLocked()
         }
     }
@@ -160,6 +189,7 @@ object SmartAheadDownloadPlanner {
         }.onFailure { Log.e("SmartAheadPlanner", "Cannot read planner state", it) }.getOrNull() ?: return
         recentReadMap = parsed.recentReadAtByMangaId
         autoDownloadedIds = parsed.autoDownloadedChapterIds
+        completions = parsed.verifiedCompletions.associateBy { it.chapterId }
     }
 
     private fun saveToDiskLocked() {
@@ -169,6 +199,7 @@ object SmartAheadDownloadPlanner {
                 SmartAheadStateFile(
                     recentReadAtByMangaId = recentReadMap,
                     autoDownloadedChapterIds = autoDownloadedIds,
+                    verifiedCompletions = completions.values.toList(),
                 ),
             )
             val atomic = AtomicFile(file)
