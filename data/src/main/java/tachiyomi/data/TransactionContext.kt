@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -40,20 +41,32 @@ internal suspend fun AndroidDatabaseHandler.getCurrentDatabaseContext(): Corouti
  */
 internal suspend fun <T> AndroidDatabaseHandler.withTransaction(block: suspend () -> T): T {
     // Use inherited transaction context if available, this allows nested suspending transactions.
-    val transactionContext =
-        currentCoroutineContext()[TransactionElement]?.transactionDispatcher ?: createTransactionContext()
-    return withContext(transactionContext) {
-        val transactionElement = coroutineContext[TransactionElement]!!
-        transactionElement.acquire()
-        try {
-            db.transactionWithResult {
-                runBlocking(transactionContext) {
-                    block()
+    val inherited = currentCoroutineContext()[TransactionElement]
+    val transactionContext = inherited?.transactionDispatcher ?: createTransactionContext()
+    try {
+        return withContext(transactionContext) {
+            val transactionElement = coroutineContext[TransactionElement]!!
+            val parentContext = coroutineContext
+            transactionElement.acquire()
+            try {
+                db.transactionWithResult {
+                    // The blocking bridge must remain a child of the caller. A detached
+                    // runBlocking could commit writes after the worker was cancelled.
+                    runBlocking(parentContext) {
+                        ensureActive()
+                        val result = block()
+                        ensureActive()
+                        result
+                    }
                 }
+            } finally {
+                transactionElement.release()
             }
-        } finally {
-            transactionElement.release()
         }
+    } finally {
+        // Cancellation can occur after acquiring the thread but before withContext starts.
+        // Only the outer owner releases an unused context.
+        if (inherited == null) transactionContext[TransactionElement]?.close()
     }
 }
 
@@ -148,6 +161,10 @@ private class TransactionElement(
      * is released.
      */
     private val referenceCount = AtomicInt(0)
+
+    fun close() {
+        transactionThreadControlJob.cancel()
+    }
 
     fun acquire() {
         referenceCount.incrementAndFetch()
