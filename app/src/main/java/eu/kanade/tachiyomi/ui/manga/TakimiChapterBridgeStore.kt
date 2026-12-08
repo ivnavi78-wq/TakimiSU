@@ -508,16 +508,10 @@ object TakimiChapterBridgeStore {
         val atomicFile = AtomicFile(file)
         try {
             val payload = json.encodeToString(map.values.toList()).toByteArray(Charsets.UTF_8)
-            val stream = atomicFile.startWrite()
-            try {
-                stream.write(payload)
-                atomicFile.finishWrite(stream)
-            } catch (e: Exception) {
-                atomicFile.failWrite(stream)
-                throw e
-            }
-            // AtomicFile may log a rename/sync failure without throwing.
-            if (!atomicFile.readFully().contentEquals(payload)) {
+            if (!eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter.write(
+                    payload, atomicFile::startWrite, atomicFile::finishWrite, atomicFile::failWrite, atomicFile::readFully,
+                )
+            ) {
                 loaded = false
                 Log.e("TakimiChapterBridgeStore", "Bridge write verification failed")
                 return false
