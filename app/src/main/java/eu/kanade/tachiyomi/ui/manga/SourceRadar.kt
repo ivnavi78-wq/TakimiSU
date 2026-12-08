@@ -578,16 +578,16 @@ class SourceRadar(
 
                 val diff = remoteMax - currentMax
                 val isSameSourceFix = allowSameSourceFix && candidateSource.id == manga.source && remoteSManga.url != manga.url
-                val normalAheadHit = diff >= 1.0 && isSaneChapterJump(currentMax, remoteMax, initialChapters.size)
-                val gapFillHit = coveredMissing.isNotEmpty() &&
-                    (diff < 1.0 || isSaneChapterJump(currentMax, remoteMax, initialChapters.size))
+                val verifiedAhead = ChapterCoverage.contiguousAhead(localWholeNumbers, remoteNumbers)
+                val normalAheadHit = verifiedAhead > 0
+                val gapFillHit = coveredMissing.isNotEmpty()
                 val replacementHit = effectiveReplacement && remoteMax > 0.0 && (
                     isSameSourceFix ||
                         currentMax <= 0.0 ||
                         (remoteMax >= currentMax * 0.75 && (diff < 1.0 || isSaneChapterJump(currentMax, remoteMax, initialChapters.size)))
                     )
                 if (normalAheadHit || gapFillHit || replacementHit) {
-                    val aheadCount = if (diff >= 1.0) floor(diff).toInt().coerceAtLeast(1) else 0
+                    val aheadCount = verifiedAhead
                     val displaySourceName = when {
                         isSameSourceFix -> "${candidateSource.name} (новый URL)"
                         gapFillHit && aheadCount == 0 -> "${candidateSource.name} (доступно пропущенных: ${coveredMissing.size})"
