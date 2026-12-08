@@ -302,7 +302,7 @@ internal class HttpPageLoader(
                 val signal = SourceFailureSignal.from(e)
                 val detectedCode = signal.httpCode
                 if (useLimiter) {
-                    SourceRateLimiter.onRequestFailure(source.id, signal)
+                    SourceRateLimiter.onRequestFailure(source.id, signal, priority)
                 }
                 val isExpiredCdn = (detectedCode == 404 || detectedCode == 410) &&
                     !refreshedImageUrl &&
