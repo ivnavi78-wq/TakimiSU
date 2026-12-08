@@ -50,8 +50,10 @@ abstract class SyncService(
 
         val mergedSourcesList =
             mergeSourcesLists(localSyncData.backup?.backupSources, remoteSyncData.backup?.backupSources)
-        val mergedPreferencesList =
-            mergePreferencesLists(localSyncData.backup?.backupPreferences, remoteSyncData.backup?.backupPreferences)
+        val mergedPreferencesList = mergePreferencesLists(
+            SyncMergePolicy.remapCategoryPreferences(localSyncData.backup?.backupPreferences.orEmpty(), localSyncData.backup?.backupCategories.orEmpty(), mergedCategoriesList),
+            SyncMergePolicy.remapCategoryPreferences(remoteSyncData.backup?.backupPreferences.orEmpty(), remoteSyncData.backup?.backupCategories.orEmpty(), mergedCategoriesList),
+        )
         val mergedSourcePreferencesList = mergeSourcePreferencesLists(
             localSyncData.backup?.backupSourcePreferences,
             remoteSyncData.backup?.backupSourcePreferences,
@@ -185,6 +187,12 @@ abstract class SyncService(
                         merged.dateAdded = other.dateAdded
                         updateCategories(other, otherCategoriesMap)
                         merged.categories = other.categories
+                    } else if ((other.favoriteModifiedAt ?: 0L) == (merged.favoriteModifiedAt ?: 0L) && other.favorite && !merged.favorite) {
+                        // In a tied/unknown library-state conflict, preserve the favorite.
+                        merged.favorite = true
+                        merged.dateAdded = other.dateAdded
+                        updateCategories(other, otherCategoriesMap)
+                        merged.categories = other.categories
                     }
                     merged
                     // KMK <--
@@ -268,37 +276,7 @@ abstract class SyncService(
         localCategoriesList: List<BackupCategory>?,
         remoteCategoriesList: List<BackupCategory>?,
     ): List<BackupCategory> {
-        if (localCategoriesList == null) return remoteCategoriesList ?: emptyList()
-        if (remoteCategoriesList == null) return localCategoriesList
-        val localCategoriesMap = localCategoriesList.associateBy { it.name }
-        val remoteCategoriesMap = remoteCategoriesList.associateBy { it.name }
-
-        val mergedCategoriesMap = mutableMapOf<String, BackupCategory>()
-
-        localCategoriesMap.forEach { (name, localCategory) ->
-            val remoteCategory = remoteCategoriesMap[name]
-            if (remoteCategory != null) {
-                // Compare and merge local and remote categories
-                val mergedCategory = if (localCategory.order > remoteCategory.order) {
-                    localCategory
-                } else {
-                    remoteCategory
-                }
-                mergedCategoriesMap[name] = mergedCategory
-            } else {
-                // If the category is only in the local list, add it to the merged list
-                mergedCategoriesMap[name] = localCategory
-            }
-        }
-
-        // Add any categories from the remote list that are not in the local list
-        remoteCategoriesMap.forEach { (name, remoteCategory) ->
-            if (!mergedCategoriesMap.containsKey(name)) {
-                mergedCategoriesMap[name] = remoteCategory
-            }
-        }
-
-        return mergedCategoriesMap.values.toList()
+        return SyncMergePolicy.mergeCategories(localCategoriesList.orEmpty(), remoteCategoriesList.orEmpty())
     }
 
     private fun mergeSourcesLists(
