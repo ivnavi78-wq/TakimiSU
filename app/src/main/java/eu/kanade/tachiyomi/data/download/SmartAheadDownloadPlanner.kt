@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.data.download
 
-import kotlin.math.roundToLong
+import tachiyomi.domain.chapter.service.ChapterIdentity
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
@@ -21,6 +21,7 @@ data class SmartAheadChapterItem(
     val chapterNumber: Double,
     val isRead: Boolean,
     val isDownloaded: Boolean,
+    val chapterName: String = "",
 )
 
 data class SmartAheadPlan(
@@ -113,12 +114,14 @@ object SmartAheadDownloadPlanner {
         // Берём хвост после последней прочитанной главы (или с начала, если ещё не читали)
         val lastReadIdx = orderedChapters.indexOfLast { it.isRead }
         val startIdx = (lastReadIdx + 1).coerceAtLeast(0)
-        val seenNums = HashSet<Long>()
+        val seenKeys = HashSet<ChapterIdentity.Key>()
         val upcoming = orderedChapters
             .drop(startIdx)
             .filter { ch ->
                 if (ch.isRead) return@filter false
-                if (ch.chapterNumber >= 0.0) seenNums.add((ch.chapterNumber * 1000.0).roundToLong()) else true
+                val key = ChapterIdentity.identify(ch.chapterName, ch.chapterNumber)
+                if (key.kind == ChapterIdentity.Kind.UNKNOWN || key.kind == ChapterIdentity.Kind.EXTRA) true
+                else seenKeys.add(key)
             }
             .take(aheadCount.coerceIn(1, 5))
 
