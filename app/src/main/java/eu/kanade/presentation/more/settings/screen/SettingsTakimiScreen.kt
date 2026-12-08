@@ -262,6 +262,11 @@ object SettingsTakimiScreen : Screen() {
         val activeCooldowns = remember(healthEntries) { RadarSourceHealth.getActiveCooldowns().size }
         val marathonQueue by TakimiMarathonStore.queue.collectAsState()
         var showMarathonDialog by remember { mutableStateOf(false) }
+        var showRecoveryDialog by remember { mutableStateOf(false) }
+
+        if (showRecoveryDialog) {
+            MigrationRecoveryDialog(onDismiss = { showRecoveryDialog = false })
+        }
 
         if (showMarathonDialog) {
             TakimiMarathonDialog(onDismissRequest = { showMarathonDialog = false })
@@ -350,6 +355,14 @@ object SettingsTakimiScreen : Screen() {
                 }
                 item {
                     TextPreferenceWidget(
+                        title = "Восстановление миграций и мостов",
+                        subtitle = "Проверка локального журнала и безопасный повтор восстановления",
+                        icon = Icons.Outlined.Storage,
+                        onPreferenceClick = { showRecoveryDialog = true },
+                    )
+                }
+                item {
+                    TextPreferenceWidget(
                         title = "Бэкап и данные (v3)",
                         subtitle = "Экспорт и восстановление конфига TakimiSU (.json / буфер)",
                         icon = Icons.Outlined.Storage,
@@ -359,6 +372,61 @@ object SettingsTakimiScreen : Screen() {
             }
         }
     }
+}
+
+@Composable
+private fun MigrationRecoveryDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var journal by remember { mutableStateOf(mihon.domain.migration.usecases.TakimiMigrationJournal.recoveryStatus()) }
+    var bridgeAvailable by remember { mutableStateOf(TakimiChapterBridgeStore.isStorageAvailable()) }
+    var busy by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Восстановление миграций") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (journal.available) "Незавершённых операций: ${journal.pendingCount}" else "Журнал недоступен")
+                Text(if (bridgeAvailable) "Хранилище мостов доступно" else "Хранилище мостов недоступно")
+                Text("Повторная проверка использует только локальные данные. Не удаляет журнал, загрузки или повреждённые файлы.")
+                if (busy) Text("Проверка…")
+                if (failure || !journal.available || !bridgeAvailable || (journal.pendingCount ?: 0) > 0) {
+                    Text("Если проблема остаётся, сохраните текущие данные. Не очищайте хранилище приложения.",
+                        color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    busy = true
+                    failure = false
+                    scope.launch {
+                        try {
+                            withIOContext {
+                                Injekt.get<mihon.domain.migration.usecases.MigrateMangaUseCase>()
+                                    .retryInterruptedMigrations(context.applicationContext)
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            failure = true
+                        } finally {
+                            journal = mihon.domain.migration.usecases.TakimiMigrationJournal.recoveryStatus()
+                            bridgeAvailable = TakimiChapterBridgeStore.isStorageAvailable()
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text("Повторить проверку") }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = onDismiss) { Text("Закрыть") }
+        },
+    )
 }
 
 object SettingsTakimiRadarScreen : Screen() {
@@ -1204,7 +1272,16 @@ object SettingsTakimiBackupScreen : Screen() {
                                 isBusy = true
                                 scope.launch {
                                     try {
-                                        val json = TakimiBackupManager.exportPortableJson(prefStore)
+                                        val json = try {
+                                            TakimiBackupManager.exportPortableJson(prefStore)
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            val msg = "Не удалось подготовить бэкап. Проверьте состояние хранилищ."
+                                            statusText = msg
+                                            context.toast(msg)
+                                            return@launch
+                                        }
                                         val copied = runCatching {
                                             clipboardManager.setText(AnnotatedString(json))
                                             true
