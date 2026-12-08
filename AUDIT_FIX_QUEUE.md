@@ -42,3 +42,5 @@ Companion to AUDIT_TODO.md (overall audit and checkpoint history). Record small 
 **Trust but verify:** every implemented item must link to its actual commit(s), and CI evidence must link to the corresponding run. Partial fixes are not closure; an unverified device behavior remains pending even after green CI. No commit link implies no recorded implementation evidence for that item. These links are traceability, not cryptographic signature claims.
 
 Update this queue alongside AUDIT_TODO.md; keep resolved items with commit/check evidence. No feature removal or database migration without explicit justification.
+
+Build 157 / [CI #75](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48142424152) failed compileDebugKotlin in MainActivity; [af022cb](https://github.com/ivnavi78-wq/TakimiSU/commit/af022cbb55b296da3bfccd00a7e110e022e16a05) unverified correction. Existing CI evidence retained, new migration/legacy tests not credited. See progress matrix for overall counts.
