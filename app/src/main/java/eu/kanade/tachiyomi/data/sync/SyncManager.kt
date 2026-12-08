@@ -14,7 +14,6 @@ import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
-import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
 import eu.kanade.tachiyomi.data.sync.service.SyncData
 import eu.kanade.tachiyomi.data.sync.service.SyncYomiSyncService
@@ -52,7 +51,6 @@ class SyncManager(
 ) {
     private val backupCreator: BackupCreator = BackupCreator(context, false)
     private val notifier: SyncNotifier = SyncNotifier(context)
-    private val mangaRestorer: MangaRestorer = MangaRestorer()
 
     enum class SyncService(val value: Int) {
         NONE(0),
@@ -382,10 +380,11 @@ class SyncManager(
                 check(canApplyRemoteRemoval(local.favoriteModifiedAt, remote.favoriteModifiedAt)) {
                     "Remote removal conflicts with local library state"
                 }
-                mangaRestorer.updateManga(local.copy(favorite = false))
+                mangasQueries.applySyncedFavoriteRemoval(requireNotNull(remote.favoriteModifiedAt), local.id)
+                // The existing favorite trigger stamps wall time; retain the actual remote event time.
                 mangasQueries.setFavoriteModifiedAt(requireNotNull(remote.favoriteModifiedAt), local.id)
+                mangasQueries.resetIsSyncingForManga(local.id)
             }
-            mangasQueries.resetIsSyncing()
         }
     }
 }
