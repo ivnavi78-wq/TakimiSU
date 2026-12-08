@@ -5,6 +5,7 @@ import android.net.Uri
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.backup.BackupFileValidator
+import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
 import eu.kanade.tachiyomi.data.backup.create.creators.CategoriesBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.ExtensionStoresBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.FeedBackupCreator
@@ -127,6 +128,7 @@ class BackupCreator(
                 throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))
             }
 
+            BoundedBackupPayload.checkEncodedSize(byteArray)
             currentCoroutineContext().ensureActive()
             if (autoDirectory != null) {
                 // A unique filename avoids overwriting a good backup on a same-minute retry.
@@ -146,7 +148,8 @@ class BackupCreator(
             val fileUri = destination.uri
 
             // Never prune previous good backups until the new file can be decoded.
-            BackupFileValidator(context).validate(fileUri)
+            val caller = currentCoroutineContext()
+            BackupFileValidator(context).validate(fileUri) { caller.ensureActive() }
             validated = true
 
             if (autoDirectory != null) {
