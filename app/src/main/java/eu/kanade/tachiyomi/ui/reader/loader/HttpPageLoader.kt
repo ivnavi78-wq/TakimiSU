@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.reader.loader
 import java.util.concurrent.ConcurrentHashMap
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
+import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
 import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -107,11 +108,18 @@ internal class HttpPageLoader(
     override suspend fun getPages(): List<ReaderPage> {
         val pages = try {
             chapterCache.getPageListFromCache(chapter.chapter.toDomainChapter()!!)
-        } catch (e: Throwable) {
-            if (e is CancellationException) {
-                throw e
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            currentCoroutineContext().ensureActive()
+            val useLimiter = Injekt.get<PreferenceStore>()
+                .getBoolean(TakimiReaderSession.RATE_LIMITER_ENABLED_PREF_KEY, true).get()
+            if (useLimiter) {
+                SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.READER) {
+                    source.getPageList(chapter.chapter)
+                }
+            } else {
+                source.getPageList(chapter.chapter)
             }
-            source.getPageList(chapter.chapter)
         }
         // SY -->
         val rp = pages.mapIndexed { index, page ->
@@ -260,7 +268,7 @@ internal class HttpPageLoader(
                 if (page.imageUrl.isNullOrEmpty()) {
                     page.status = Page.State.LoadPage
                     page.imageUrl = if (useLimiter) {
-                        SourceRateLimiter.withPermit(source.id, SourceRequestPriority.READER) {
+                        SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.READER) {
                             source.getImageUrl(page)
                         }
                     } else {
@@ -269,17 +277,19 @@ internal class HttpPageLoader(
                 }
                 val imageUrl = page.imageUrl!!
 
+                var fetchedImage = false
                 val cachedFile = chapterCache.getImageFile(imageUrl)
                 if (!chapterCache.isImageInCache(imageUrl) || !cachedFile.exists() || cachedFile.length() == 0L) {
                     page.status = Page.State.DownloadImage
                     val imageResponse = if (useLimiter) {
-                        SourceRateLimiter.withPermit(source.id, SourceRequestPriority.READER) {
+                        SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.READER) {
                             source.getImage(page, dataSaver)
                         }
                     } else {
                         source.getImage(page, dataSaver)
                     }
                     chapterCache.putImageToCache(imageUrl, imageResponse)
+                    fetchedImage = true
                 }
 
                 val verifiedFile = chapterCache.getImageFile(imageUrl)
@@ -287,31 +297,32 @@ internal class HttpPageLoader(
                     throw java.io.IOException("Cache file missing after write")
                 }
 
-                if (useLimiter) {
+                if (useLimiter && fetchedImage) {
                     SourceRateLimiter.onResponseCode(source.id, 200)
                 }
                 currentCoroutineContext().ensureActive()
                 page.stream = { chapterCache.getImageFile(imageUrl).inputStream() }
                 page.status = Page.State.Ready
                 return
-            } catch (e: Throwable) {
-                if (e is CancellationException) {
-                    page.status = Page.State.Queue
-                    throw e
+            } catch (e: CancellationException) {
+                page.status = Page.State.Queue
+                throw e
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                val cooldown = generateSequence<Throwable>(e) { cause ->
+                    cause.cause?.takeUnless { it === cause }
+                }.take(8).any {
+                    it is SourceRateLimiter.SourceCooldownException || it is HostCooldownException
+                }
+                if (cooldown) {
+                    page.status = Page.State.Error(e)
+                    return
                 }
                 val msg = e.message.orEmpty()
                 val lowMsg = msg.lowercase()
-                val detectedCode = when {
-                    "429" in lowMsg -> 429
-                    "503" in lowMsg -> 503
-                    "502" in lowMsg -> 502
-                    "504" in lowMsg -> 504
-                    "403" in lowMsg || "cloudflare" in lowMsg -> 403
-                    "401" in lowMsg -> 401
-                    "404" in lowMsg -> 404
-                    "410" in lowMsg -> 410
-                    else -> null
-                }
+                val detectedCode = Regex("""\b(?:429|503|502|504|403|401|404|410)\b""")
+                    .find(lowMsg)?.value?.toIntOrNull()
+                    ?: if ("cloudflare" in lowMsg) 403 else null
                 if (useLimiter && detectedCode != null) {
                     SourceRateLimiter.onResponseCode(source.id, detectedCode)
                 }
@@ -326,7 +337,7 @@ internal class HttpPageLoader(
                     delay(400L)
                     continue
                 }
-                if (detectedCode == 401 || detectedCode == 403 || detectedCode == 404 || detectedCode == 410 || attempt >= maxRetries) {
+                if (detectedCode == 429 || detectedCode == 401 || detectedCode == 403 || detectedCode == 404 || detectedCode == 410 || attempt >= maxRetries) {
                     page.status = Page.State.Error(e)
                     return
                 }
