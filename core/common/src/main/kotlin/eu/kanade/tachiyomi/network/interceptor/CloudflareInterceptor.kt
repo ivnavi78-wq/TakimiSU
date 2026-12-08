@@ -22,7 +22,6 @@ import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
-import org.jsoup.Jsoup
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
@@ -75,8 +74,14 @@ class CloudflareInterceptor(
         val host = request.url.host
         val (response, clearance, attempt) = withCancellableLock(lock.readLock(), chain.call()::isCanceled) {
             val response = chain.proceed(request)
-            if (!shouldIntercept(response)) return response
-            Triple(response, clearance(request.url), solveAttempts[host])
+            try {
+                if (!shouldIntercept(response)) return response
+                Triple(response, clearance(request.url), solveAttempts[host])
+            } catch (e: Exception) {
+                response.close()
+                if (e is IOException) throw e
+                throw IOException("Challenge response inspection failed", e)
+            }
         }
         // KMK <--
 
@@ -367,7 +372,7 @@ internal inline fun <T> withCancellableLock(lock: Lock, isCancelled: () -> Boole
     }
 }
 
-private inline fun <T> ReentrantReadWriteLock.withCancellableWrite(isCancelled: () -> Boolean, action: () -> T): T {
+internal inline fun <T> ReentrantReadWriteLock.withCancellableWrite(isCancelled: () -> Boolean, action: () -> T): T {
     // Preserve Kotlin's write-lock upgrade semantics for nested same-host requests.
     val readLock = readLock()
     val readHolds = if (writeHoldCount == 0) readHoldCount else 0
