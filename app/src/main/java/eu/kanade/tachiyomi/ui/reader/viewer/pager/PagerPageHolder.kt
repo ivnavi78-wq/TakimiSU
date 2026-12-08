@@ -79,11 +79,14 @@ class PagerPageHolder(
      */
     private var extraLoadJob: Job? = null
 
-    init {
-        loadJob = scope.launch { loadPageAndProcessStatus(1) }
-        // SY -->
-        extraLoadJob = scope.launch { loadPageAndProcessStatus(2) }
-        // SY <--
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (loadJob?.isActive != true) {
+            loadJob = scope.launch { loadPageAndProcessStatus(1) }
+        }
+        if (extraPage != null && extraLoadJob?.isActive != true) {
+            extraLoadJob = scope.launch { loadPageAndProcessStatus(2) }
+        }
     }
 
     /**
