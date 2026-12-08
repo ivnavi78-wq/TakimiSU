@@ -53,7 +53,7 @@ class MigrateMangaUseCase(
     // KMK <--
 ) {
     companion object {
-        private val migrationLock = kotlinx.coroutines.sync.Mutex()
+        internal val migrationLock = kotlinx.coroutines.sync.Mutex()
     }
 
     /**
