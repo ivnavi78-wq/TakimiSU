@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.ensureActive
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.extension
@@ -496,6 +497,42 @@ class DownloadManager(
         } else {
             logcat(LogPriority.ERROR) { "Could not rename downloaded chapter: ${oldNames.joinToString()}" }
         }
+    }
+
+    /**
+     * Age-based cleanup only: never cancel a queued download, remove an empty manga
+     * directory, or count a deletion that the filesystem did not confirm.
+     */
+    suspend fun deleteOldReadChapters(
+        chapters: List<Chapter>,
+        manga: Manga,
+        source: Source,
+    ): Set<Long> {
+        if (source.isLocal() || source.id != manga.source) return emptySet()
+        val current = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>().await(manga.id)
+            ?: return emptySet()
+        if (!current.favorite || current.source != manga.source || current.url != manga.url ||
+            current.ogTitle != manga.ogTitle
+        ) return emptySet()
+        val getChapter = Injekt.get<tachiyomi.domain.chapter.interactor.GetChapter>()
+        val deleted = mutableSetOf<Long>()
+        for (snapshot in chapters) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val chapter = getChapter.await(snapshot.id) ?: continue
+            if (!chapter.read || chapter.mangaId != current.id ||
+                chapter.url != snapshot.url || chapter.name != snapshot.name ||
+                chapter.scanlator != snapshot.scanlator || getQueuedDownloadOrNull(chapter.id) != null
+            ) continue
+            if (getChaptersToDelete(listOf(chapter), current).isEmpty()) continue
+            val file = provider.findChapterDir(chapter.name, chapter.scanlator, chapter.url, current.ogTitle, source)
+                ?: continue
+            if (file.delete()) {
+                cache.removeChapters(listOf(chapter), current)
+                SmartAheadDownloadPlanner.unmarkAutoDownloaded(listOf(chapter.id))
+                deleted += chapter.id
+            }
+        }
+        return deleted
     }
 
     private suspend fun getChaptersToDelete(
