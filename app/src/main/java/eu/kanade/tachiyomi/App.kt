@@ -79,6 +79,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.onEach
 import logcat.AndroidLogcatLogger
 import logcat.LogPriority
@@ -240,6 +241,23 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         }
 
         initializeMigrator()
+        scope.launch(Dispatchers.IO) {
+            Migrator.await()
+            val enabledPref = Injekt.get<PreferenceStore>().getBoolean(
+                eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.AUTO_FREEZE_ENABLED_PREF_KEY, false,
+            )
+            suspend fun reconcileFreeze() {
+                try {
+                    eu.kanade.tachiyomi.data.library.TakimiAutoFreezeJob.reconcile(applicationContext, enabledPref.get())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logcat(LogPriority.ERROR, e) { "Failed to reconcile automatic freeze" }
+                }
+            }
+            reconcileFreeze()
+            enabledPref.changes().onEach { reconcileFreeze() }.collect { }
+        }
         scope.launch(Dispatchers.IO) {
             try {
                 Migrator.await()
