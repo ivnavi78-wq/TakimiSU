@@ -184,6 +184,13 @@ class MigrateMangaUseCase(
                 )) { "Donor progress is not fully verified" }
             }
 
+            if (replace && MigrationFlag.CHAPTER !in flags) {
+                val sourceChapters = getChaptersByMangaId.await(current.id, applyFilter = false)
+                check(sourceChapters.none { it.read || it.bookmark || it.lastPageRead > 0L }) {
+                    "Enable chapter transfer or use Copy to preserve reading progress"
+                }
+            }
+
             // Update chapters read, bookmark and dateFetch
             if (MigrationFlag.CHAPTER in flags) {
                 val prevMangaChapters = getChaptersByMangaId.await(current.id, applyFilter = false)
