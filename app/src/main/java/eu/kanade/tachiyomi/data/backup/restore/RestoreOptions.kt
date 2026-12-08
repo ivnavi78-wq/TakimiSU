@@ -73,16 +73,19 @@ data class RestoreOptions(
             // SY <--
         )
 
-        fun fromBooleanArray(array: BooleanArray) = RestoreOptions(
-            libraryEntries = array[0],
-            categories = array[1],
-            appSettings = array[2],
-            extensionStores = array[3],
-            sourceSettings = array[4],
-            // SY -->
-            savedSearchesFeeds = array[5],
-            // SY <--
-        )
+        fun fromBooleanArray(array: BooleanArray): RestoreOptions {
+            require(array.size == 6) { "Invalid RestoreOptions length" }
+            return RestoreOptions(
+                libraryEntries = array[0],
+                categories = array[1],
+                appSettings = array[2],
+                extensionStores = array[3],
+                sourceSettings = array[4],
+                // SY -->
+                savedSearchesFeeds = array[5],
+                // SY <--
+            )
+        }
     }
 
     data class Entry(
