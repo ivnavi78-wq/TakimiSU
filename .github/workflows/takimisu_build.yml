@@ -143,3 +143,4 @@ jobs:
             --notes "Test channel fix/full-audit. Commit: $GITHUB_SHA. Android versionCode: $EXPECTED_CODE. Not a final stable release."
 
 # Audit checkpoint: unmarked workflow pushes validate without publishing a release.
+# Audit checkpoint retry: corrected SyncYomi header block after CI 58.
