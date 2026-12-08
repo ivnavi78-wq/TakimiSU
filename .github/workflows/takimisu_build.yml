@@ -51,6 +51,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Run SQLite restore integrity tests
+        run: python3 scripts/test_database_restore_sql.py -v
+
       - name: Run regression tests
         run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --no-daemon
 
