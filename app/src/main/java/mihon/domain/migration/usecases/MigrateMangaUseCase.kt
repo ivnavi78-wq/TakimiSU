@@ -89,6 +89,24 @@ class MigrateMangaUseCase(
         val currentSource = sourceManager.get(current.source)
         val flags = /* KMK --> */ presetFlags ?: /* KMK <-- */ sourcePreferences.migrationFlags().get()
 
+        val getManga = Injekt.get<GetManga>()
+        val freshOriginal = getManga.await(current.id) ?: return
+        val freshDestination = getManga.await(target.id) ?: return
+        val originalIdentity = TakimiMigrationJournal.Identity(current.id, current.source, current.url)
+        val destinationIdentity = TakimiMigrationJournal.Identity(target.id, target.source, target.url)
+        if (!originalIdentity.matches(freshOriginal) || !destinationIdentity.matches(freshDestination)) return
+        var checkpoint = TakimiMigrationJournal.Entry(
+            originalIdentity, destinationIdentity, replace, MigrationFlag.toBit(flags),
+            freshOriginal.dateAdded, freshOriginal.favorite,
+        )
+        if (!TakimiMigrationJournal.begin(checkpoint)) {
+            android.util.Log.e("MigrateMangaUseCase", "Migration journal unavailable or overlapping unfinished migration")
+            return
+        }
+        fun advance(stage: TakimiMigrationJournal.Stage) {
+            checkpoint = TakimiMigrationJournal.advance(checkpoint, stage)
+                ?: error("Unable to persist migration checkpoint")
+        }
         try {
             val originalBridge = TakimiChapterBridgeStore.getLinkForPrimary(current.id)
             val retiringBridge = originalBridge?.takeIf { replace && it.bridgeMangaId == target.id }
@@ -259,10 +277,10 @@ class MigrateMangaUseCase(
             check(updateManga.await(targetMangaUpdate)) {
                 "Unable to save migrated library entry"
             }
-            val getManga = Injekt.get<GetManga>()
             check(getManga.await(target.id)?.favorite == true) {
                 "Migration favorite state was not saved"
             }
+            advance(TakimiMigrationJournal.Stage.DESTINATION_SAVED)
             // TakimiSU -->
             runCatching {
                 check(eu.kanade.tachiyomi.ui.manga.MangaNotesStore.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save MangaNotesStore migration state" }
@@ -272,6 +290,7 @@ class MigrateMangaUseCase(
                 check(eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiLibraryAudit migration state" }
                 check(eu.kanade.tachiyomi.ui.library.TakimiMarathonStore.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiMarathonStore migration state" }
                 check(eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiCategoryRuleEngine migration state" }
+                advance(TakimiMigrationJournal.Stage.METADATA_SAVED)
                 check(if (retiringBridge != null) {
                     val savedDonor = getManga.await(target.id) ?: error("Missing migrated donor")
                     TakimiChapterBridgeStore.retireIntoDonor(
@@ -280,6 +299,7 @@ class MigrateMangaUseCase(
                 } else {
                     TakimiChapterBridgeStore.migratePrimaryMangaId(current.id, target.id, replace)
                 }) { "Unable to persist migrated chapter bridge" }
+                advance(TakimiMigrationJournal.Stage.BRIDGE_SAVED)
                 eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.reconcileBridgeForPrimary(target.id)
                 eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateManga(target.id)
                 eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateCache()
@@ -295,10 +315,12 @@ class MigrateMangaUseCase(
                 check(updateManga.await(currentMangaUpdate)) { "Unable to remove original library entry" }
                 check(getManga.await(current.id)?.favorite == false) { "Original library entry was not removed" }
             }
+            advance(TakimiMigrationJournal.Stage.ORIGINAL_REMOVED)
             // Delete only after the new library entry and metadata operations succeeded.
             if (replace && MigrationFlag.REMOVE_DOWNLOAD in flags && currentSource != null) {
                 downloadManager.deleteManga(current, currentSource)
             }
+            check(TakimiMigrationJournal.finish(checkpoint)) { "Unable to clear migration checkpoint" }
             // TakimiSU <--
         } catch (e: CancellationException) {
             throw e
