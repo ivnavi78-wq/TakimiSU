@@ -681,6 +681,11 @@ object TakimiV21Coordinator {
         val dropChapters = getChapters.await(dropMangaId, applyFilter = false)
         if (keepChapters.isEmpty() || dropChapters.isEmpty()) return@withIOContext false
 
+        if (tachiyomi.domain.chapter.service.ChapterMigrationPlan.uncoveredProgress(
+                dropChapters, keepChapters, dropManga.source == keepManga.source,
+            ).isNotEmpty()
+        ) return@withIOContext false
+
         val dropBridgeLink = TakimiChapterBridgeStore.getLinkForPrimary(dropMangaId)
         // A single primary supports only one donor. Do not discard another active bridge.
         if (dropBridgeLink != null && TakimiChapterBridgeStore.getLinkForPrimary(keepMangaId) != null) {
