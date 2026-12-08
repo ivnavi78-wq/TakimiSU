@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webtoon
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import okio.buffer
 import okio.source
 import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
@@ -233,6 +235,7 @@ class WebtoonPageHolder(
                 eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.hasProfile(curChId, curPageIdx)
 
             val (displayData, isAnimated) = withIOContext {
+                val processingContext = currentCoroutineContext()
                 val originalSource = try {
                     streamFn().use { Buffer().readFrom(it) }
                 } catch (e: java.io.FileNotFoundException) {
@@ -270,6 +273,7 @@ class WebtoonPageHolder(
                         imageSource = rawSource,
                         isWebtoon = true,
                         skipAnimatedCheck = true,
+                        checkActive = { processingContext.ensureActive() },
                         onFinalBitmap = if (!cruiseComputed && curChId > 0L && curPageIdx >= 0 &&
                             eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.isEnabled()
                         ) {
@@ -302,6 +306,7 @@ class WebtoonPageHolder(
                 return
             }
             withUIContext {
+                if (page !== curPage) return@withUIContext
                 if (frame.layoutParams?.height == 1) {
                     refreshLayoutParams()
                 }
