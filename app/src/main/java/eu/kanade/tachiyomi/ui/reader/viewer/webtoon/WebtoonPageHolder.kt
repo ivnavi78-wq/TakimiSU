@@ -23,6 +23,7 @@ import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.databinding.ReaderErrorBinding
 import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
@@ -239,10 +240,12 @@ class WebtoonPageHolder(
                 val originalSource = try {
                     streamFn().use { Buffer().readFrom(it) }
                 } catch (e: java.io.FileNotFoundException) {
-                    if (!curPage.imageUrl.isNullOrBlank() && enoentRetriedUrl != curPage.imageUrl) {
-                        enoentRetriedUrl = curPage.imageUrl
-                        curPage.status = Page.State.Queue
-                        curPage.chapter.pageLoader?.retryPage(curPage)
+                    val failedUrl = curPage.imageUrl
+                    val loader = curPage.chapter.pageLoader as? HttpPageLoader
+                    if (!failedUrl.isNullOrBlank() && enoentRetriedUrl != failedUrl &&
+                        loader?.tryRetryPage(curPage) == true
+                    ) {
+                        enoentRetriedUrl = failedUrl
                         return@withIOContext Pair(Unit, false)
                     }
                     throw e
