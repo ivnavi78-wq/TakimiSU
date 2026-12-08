@@ -64,6 +64,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import logcat.LogPriority
@@ -1176,13 +1177,24 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         private const val KEY_MANGA_IDS = "manga_ids"
         // KMK <--
 
+        private val scheduleReconcileMutex = Mutex()
+
+        suspend fun reconcilePeriodicTask(context: Context): Boolean = scheduleReconcileMutex.withLock {
+            val interval = Injekt.get<LibraryPreferences>().autoUpdateInterval().get()
+            val scheduled = isPeriodicUpdateScheduled(context)
+            if ((interval > 0) != scheduled) {
+                setupTask(context).result.await()
+            }
+            isPeriodicUpdateScheduled(context)
+        }
+
         fun setupTask(
             context: Context,
             prefInterval: Int? = null,
-        ) {
+        ): androidx.work.Operation {
             val preferences = Injekt.get<LibraryPreferences>()
             val interval = prefInterval ?: preferences.autoUpdateInterval().get()
-            if (interval > 0) {
+            return if (interval > 0) {
                 val restrictions = preferences.autoUpdateDeviceRestrictions().get()
                 val networkType = if (DEVICE_NETWORK_NOT_METERED in restrictions) {
                     NetworkType.UNMETERED
