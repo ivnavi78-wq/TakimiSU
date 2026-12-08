@@ -121,7 +121,7 @@ object SmartShelfStore {
         if (raw.isBlank()) return defaultShelves()
         return try {
             json.decodeFromString<List<SmartShelfRule>>(raw)
-                .filter { it.id < SMART_SHELF_ID_START && it.name.isNotBlank() }
+                .filter { isSmartShelfCategory(it.id) && it.name.isNotBlank() }
                 .distinctBy { it.id }
         } catch (_: Exception) {
             defaultShelves()
@@ -165,6 +165,8 @@ private fun matchesSmartShelf(
     aheadMangaIds: Set<Long> = emptySet(),
     downloadedCount: (LibraryItem) -> Long,
 ): Boolean {
+    if (listOfNotNull(rule.minUnread, rule.maxUnread, rule.minTotalChapters, rule.maxTotalChapters,
+            rule.minDaysSinceLastRead, rule.maxDaysSinceLastRead, rule.maxDaysSinceUpdated).any { it < 0 }) return false
     val lm = item.libraryManga
     val manga = lm.manga
     val unread = lm.unreadCount
@@ -311,7 +313,7 @@ fun buildSmartShelvesMap(
     val uniqueItems = items.distinctBy { it.id }
     val downloadCounts = mutableMapOf<Long, Long>()
     fun downloadedCount(item: LibraryItem): Long = downloadCounts.getOrPut(item.id) {
-        if (item.downloadCount > 0L) item.downloadCount
+        if (item.downloadCount >= 0L) item.downloadCount
         else Injekt.get<DownloadManager>().getDownloadCount(item.libraryManga.manga).toLong()
     }
 
