@@ -144,6 +144,7 @@ class MigrateMangaUseCase(
         var checkpoint = TakimiMigrationJournal.Entry(
             originalIdentity, destinationIdentity, replace, MigrationFlag.toBit(flags),
             freshOriginal.dateAdded, freshOriginal.favorite,
+            originalBridge = TakimiChapterBridgeStore.getLinkForPrimary(current.id),
         )
         if (!TakimiMigrationJournal.begin(checkpoint)) {
             android.util.Log.e("MigrateMangaUseCase", "Migration journal unavailable or overlapping unfinished migration")
@@ -154,7 +155,7 @@ class MigrateMangaUseCase(
                 ?: error("Unable to persist migration checkpoint")
         }
         try {
-            val originalBridge = TakimiChapterBridgeStore.getLinkForPrimary(current.id)
+            val originalBridge = checkpoint.originalBridge
             val retiringBridge = originalBridge?.takeIf { replace && it.bridgeMangaId == target.id }
             check(retiringBridge != null || TakimiChapterBridgeStore.canMigratePrimary(current.id, target.id, replace)) {
                 "Migration would conflict with an active chapter bridge"
@@ -381,6 +382,14 @@ class MigrateMangaUseCase(
             }.getOrThrow()
             currentCoroutineContext().ensureActive()
             if (currentMangaUpdate != null) {
+                if (MigrationFlag.CHAPTER in flags) {
+                    val latestSource = getChaptersByMangaId.await(current.id, applyFilter = false)
+                    val latestTarget = getChaptersByMangaId.await(target.id, applyFilter = false)
+                    check(ChapterMigrationPlan.uncoveredProgress(latestSource, latestTarget, current.source == target.source).isEmpty()) {
+                        "Chapter progress changed during migration"
+                    }
+                    check(latestSource == sourceChaptersForBm) { "Source chapters changed during migration; retry" }
+                }
                 check(updateManga.await(currentMangaUpdate)) { "Unable to remove original library entry" }
                 check(getManga.await(current.id)?.favorite == false) { "Original library entry was not removed" }
             }
