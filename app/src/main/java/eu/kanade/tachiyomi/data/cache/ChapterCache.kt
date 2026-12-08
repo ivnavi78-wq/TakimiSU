@@ -6,7 +6,6 @@ import com.jakewharton.disklrucache.DiskLruCache
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.storage.DiskUtil
-import eu.kanade.tachiyomi.util.storage.saveTo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -95,9 +94,11 @@ class ChapterCache(
         // Get the key for the chapter.
         val key = DiskUtil.hashKeyForDisk(getKey(chapter))
 
-        // Convert JSON string to list of objects. Throws an exception if snapshot is null
-        return diskCache.get(key).use {
-            json.decodeFromString(it.getString(0))
+        val snapshot = diskCache.get(key) ?: throw IOException("Page list cache miss")
+        return snapshot.use {
+            json.decodeFromString<List<Page>>(it.getString(0)).also { pages ->
+                if (pages.isEmpty()) throw IOException("Empty cached page list")
+            }
         }
     }
 
@@ -127,7 +128,7 @@ class ChapterCache(
 
             editor.commit()
         } catch (e: Exception) {
-            logcat(LogPriority.WARN, e) { "Failed to put page list to cache" }
+            logcat(LogPriority.WARN) { "Failed to put page list to cache" }
             // Ignore.
         } finally {
             editor?.abortUnlessCommitted()
@@ -168,18 +169,38 @@ class ChapterCache(
      * @throws IOException image error.
      */
     @Throws(IOException::class)
-    fun putImageToCache(imageUrl: String, response: Response) {
+    fun putImageToCache(
+        imageUrl: String,
+        response: Response,
+        checkActive: () -> Unit = {},
+    ) {
         // Initialize editor (edits the values for an entry).
         var editor: DiskLruCache.Editor? = null
 
         try {
-            // Get editor from md5 key.
+            checkActive()
+            if (!response.isSuccessful) throw IOException("Image HTTP status: ${response.code}")
             val key = DiskUtil.hashKeyForDisk(imageUrl)
             editor = diskCache.edit(key) ?: return
 
-            // Get OutputStream and write image with Okio.
-            response.body.source().saveTo(editor.newOutputStream(0))
-
+            val expected = response.body.contentLength()
+            var written = 0L
+            response.body.byteStream().use { input ->
+                editor.newOutputStream(0).use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        checkActive()
+                        val count = input.read(buffer)
+                        if (count == -1) break
+                        output.write(buffer, 0, count)
+                        written += count
+                    }
+                }
+            }
+            if (written == 0L || (expected >= 0L && expected != written)) {
+                throw IOException("Incomplete image response")
+            }
+            checkActive()
             editor.commit()
         } finally {
             response.body.close()
