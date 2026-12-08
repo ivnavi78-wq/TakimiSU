@@ -2164,6 +2164,8 @@ class MangaScreenModel(
                     current = currentManga,
                     target = targetManga,
                     replace = true,
+                    presetFlags = mihon.domain.migration.models.MigrationFlag.entries
+                        .filterNot { it == mihon.domain.migration.models.MigrationFlag.REMOVE_DOWNLOAD }.toSet(),
                 )
                 val getMangaInteractor = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>()
                 val verified = getMangaInteractor.await(targetManga.id)
