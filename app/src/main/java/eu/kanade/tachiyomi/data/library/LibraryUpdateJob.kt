@@ -546,6 +546,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     private suspend fun updateChapterList() {
         val startedElapsed = SystemClock.elapsedRealtime()
         val prefStore = Injekt.get<PreferenceStore>()
+        val diagnosticConsent = LibraryUpdateSummary.begin(prefStore)
         val maxConcurrentSources = TakimiUpdateAccelerator.getConcurrentSources(prefStore)
         val perSourceConcurrency = TakimiUpdateAccelerator.getPerSourceConcurrency(prefStore)
         val mangaTimeoutMillis = TakimiUpdateAccelerator.getMangaTimeoutMillis(prefStore)
@@ -835,8 +836,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         } finally {
             // Keep only the last aggregate, never title IDs, URLs or raw errors.
             runCatching {
-                LibraryUpdateSummary.save(
+                if (diagnosticConsent != null) LibraryUpdateSummary.save(
                     prefStore,
+                    diagnosticConsent,
                     LibraryUpdateSummary(
                         elapsedMillis = (SystemClock.elapsedRealtime() - startedElapsed).coerceAtLeast(0L),
                         queued = mangaToUpdate.size,
