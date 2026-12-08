@@ -26,6 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.guava.await
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
@@ -64,6 +65,15 @@ class BackupRestorer(
         val startTime = System.currentTimeMillis()
 
         restoreFromFile(uri, options)
+        if (options.appSettings && !isSync) {
+            try {
+                eu.kanade.tachiyomi.data.library.LibraryUpdateJob.setupTask(context).result.await()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errors.add(Date() to "Library schedule restore: ${e.message.orEmpty()}")
+            }
+        }
         // TakimiSU --> Restore portable (sourceId, url) metadata from .tachibk
         runCatching {
             val restoredMangas = Injekt.get<GetFavorites>().await()
