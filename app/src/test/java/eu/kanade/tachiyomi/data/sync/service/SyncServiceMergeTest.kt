@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.sync.service
 
 import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
@@ -15,6 +16,7 @@ class SyncServiceMergeTest {
 
     private val syncPreferences = mockk<SyncPreferences> {
         every { uniqueDeviceID() } returns "device"
+        every { getSyncSettings() } returns SyncSettings(categories = true, privateSettings = false)
     }
 
     private val service = object : SyncService(mockk(), Json, syncPreferences) {
@@ -39,12 +41,17 @@ class SyncServiceMergeTest {
         this.dateAdded = dateAdded
     }
 
-    private fun mergedManga(local: BackupManga, remote: BackupManga): BackupManga {
-        val merged = service.merge(
-            local = Backup(backupManga = listOf(local), backupCategories = categories),
-            remote = Backup(backupManga = listOf(remote), backupCategories = categories),
-        )
-        return merged.backup!!.backupManga.single()
+    private fun mergedBackup(local: BackupManga, remote: BackupManga): Backup = service.merge(
+        local = Backup(backupManga = listOf(local), backupCategories = categories),
+        remote = Backup(backupManga = listOf(remote), backupCategories = categories),
+    ).backup!!
+
+    private fun mergedManga(local: BackupManga, remote: BackupManga): BackupManga =
+        mergedBackup(local, remote).backupManga.single()
+
+    private fun categoryNames(backup: Backup): List<String> {
+        val byOrder = backup.backupCategories.associateBy { it.order }
+        return backup.backupManga.single().categories.map { byOrder.getValue(it).name }
     }
 
     @Test
@@ -65,12 +72,13 @@ class SyncServiceMergeTest {
         val local = manga(favorite = false, version = 5, favoriteModifiedAt = 100)
         val remote = manga(favorite = true, version = 3, favoriteModifiedAt = 200, categories = listOf(1), dateAdded = 42)
 
-        val merged = mergedManga(local, remote)
+        val backup = mergedBackup(local, remote)
+        val merged = backup.backupManga.single()
 
         merged.favorite shouldBe true
         merged.favoriteModifiedAt shouldBe 200
         merged.dateAdded shouldBe 42
-        merged.categories shouldContainExactly listOf(1L)
+        categoryNames(backup) shouldContainExactly listOf("Reading")
     }
 
     @Test
@@ -78,10 +86,11 @@ class SyncServiceMergeTest {
         val local = manga(favorite = true, version = 5, favoriteModifiedAt = 200, categories = listOf(1))
         val remote = manga(favorite = false, version = 3, favoriteModifiedAt = 100)
 
-        val merged = mergedManga(local, remote)
+        val backup = mergedBackup(local, remote)
+        val merged = backup.backupManga.single()
 
         merged.favorite shouldBe true
-        merged.categories shouldContainExactly listOf(1L)
+        categoryNames(backup) shouldContainExactly listOf("Reading")
     }
 
     @Test
