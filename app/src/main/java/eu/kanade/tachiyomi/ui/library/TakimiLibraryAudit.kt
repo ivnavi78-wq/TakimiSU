@@ -3,6 +3,8 @@ package eu.kanade.tachiyomi.ui.library
 import tachiyomi.core.common.util.TakimiTitleEngine
 
 import android.content.Context
+import android.util.AtomicFile
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -418,9 +420,10 @@ object TakimiLibraryAudit {
         return pairs
     }
 
-    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean) {
-        if (fromId <= 0L || toId <= 0L || fromId == toId) return
+    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean): Boolean {
+        if (fromId <= 0L || toId <= 0L || fromId == toId) return false
         synchronized(lock) {
+            if (!loaded) return false
             var nextFrozen = _frozenByMangaId.value
             var nextExempt = _exemptIds.value
             var nextDismissed = _dismissedDuplicatePairs.value
@@ -460,9 +463,7 @@ object TakimiLibraryAudit {
                 nextDismissed = d
                 changed = true
             }
-            if (changed) {
-                updateStateLocked(nextFrozen, nextExempt, nextDismissed)
-            }
+            return !changed || updateStateLocked(nextFrozen, nextExempt, nextDismissed)
         }
     }
 
@@ -518,47 +519,65 @@ object TakimiLibraryAudit {
         frozen: Map<Long, FrozenMangaRecord>,
         exempt: Set<Long>,
         dismissedPairs: Set<String> = _dismissedDuplicatePairs.value,
-    ) {
-        _frozenByMangaId.value = frozen
-        _exemptIds.value = exempt
-        _dismissedDuplicatePairs.value = dismissedPairs
-        saveToDiskLocked(frozen, exempt, dismissedPairs)
+    ): Boolean {
+        if (!saveToDiskLocked(frozen, exempt, dismissedPairs)) return false
+        _frozenByMangaId.value = frozen.toMap()
+        _exemptIds.value = exempt.toSet()
+        _dismissedDuplicatePairs.value = dismissedPairs.toSet()
+        return true
     }
 
     private fun loadFromDiskLocked() {
-        loaded = true
         val file = storageFile ?: return
-        if (!file.exists()) return
-        val parsed = runCatching {
-            json.decodeFromString<LibraryAuditStateFile>(file.readText(Charsets.UTF_8))
-        }.getOrNull() ?: return
-        _frozenByMangaId.value = parsed.frozenRecords
-            .filter { it.mangaId > 0L && it.frozenCategoryId > 0L }
-            .associateBy { it.mangaId }
-        _exemptIds.value = parsed.manuallyExemptIds
-        _dismissedDuplicatePairs.value = parsed.dismissedDuplicatePairs
+        try {
+            val parsed = json.decodeFromString<LibraryAuditStateFile>(
+                AtomicFile(file).readFully().toString(Charsets.UTF_8),
+            )
+            _frozenByMangaId.value = parsed.frozenRecords
+                .filter { it.mangaId > 0L && it.frozenCategoryId > 0L }
+                .associateBy { it.mangaId }
+            _exemptIds.value = parsed.manuallyExemptIds
+            _dismissedDuplicatePairs.value = parsed.dismissedDuplicatePairs
+            loaded = true
+        } catch (e: java.io.FileNotFoundException) {
+            if (!file.exists() && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists()) {
+                loaded = true
+            } else {
+                Log.e("TakimiLibraryAudit", "Cannot read audit state", e)
+            }
+        } catch (e: Exception) {
+            Log.e("TakimiLibraryAudit", "Cannot read audit state", e)
+        }
     }
 
     private fun saveToDiskLocked(
         frozen: Map<Long, FrozenMangaRecord>,
         exempt: Set<Long>,
         dismissedPairs: Set<String>,
-    ) {
-        val file = storageFile ?: return
-        runCatching {
+    ): Boolean {
+        val file = storageFile ?: return false
+        if (!loaded) return false
+        val atomic = AtomicFile(file)
+        return try {
             val payload = json.encodeToString(
                 LibraryAuditStateFile(
                     frozenRecords = frozen.values.toList(),
                     manuallyExemptIds = exempt,
                     dismissedDuplicatePairs = dismissedPairs,
                 ),
-            )
-            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
-            tmp.writeText(payload, Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(payload, Charsets.UTF_8)
-                tmp.delete()
+            ).toByteArray(Charsets.UTF_8)
+            val stream = atomic.startWrite()
+            try {
+                stream.write(payload)
+                atomic.finishWrite(stream)
+            } catch (e: Exception) {
+                atomic.failWrite(stream)
+                throw e
             }
+            true
+        } catch (e: Exception) {
+            Log.e("TakimiLibraryAudit", "Cannot save audit state", e)
+            false
         }
     }
 }
