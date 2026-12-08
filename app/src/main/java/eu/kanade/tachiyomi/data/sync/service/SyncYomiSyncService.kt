@@ -9,11 +9,8 @@ import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.PUT
 import eu.kanade.tachiyomi.network.await
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
@@ -64,103 +61,39 @@ class SyncYomiSyncService(
 
     override suspend fun doSync(syncData: SyncData): Backup? {
         reportSyncEvent(SyncEventStatus.SYNC_STARTED)
-
         try {
             val (remoteData, etag) = pullSyncData()
-
-            val finalSyncData = if (remoteData != null) {
-                assert(etag.isNotEmpty()) { "ETag should never be empty if remote data is not null" }
-                logcat(LogPriority.DEBUG, "SyncService") {
-                    "Try update remote data with ETag($etag)"
-                }
-                mergeSyncData(syncData, remoteData)
-            } else {
-                // init or overwrite remote data
-                logcat(LogPriority.DEBUG) {
-                    "Try overwrite remote data with ETag($etag)"
-                }
-                syncData
+            val merged = if (remoteData != null) mergeSyncData(syncData, remoteData) else syncData
+            if (!pushSyncData(merged, etag)) {
+                throw SyncYomiException("Sync upload failed or conflicted")
             }
-
-            val success = pushSyncData(finalSyncData, etag)
-
-            if (success) {
-                reportSyncEvent(SyncEventStatus.SYNC_SUCCESS)
-            } else {
-                reportSyncEvent(SyncEventStatus.SYNC_FAILED, "Failed to push sync data")
-                // KMK -->
-                return null
-                // KMK <--
-            }
-
-            return finalSyncData.backup
+            // This event describes the server exchange, not local restore completion.
+            reportSyncEvent(SyncEventStatus.SYNC_SUCCESS)
+            return merged.backup
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            if (e is CancellationException) {
-                reportSyncEvent(SyncEventStatus.SYNC_CANCELLED, e.message)
-                throw e
-            }
-            logcat(LogPriority.ERROR) { "Error syncing: ${e.message}" }
-            notifier.showSyncError(e.message)
-            reportSyncEvent(SyncEventStatus.SYNC_ERROR, e.message)
-            return null
+            reportSyncEvent(SyncEventStatus.SYNC_ERROR, "Sync exchange failed")
+            throw e
         }
     }
 
     private suspend fun pullSyncData(): Pair<SyncData?, String> {
         val host = syncPreferences.clientHost().get()
         val apiKey = syncPreferences.clientAPIKey().get()
-        val downloadUrl = "$host/api/sync/content"
-
-        val headersBuilder = Headers.Builder().add("X-API-Token", apiKey)
-        val lastETag = syncPreferences.lastSyncEtag().get()
-        if (lastETag != "") {
-            headersBuilder.add("If-None-Match", lastETag)
-        }
-        val headers = headersBuilder.build()
-
-        val downloadRequest = GET(
-            url = downloadUrl,
-            headers = headers,
-        )
-
-        val response = client.newCall(downloadRequest).await()
-
-        if (response.code == HttpStatus.SC_NOT_MODIFIED) {
-            // not modified
-            assert(lastETag.isNotEmpty())
-            logcat(LogPriority.INFO) {
-                "Remote server not modified"
-            }
-            return Pair(null, lastETag)
-        } else if (response.code == HttpStatus.SC_NOT_FOUND) {
-            // maybe got deleted from remote
-            return Pair(null, "")
-        }
-
-        if (response.isSuccessful) {
-            val newETag = response.headers["ETag"]
-                .takeIf { it?.isNotEmpty() == true } ?: throw SyncYomiException("Missing ETag")
-
-            val byteArray = response.body.byteStream().use {
-                return@use it.readBytes()
-            }
-
-            return try {
-                val backup = protoBuf.decodeFromByteArray(Backup.serializer(), byteArray)
-                return Pair(SyncData(backup = backup), newETag)
-            } catch (_: SerializationException) {
-                logcat(LogPriority.INFO) {
-                    "Bad content responsed from server"
+        val headers = Headers.Builder().add("X-API-Token", apiKey).build()
+        // A successful upload does not prove local restoration completed.
+        return client.newCall(GET("$host/api/sync/content", headers = headers)).await().use { response ->
+            when {
+                response.code == HttpStatus.SC_NOT_FOUND -> Pair(null, "")
+                response.isSuccessful -> {
+                    val etag = response.header("ETag")?.takeIf { it.isNotBlank() && !it.startsWith("W/") }
+                        ?: throw SyncYomiException("Missing strong ETag")
+                    val bytes = response.body.byteStream().use { it.readBytes() }
+                    Pair(SyncData(backup = protoBuf.decodeFromByteArray(Backup.serializer(), bytes)), etag)
                 }
-                // the body is invalid
-                // return default value so we can overwrite it
-                Pair(null, "")
+                else -> throw SyncYomiException("Download failed (HTTP ${response.code})")
             }
-        } else {
-            val responseBody = response.body.string()
-            notifier.showSyncError("Failed to download sync data: $responseBody")
-            logcat(LogPriority.ERROR) { "SyncError: $responseBody" }
-            throw SyncYomiException("Failed to download sync data: $responseBody")
         }
     }
 
@@ -168,7 +101,7 @@ class SyncYomiSyncService(
      * Return true if update success
      */
     private suspend fun pushSyncData(syncData: SyncData, eTag: String): Boolean {
-        val backup = syncData.backup ?: return true
+        val backup = requireNotNull(syncData.backup)
 
         val host = syncPreferences.clientHost().get()
         val apiKey = syncPreferences.clientAPIKey().get()
@@ -177,7 +110,8 @@ class SyncYomiSyncService(
         val headersBuilder = Headers.Builder().add("X-API-Token", apiKey)
         if (eTag.isNotEmpty()) {
             headersBuilder.add("If-Match", eTag)
-        }
+        } else {
+            headersBuilder.add("If-None-Match", "*")
         val headers = headersBuilder.build()
 
         val byteArray = protoBuf.encodeToByteArray(Backup.serializer(), backup)
@@ -197,9 +131,6 @@ class SyncYomiSyncService(
             .use { response ->
                 // KMK <--
                 if (response.isSuccessful) {
-                    val newETag = response.headers["ETag"]
-                        .takeIf { it?.isNotEmpty() == true } ?: throw SyncYomiException("Missing ETag")
-                    syncPreferences.lastSyncEtag().set(newETag)
                     logcat(LogPriority.DEBUG) { "SyncYomi sync completed" }
                     return true
                 } else if (response.code == HttpStatus.SC_PRECONDITION_FAILED) {
@@ -207,16 +138,14 @@ class SyncYomiSyncService(
                     logcat(LogPriority.DEBUG) { "SyncYomi sync failed with 412" }
                     return false
                 } else {
-                    val responseBody = response.body.string()
-                    notifier.showSyncError("Failed to upload sync data: $responseBody")
-                    logcat(LogPriority.ERROR) { "SyncError: $responseBody" }
+                    logcat(LogPriority.ERROR) { "Sync upload failed (HTTP ${response.code})" }
                     return false
                 }
             }
     }
 
     private suspend fun reportSyncEvent(event: SyncEventStatus, message: String? = null) {
-        withContext(NonCancellable) {
+        kotlinx.coroutines.withTimeoutOrNull(5_000L) {
             try {
                 val host = syncPreferences.clientHost().get()
                 val apiKey = syncPreferences.clientAPIKey().get()
@@ -227,7 +156,7 @@ class SyncYomiSyncService(
 
                 val bodyObj = SyncEvent(
                     event = event,
-                    deviceName = android.os.Build.MODEL,
+                    deviceName = null,
                     message = message,
                 )
 
@@ -241,8 +170,10 @@ class SyncYomiSyncService(
                 )
 
                 client.newCall(request).await().close()
-            } catch (e: Exception) {
-                logcat(LogPriority.ERROR) { "Failed to report sync event: ${e.message}" }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                logcat(LogPriority.WARN) { "Failed to report sync event" }
             }
         }
     }
