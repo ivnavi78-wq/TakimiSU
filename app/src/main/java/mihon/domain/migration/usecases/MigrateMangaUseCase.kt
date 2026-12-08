@@ -276,16 +276,22 @@ class MigrateMangaUseCase(
                 // SY <--
             }
 
-            // Update categories
-            if (MigrationFlag.CATEGORY in flags) {
-                val categoryIds = (getCategories.await(current.id) + getCategories.await(target.id))
-                    .map { it.id }.filter { it > 0L }.distinct()
-                setMangaCategories.await(target.id, categoryIds)
-                currentCoroutineContext().ensureActive()
-                check(getCategories.await(target.id).map { it.id }.toSet().containsAll(categoryIds)) {
-                    "Migration categories were not saved"
+            // Merge current categories inside the same transaction as their replacement.
+            val sourceCategorySnapshot = if (MigrationFlag.CATEGORY in flags) {
+                Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                    val sourceIds = getCategories.await(current.id).map { it.id }.filter { it > 0L }.toSet()
+                    val targetIds = getCategories.await(target.id).map { it.id }.filter { it > 0L }.toSet()
+                    val categoryIds = sourceIds + targetIds
+                    if (categoryIds != targetIds) {
+                        setMangaCategories.awaitStrict(target.id, categoryIds.toList())
+                    }
+                    currentCoroutineContext().ensureActive()
+                    check(getCategories.await(target.id).map { it.id }.filter { it > 0L }.toSet() == categoryIds) {
+                        "Migration categories were not saved"
+                    }
+                    sourceIds
                 }
-            }
+            } else null
 
             // Update track
             // SY -->
@@ -374,16 +380,34 @@ class MigrateMangaUseCase(
                 TakimiChapterBridgeStore.canMigratePrimary(current.id, target.id, replace)
             }) { "Chapter bridge changed during migration" }
             // Stage the destination first. Keep the original in the library until the bridge and metadata are saved.
-            check(updateManga.await(targetMangaUpdate)) {
-                "Unable to save migrated library entry"
+            Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                val liveSource = checkNotNull(getManga.awaitStrict(current.id))
+                val liveTarget = checkNotNull(getManga.awaitStrict(target.id))
+                check(originalIdentity.matches(liveSource) && destinationIdentity.matches(liveTarget) &&
+                    liveSource.favorite && liveTarget.favorite == target.favorite &&
+                    liveSource.dateAdded == current.dateAdded && liveTarget.dateAdded == target.dateAdded
+                ) { "Library state changed during migration" }
+                if (MigrationFlag.NOTES in flags) {
+                    check(liveSource.notes == current.notes && liveTarget.notes == target.notes) {
+                        "Notes changed during migration; retry"
+                    }
+                }
+                if (MigrationFlag.EXTRA in flags) {
+                    check(liveSource.chapterFlags == current.chapterFlags && liveSource.viewerFlags == current.viewerFlags &&
+                        liveTarget.chapterFlags == target.chapterFlags && liveTarget.viewerFlags == target.viewerFlags
+                    ) { "Reader settings changed during migration; retry" }
+                }
+                check(updateManga.await(targetMangaUpdate)) {
+                    "Unable to save migrated library entry"
+                }
+                val savedTarget = getManga.awaitStrict(target.id) ?: error("Missing migrated destination")
+                check(destinationIdentity.matches(savedTarget) && savedTarget.favorite &&
+                    (targetMangaUpdate.dateAdded == null || savedTarget.dateAdded == targetMangaUpdate.dateAdded) &&
+                    (targetMangaUpdate.notes == null || savedTarget.notes == targetMangaUpdate.notes) &&
+                    (targetMangaUpdate.chapterFlags == null || savedTarget.chapterFlags == targetMangaUpdate.chapterFlags) &&
+                    (targetMangaUpdate.viewerFlags == null || savedTarget.viewerFlags == targetMangaUpdate.viewerFlags)
+                ) { "Migration destination metadata was not saved" }
             }
-            val savedTarget = getManga.awaitStrict(target.id) ?: error("Missing migrated destination")
-            check(destinationIdentity.matches(savedTarget) && savedTarget.favorite &&
-                (targetMangaUpdate.dateAdded == null || savedTarget.dateAdded == targetMangaUpdate.dateAdded) &&
-                (targetMangaUpdate.notes == null || savedTarget.notes == targetMangaUpdate.notes) &&
-                (targetMangaUpdate.chapterFlags == null || savedTarget.chapterFlags == targetMangaUpdate.chapterFlags) &&
-                (targetMangaUpdate.viewerFlags == null || savedTarget.viewerFlags == targetMangaUpdate.viewerFlags)
-            ) { "Migration destination metadata was not saved" }
             advance(TakimiMigrationJournal.Stage.DESTINATION_SAVED)
             // TakimiSU -->
             runCatching {
@@ -425,6 +449,23 @@ class MigrateMangaUseCase(
                     check(originalIdentity.matches(original) && destinationIdentity.matches(destination) &&
                         original.favorite && destination.favorite
                     ) { "Library identity or favorite state changed during migration" }
+                    check(original.dateAdded == current.dateAdded) { "Original library date changed during migration" }
+                    if (MigrationFlag.NOTES in flags) {
+                        check(original.notes == current.notes && destination.notes == targetMangaUpdate.notes) {
+                            "Notes changed during migration; retry"
+                        }
+                    }
+                    if (MigrationFlag.EXTRA in flags) {
+                        check(original.chapterFlags == current.chapterFlags && original.viewerFlags == current.viewerFlags &&
+                            destination.chapterFlags == targetMangaUpdate.chapterFlags &&
+                            destination.viewerFlags == targetMangaUpdate.viewerFlags
+                        ) { "Reader settings changed during migration; retry" }
+                    }
+                    if (sourceCategorySnapshot != null) {
+                        check(getCategories.await(current.id).map { it.id }.filter { it > 0L }.toSet() == sourceCategorySnapshot &&
+                            getCategories.await(target.id).map { it.id }.toSet().containsAll(sourceCategorySnapshot)
+                        ) { "Categories changed during migration; retry" }
+                    }
                     if (MigrationFlag.CHAPTER in flags) {
                         val latestSource = getChaptersByMangaId.awaitStrict(current.id, applyFilter = false)
                         val latestTarget = getChaptersByMangaId.awaitStrict(target.id, applyFilter = false)
