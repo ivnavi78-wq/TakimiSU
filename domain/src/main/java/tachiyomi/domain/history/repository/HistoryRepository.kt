@@ -30,6 +30,8 @@ interface HistoryRepository {
 
     suspend fun deleteAllHistory(): Boolean
 
+    suspend fun copyReadTimestamps(historyUpdates: List<HistoryUpdate>)
+
     suspend fun upsertHistory(historyUpdate: HistoryUpdate)
 
     // SY -->
