@@ -63,6 +63,7 @@ class MangaRestorer(
     suspend fun sortByNew(backupMangas: List<BackupManga>): List<BackupManga> {
         val urlsBySource = handler.awaitList { mangasQueries.getAllMangaSourceAndUrl() }
             .groupBy({ it.source }, { it.url })
+            .mapValues { (_, urls) -> urls.toHashSet() }
 
         return backupMangas
             .sortedWith(
@@ -116,10 +117,11 @@ class MangaRestorer(
                 // SY <--
             )
 
-            if (isSync) {
-                mangasQueries.resetIsSyncing()
-                chaptersQueries.resetIsSyncing()
-            }
+            // Both manual restore and sync write with is_syncing = 1.
+            // Clear the flag before committing the manga transaction, otherwise future
+            // user edits may never increment its version.
+            mangasQueries.resetIsSyncingForManga(restoredManga.id)
+            chaptersQueries.resetIsSyncingForManga(restoredManga.id)
         }
     }
 
@@ -202,8 +204,11 @@ class MangaRestorer(
     }
 
     private suspend fun restoreChapters(manga: Manga, backupChapters: List<BackupChapter>) {
-        val dbChaptersByUrl = getChaptersByMangaId.await(manga.id, applyFilter = false)
-            .associateBy { it.url }
+        if (backupChapters.isEmpty()) return
+        val localChapters = getChaptersByMangaId.await(manga.id, applyFilter = false)
+        val dbChaptersByUrl = localChapters.associateBy { it.url }
+        check(dbChaptersByUrl.size == localChapters.size) { "Ambiguous local chapter identity" }
+        check(backupChapters.map { it.url }.toSet().size == backupChapters.size) { "Duplicate backup chapter identity" }
 
         val (existingChapters, newChapters) = backupChapters
             .mapNotNull { backupChapter ->
