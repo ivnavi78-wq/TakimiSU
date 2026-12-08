@@ -616,6 +616,7 @@ object TakimiBackupManager {
         preferenceStore: PreferenceStore,
     ): TakimiBackupImportResult = withIOContext {
         val stats = mutableListOf<String>()
+        val warnings = mutableListOf<String>()
         val prefCount = applyPrefs(snapshot.prefs, preferenceStore, skipNonPortable = true)
         if (prefCount > 0) stats += "настроек: $prefCount"
 
@@ -690,7 +691,7 @@ object TakimiBackupManager {
             preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).set(prevIgnored + radarIgnoredIds)
         }
         if (freezeExemptIds.isNotEmpty()) TakimiLibraryAudit.importExemptIds(freezeExemptIds)
-        if (categoryLockedIds.isNotEmpty()) TakimiCategoryRuleEngine.importManualLockedIds(categoryLockedIds)
+        if (!TakimiCategoryRuleEngine.importManualLockedIds(categoryLockedIds)) warnings += "ручные блокировки не сохранены"
         if (matchedCount > 0) stats += "тайтлов: $matchedCount"
 
         // Категории: автоправила и пакетный скан Радара по имени категории
@@ -706,10 +707,12 @@ object TakimiBackupManager {
             val newCatId = catIdByLowerName[item.categoryName.trim().lowercase()] ?: return@mapNotNull null
             item.rule.copy(categoryId = newCatId)
         }
-        if (remappedRules.isNotEmpty()) {
-            TakimiCategoryRuleEngine.importRules(remappedRules)
+        if (remappedRules.isNotEmpty() && TakimiCategoryRuleEngine.importRules(remappedRules)) {
             stats += "правил: ${remappedRules.size}"
+        } else if (remappedRules.isNotEmpty()) {
+            warnings += "конфликт или ошибка сохранения правил"
         }
+        if (remappedRules.size != snapshot.categoryRules.size) warnings += "не все категории правил найдены однозначно"
 
         if (snapshot.radarBatchCategoryNames.isNotEmpty()) {
             val remappedBatchCatIds = snapshot.radarBatchCategoryNames
@@ -822,10 +825,12 @@ object TakimiBackupManager {
                     mangaUrl = rec.url,
                 )
             }
-            if (remappedFrozen.isNotEmpty()) {
-                TakimiLibraryAudit.importFrozenRecords(remappedFrozen)
+            if (remappedFrozen.isNotEmpty() && TakimiLibraryAudit.importFrozenRecords(remappedFrozen)) {
                 stats += "замороженных: ${remappedFrozen.size}"
+            } else if (remappedFrozen.isNotEmpty()) {
+                warnings += "конфликт или ошибка сохранения заморозки"
             }
+            if (remappedFrozen.size != snapshot.frozenRecords.size) warnings += "не все записи заморозки сопоставлены"
         }
 
         // Исключения «Не дубль»
@@ -874,9 +879,11 @@ object TakimiBackupManager {
         } else {
             baseMsg
         }
+        if (restoredBridges != snapshot.bridges.size) warnings += "мостов $restoredBridges из ${snapshot.bridges.size}"
+        if (unmatchedCount > 0) warnings += "несопоставленные тайтлы: $unmatchedCount"
         TakimiBackupImportResult(
-            success = restoredBridges == snapshot.bridges.size,
-            message = if (restoredBridges == snapshot.bridges.size) finalMsg else "Частичное восстановление: $finalMsg; мостов $restoredBridges из ${snapshot.bridges.size}",
+            success = warnings.isEmpty(),
+            message = if (warnings.isEmpty()) finalMsg else "Частичное восстановление: $finalMsg; ${warnings.joinToString("; ")}",
             schemaVersion = snapshot.schemaVersion,
             matchedMangaCount = matchedCount,
             unmatchedMangaCount = unmatchedCount,
