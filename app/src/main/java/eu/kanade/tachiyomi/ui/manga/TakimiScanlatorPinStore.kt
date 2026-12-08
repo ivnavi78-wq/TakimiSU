@@ -143,16 +143,17 @@ object TakimiScanlatorPinStore {
         }
     }
 
-    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean) {
-        if (fromId <= 0L || toId <= 0L || fromId == toId) return
+    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean): Boolean {
+        if (fromId <= 0L || toId <= 0L || fromId == toId) return false
         synchronized(lock) {
-            val existing = _pinsByManga.value[fromId] ?: return
+            if (!loaded) return false
+            val existing = _pinsByManga.value[fromId] ?: return true
             val updated = _pinsByManga.value.toMutableMap()
             if (replace) updated.remove(fromId)
             if (!updated.containsKey(toId)) {
                 updated[toId] = existing.copy(mangaId = toId)
             }
-            updateStateLocked(updated)
+            return updateStateLocked(updated)
         }
     }
 
@@ -188,9 +189,10 @@ object TakimiScanlatorPinStore {
             .toSet()
     }
 
-    private fun updateStateLocked(next: Map<Long, ScanlatorPinEntry>) {
-        if (!saveToDiskLocked(next)) return
+    private fun updateStateLocked(next: Map<Long, ScanlatorPinEntry>): Boolean {
+        if (!saveToDiskLocked(next)) return false
         _pinsByManga.value = next.toMap()
+        return true
     }
 
     private fun loadFromDiskLocked() {
