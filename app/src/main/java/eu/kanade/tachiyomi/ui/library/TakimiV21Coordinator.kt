@@ -886,7 +886,8 @@ object TakimiV21Coordinator {
             check(TakimiMarathonStore.migrateMangaId(dropMangaId, keepMangaId, false))
             check(TakimiCategoryRuleEngine.migrateMangaId(dropMangaId, keepMangaId, false))
             check(TakimiPageBookmarkStore.migrateVerifiedPages(dropMangaId, keepMangaId, dropChapters, keepChapters, dropManga.source == keepManga.source, replace = false, requireComplete = true))
-            check(TakimiLibraryAudit.migrateMangaId(dropMangaId, keepMangaId, false))
+            check(TakimiLibraryAudit.migrateMangaId(dropMangaId, keepMangaId, false, from = dropManga, to = keepManga,
+                targetCategories = getCategories.await(keepMangaId).map { it.id }.toSet()))
             check(advance(mihon.domain.migration.usecases.TakimiMigrationJournal.Stage.METADATA_SAVED))
             if (TakimiChapterBridgeStore.getLinkForPrimary(keepMangaId) == null) {
                 check(TakimiChapterBridgeStore.migratePrimaryMangaId(dropMangaId, keepMangaId, true))
