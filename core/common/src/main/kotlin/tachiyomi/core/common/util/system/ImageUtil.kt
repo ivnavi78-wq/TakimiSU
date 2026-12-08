@@ -307,39 +307,39 @@ object ImageUtil {
             inJustDecodeBounds = false
         }
 
-        val splitDataList = options.splitData
-
+        val createdFiles = mutableListOf<UniFile>()
         return try {
-            splitDataList.forEach { splitData ->
-                val splitImageName = splitImageName(filenamePrefix, splitData.index)
-                // Remove pre-existing split if exists (this split shouldn't exist under normal circumstances)
-                tmpDir.findFile(splitImageName)?.delete()
+            val splitDataList = options.splitData
+            if (splitDataList.size <= 1) return true
+            val names = splitDataList.map { splitImageName(filenamePrefix, it.index) }
+            if (names.any { tmpDir.findFile(it) != null }) return false
 
-                val splitFile = tmpDir.createFile(splitImageName)!!
-
+            for ((index, splitData) in splitDataList.withIndex()) {
+                val splitFile = checkNotNull(tmpDir.createFile(names[index]))
+                createdFiles.add(splitFile)
                 val region = Rect(0, splitData.topOffset, splitData.splitWidth, splitData.bottomOffset)
-
-                splitFile.openOutputStream().use { outputStream ->
-                    val splitBitmap = bitmapRegionDecoder.decodeRegion(region, options)
-                    splitBitmap.compress(Bitmap.CompressFormat.JPEG, 100, outputStream)
+                val splitBitmap = checkNotNull(bitmapRegionDecoder.decodeRegion(region, options))
+                try {
+                    splitFile.openOutputStream().use { outputStream ->
+                        check(splitBitmap.compress(Bitmap.CompressFormat.JPEG, 100, outputStream)) {
+                            "Failed to encode image segment"
+                        }
+                    }
+                } finally {
                     splitBitmap.recycle()
                 }
-                logcat {
-                    "Success: Split #${splitData.index + 1} with topOffset=${splitData.topOffset} " +
-                        "height=${splitData.splitHeight} bottomOffset=${splitData.bottomOffset}"
-                }
             }
-            imageFile.delete()
+            check(imageFile.delete()) { "Failed to remove original image after splitting" }
             true
-        } catch (e: Exception) {
-            // Image splits were not successfully saved so delete them and keep the original image
-            splitDataList
-                .map { splitImageName(filenamePrefix, it.index) }
-                .forEach { tmpDir.findFile(it)?.delete() }
+        } catch (e: Throwable) {
+            createdFiles.forEach { runCatching { it.delete() } }
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e !is Exception && e !is OutOfMemoryError) throw e
             logcat(LogPriority.ERROR, e)
             false
         } finally {
             bitmapRegionDecoder.recycle()
+            imageSource.close()
         }
     }
 
