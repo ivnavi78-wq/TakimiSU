@@ -24,9 +24,12 @@ class SetMangaCategories(
         false
     }
 
+    suspend fun awaitStrict(mangaId: Long, categoryIds: List<Long>) =
+        mangaRepository.setMangaCategories(mangaId, categoryIds)
+
     suspend fun await(mangaId: Long, categoryIds: List<Long>) {
         try {
-            mangaRepository.setMangaCategories(mangaId, categoryIds)
+            awaitStrict(mangaId, categoryIds)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
