@@ -10,7 +10,7 @@ on:
       publish_update:
         description: Publish verified APKs to the test update channel
         type: boolean
-        default: true
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -141,3 +141,5 @@ jobs:
             --target "$GITHUB_SHA" --prerelease \
             --title "TakimiSU test build $EXPECTED_CODE" \
             --notes "Test channel fix/full-audit. Commit: $GITHUB_SHA. Android versionCode: $EXPECTED_CODE. Not a final stable release."
+
+# Audit checkpoint: unmarked workflow pushes validate without publishing a release.
