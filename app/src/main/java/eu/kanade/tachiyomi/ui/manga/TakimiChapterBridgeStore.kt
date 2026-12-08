@@ -396,40 +396,28 @@ object TakimiChapterBridgeStore {
         }
     }
 
-    /** Restore only the journaled donor; retain any reads recorded after the move. */
-    fun restoreInterruptedMigration(snapshot: ChapterBridgeLink, destinationId: Long): Boolean = synchronized(lock) {
-        if (!loaded || snapshot.primaryMangaId <= 0L || destinationId <= 0L ||
-            snapshot.primaryMangaId == destinationId || snapshot.primaryMangaId == snapshot.bridgeMangaId
-        ) return@synchronized false
+    /** Compare the exact journaled snapshot, including a genuinely absent bridge. */
+    fun migratePrimaryMangaIdChecked(
+        fromId: Long,
+        toId: Long,
+        replace: Boolean,
+        expected: ChapterBridgeLink?,
+    ): Boolean = synchronized(lock) {
+        if (!loaded || _linksByPrimary.value[fromId] != expected) return@synchronized false
+        migratePrimaryMangaId(fromId, toId, replace)
+    }
+
+    /** Restore only the journaled donor from the current graph. */
+    fun restoreInterruptedMigration(
+        snapshot: ChapterBridgeLink,
+        destinationId: Long,
+        allowVerifiedRetirement: Boolean = false,
+    ): Boolean = synchronized(lock) {
+        if (!loaded) return@synchronized false
         val links = _linksByPrimary.value
-        val original = links[snapshot.primaryMangaId]
-        val destination = links[destinationId]
-        fun sameDonor(link: ChapterBridgeLink) =
-            link.bridgeMangaId == snapshot.bridgeMangaId &&
-                link.bridgeSourceId == snapshot.bridgeSourceId && link.bridgeUrl == snapshot.bridgeUrl
-        if (original != null && !sameDonor(original)) return@synchronized false
-        if (links.values.any {
-                it.bridgeMangaId == snapshot.bridgeMangaId &&
-                    it.primaryMangaId != snapshot.primaryMangaId && it.primaryMangaId != destinationId
-            }) return@synchronized false
-        val moved = destination?.takeIf(::sameDonor)
-        if (original != null && moved != null) return@synchronized false
-        if (original == null && moved == null && destination != null && destinationId != snapshot.bridgeMangaId) {
-            return@synchronized false
-        }
-        val latest = original ?: moved ?: snapshot
-        val restored = latest.copy(
-            primaryMangaId = snapshot.primaryMangaId,
-            maxBridgedChapter = maxOf(snapshot.maxBridgedChapter, latest.maxBridgedChapter),
-            maxReadBridgedChapter = maxOf(snapshot.maxReadBridgedChapter, latest.maxReadBridgedChapter),
-            readChapterNumbers = (snapshot.readChapterNumbers + latest.readChapterNumbers).distinct().sorted(),
-            readRecords = (snapshot.readRecords + latest.readRecords).distinct(),
-            pendingPortableReads = (snapshot.pendingPortableReads + latest.pendingPortableReads).distinct(),
-            updatedAtMillis = System.currentTimeMillis(),
-        )
-        val next = links.toMutableMap()
-        if (moved != null) next.remove(destinationId)
-        next[snapshot.primaryMangaId] = restored
+        val next = BridgeRecoveryPolicy.restore(links, snapshot, destinationId, allowVerifiedRetirement)
+            ?: return@synchronized false
+        if (next == links) return@synchronized true
         updateStateLocked(next)
     }
 
@@ -502,10 +490,10 @@ object TakimiChapterBridgeStore {
             if (!file.exists() && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists()) {
                 loaded = true
             } else {
-                Log.e("TakimiChapterBridgeStore", "Cannot read chapter bridges", e)
+                Log.e("TakimiChapterBridgeStore", "Cannot read chapter bridges")
             }
         } catch (e: Exception) {
-            Log.e("TakimiChapterBridgeStore", "Cannot read chapter bridges", e)
+            Log.e("TakimiChapterBridgeStore", "Cannot read chapter bridges")
         }
     }
 
@@ -528,7 +516,7 @@ object TakimiChapterBridgeStore {
             }
             return true
         } catch (e: Exception) {
-            Log.e("TakimiChapterBridgeStore", "Cannot save chapter bridges", e)
+            Log.e("TakimiChapterBridgeStore", "Cannot save chapter bridges")
             return false
         }
     }
