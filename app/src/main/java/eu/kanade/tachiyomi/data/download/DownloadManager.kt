@@ -507,6 +507,7 @@ class DownloadManager(
         chapters: List<Chapter>,
         manga: Manga,
         source: Source,
+        readBeforeMillis: Long? = null,
     ): Set<Long> {
         if (source.isLocal() || source.id != manga.source) return emptySet()
         val current = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>().await(manga.id)
@@ -514,7 +515,15 @@ class DownloadManager(
         if (!current.favorite || current.source != manga.source || current.url != manga.url ||
             current.ogTitle != manga.ogTitle
         ) return emptySet()
+        val aliases = Injekt.get<tachiyomi.domain.manga.repository.MangaRepository>()
+            .getMangaBySourceId(current.source).any {
+                it.id != current.id && provider.getMangaDirName(it.ogTitle)
+                    .equals(provider.getMangaDirName(current.ogTitle), ignoreCase = true)
+            }
+        if (aliases) return emptySet()
         val getChapter = Injekt.get<tachiyomi.domain.chapter.interactor.GetChapter>()
+        val allChapters = Injekt.get<tachiyomi.domain.chapter.interactor.GetChaptersByMangaId>()
+            .await(current.id, applyFilter = false)
         val deleted = mutableSetOf<Long>()
         for (snapshot in chapters) {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -526,9 +535,20 @@ class DownloadManager(
             if (getChaptersToDelete(listOf(chapter), current).isEmpty()) continue
             val file = provider.findChapterDir(chapter.name, chapter.scanlator, chapter.url, current.ogTitle, source)
                 ?: continue
+            val name = file.name ?: continue
+            if (allChapters.any { other -> other.id != chapter.id &&
+                    provider.getValidChapterDirNames(other.name, other.scanlator, other.url)
+                        .any { it.equals(name, ignoreCase = true) }
+                }) continue
+            if (readBeforeMillis != null) {
+                val latestRead = Injekt.get<tachiyomi.domain.history.interactor.GetHistory>().await(current.id)
+                    .firstOrNull { it.chapterId == chapter.id }?.readAt?.time ?: continue
+                if (latestRead !in 1L..readBeforeMillis) continue
+            }
+            if (queueState.value.any { it.manga.id == current.id }) continue
+            SmartAheadDownloadPlanner.unmarkAutoDownloaded(listOf(chapter.id))
             if (file.delete()) {
                 cache.removeChapters(listOf(chapter), current)
-                SmartAheadDownloadPlanner.unmarkAutoDownloaded(listOf(chapter.id))
                 deleted += chapter.id
             }
         }
