@@ -56,6 +56,43 @@ class MigrateMangaUseCase(
         private val migrationLock = kotlinx.coroutines.sync.Mutex()
     }
 
+    /**
+     * Recover conservatively: keep both library entries when interrupted.
+     * Never replay network calls, history writes, bridge moves or download deletion.
+     */
+    suspend fun recoverInterruptedMigrations() {
+        migrationLock.lock()
+        try {
+            recoverLocked()
+        } finally {
+            migrationLock.unlock()
+        }
+    }
+
+    private suspend fun recoverLocked() {
+        val getManga = Injekt.get<GetManga>()
+        for (entry in TakimiMigrationJournal.pending()) {
+            currentCoroutineContext().ensureActive()
+            val original = getManga.await(entry.original.id) ?: continue
+            val destination = getManga.await(entry.destination.id) ?: continue
+            if (!entry.original.matches(original) || !entry.destination.matches(destination)) continue
+            if (entry.stage == TakimiMigrationJournal.Stage.ORIGINAL_REMOVED &&
+                destination.favorite && (!entry.replace || !original.favorite)
+            ) {
+                // Cleanup is optional; leave any surviving downloads alone.
+                TakimiMigrationJournal.finish(entry)
+                continue
+            }
+            if (entry.originalFavorite && !original.favorite) {
+                if (!updateManga.await(MangaUpdate(id = original.id, favorite = true, dateAdded = entry.originalDateAdded))) continue
+                val restored = getManga.await(original.id) ?: continue
+                if (!entry.original.matches(restored) || !restored.favorite) continue
+            }
+            // Retain destination and all copied data; the user can explicitly retry.
+            TakimiMigrationJournal.finish(entry)
+        }
+    }
+
     private val enhancedServices by lazy { trackerManager.trackers.filterIsInstance<EnhancedTracker>() }
 
     suspend operator fun invoke(
@@ -72,6 +109,7 @@ class MigrateMangaUseCase(
         if (current.id == target.id) return
         migrationLock.lock()
         try {
+            recoverLocked()
             migrateLocked(current, target, replace, presetFlags, throttleFunc)
         } finally {
             migrationLock.unlock()
