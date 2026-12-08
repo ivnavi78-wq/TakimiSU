@@ -106,11 +106,16 @@ object TakimiChapterBridgeStore {
 
     fun isBridgeManga(mangaId: Long): Boolean = mangaId > 0L && primaryByBridge.containsKey(mangaId)
 
-    fun getLinkForPrimary(primaryMangaId: Long): ChapterBridgeLink? = _linksByPrimary.value[primaryMangaId]
+    fun getLinkForPrimary(primaryMangaId: Long): ChapterBridgeLink? = synchronized(lock) {
+        if (loaded) _linksByPrimary.value[primaryMangaId] else null
+    }
 
     fun getLinkForBridge(bridgeMangaId: Long): ChapterBridgeLink? {
-        val primaryId = primaryByBridge[bridgeMangaId] ?: return null
-        return _linksByPrimary.value[primaryId]
+        return synchronized(lock) {
+            if (!loaded) return@synchronized null
+            val primaryId = primaryByBridge[bridgeMangaId] ?: return@synchronized null
+            _linksByPrimary.value[primaryId]
+        }
     }
 
     /**
@@ -406,6 +411,14 @@ object TakimiChapterBridgeStore {
             ?: return@synchronized false
         if (next == links) return@synchronized true
         updateStateLocked(next)
+    }
+
+    fun isStorageAvailable(): Boolean = synchronized(lock) { loaded }
+
+    /** Backup must never silently serialize an unreadable or unverified bridge graph as empty. */
+    fun exportLinksStrict(): List<ChapterBridgeLink> = synchronized(lock) {
+        check(loaded) { "Chapter bridge storage is unavailable" }
+        _linksByPrimary.value.values.toList()
     }
 
     fun exportLinks(): List<ChapterBridgeLink> = _linksByPrimary.value.values.toList()
