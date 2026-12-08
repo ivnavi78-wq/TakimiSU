@@ -129,6 +129,8 @@ class MangaRepositoryImpl(
         return try {
             partialUpdate(update)
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             false
@@ -139,6 +141,8 @@ class MangaRepositoryImpl(
         return try {
             partialUpdate(*mangaUpdates.toTypedArray())
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             false
