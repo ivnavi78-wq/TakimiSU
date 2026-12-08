@@ -269,13 +269,14 @@ object TakimiCategoryRuleEngine {
         }
     }
 
-    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean) {
-        if (fromId <= 0L || toId <= 0L || fromId == toId) return
+    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean): Boolean {
+        if (fromId <= 0L || toId <= 0L || fromId == toId) return false
         synchronized(lock) {
+            if (!loaded) return false
             val cur = _manualLockedIds.value
-            if (fromId !in cur) return
+            if (fromId !in cur) return true
             val next = if (replace) (cur - fromId) + toId else cur + toId
-            updateStateLocked(_rulesByCategoryId.value, next)
+            return updateStateLocked(_rulesByCategoryId.value, next)
         }
     }
 
@@ -427,10 +428,11 @@ object TakimiCategoryRuleEngine {
         }
     }
 
-    private fun updateStateLocked(rules: Map<Long, CategoryAutoRule>, locked: Set<Long>) {
-        if (!saveToDiskLocked(rules, locked)) return
+    private fun updateStateLocked(rules: Map<Long, CategoryAutoRule>, locked: Set<Long>): Boolean {
+        if (!saveToDiskLocked(rules, locked)) return false
         _rulesByCategoryId.value = rules.toMap()
         _manualLockedIds.value = locked.toSet()
+        return true
     }
 
     private fun loadFromDiskLocked() {
