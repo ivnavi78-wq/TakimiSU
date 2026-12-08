@@ -27,7 +27,7 @@ internal data class LibraryUpdateSummary(
             "cancelled" -> "Отменено"
             else -> "Прервано ошибкой"
         }
-        return "$state • $duration\nВ очереди: $queued • Успешно: $successful\nОтложено: $deferred • Пропущено: $skipped • Ошибки: $failed\nНе завершено: $unfinished • Новых глав: $newChapters (тайтлов: $newTitles)"
+        return "$state • $duration\nВ очереди: $queued • Успешно: $successful\nОтложено: $deferred • Пропущено: $skipped • Ошибки: $failed\nНе завершено: $unfinished • Новых непрочитанных глав: $newChapters (тайтлов: $newTitles)"
     }
 
     companion object {
