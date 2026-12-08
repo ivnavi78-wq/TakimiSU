@@ -51,17 +51,21 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run domain regression tests
-        run: ./gradlew :domain:testDebugUnitTest --no-daemon
+      - name: Run regression tests
+        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --no-daemon
 
-      - name: Upload domain test reports
+      - name: Upload regression test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: TakimiSU-domain-test-results
+          name: TakimiSU-regression-test-results
           path: |
             domain/build/test-results/testDebugUnitTest/
             domain/build/reports/tests/testDebugUnitTest/
+            core/common/build/test-results/testDebugUnitTest/
+            core/common/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/testDebugUnitTest/
           if-no-files-found: warn
 
       - name: Build Optimized DevRelease APK
@@ -96,7 +100,12 @@ jobs:
           path: app/build/outputs/apk/devRelease/*.apk
 
       - name: Publish verified TakimiSU test update
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/full-audit' && inputs.publish_update
+        # Manual dispatch remains the normal publication path. A deliberately marked
+        # workflow-only push can also request a test-channel release.
+        if: >-
+          github.ref == 'refs/heads/fix/full-audit' &&
+          ((github.event_name == 'workflow_dispatch' && inputs.publish_update) ||
+           (github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-takimi-dev]')))
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
