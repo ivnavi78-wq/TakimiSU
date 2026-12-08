@@ -11,7 +11,7 @@ import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.preferenceKey
 import eu.kanade.tachiyomi.source.sourcePreferences
-import tachiyomi.core.common.preference.Preference
+import eu.kanade.tachiyomi.data.backup.BackupPreferencePolicy
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
@@ -22,9 +22,10 @@ class PreferenceBackupCreator(
     private val preferenceStore: PreferenceStore = Injekt.get(),
 ) {
 
-    fun createApp(includePrivatePreferences: Boolean): List<BackupPreference> {
-        return preferenceStore.getAll().toBackupPreferences()
-            .withPrivatePreferences(includePrivatePreferences)
+    fun createApp(includePrivatePreferences: Boolean, forSync: Boolean = false): List<BackupPreference> {
+        return preferenceStore.getAll()
+            .filterKeys { BackupPreferencePolicy.allowApp(it, includePrivatePreferences, forSync) }
+            .toBackupPreferences()
     }
 
     fun createSource(includePrivatePreferences: Boolean): List<BackupSourcePreferences> {
@@ -33,8 +34,9 @@ class PreferenceBackupCreator(
             .map {
                 BackupSourcePreferences(
                     it.preferenceKey(),
-                    it.sourcePreferences().all.toBackupPreferences()
-                        .withPrivatePreferences(includePrivatePreferences),
+                    it.sourcePreferences().all
+                        .filterKeys { key -> BackupPreferencePolicy.allowSource(key, includePrivatePreferences) }
+                        .toBackupPreferences(),
                 )
             }
             .filter { it.prefs.isNotEmpty() }
@@ -43,7 +45,6 @@ class PreferenceBackupCreator(
     @Suppress("UNCHECKED_CAST")
     private fun Map<String, *>.toBackupPreferences(): List<BackupPreference> {
         return this
-            .filterKeys { !Preference.isAppState(it) }
             .mapNotNull { (key, value) ->
                 when (value) {
                     is Int -> BackupPreference(key, IntPreferenceValue(value))
@@ -58,11 +59,4 @@ class PreferenceBackupCreator(
                 }
             }
     }
-
-    private fun List<BackupPreference>.withPrivatePreferences(include: Boolean) =
-        if (include) {
-            this
-        } else {
-            this.filter { !Preference.isPrivate(it.key) }
-        }
 }
