@@ -135,4 +135,36 @@ class ChapterMigrationPlanTest {
         check(ChapterMigrationPlan.uncoveredPersistedProgress(listOf(old), parts, false) == setOf(1L))
         check(ChapterMigrationPlan.uncoveredPersistedProgress(listOf(old), parts.map { it.copy(read = true) }, false).isEmpty())
     }
+
+    @Test
+    fun `progress update never clears read bookmark or lowers page offset`() {
+        val old = chapter(1, "Chapter 1", 1.0, true).copy(bookmark = true, lastPageRead = 9)
+        check(ChapterMigrationPlan.progressUpdate(old, old.copy(read = false, bookmark = false, lastPageRead = 2)) == null)
+    }
+
+    @Test
+    fun `progress update contains only advancing fields and no stale chapter metadata`() {
+        val old = chapter(1, "Chapter 1", 1.0).copy(lastPageRead = 2)
+        val expected = old.copy(read = true, bookmark = true, lastPageRead = 5, url = "/stale", name = "stale", version = 99)
+        val update = checkNotNull(ChapterMigrationPlan.progressUpdate(old, expected))
+        check(update == tachiyomi.domain.chapter.model.ChapterUpdate(id = 1, read = true, bookmark = true, lastPageRead = 5))
+    }
+
+    @Test
+    fun `date transfer is explicit and unchanged updates are omitted`() {
+        val old = chapter(1, "Chapter 1", 1.0).copy(dateFetch = 10)
+        val expected = old.copy(dateFetch = 7)
+        check(ChapterMigrationPlan.progressUpdate(old, expected) == null)
+        check(ChapterMigrationPlan.progressUpdate(old, expected, copyDateFetch = true) ==
+            tachiyomi.domain.chapter.model.ChapterUpdate(id = 1, dateFetch = 7))
+        check(ChapterMigrationPlan.progressUpdate(old, old, copyDateFetch = true) == null)
+    }
+
+    @Test
+    fun `different target identities cannot be used for progress update`() {
+        val old = chapter(1, "Chapter 1", 1.0)
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException::class.java) {
+            ChapterMigrationPlan.progressUpdate(old, old.copy(id = 2, read = true))
+        }
+    }
 }
