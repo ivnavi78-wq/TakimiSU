@@ -1377,6 +1377,7 @@ object TakimiV21Coordinator {
                     localChapters = currentChapters,
                     trySameSourceFirst = trySame,
                     maxCandidates = 4,
+                    automatic = false,
                 )
             }.getOrDefault(emptyList())
 
