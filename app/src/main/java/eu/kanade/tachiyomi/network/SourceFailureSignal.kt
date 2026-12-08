@@ -7,13 +7,20 @@ internal data class SourceFailureSignal(
     val httpCode: Int?,
     val authentication: Boolean,
     val challenge: Boolean,
+    val rateLimited: Boolean,
     val deferred: Boolean,
 ) {
     val stopImmediateRetry: Boolean
-        get() = deferred || authentication || challenge || httpCode in setOf(401, 403, 404, 410, 429, 451)
+        get() = deferred || authentication || challenge || rateLimited || httpCode in setOf(401, 403, 404, 410, 429, 451)
 
     val protectionCode: Int?
-        get() = if (deferred) null else if (httpCode == 429) 429 else if (challenge) 403 else httpCode
+        get() = when {
+            deferred -> null
+            rateLimited -> 429
+            challenge -> 403
+            httpCode in setOf(401, 403, 502, 503, 504) -> httpCode
+            else -> null
+        }
 
     val sourceWideAccessDenied: Boolean
         get() = challenge || (httpCode == 403 && !authentication)
@@ -41,7 +48,8 @@ internal data class SourceFailureSignal(
                         "ddos" in it
                 }
             val deferred = causes.any { it is HostCooldownException || it is SourceRateLimiter.SourceCooldownException }
-            return SourceFailureSignal(code, auth, challenge, deferred)
+            val rateLimited = code == 429 || messages.any { "too many requests" in it || "rate limit" in it }
+            return SourceFailureSignal(code, auth, challenge, rateLimited, deferred)
         }
     }
 }
