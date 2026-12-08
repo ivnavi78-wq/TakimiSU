@@ -49,7 +49,7 @@ internal object AutomaticRepairPolicy {
         if (causes.any { it is CancellationException || it is java.net.SocketTimeoutException }) return null
         val signal = SourceFailureSignal.from(error)
         if (signal.deferred || signal.authentication || signal.challenge || signal.rateLimited ||
-            signal.httpCode in setOf(401, 403, 429, 451) || signal.httpCode in 500..599
+            signal.httpCode in setOf(401, 403, 429, 451) || signal.httpCode?.let { it in 500..599 } == true
         ) return null
         val kinds = causes.map { RadarErrorPolicy.classify(it.message.orEmpty()) }
         if (kinds.any {
