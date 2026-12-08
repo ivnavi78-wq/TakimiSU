@@ -320,7 +320,9 @@ class SourceRadar(
                 manga.status.toInt() == SManga.PUBLISHING_FINISHED
             ) && initialChapters.isNotEmpty() && initialChapters.all { it.read }
         val localKeys = initialChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }
-        val localWholeNumbers = ChapterCoverage.unscopedWholeNumbers(localKeys)
+        val localWholeNumbers = if (localKeys.any { it.kind == ChapterIdentity.Kind.PART || it.kind == ChapterIdentity.Kind.UNKNOWN }) {
+            emptySet()
+        } else ChapterCoverage.unscopedWholeNumbers(localKeys)
         val verifiedGapRanges = localWholeNumbers.map { it.toDouble() }
             .missingChapterRanges(includeLeading = false).filter { it.count <= 200 }
         val hasGaps = verifiedGapRanges.isNotEmpty()
@@ -951,7 +953,9 @@ class SourceRadar(
             else -> maxParsed
         }
         val keys = parsedPairs.map { (name, number) -> ChapterIdentity.identify(name, number) }
-        val integerNumbers = ChapterCoverage.unscopedWholeNumbers(keys).filterNot {
+        val integerNumbers = (if (keys.any { it.kind == ChapterIdentity.Kind.PART || it.kind == ChapterIdentity.Kind.UNKNOWN }) {
+            emptySet()
+        } else ChapterCoverage.unscopedWholeNumbers(keys)).filterNot {
             it in 2018..2030 && max(currentMaxChapter, chapters.size.toDouble()) < 250.0
         }.toSet()
         return resolvedMax.takeIf { it > 0.0 }?.let { maxCh ->
