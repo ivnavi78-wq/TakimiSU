@@ -75,24 +75,26 @@ class MigrateMangaUseCase(
         val getManga = Injekt.get<GetManga>()
         for (entry in TakimiMigrationJournal.pending()) {
             currentCoroutineContext().ensureActive()
-            val original = getManga.await(entry.original.id) ?: continue
-            val destination = getManga.await(entry.destination.id) ?: continue
+            val original = getManga.awaitStrict(entry.original.id) ?: continue
+            val destination = getManga.awaitStrict(entry.destination.id) ?: continue
             if (!entry.original.matches(original) || !entry.destination.matches(destination)) continue
             if (entry.stage == TakimiMigrationJournal.Stage.ORIGINAL_REMOVED &&
                 destination.favorite && (!entry.replace || !original.favorite)
             ) {
                 // Cleanup is optional; leave any surviving downloads alone.
-                TakimiMigrationJournal.finish(entry)
+                check(TakimiMigrationJournal.finish(entry)) { "Unable to clear recovered migration checkpoint" }
                 continue
             }
             if (entry.originalFavorite && !original.favorite) {
                 if (!updateManga.await(MangaUpdate(id = original.id, favorite = true, dateAdded = entry.originalDateAdded))) continue
-                val restored = getManga.await(original.id) ?: continue
+                val restored = getManga.awaitStrict(original.id) ?: continue
                 if (!entry.original.matches(restored) || !restored.favorite) continue
             }
             val originalBridge = entry.originalBridge
             if (entry.replace && originalBridge != null) {
+                val donor = getManga.awaitStrict(originalBridge.bridgeMangaId)
                 if (originalBridge.primaryMangaId != original.id ||
+                    donor == null || donor.source != originalBridge.bridgeSourceId || donor.url != originalBridge.bridgeUrl ||
                     !TakimiChapterBridgeStore.restoreInterruptedMigration(originalBridge, destination.id)
                 ) {
                     android.util.Log.w("MigrateMangaUseCase", "Bridge recovery blocked")
@@ -100,7 +102,7 @@ class MigrateMangaUseCase(
                 }
             }
             // Retain destination and all copied data; the user can explicitly retry.
-            TakimiMigrationJournal.finish(entry)
+            check(TakimiMigrationJournal.finish(entry)) { "Unable to clear recovered migration checkpoint" }
         }
     }
 
@@ -122,8 +124,8 @@ class MigrateMangaUseCase(
         try {
             recoverLocked()
             val getManga = Injekt.get<GetManga>()
-            val original = getManga.await(current.id) ?: error("Migration original is missing")
-            val destination = getManga.await(target.id) ?: error("Migration destination is missing")
+            val original = getManga.awaitStrict(current.id) ?: error("Migration original is missing")
+            val destination = getManga.awaitStrict(target.id) ?: error("Migration destination is missing")
             check(TakimiMigrationJournal.Identity(current.id, current.source, current.url).matches(original) &&
                 TakimiMigrationJournal.Identity(target.id, target.source, target.url).matches(destination)) {
                 "Migration identity changed"
@@ -147,8 +149,8 @@ class MigrateMangaUseCase(
         val flags = /* KMK --> */ presetFlags ?: /* KMK <-- */ sourcePreferences.migrationFlags().get()
 
         val getManga = Injekt.get<GetManga>()
-        val freshOriginal = getManga.await(current.id) ?: error("Migration original is missing")
-        val freshDestination = getManga.await(target.id) ?: error("Migration destination is missing")
+        val freshOriginal = getManga.awaitStrict(current.id) ?: error("Migration original is missing")
+        val freshDestination = getManga.awaitStrict(target.id) ?: error("Migration destination is missing")
         val originalIdentity = TakimiMigrationJournal.Identity(current.id, current.source, current.url)
         val destinationIdentity = TakimiMigrationJournal.Identity(target.id, target.source, target.url)
         check(originalIdentity.matches(freshOriginal) && destinationIdentity.matches(freshDestination)) { "Migration identity changed" }
@@ -168,7 +170,7 @@ class MigrateMangaUseCase(
         try {
             val originalBridge = checkpoint.originalBridge
             if (replace && originalBridge != null) {
-                val donor = getManga.await(originalBridge.bridgeMangaId)
+                val donor = getManga.awaitStrict(originalBridge.bridgeMangaId)
                 check(donor != null && donor.source == originalBridge.bridgeSourceId &&
                     donor.url == originalBridge.bridgeUrl
                 ) { "Bridge donor identity changed" }
@@ -367,7 +369,7 @@ class MigrateMangaUseCase(
             check(updateManga.await(targetMangaUpdate)) {
                 "Unable to save migrated library entry"
             }
-            val savedTarget = getManga.await(target.id) ?: error("Missing migrated destination")
+            val savedTarget = getManga.awaitStrict(target.id) ?: error("Missing migrated destination")
             check(destinationIdentity.matches(savedTarget) && savedTarget.favorite &&
                 (targetMangaUpdate.dateAdded == null || savedTarget.dateAdded == targetMangaUpdate.dateAdded) &&
                 (targetMangaUpdate.notes == null || savedTarget.notes == targetMangaUpdate.notes) &&
@@ -387,7 +389,7 @@ class MigrateMangaUseCase(
                 check(eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiCategoryRuleEngine migration state" }
                 advance(TakimiMigrationJournal.Stage.METADATA_SAVED)
                 check(if (retiringBridge != null) {
-                    val savedDonor = getManga.await(target.id) ?: error("Missing migrated donor")
+                    val savedDonor = getManga.awaitStrict(target.id) ?: error("Missing migrated donor")
                     TakimiChapterBridgeStore.retireIntoDonor(
                         retiringBridge, savedDonor, getChaptersByMangaId.awaitStrict(target.id, applyFilter = false),
                     )
