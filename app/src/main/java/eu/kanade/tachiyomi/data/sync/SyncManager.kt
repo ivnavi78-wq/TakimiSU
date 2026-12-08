@@ -10,7 +10,6 @@ import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
-import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
@@ -22,7 +21,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
 import logcat.logcat
-import tachiyomi.core.common.preference.Preference
+import eu.kanade.tachiyomi.data.backup.BackupPreferencePolicy
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Chapters
 import tachiyomi.data.DatabaseHandler
@@ -110,7 +109,7 @@ class SyncManager(
             backupManga = backupManga,
             backupCategories = backupCreator.backupCategories(backupOptions),
             backupSources = backupCreator.backupSources(backupManga),
-            backupPreferences = backupCreator.backupAppPreferences(backupOptions),
+            backupPreferences = backupCreator.backupAppPreferences(backupOptions, forSync = true),
             backupSourcePreferences = backupCreator.backupSourcePreferences(backupOptions),
             backupExtensionStores = backupCreator.backupExtensionStores(backupOptions),
 
@@ -203,9 +202,9 @@ class SyncManager(
             backupSources = remoteBackup.backupSources,
             // KMK -->
             // The remote device may sync private settings even when this one doesn't
-            backupPreferences = remoteBackup.backupPreferences.withoutPrivate(syncOptions),
+            backupPreferences = remoteBackup.backupPreferences.filter { BackupPreferencePolicy.allowApp(it.key, syncOptions.privateSettings, forSync = true) },
             backupSourcePreferences = remoteBackup.backupSourcePreferences.map {
-                it.copy(prefs = it.prefs.withoutPrivate(syncOptions))
+                it.copy(prefs = it.prefs.filter { pref -> BackupPreferencePolicy.allowSource(pref.key, syncOptions.privateSettings) })
             },
             // KMK <--
             backupExtensionStores = remoteBackup.backupExtensionStores,
@@ -228,7 +227,6 @@ class SyncManager(
         }
 
         val backupUri = writeSyncDataToCache(context, newSyncData)
-        logcat(LogPriority.DEBUG) { "Got Backup Uri: $backupUri" }
         if (backupUri != null) {
             BackupRestoreJob.start(
                 context,
@@ -254,10 +252,6 @@ class SyncManager(
     }
 
     // KMK -->
-    private fun List<BackupPreference>.withoutPrivate(syncOptions: SyncSettings): List<BackupPreference> {
-        return if (syncOptions.privateSettings) this else filterNot { Preference.isPrivate(it.key) }
-    }
-
     /**
      * Drops the parts of a remote entry that this device doesn't sync, so restoring it
      * doesn't overwrite them with the remote device's copy.
