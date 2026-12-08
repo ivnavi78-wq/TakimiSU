@@ -49,7 +49,10 @@ object TakimiMigrationJournal {
             entries = parsed
             loaded = true
         } catch (e: java.io.FileNotFoundException) {
-            loaded = !path.exists() && !File(path.path + ".bak").exists() && !File(path.path + ".new").exists()
+            val names = path.parentFile?.list()
+            loaded = names != null && names.none {
+                it == path.name || it == path.name + ".bak" || it == path.name + ".new"
+            }
         } catch (e: Exception) {
             Log.e("TakimiMigrationJournal", "Cannot read migration journal")
         }
@@ -58,7 +61,11 @@ object TakimiMigrationJournal {
     private fun validEntry(entry: Entry): Boolean =
         entry.original.id > 0 && entry.destination.id > 0 &&
             entry.original.id != entry.destination.id &&
-            entry.original.url.isNotBlank() && entry.destination.url.isNotBlank()
+            entry.original.url.isNotBlank() && entry.destination.url.isNotBlank() &&
+            (entry.originalBridge?.let {
+                it.primaryMangaId == entry.original.id && it.bridgeMangaId > 0L &&
+                    it.bridgeMangaId != it.primaryMangaId && it.bridgeUrl.isNotBlank()
+            } != false)
 
     internal fun validEntries(candidate: List<Entry>): Boolean =
         candidate.all(::validEntry) && candidate.flatMap { listOf(it.original.id, it.destination.id) }.let { ids ->
@@ -109,9 +116,16 @@ object TakimiMigrationJournal {
                 atomic.failWrite(stream)
                 throw e
             }
+            // finishWrite may log an unsuccessful rename without throwing.
+            if (!atomic.readFully().contentEquals(payload)) {
+                loaded = false
+                Log.e("TakimiMigrationJournal", "Migration checkpoint verification failed")
+                return false
+            }
             entries = next
             true
         } catch (e: Exception) {
+            loaded = false
             Log.e("TakimiMigrationJournal", "Cannot save migration journal")
             false
         }
