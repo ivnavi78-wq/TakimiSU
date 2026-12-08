@@ -242,6 +242,16 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         initializeMigrator()
         scope.launch(Dispatchers.IO) {
             try {
+                Migrator.await()
+                eu.kanade.tachiyomi.data.library.LibraryUpdateJob.reconcilePeriodicTask(applicationContext)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR, e) { "Failed to reconcile periodic library update" }
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
                 Injekt.get<mihon.domain.migration.usecases.MigrateMangaUseCase>().recoverInterruptedMigrations()
             } catch (e: CancellationException) {
                 throw e
