@@ -1,5 +1,7 @@
 # TakimiSU targeted fix queue
 
+Единый реестр прогресса: [AUDIT_PROGRESS.md](AUDIT_PROGRESS.md) — стабильные ID рабочих пакетов, критерии приёмки, A/I/V/C, сводка по всем этапам и история срезов. Исторические записи этого файла остаются источником доказательств; не считать их второй раз как отдельные пакеты.
+
 Общий порядок этапов, зависимости, измеримый прогресс и точка продолжения: [AUDIT_ROADMAP.md](AUDIT_ROADMAP.md). Подробные задачи и доказательства остаются в текущем реестре.
 
 Companion to AUDIT_TODO.md (overall audit and checkpoint history). Record small findings here before moving on. P0 = potential data loss/security, P1 = reliability or correctness, P2 = efficiency/maintenance. Status "implemented" does not mean device-verified. Never include user title names, URLs, cookies, credentials or raw logs.
