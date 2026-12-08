@@ -263,6 +263,7 @@ class DownloadManager(
                 return@launchIO
             }
 
+            SmartAheadDownloadPlanner.unmarkAutoDownloaded(filteredChapters.map { it.id })
             removeFromDownloadQueue(filteredChapters)
 
             val (mangaDir, chapterDirs) = provider.findChapterDirs(filteredChapters, manga, source)
@@ -285,6 +286,7 @@ class DownloadManager(
      */
     fun deleteManga(manga: Manga, source: Source, removeQueued: Boolean = true) {
         launchIO {
+            SmartAheadDownloadPlanner.revokeMangaOwnership(manga.id)
             if (removeQueued) {
                 downloader.removeFromQueue(manga)
             }
@@ -417,6 +419,7 @@ class DownloadManager(
         val newName = provider.getSourceDirName(newSource)
 
         if (oldFolder.name == newName) return
+        SmartAheadDownloadPlanner.revokeSourceOwnership(oldSource.id)
 
         val capitalizationChanged = oldFolder.name.equals(newName, ignoreCase = true)
         if (capitalizationChanged) {
@@ -445,6 +448,7 @@ class DownloadManager(
 
         if (oldFolder.name == newName) return
 
+        SmartAheadDownloadPlanner.revokeMangaOwnership(manga.id)
         // just to be safe, don't allow downloads for this manga while renaming it
         downloader.removeFromQueue(manga)
 
@@ -490,6 +494,7 @@ class DownloadManager(
         }
 
         if (oldDownload.name == newName) return
+        SmartAheadDownloadPlanner.unmarkAutoDownloaded(listOf(oldChapter.id, newChapter.id))
 
         if (oldDownload.renameTo(newName)) {
             cache.removeChapter(oldChapter, manga)
