@@ -9,6 +9,7 @@ import kotlinx.serialization.json.Json
 import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.manga.repository.CustomMangaRepository
 import java.io.File
+import java.io.FileNotFoundException
 
 class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
     private val editJson = AtomicFile(File(context.getExternalFilesDir(null), "edits.json"))
@@ -19,8 +20,7 @@ class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
     override fun get(mangaId: Long) = synchronized(lock) { customMangaMap[mangaId] }
 
     private fun fetchCustomData(): Map<Long, CustomMangaInfo> {
-        if (!editJson.exists()) return emptyMap()
-
+        // Let AtomicFile recover a legacy backup before deciding the file is absent.
         return try {
             val json = editJson.openRead().bufferedReader().use {
                 Json.decodeFromString<MangaList>(it.readText())
@@ -29,6 +29,15 @@ class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
                 val id = mangaJson.id ?: return@mapNotNull null
                 id to mangaJson.toManga()
             }.toMap()
+        } catch (_: FileNotFoundException) {
+            val base = editJson.baseFile
+            val parent = base.parentFile
+            val hasExistingData = base.exists() ||
+                File(base.path + ".bak").exists() ||
+                File(base.path + ".new").exists()
+            // Only an absent file in an accessible directory is a clean first run.
+            storageReadable = !hasExistingData && parent?.isDirectory == true && parent.canRead()
+            emptyMap()
         } catch (_: Exception) {
             // Do not overwrite a file we failed to read with an empty replacement.
             storageReadable = false
