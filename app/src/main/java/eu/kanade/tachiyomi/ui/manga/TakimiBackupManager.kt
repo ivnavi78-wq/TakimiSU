@@ -794,6 +794,15 @@ object TakimiBackupManager {
                     ).id
                 }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: continue
                 if (newPrimaryId == donorId) continue
+                val primary = getManga.awaitStrict(newPrimaryId) ?: continue
+                val donor = getManga.awaitStrict(donorId) ?: continue
+                if (primary.source != b.primarySourceId || primary.url != b.primaryUrl ||
+                    donor.source != b.bridgeSourceId || donor.url != b.bridgeUrl
+                ) continue
+                val existing = TakimiChapterBridgeStore.getLinkForPrimary(newPrimaryId)
+                if (existing != null && (existing.bridgeMangaId != donorId ||
+                        existing.bridgeSourceId != b.bridgeSourceId || existing.bridgeUrl != b.bridgeUrl)
+                ) continue
                 if (!TakimiChapterBridgeStore.registerBridge(
                     primaryMangaId = newPrimaryId,
                     bridgeMangaId = donorId,
@@ -804,6 +813,8 @@ object TakimiBackupManager {
                     initialActuallyReadChapter = b.maxReadBridgedChapter,
                     initialReadNumbers = b.readChapterNumbers,
                     initialPortableReads = b.readRecords,
+                    expectedExisting = existing,
+                    requireExpectedExisting = true,
                 )) continue
                 val restored = TakimiChapterBridgeStore.getLinkForPrimary(newPrimaryId)
                 if (restored?.bridgeMangaId == donorId &&
