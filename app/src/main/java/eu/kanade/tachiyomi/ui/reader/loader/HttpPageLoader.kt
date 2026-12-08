@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
+import eu.kanade.tachiyomi.network.SourceFailureSignal
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
 import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
@@ -298,13 +299,10 @@ internal class HttpPageLoader(
                     page.status = Page.State.Error(e)
                     return
                 }
-                val msg = e.message.orEmpty()
-                val lowMsg = msg.lowercase()
-                val detectedCode = Regex("""\b(?:429|503|502|504|403|401|404|410)\b""")
-                    .find(lowMsg)?.value?.toIntOrNull()
-                    ?: if ("cloudflare" in lowMsg) 403 else null
-                if (useLimiter && detectedCode != null) {
-                    SourceRateLimiter.onResponseCode(source.id, detectedCode)
+                val signal = SourceFailureSignal.from(e)
+                val detectedCode = signal.httpCode
+                if (useLimiter) {
+                    SourceRateLimiter.onRequestFailure(source.id, signal)
                 }
                 val isExpiredCdn = (detectedCode == 404 || detectedCode == 410) &&
                     !refreshedImageUrl &&
@@ -317,7 +315,7 @@ internal class HttpPageLoader(
                     delay(400L)
                     continue
                 }
-                if (detectedCode == 429 || detectedCode == 401 || detectedCode == 403 || detectedCode == 404 || detectedCode == 410 || attempt >= maxRetries) {
+                if (signal.stopImmediateRetry || attempt >= maxRetries) {
                     page.status = Page.State.Error(e)
                     return
                 }
