@@ -1097,7 +1097,13 @@ object TakimiV21Coordinator {
                         .minByOrNull { it.chapterNumber }
             }
 
+            if (link.primaryMangaId > 0L &&
+                TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId) != link
+            ) return@withIOContext null
             val donor = getManga.await(link.bridgeMangaId)
+            if (donor != null && (donor.source != link.bridgeSourceId || donor.url != link.bridgeUrl)) {
+                return@withIOContext null
+            }
             var chapters = if (donor != null) {
                 runBridgeCatching { getChapters.await(donor.id, applyFilter = false) }.getOrDefault(emptyList())
             } else {
