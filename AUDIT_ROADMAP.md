@@ -103,6 +103,29 @@
 - [ ] Legacy API audit и зависимости на API 36, Android 17 runtime, foreground services, storage/SAF, WebView features, predictive back/edge-to-edge, manifest, extension ABI, APK size. Удалять только доказанно ненужное, без blanket rewrite.
 - Приёмка: реестр архитектурных решений keep/adapt/reject с source SHA, критериями и измерениями; module/lint/CI/Android проверки; нет потери функциональности.
 
+### R7A — Нативная модернизация под Android 16/17 (отдельное обязательное направление; ARCH-02, P1/P2)
+
+Цель: не просто minSdk 36, а реальное упрощение и улучшение приложения для Android 16/17. Android 17 — основной телефон пользователя; Android 16 — поддерживаемый минимум. Не повышать compile/target автоматически, не удалять работающие фолбэки. Выполнять безопасные локальные улучшения в ходе соответствующих этапов R1–R8; закончить до R9.
+
+Уже реализованные изменения (по TODO; исторические статусы отдельных тестов требуют актуальной проверки):
+- [c5468a6](https://github.com/ivnavi78-wq/TakimiSU/commit/c5468a6): minSdk 36; compile/target остаются 36.
+- [0982837](https://github.com/ivnavi78-wq/TakimiSU/commit/0982837): удалены старые ветки TLS и WebView на startup; per-process WebView setup сохранён. Conscrypt dependency пока сохранена.
+- [ca725fd](https://github.com/ivnavi78-wq/TakimiSU/commit/ca725fd): современный updater, SigningInfo/PackageInfoFlags, foreground dataSync, сетевые ограничения; проверка подписи и fallback установки сохранены.
+- [4ea6c8f](https://github.com/ivnavi78-wq/TakimiSU/commit/4ea6c8f): удалены устаревшие ветки сетевых условий LibraryUpdateJob; современный NetworkRequest, VPN и условия WorkManager сохранены.
+- [2ecfca6](https://github.com/ivnavi78-wq/TakimiSU/commit/2ecfca6): убраны устаревшие READ/WRITE_EXTERNAL_STORAGE из manifest; необходимые SAF/media/extension permissions не удалять без аудита.
+
+Дальнейшие работы (кандидаты, не утверждение о найденных дефектах):
+- [ ] AND-01: инвентаризация SDK_INT, @RequiresApi, deprecated APIs, старых resource/manifest overrides, compatibility adapters, desugaring, dependencies и native ABI. Удалять только доказанно недостижимый или ненужный код; проверить module graph, extension ABI и APK size.
+- [ ] AND-02: WorkManager, foreground services, dataSync timeout, ограничения фона, process death, энергопотребление, уведомления и restart/cancellation на Android 16/17. Не ослаблять ограничения системы и источников.
+- [ ] AND-03: современный storage/SAF, scoped storage, файловые разрешения, FileProvider, APK installer/signing/update, atomic storage. Сохранить старые бэкапы, скачанные главы и миграцию установленного приложения.
+- [ ] AND-04: WebView feature detection, networking/TLS, cookies и изоляция расширений; оценить legacy Conscrypt/AndroidX только после проверки всех потребителей. Не заменять capability checks проверкой версии ОС.
+- [ ] AND-05: edge-to-edge, system insets, predictive back, navigation, gesture handling, lifecycle/rotation, reader full-screen, доступность и поведение на Android 17.
+- [ ] AND-06: современный графический и memory pipeline, аппаратное ускорение, decoding/Bitmap lifecycle, AGSL/RenderEffect в рамках R10; сравнить CPU/GPU, сохранить fallback. Не считать полноценный новый графический движок обязательным.
+- [ ] AND-07: исследовать Android 17 runtime и доступность стабильного SDK/toolchain, затем предложить обоснованное изменение compile/target с перечнем behavior changes, тестов и рисков. До проверки сохранить 36; новые API внедрять только при реальной пользе и совместимости с минимумом 36.
+- [ ] AND-08: измерить startup, memory/GC, CPU/battery, reader jank, APK size до/после на сопоставимой нагрузке; lint NewApi, merged manifests, extension compatibility, CI, upgrade/backup и device checks. Использовать только приватные агрегаты.
+
+Приёмка: реестр удалённых legacy paths и внедрённых современных APIs с SHA, доказательства совместимости API 36 и реальной работы на Android 17, результаты измерений и отсутствие потери функциональности. AND-01…08 — подзадачи ROADMAP, не новые записи FIX_QUEUE: переносить конкретные найденные дефекты туда с доказательствами. Прогресс отдельно от общего архитектурного аудита; численный процент пока не определён.
+
 ### R8 — Производительность и полировка (P2; частично; после базовой стабильности)
 
 - [ ] PERF-01/UI-01: воспроизводимый baseline до оптимизации и одинаковая нагрузка после. Startup, update phases, eligibility/attempted/completed/deferred/error counts, duration, throughput, memory/GC, CPU/battery/thermal, reader frame times/jank, download/cache/database.
