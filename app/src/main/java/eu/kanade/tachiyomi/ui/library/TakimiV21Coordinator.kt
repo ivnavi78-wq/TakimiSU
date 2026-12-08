@@ -348,6 +348,17 @@ object TakimiV21Coordinator {
         val setMangaCategories = Injekt.get<SetMangaCategories>()
 
         val library = getLibraryManga.await().distinctBy { it.manga.id }
+        val byManga = library.associateBy { it.manga.id }
+        for (record in TakimiLibraryAudit.frozenByMangaId.value.values) {
+            val current = byManga[record.mangaId] ?: continue
+            if (record.sourceId != current.manga.source || record.mangaUrl != current.manga.url) continue
+            val categories = current.categories.filter { it > 0L }.toSet()
+            if (record.frozenCategoryId !in categories) {
+                // A crash before the category write, completed restore, or manual edit:
+                // keep the actual shelves intact and exempt from immediate re-freezing.
+                TakimiLibraryAudit.markManuallyUnfrozen(record.mangaId)
+            }
+        }
         val snapshots = library.mapNotNull { lib ->
             val m = lib.manga
             if (!m.favorite || m.isLocal() || m.status.toInt() != SManga.ONGOING) return@mapNotNull null
