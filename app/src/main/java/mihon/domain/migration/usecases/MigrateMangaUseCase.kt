@@ -182,6 +182,9 @@ class MigrateMangaUseCase(
                 check(mangaChapters.isNotEmpty() || prevMangaChapters.isEmpty()) {
                     "Migration target has no chapters"
                 }
+                check(!replace || ChapterMigrationPlan.uncoveredProgress(
+                    prevMangaChapters, mangaChapters, current.source == target.source,
+                ).isEmpty()) { "Some chapter progress cannot be transferred safely; use Copy instead" }
                 val historyUpdates = mutableListOf<HistoryUpdate>()
                 val targetHistoryByChapter = getHistory.await(target.id).associateBy { it.chapterId }
                 val prevHistoryList = getHistory.await(current.id).associateBy { it.chapterId }
