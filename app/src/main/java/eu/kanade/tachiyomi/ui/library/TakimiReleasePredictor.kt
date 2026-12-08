@@ -175,7 +175,8 @@ object TakimiReleasePredictor {
         val mad = median(deviations)
         val relSpread = mad / medianCycle.coerceAtLeast(1.0)
         val stability = when {
-            relSpread <= 0.25 -> ReleaseStability.HIGH
+            relSpread <= 0.25 && filteredGaps.size >= 4 &&
+                allGaps.takeLast(4).all { abs(it - medianCycle) <= medianCycle * 0.5 } -> ReleaseStability.HIGH
             relSpread <= 0.55 -> ReleaseStability.MEDIUM
             else -> ReleaseStability.IRREGULAR
         }
@@ -346,6 +347,9 @@ object TakimiReleasePredictor {
         val entry = cachedWindows[mangaId] ?: return false
         if (nowMs - entry.computedAtMs !in 0..MAX_CACHE_AGE_MS) return false
         if (!entry.stableEnoughToDefer || !entry.medianCycleDays.isFinite() || entry.medianCycleDays < 2.0) return false
+        if (entry.predictedNextMs <= entry.computedAtMs ||
+            entry.predictedNextMs - entry.computedAtMs > 120L * DAY_MS
+        ) return false
         // Адаптивная страховка: пропорционально циклу (14..45 дн.), чтобы не ломать ежемесячные тайтлы
         val staleCheckLimitMs = ((entry.medianCycleDays * 1.15).coerceIn(14.0, 45.0) * DAY_MS.toDouble()).toLong()
         if (lastUpdateMs <= 0L || (nowMs - lastUpdateMs) !in 0 until staleCheckLimitMs) return false
