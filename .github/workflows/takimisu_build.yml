@@ -158,3 +158,4 @@ jobs:
 # Audit checkpoint: per-title database snapshots and merged reference integrity.
 # Audit checkpoint: bounded backup payloads and worker serialization.
 # Audit retry: explicit Okio Source for gzip expansion fixture after CI 68.
+# Audit checkpoint: Drive revisions, safe backup destinations and local diagnostic consent.
