@@ -141,7 +141,7 @@ object TakimiReleasePredictor {
             .mapNotNull { ch ->
                 val rawTs = ch.dateUpload
                 val ts = if (rawTs in 1L..9_999_999_999L) rawTs * 1000L else rawTs
-                if (ts > 0L && ts <= nowMs + 6L * 3_600_000L) ts.coerceAtMost(nowMs) else null
+                ts.takeIf { it in 1L..nowMs }
             }
             .sorted()
 
