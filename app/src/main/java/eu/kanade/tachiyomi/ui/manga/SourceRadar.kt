@@ -299,8 +299,16 @@ class SourceRadar(
             return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
         }
         val initialSignature = signature(initialChapters)
-        suspend fun snapshotStillCurrent(): Boolean =
-            signature(Injekt.get<GetChaptersByMangaId>().await(manga.id, applyFilter = false)) == initialSignature
+        suspend fun snapshotStillCurrent(): Boolean {
+            val current = Injekt.get<MangaRepository>().getMangaById(manga.id) ?: return false
+            if (current.source != manga.source || current.url != manga.url ||
+                current.title != manga.title || current.ogTitle != manga.ogTitle ||
+                current.status != manga.status || current.author != manga.author ||
+                current.artist != manga.artist || current.description != manga.description ||
+                (!force && isMangaIgnored(manga.id))
+            ) return false
+            return signature(Injekt.get<GetChaptersByMangaId>().await(manga.id, applyFilter = false)) == initialSignature
+        }
 
         val isCompletedAndRead = (
             manga.status.toInt() == SManga.COMPLETED ||
