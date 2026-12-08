@@ -294,29 +294,30 @@ object TakimiCategoryRuleEngine {
 
     fun exportManualLockedIds(): Set<Long> = _manualLockedIds.value
 
-    fun importManualLockedIds(ids: Collection<Long>) {
-        val clean = ids.filter { it > 0L }.toSet()
-        if (clean.isEmpty()) return
+    fun importManualLockedIds(ids: Collection<Long>): Boolean {
+        if (ids.isEmpty()) return true
+        if (ids.any { it <= 0L }) return false
         synchronized(lock) {
-            val merged = _manualLockedIds.value + clean
-            if (merged.size != _manualLockedIds.value.size) {
-                updateStateLocked(_rulesByCategoryId.value, merged)
-            }
+            if (!loaded) return false
+            val merged = _manualLockedIds.value + ids
+            return merged == _manualLockedIds.value || updateStateLocked(_rulesByCategoryId.value, merged)
         }
     }
 
     fun exportRules(): List<CategoryAutoRule> = _rulesByCategoryId.value.values.toList()
 
-    fun importRules(rules: List<CategoryAutoRule>) {
-        if (rules.isEmpty()) return
+    fun importRules(rules: List<CategoryAutoRule>): Boolean {
+        if (rules.isEmpty()) return true
         synchronized(lock) {
+            if (!loaded || rules.map { it.categoryId }.distinct().size != rules.size) return false
             val merged = _rulesByCategoryId.value.toMutableMap()
-            rules.forEach { rule ->
-                if (rule.categoryId > 0L) {
-                    merged[rule.categoryId] = rule
-                }
+            for (rule in rules) {
+                if (rule.categoryId <= 0L || rule.minRating !in 0..10) return false
+                val old = merged[rule.categoryId]
+                if (old != null && old != rule) return false
+                merged[rule.categoryId] = rule
             }
-            updateStateLocked(merged, _manualLockedIds.value)
+            return updateStateLocked(merged, _manualLockedIds.value)
         }
     }
 
