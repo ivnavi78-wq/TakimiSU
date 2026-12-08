@@ -67,38 +67,11 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
 
     override suspend fun doSync(syncData: SyncData): Backup? {
         beforeSync()
-
-        try {
-            val remoteSData = pullSyncData()
-
-            if (remoteSData != null) {
-                // Get local unique device ID
-                val localDeviceId = syncPreferences.uniqueDeviceID()
-                val lastSyncDeviceId = remoteSData.deviceId
-
-                // Log the device IDs
-                logcat(LogPriority.DEBUG, "SyncService") {
-                    "Local device ID: $localDeviceId, Last sync device ID: $lastSyncDeviceId"
-                }
-
-                // check if the last sync was done by the same device if so overwrite the remote data with the local data
-                return if (lastSyncDeviceId == localDeviceId) {
-                    pushSyncData(syncData)
-                    syncData.backup
-                } else {
-                    // Merge the local and remote sync data
-                    val mergedSyncData = mergeSyncData(syncData, remoteSData)
-                    pushSyncData(mergedSyncData)
-                    mergedSyncData.backup
-                }
-            }
-
-            pushSyncData(syncData)
-            return syncData.backup
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, "SyncService") { "Error syncing: ${e.message}" }
-            return null
-        }
+        val remoteData = withIOContext { pullSyncData() }
+        // The same device may have uploaded a merge and been interrupted before local restore.
+        val merged = if (remoteData != null) mergeSyncData(syncData, remoteData) else syncData
+        pushSyncData(merged)
+        return merged.backup
     }
 
     private suspend fun beforeSync() {
@@ -115,21 +88,20 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
             return null
         }
 
+        check(fileList.size == 1) { "Multiple remote sync files; manual reconciliation required" }
         val gdriveFileId = fileList[0].id
-        logcat(LogPriority.DEBUG) { "Google Drive File ID: $gdriveFileId" }
 
         try {
             drive.files().get(gdriveFileId).executeMediaAsInputStream().use { inputStream ->
                 GZIPInputStream(inputStream).use { gzipInputStream ->
                     val byteArray = gzipInputStream.readBytes()
                     val backup = protoBuf.decodeFromByteArray(Backup.serializer(), byteArray)
-                    val deviceId = fileList[0].appProperties["deviceId"] ?: ""
+                    val deviceId = fileList[0].appProperties?.get("deviceId").orEmpty()
                     return SyncData(deviceId = deviceId, backup = backup)
                 }
             }
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, throwable = e) { "Error downloading file" }
-            throw Exception("Failed to download sync data: ${e.message}", e)
+            throw IOException("Failed to download sync data", e)
         }
     }
 
@@ -138,7 +110,8 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
             ?: throw Exception(context.stringResource(SYMR.strings.google_drive_not_signed_in))
 
         val fileList = getAppDataFileList(drive)
-        val backup = syncData.backup ?: return
+        check(fileList.size <= 1) { "Multiple remote sync files; manual reconciliation required" }
+        val backup = requireNotNull(syncData.backup)
 
         val byteArray = protoBuf.encodeToByteArray(Backup.serializer(), backup)
         if (byteArray.isEmpty()) {
@@ -165,7 +138,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
                         }
                         drive.files().update(fileId, fileMetadata, mediaContent).execute()
                         logcat(LogPriority.DEBUG) {
-                            "Updated existing sync data file in Google Drive with file ID: $fileId"
+                            "Updated existing sync data file in Google Drive"
                         }
                     } else {
                         val fileMetadata = File().apply {
@@ -174,11 +147,11 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
                             parents = listOf("appDataFolder")
                             appProperties = mapOf("deviceId" to syncData.deviceId)
                         }
-                        val uploadedFile = drive.files().create(fileMetadata, mediaContent)
+                        drive.files().create(fileMetadata, mediaContent)
                             .setFields("id")
                             .execute()
                         logcat(LogPriority.DEBUG) {
-                            "Created new sync data file in Google Drive with file ID: ${uploadedFile.id}"
+                            "Created new sync data file in Google Drive"
                         }
                     }
                 }
@@ -187,23 +160,21 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
     }
 
     private fun getAppDataFileList(drive: Drive): MutableList<File> {
-        try {
-            // Search for the existing file by name in the appData folder
-            val query = "mimeType='application/x-gzip' and name = '$remoteFileName'"
-            val fileList = drive.files()
-                .list()
+        // Include files written by both the old and current uploader MIME types.
+        val query = "name = '$remoteFileName' and trashed = false"
+        val files = mutableListOf<File>()
+        var pageToken: String? = null
+        do {
+            val result = drive.files().list()
                 .setSpaces("appDataFolder")
                 .setQ(query)
-                .setFields("files(id, name, createdTime, appProperties)")
+                .setPageToken(pageToken)
+                .setFields("nextPageToken, files(id, name, createdTime, appProperties)")
                 .execute()
-                .files
-            logcat { "AppData folder file list: $fileList" }
-
-            return fileList
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, throwable = e) { "Error no sync data found in appData folder" }
-            return mutableListOf()
-        }
+            files.addAll(result.files.orEmpty())
+            pageToken = result.nextPageToken
+        } while (!pageToken.isNullOrEmpty())
+        return files
     }
 
     suspend fun deleteSyncDataFromGoogleDrive(): DeleteSyncDataStatus {
