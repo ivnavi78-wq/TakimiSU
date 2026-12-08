@@ -6,7 +6,9 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class PageRequestQueueTest {
@@ -115,6 +117,55 @@ class PageRequestQueueTest {
             assertNull(queue.take())
             queue.finish(1)
             queue.finish(2)
+        }
+    }
+
+    @Test
+    fun `manual refresh promotes existing pending page and survives preload cancellation`() = runBlocking {
+        withTimeout(5_000) {
+            val queue = PageRequestQueue<Int, Int> { it }
+            val preload = requireNotNull(queue.offer(7, 0))
+            queue.offer(7, 2, forceRefresh = true)
+            queue.cancel(preload)
+            val work = requireNotNull(queue.take())
+            assertEquals(7, work.value)
+            assertEquals(2, work.priority)
+            assertTrue(work.forceRefresh)
+            queue.finish(7)
+            queue.close()
+        }
+    }
+
+    @Test
+    fun `cancelled force refresh demand does not change normal request`() = runBlocking {
+        withTimeout(5_000) {
+            val queue = PageRequestQueue<Int, Int> { it }
+            queue.offer(7, 1)
+            val retry = requireNotNull(queue.offer(7, 2, forceRefresh = true))
+            queue.cancel(retry)
+            val work = requireNotNull(queue.take())
+            assertEquals(1, work.priority)
+            assertFalse(work.forceRefresh)
+            queue.finish(7)
+            queue.close()
+        }
+    }
+
+    @Test
+    fun `retry preparation is not run for active or closed entries`() = runBlocking {
+        withTimeout(5_000) {
+            val queue = PageRequestQueue<Int, Int> { it }
+            var preparations = 0
+            queue.offer(7, 2, forceRefresh = true) {
+                preparations++
+                true
+            }
+            assertEquals(7, queue.take()?.value)
+            assertNull(queue.offer(7, 2, forceRefresh = true) { preparations++; true })
+            queue.finish(7)
+            queue.close()
+            assertNull(queue.offer(8, 2, forceRefresh = true) { preparations++; true })
+            assertEquals(1, preparations)
         }
     }
 }
