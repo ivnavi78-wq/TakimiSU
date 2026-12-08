@@ -374,7 +374,6 @@ class SourceRadar(
         val searchTitle = searchQueries.firstOrNull().orEmpty()
         if (searchTitle.length < 2) {
             setStatus(manga.id, "Слишком короткое название для поиска")
-            saveCache(manga.id, null)
             return@withIOContext null
         }
 
@@ -628,7 +627,7 @@ class SourceRadar(
                 null
             } else {
                 // A partial or failed scan is not proof that no donor exists.
-                if (bestMatch != null || (checkedSources > 0 && failedSources == 0)) {
+                if (bestMatch != null || (checkedSources == candidateSources.size && checkedSources > 0 && failedSources == 0)) {
                     saveCache(manga.id, bestMatch)
                     if (!effectiveReplacement) bestMatch?.let { rememberDonor(manga, it) }
                 }
