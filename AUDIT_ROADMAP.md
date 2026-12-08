@@ -48,6 +48,8 @@
 
 Актуальная точка продолжения: [Build 156 / CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845), e9a4eb1, 19/19 новых тестов PASSED по логу. Следующий блок — оставшиеся автоматические repair/migration callers, журнал и мосты, Android 16/17 (R7A), затем остатки reader/cache/WebView. Проверки на устройстве открыты. Исторические отметки о pending CI для блока 156 заменены этим результатом; общий прогресс 24/30 ID не означает готовность всего аудита.
 
+После Build 156: [19606d7](https://github.com/ivnavi78-wq/TakimiSU/commit/19606d7a148520c7dc6520d63d4fcbff1c6749c4), [ae5b86f](https://github.com/ivnavi78-wq/TakimiSU/commit/ae5b86f47e7d438bbae8e4151df8344c98fe499a), [23fbdcb](https://github.com/ivnavi78-wq/TakimiSU/commit/23fbdcbceefe9ccefdc8cf26a8e12f493efb37f1), [e56151b](https://github.com/ivnavi78-wq/TakimiSU/commit/e56151b9123c2c96e17ac65b2f9bae54b25a7ad7) — fail-closed журнала, строгие чтения тайтлов и проверка донора при recovery, 4 новых теста (не запускались); [37850c7](https://github.com/ivnavi78-wq/TakimiSU/commit/37850c77316d444bb4e0daaa34d7601ea4fd23fc), [04d2b10](https://github.com/ivnavi78-wq/TakimiSU/commit/04d2b109d6989a4e0c9a8ab0da45bc1a31091e15) — отсутствие локального донора не равно поломке расширения, строгие чтения при ручной замене. [d3f7e31](https://github.com/ivnavi78-wq/TakimiSU/commit/d3f7e31081da02a16c9e26a7330b42dbe5d5d7fd) — R7A AND-01/03/05, пять недостижимых проверок SDK в ReaderActivity. Следующий шаг: merge duplicates, финальные транзакции/metadata races, repair evidence/auto callers, дальнейший legacy audit. Журнал повреждённого состояния не удалять автоматически, полноценный recovery UX и fault injection открыты. CI не запускать до связного блока.
+
 ## 4. Этапы, зависимости и условия приёмки
 
 Этапы могут пересекаться: уже выполненные исправления не переделывать ради порядка строк. Для каждого сохранять ссылки на соответствующие подразделы TODO и ID очереди. Непроверенные пункты считаются открытыми.
@@ -122,6 +124,8 @@
 - [2ecfca6](https://github.com/ivnavi78-wq/TakimiSU/commit/2ecfca6): убраны устаревшие READ/WRITE_EXTERNAL_STORAGE из manifest; необходимые SAF/media/extension permissions не удалять без аудита.
 
 - [ac370d8](https://github.com/ivnavi78-wq/TakimiSU/commit/ac370d8ef9fdca0711972d826c4f7aa0ea3ad258): удалена недостижимая ветка Android 12 Samsung WebView pre-init; MIUI workaround сохранён. Исправлено освобождение WebView при ошибке настройки; CI #73 прошёл, device pending.
+
+- [d3f7e31](https://github.com/ivnavi78-wq/TakimiSU/commit/d3f7e31081da02a16c9e26a7330b42dbe5d5d7fd): ReaderActivity, удалены пять недостижимых веток до API 36 (анимации открытия/закрытия, контраст навигации, старый запрос разрешения хранилища, display fallback); сохранены современные рабочие пути. CI/device pending, прирост скорости не измерен.
 
 Дальнейшие работы (кандидаты, не утверждение о найденных дефектах):
 - [ ] AND-01: инвентаризация SDK_INT, @RequiresApi, deprecated APIs, старых resource/manifest overrides, compatibility adapters, desugaring, dependencies и native ABI. Удалять только доказанно недостижимый или ненужный код; проверить module graph, extension ABI и APK size.
