@@ -1014,7 +1014,13 @@ class ReaderViewModel @JvmOverloads constructor(
     }
 
     suspend fun saveReadSession(session: HistoryUpdate) {
-        upsertHistory.await(session)
+        try {
+            upsertHistory.recordReadingSession(session)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e) { "Unable to save reading session" }
+        }
     }
 
     suspend fun updateHistory() {
