@@ -19,7 +19,7 @@ internal object BackupPreferencePolicy {
             key.startsWith("connection_google_drive_")
 
     fun allowApp(key: String, includePrivate: Boolean, forSync: Boolean = false): Boolean {
-        if (Preference.isAppState(key) || key == "sync_etag") return false
+        if (Preference.isAppState(key) || key == "sync_etag" || key == "takimisu_portable_tachibk_v2") return false
         if (forSync && isSyncConfiguration(key)) return false
         return includePrivate || (!Preference.isPrivate(key) && key !in legacyPrivateAppKeys)
     }
