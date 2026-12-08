@@ -106,7 +106,7 @@ class MigrateMangaUseCase(
         throttleFunc: suspend () -> Unit = {},
         // SY <--
     ) {
-        if (current.id == target.id) return
+        require(current.id != target.id) { "Cannot migrate a manga into itself" }
         migrationLock.lock()
         try {
             recoverLocked()
@@ -123,23 +123,23 @@ class MigrateMangaUseCase(
         presetFlags: Set<MigrationFlag>?,
         throttleFunc: suspend () -> Unit,
     ) {
-        val targetSource = sourceManager.get(target.source) ?: return
+        val targetSource = sourceManager.get(target.source) ?: error("Migration target source is unavailable")
         val currentSource = sourceManager.get(current.source)
         val flags = /* KMK --> */ presetFlags ?: /* KMK <-- */ sourcePreferences.migrationFlags().get()
 
         val getManga = Injekt.get<GetManga>()
-        val freshOriginal = getManga.await(current.id) ?: return
-        val freshDestination = getManga.await(target.id) ?: return
+        val freshOriginal = getManga.await(current.id) ?: error("Migration original is missing")
+        val freshDestination = getManga.await(target.id) ?: error("Migration destination is missing")
         val originalIdentity = TakimiMigrationJournal.Identity(current.id, current.source, current.url)
         val destinationIdentity = TakimiMigrationJournal.Identity(target.id, target.source, target.url)
-        if (!originalIdentity.matches(freshOriginal) || !destinationIdentity.matches(freshDestination)) return
+        check(originalIdentity.matches(freshOriginal) && destinationIdentity.matches(freshDestination)) { "Migration identity changed" }
         var checkpoint = TakimiMigrationJournal.Entry(
             originalIdentity, destinationIdentity, replace, MigrationFlag.toBit(flags),
             freshOriginal.dateAdded, freshOriginal.favorite,
         )
         if (!TakimiMigrationJournal.begin(checkpoint)) {
             android.util.Log.e("MigrateMangaUseCase", "Migration journal unavailable or overlapping unfinished migration")
-            return
+            error("Migration journal unavailable or overlapping unfinished migration")
         }
         fun advance(stage: TakimiMigrationJournal.Stage) {
             checkpoint = TakimiMigrationJournal.advance(checkpoint, stage)
@@ -364,6 +364,7 @@ class MigrateMangaUseCase(
             throw e
         } catch (e: Exception) {
             android.util.Log.e("MigrateMangaUseCase", "Migration failed: ${current.id} -> ${target.id}", e)
+            throw e
         }
     }
 }
