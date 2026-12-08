@@ -7,6 +7,10 @@ class UpsertHistory(
     private val historyRepository: HistoryRepository,
 ) {
 
+    suspend fun copyReadTimestamps(historyUpdates: List<HistoryUpdate>) {
+        historyRepository.copyReadTimestamps(historyUpdates)
+    }
+
     suspend fun await(historyUpdate: HistoryUpdate) {
         historyRepository.upsertHistory(historyUpdate)
     }
