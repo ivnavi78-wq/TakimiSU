@@ -1407,31 +1407,8 @@ class SourceRadar(
             brokenErrorsByManga.remove(mangaId)
         }
 
-        fun classifyErrorMessage(rawMessage: String): RadarErrorCategory {
-            val msg = rawMessage.lowercase()
-            return when {
-                Regex("""\b(?:401|403|429|5[0-9]{2})\b""").containsMatchIn(msg) ||
-                    "cloudflare" in msg || "captcha" in msg ||
-                    "too many requests" in msg || "rate limit" in msg ||
-                    "timeout" in msg || "timed out" in msg || "таймаут" in msg ||
-                    "unable to resolve host" in msg || "failed to connect" in msg ||
-                    "connection reset" in msg || "connection refused" in msg ||
-                    "предохранителем" in msg || "авториз" in msg ||
-                    "login" in msg || "webview" in msg -> RadarErrorCategory.TEMPORARY_OR_AUTH
-                Regex("""\b(?:404|410)\b""").containsMatchIn(msg) ||
-                    "url серии изменился" in msg ||
-                    "старого api" in msg ||
-                    "перенесите/мигрируйте" in msg ||
-                    "manga not found" in msg ||
-                    "series not found" in msg || "title not found" in msg -> RadarErrorCategory.URL_OR_404
-                "источник не найден" in msg ||
-                    "source not found" in msg ||
-                    "451" in msg ||
-                    "нет глав" in msg ||
-                    "no chapters" in msg -> RadarErrorCategory.DEAD_OR_MISSING_SOURCE
-                else -> RadarErrorCategory.TEMPORARY_OR_AUTH
-            }
-        }
+        fun classifyErrorMessage(rawMessage: String): RadarErrorCategory =
+            RadarErrorPolicy.repairCategory(rawMessage)
 
         suspend fun detectUpdateErrorForManga(mangaId: Long): String? {
             brokenErrorsByManga[mangaId]?.let { return it }
@@ -1642,8 +1619,12 @@ class SourceRadar(
         }
 
         private fun recordSourceFailure(sourceId: Long, sourceName: String = "", reason: String = "") {
-            if (classifyErrorMessage(reason) == RadarErrorCategory.URL_OR_404 ||
-                reason.contains("cooldown", ignoreCase = true)
+            val kind = RadarErrorPolicy.classify(reason)
+            if (kind == RadarErrorPolicy.Kind.URL_CHANGED ||
+                kind == RadarErrorPolicy.Kind.ACCESS_RESTRICTED ||
+                kind == RadarErrorPolicy.Kind.EMPTY_CHAPTERS ||
+                reason.contains("cooldown", ignoreCase = true) ||
+                reason.contains("cooling down", ignoreCase = true)
             ) return
             synchronized(sourceHealthLock) {
                 val count = ((sourceFailCounts[sourceId] ?: 0) + 1).coerceAtMost(1000)
