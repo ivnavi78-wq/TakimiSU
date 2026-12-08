@@ -167,6 +167,7 @@ class ChapterCache(
      *
      * @param imageUrl url of image.
      * @param response http response from page.
+     * @return false if another editor already owns the cache entry, otherwise true after commit returns.
      * @throws IOException image error.
      */
     @Throws(IOException::class)
@@ -174,7 +175,7 @@ class ChapterCache(
         imageUrl: String,
         response: Response,
         checkActive: () -> Unit = {},
-    ) {
+    ): Boolean {
         // Initialize editor (edits the values for an entry).
         var editor: DiskLruCache.Editor? = null
 
@@ -182,7 +183,7 @@ class ChapterCache(
             checkActive()
             if (!response.isSuccessful) throw IOException("Image HTTP status: ${response.code}")
             val key = DiskUtil.hashKeyForDisk(imageUrl)
-            editor = diskCache.edit(key) ?: return
+            editor = diskCache.edit(key) ?: return false
 
             val expected = response.body.contentLength()
             var written = 0L
@@ -203,6 +204,7 @@ class ChapterCache(
             }
             checkActive()
             editor.commit()
+            return true
         } finally {
             try {
                 response.body.close()
