@@ -102,7 +102,7 @@ object RadarSourceHealth {
         // Отмена корутины пользователем не является сбоем источника
         if (error is CancellationException && error !is TimeoutCancellationException) return
 
-        val signal = error?.let(SourceFailureSignal::from)
+        val signal = error?.let { SourceFailureSignal.from(it) }
         if (signal?.deferred == true) return
         // A title restriction, missing chapter or login requirement is not a
         // general source outage. Authentication has its own background gate.
