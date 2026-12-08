@@ -75,6 +75,12 @@ internal class HttpPageLoader(
                             val priority = if (work.priority > 0) SourceRequestPriority.READER else SourceRequestPriority.USER_ACTION
                             internalLoadPage(work.value, priority)
                         }
+                    } catch (e: CancellationException) {
+                        // Cancellation during a retry delay or an error handler must also reset loading state.
+                        if (work.value.status == Page.State.LoadPage || work.value.status == Page.State.DownloadImage) {
+                            work.value.status = Page.State.Queue
+                        }
+                        throw e
                     } finally {
                         queue.finish(work.key)
                     }
@@ -269,15 +275,18 @@ internal class HttpPageLoader(
                 val cachedFile = chapterCache.getImageFile(imageUrl)
                 if (!chapterCache.isImageInCache(imageUrl) || !cachedFile.exists() || cachedFile.length() == 0L) {
                     page.status = Page.State.DownloadImage
-                    val imageResponse = if (useLimiter) {
+                    val loadContext = currentCoroutineContext()
+                    if (useLimiter) {
                         SourceRateLimiter.withPermitOrDefer(source.id, priority) {
-                            source.getImage(page, dataSaver)
+                            chapterCache.putImageToCache(imageUrl, source.getImage(page, dataSaver)) {
+                                loadContext.ensureActive()
+                            }
                         }
                     } else {
-                        source.getImage(page, dataSaver)
+                        chapterCache.putImageToCache(imageUrl, source.getImage(page, dataSaver)) {
+                            loadContext.ensureActive()
+                        }
                     }
-                    val loadContext = currentCoroutineContext()
-                    chapterCache.putImageToCache(imageUrl, imageResponse) { loadContext.ensureActive() }
                     fetchedImage = true
                 }
 
