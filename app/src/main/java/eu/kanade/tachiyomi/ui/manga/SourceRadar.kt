@@ -36,6 +36,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.manga.interactor.GetLibraryManga
@@ -1555,10 +1556,8 @@ class SourceRadar(
         val lastStatusMap: StateFlow<Map<Long, String>> = _lastStatusMap.asStateFlow()
 
         fun setStatus(mangaId: Long, message: String?) {
-            _lastStatusMap.value = if (message.isNullOrBlank()) {
-                _lastStatusMap.value - mangaId
-            } else {
-                _lastStatusMap.value + (mangaId to message)
+            _lastStatusMap.update { current ->
+                if (message.isNullOrBlank()) current - mangaId else current + (mangaId to message)
             }
         }
 
