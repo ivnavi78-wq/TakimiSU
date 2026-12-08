@@ -327,17 +327,26 @@ object TakimiChapterBridgeStore {
         }
     }
 
-    fun migratePrimaryMangaId(fromId: Long, toId: Long, replace: Boolean) {
-        if (fromId <= 0L || toId <= 0L || fromId == toId) return
+    /** The reverse index has one owner per donor; never duplicate or overwrite a live link. */
+    fun canMigratePrimary(fromId: Long, toId: Long, replace: Boolean): Boolean = synchronized(lock) {
+        if (!loaded || fromId <= 0L || toId <= 0L || fromId == toId) return@synchronized false
+        val link = _linksByPrimary.value[fromId] ?: return@synchronized true
+        if (!replace) return@synchronized true // Copy the manga, not ownership of its donor.
+        if (_linksByPrimary.value.containsKey(toId)) return@synchronized false
+        if (link.bridgeMangaId == toId) return@synchronized false // Requires explicit verified retirement.
+        if (primaryByBridge.containsKey(toId)) return@synchronized false
+        true
+    }
+
+    fun migratePrimaryMangaId(fromId: Long, toId: Long, replace: Boolean): Boolean {
         synchronized(lock) {
-            val link = _linksByPrimary.value[fromId] ?: return
+            if (!canMigratePrimary(fromId, toId, replace)) return false
+            val link = _linksByPrimary.value[fromId] ?: return true
+            if (!replace) return true
             val map = _linksByPrimary.value.toMutableMap()
-            if (replace) map.remove(fromId)
-            // Если мигрировали прямо на источник-донор — мост больше не нужен
-            if (link.bridgeMangaId != toId) {
-                map[toId] = link.copy(primaryMangaId = toId)
-            }
-            updateStateLocked(map)
+            map.remove(fromId)
+            map[toId] = link.copy(primaryMangaId = toId)
+            return updateStateLocked(map)
         }
     }
 
