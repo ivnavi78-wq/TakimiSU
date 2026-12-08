@@ -1127,6 +1127,36 @@ class SourceRadar(
     )
 
 
+    suspend fun verifyReplacementIdentity(manga: Manga, sourceId: Long, url: String, title: String): Boolean {
+        if (url.isBlank() || (sourceId == manga.source && url == manga.url)) return false
+        val source = sourceManager.get(sourceId) as? CatalogueSource ?: return false
+        if (sourceId.toString() in ignoredSourcesPref.get() ||
+            sourceId.toString() in sourcePreferences.disabledSources().get() ||
+            isSourceInCooldown(sourceId)
+        ) return false
+        val expectedTitles = (listOf(manga.title, manga.ogTitle) +
+            extractAltTitlesFromDescription(manga.description)).filter { it.isNotBlank() }.distinct()
+        val remote = SManga.create().apply {
+            this.url = url
+            this.title = title
+        }
+        val detail = LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
+            withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
+                radarRequest(sourceId) {
+                    source.getMangaUpdate(
+                        manga = remote, chapters = emptyList(),
+                        fetchDetails = true, fetchChapters = false,
+                    ).manga
+                }
+            }
+        } ?: return false
+        return detail.url == url &&
+            !isLikelyWrongEdition(detail.title, expectedTitles) &&
+            titleMatchScore(detail, expectedTitles) >= 0.98 &&
+            TakimiTitleEngine.compareCreators(manga.author, detail.author) != TakimiTitleEngine.CreatorMatch.CONFLICT &&
+            TakimiTitleEngine.compareCreators(manga.artist, detail.artist) != TakimiTitleEngine.CreatorMatch.CONFLICT
+    }
+
     suspend fun findRepairCandidate(
         manga: Manga,
         localChapters: List<Chapter>,
