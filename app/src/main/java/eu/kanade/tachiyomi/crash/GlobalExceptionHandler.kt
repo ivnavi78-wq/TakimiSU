@@ -2,6 +2,8 @@ package eu.kanade.tachiyomi.crash
 
 import android.content.Context
 import android.content.Intent
+import eu.kanade.tachiyomi.util.crashCategory
+import eu.kanade.tachiyomi.util.RecordedCrash
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
@@ -23,16 +25,19 @@ class GlobalExceptionHandler private constructor(
             PrimitiveSerialDescriptor("Throwable", PrimitiveKind.STRING)
 
         override fun deserialize(decoder: Decoder): Throwable =
-            Throwable(message = decoder.decodeString())
+            RecordedCrash(decoder.decodeString())
 
         override fun serialize(encoder: Encoder, value: Throwable) =
-            encoder.encodeString(value.stackTraceToString())
+            encoder.encodeString(crashCategory(value))
     }
 
     override fun uncaughtException(thread: Thread, exception: Throwable) {
-        logcat(priority = LogPriority.ERROR, throwable = exception)
-        launchActivity(applicationContext, activityToBeLaunched, exception)
-        defaultHandler.uncaughtException(thread, exception)
+        try {
+            logcat(LogPriority.ERROR) { "Uncaught error category: ${crashCategory(exception)}" }
+            launchActivity(applicationContext, activityToBeLaunched, exception)
+        } finally {
+            defaultHandler.uncaughtException(thread, exception)
+        }
     }
 
     private fun launchActivity(
@@ -67,7 +72,7 @@ class GlobalExceptionHandler private constructor(
             return try {
                 Json.decodeFromString(ThrowableSerializer, intent.getStringExtra(INTENT_EXTRA)!!)
             } catch (e: Exception) {
-                logcat(LogPriority.ERROR, e) { "Wasn't able to retrieve throwable from intent" }
+                logcat(LogPriority.ERROR) { "Unable to retrieve crash category" }
                 null
             }
         }
