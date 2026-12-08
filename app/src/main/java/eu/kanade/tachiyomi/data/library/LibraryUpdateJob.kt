@@ -267,16 +267,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                     if (target == Target.CHAPTERS) {
                         if (isGlobalChapterUpdate) libraryPreferences.lastUpdatedTimestamp().set(Instant.now().toEpochMilli())
                         val prefStore = Injekt.get<PreferenceStore>()
-                        if (isGlobalChapterUpdate) {
-                            runCatching {
-                                val lastFreezePref = prefStore.getLong("takimisu_audit_last_auto_run_v1", 0L)
-                                val nowMs = System.currentTimeMillis()
-                                if (nowMs - lastFreezePref.get() >= 12L * 60L * 60L * 1000L) {
-                                    eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.runAutoFreezeAudit(force = false)
-                                    lastFreezePref.set(nowMs)
-                                }
-                            }.onFailure { if (it is CancellationException) throw it }
-                        }
                         runCatching {
                             eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.runSmartAheadDownloads(context, ignoreConstraints = false)
                         }.onFailure { if (it is CancellationException) throw it }
