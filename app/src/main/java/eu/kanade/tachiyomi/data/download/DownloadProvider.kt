@@ -166,13 +166,15 @@ class DownloadProvider(
         source: Source,
     ): List<UniFile> {
         val mangaDir = findMangaDir(/* SY --> */ manga.ogTitle /* SY <-- */, source) ?: return emptyList()
-        return mangaDir.listFiles().orEmpty().asList().filter {
-            chapters.find { chp ->
-                getValidChapterDirNames(chp.name, chp.scanlator, chp.url).any { dir ->
-                    mangaDir.findFile(dir) != null
-                }
-            } == null ||
-                it.name?.endsWith(Downloader.TMP_DIR_SUFFIX) == true
+        val knownNames = chapters.flatMap { ch ->
+            getValidChapterDirNames(ch.name, ch.scanlator, ch.url)
+        }.map { it.lowercase() }.toSet()
+        // A temporary directory may belong to a running or resumable download.
+        // Do not offer it as orphaned content here.
+        return mangaDir.listFiles().orEmpty().filter { file ->
+            val name = file.name ?: return@filter false
+            !name.endsWith(Downloader.TMP_DIR_SUFFIX) &&
+                !name.startsWith(".") && name.lowercase() !in knownNames
         }
     }
     // SY <--
