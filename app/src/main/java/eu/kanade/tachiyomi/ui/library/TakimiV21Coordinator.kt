@@ -932,12 +932,8 @@ object TakimiV21Coordinator {
             val source = sourceManager.get(manga.source) ?: continue
             val chapters = runBridgeCatching { getChapters.await(manga.id, applyFilter = false) }
                 .getOrNull() ?: continue
-            val orderedChapters = chapters
-                .sortedWith(
-                    compareBy<tachiyomi.domain.chapter.model.Chapter> {
-                        if (it.isRecognizedNumber) it.chapterNumber else Double.MAX_VALUE
-                    }.thenByDescending { it.sourceOrder },
-                )
+            // Source order preserves season resets, special chapters and split editions.
+            val orderedChapters = chapters.sortedByDescending { it.sourceOrder }
             if (orderedChapters.isEmpty()) continue
 
             val byId = orderedChapters.associateBy { it.id }
@@ -945,6 +941,7 @@ object TakimiV21Coordinator {
                 SmartAheadChapterItem(
                     chapterId = ch.id,
                     chapterNumber = ch.chapterNumber,
+                    chapterName = ch.name,
                     isRead = ch.read,
                     isDownloaded = downloadManager.isChapterDownloaded(
                         chapterName = ch.name,
