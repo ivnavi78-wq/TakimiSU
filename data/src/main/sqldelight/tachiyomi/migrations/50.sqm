@@ -25,8 +25,9 @@ AFTER UPDATE ON mangas
 FOR EACH ROW
 WHEN new.last_modified_at IS NOT CAST(strftime('%s', 'now') AS INTEGER)
 BEGIN
-    UPDATE mangas SET last_modified_at = strftime('%s', 'now')
-    WHERE _id = new._id;
+  UPDATE mangas
+  SET last_modified_at = strftime('%s', 'now')
+  WHERE _id = new._id;
 END;
 
 DROP TRIGGER IF EXISTS update_last_modified_at_chapters;
@@ -35,6 +36,7 @@ AFTER UPDATE ON chapters
 FOR EACH ROW
 WHEN new.last_modified_at IS NOT CAST(strftime('%s', 'now') AS INTEGER)
 BEGIN
-    UPDATE chapters SET last_modified_at = strftime('%s', 'now')
-    WHERE _id = new._id;
+  UPDATE chapters
+  SET last_modified_at = strftime('%s', 'now')
+  WHERE _id = new._id;
 END;
