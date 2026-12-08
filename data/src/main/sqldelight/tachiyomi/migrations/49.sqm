@@ -1,0 +1,16 @@
+CREATE TABLE reading_sessions(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    chapter_id INTEGER NOT NULL,
+    ended_at_millis INTEGER NOT NULL,
+    duration_millis INTEGER NOT NULL CHECK(duration_millis > 0),
+    FOREIGN KEY(chapter_id) REFERENCES history(chapter_id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_reading_sessions_chapter ON reading_sessions(chapter_id);
+
+CREATE TRIGGER reset_reading_sessions_on_history_reset
+AFTER UPDATE OF last_read ON history
+WHEN new.last_read = 0
+BEGIN
+    DELETE FROM reading_sessions WHERE chapter_id = new.chapter_id;
+END;
