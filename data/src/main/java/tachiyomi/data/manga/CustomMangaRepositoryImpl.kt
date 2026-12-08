@@ -1,6 +1,7 @@
 package tachiyomi.data.manga
 
 import android.content.Context
+import android.util.AtomicFile
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -10,55 +11,60 @@ import tachiyomi.domain.manga.repository.CustomMangaRepository
 import java.io.File
 
 class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
-    private val editJson = File(context.getExternalFilesDir(null), "edits.json")
+    private val editJson = AtomicFile(File(context.getExternalFilesDir(null), "edits.json"))
+    private val lock = Any()
+    private var storageReadable = true
+    private var customMangaMap = fetchCustomData()
 
-    private val customMangaMap = fetchCustomData()
+    override fun get(mangaId: Long) = synchronized(lock) { customMangaMap[mangaId] }
 
-    override fun get(mangaId: Long) = customMangaMap[mangaId]
+    private fun fetchCustomData(): Map<Long, CustomMangaInfo> {
+        if (!editJson.exists()) return emptyMap()
 
-    private fun fetchCustomData(): MutableMap<Long, CustomMangaInfo> {
-        if (!editJson.exists() || !editJson.isFile) return mutableMapOf()
-
-        val json = try {
-            Json.decodeFromString<MangaList>(
-                editJson.bufferedReader().use { it.readText() },
-            )
-        } catch (e: Exception) {
-            null
-        } ?: return mutableMapOf()
-
-        val mangasJson = json.mangas ?: return mutableMapOf()
-        return mangasJson
-            .mapNotNull { mangaJson ->
+        return try {
+            val json = editJson.openRead().bufferedReader().use {
+                Json.decodeFromString<MangaList>(it.readText())
+            }
+            json.mangas.orEmpty().mapNotNull { mangaJson ->
                 val id = mangaJson.id ?: return@mapNotNull null
                 id to mangaJson.toManga()
-            }
-            .toMap()
-            .toMutableMap()
+            }.toMap()
+        } catch (_: Exception) {
+            // Do not overwrite a file we failed to read with an empty replacement.
+            storageReadable = false
+            emptyMap()
+        }
     }
 
     override fun set(mangaInfo: CustomMangaInfo) {
-        if (
-            mangaInfo.title == null &&
-            mangaInfo.author == null &&
-            mangaInfo.artist == null &&
-            mangaInfo.thumbnailUrl == null &&
-            mangaInfo.description == null &&
-            mangaInfo.genre == null &&
-            mangaInfo.status == null
-        ) {
-            customMangaMap.remove(mangaInfo.id)
-        } else {
-            customMangaMap[mangaInfo.id] = mangaInfo
-        }
-        saveCustomInfo()
-    }
-
-    private fun saveCustomInfo() {
-        val jsonElements = customMangaMap.values.map { it.toJson() }
-        if (jsonElements.isNotEmpty()) {
-            editJson.delete()
-            editJson.writeText(Json.encodeToString(MangaList(jsonElements)))
+        synchronized(lock) {
+            check(storageReadable) { "Custom manga metadata could not be read" }
+            val updated = customMangaMap.toMutableMap()
+            if (
+                mangaInfo.title == null &&
+                mangaInfo.author == null &&
+                mangaInfo.artist == null &&
+                mangaInfo.thumbnailUrl == null &&
+                mangaInfo.description == null &&
+                mangaInfo.genre == null &&
+                mangaInfo.status == null
+            ) {
+                updated.remove(mangaInfo.id)
+            } else {
+                updated[mangaInfo.id] = mangaInfo
+            }
+            if (updated == customMangaMap) return
+            // Persist even an empty map; deleting the last edit must survive restart.
+            val payload = Json.encodeToString(MangaList(updated.values.map { it.toJson() }))
+            val stream = editJson.startWrite()
+            try {
+                stream.write(payload.toByteArray(Charsets.UTF_8))
+                editJson.finishWrite(stream)
+            } catch (e: Exception) {
+                editJson.failWrite(stream)
+                throw e
+            }
+            customMangaMap = updated
         }
     }
 
