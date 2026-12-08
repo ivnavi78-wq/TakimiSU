@@ -1,0 +1,61 @@
+package tachiyomi.domain.chapter.service
+
+import org.junit.jupiter.api.Test
+import tachiyomi.domain.chapter.model.Chapter
+
+class ChapterMigrationPlanTest {
+    private fun chapter(id: Long, name: String, number: Double, read: Boolean = false, scanlator: String? = null) =
+        Chapter.create().copy(id = id, name = name, chapterNumber = number, read = read, scanlator = scanlator, url = "/chapter/$id")
+
+    @Test
+    fun `unmatched gaps and seasons are not marked read`() {
+        val old = listOf(chapter(1, "Chapter 1", 1.0, true), chapter(3, "Chapter 3", 3.0, true))
+        val target = listOf(chapter(11, "Chapter 1", 1.0), chapter(12, "Chapter 2", 2.0), chapter(13, "Season 2 Chapter 3", 3.0))
+        check(ChapterMigrationPlan.resolve(old, target).map { it.read } == listOf(true, false, false))
+    }
+
+    @Test
+    fun `existing target read and bookmarks survive even without matches`() {
+        val target = chapter(11, "Chapter 1", 1.0, true).copy(bookmark = true, lastPageRead = 7)
+        val match = ChapterMigrationPlan.resolve(emptyList(), listOf(target)).single()
+        check(match.read && match.bookmark && match.target.lastPageRead == 7L)
+    }
+
+    @Test
+    fun `complete split read cannot be assembled across translations`() {
+        val target = chapter(11, "Chapter 15", 15.0)
+        val old = listOf(
+            chapter(1, "Chapter 15 part 1 of 2", 15.0, true, "A"),
+            chapter(2, "Chapter 15 part 2 of 2", 15.0, false, "A"),
+            chapter(3, "Chapter 15 part 1 of 2", 15.0, false, "B"),
+            chapter(4, "Chapter 15 part 2 of 2", 15.0, true, "B"),
+        )
+        check(!ChapterMigrationPlan.resolve(old, listOf(target)).single().read)
+        check(ChapterMigrationPlan.resolve(old.map { if (it.id == 2L) it.copy(read = true) else it }, listOf(target)).single().read)
+        check(!ChapterMigrationPlan.resolve(listOf(old[0], old[3]), listOf(target)).single().read)
+    }
+
+    @Test
+    fun `read whole covers only complete target translations`() {
+        val old = chapter(1, "Chapter 15", 15.0, true)
+        val target = listOf(
+            chapter(11, "Chapter 15 part 1 of 2", 15.0, scanlator = "A"),
+            chapter(12, "Chapter 15 part 2 of 2", 15.0, scanlator = "A"),
+            chapter(13, "Chapter 15 part 1 of 2", 15.0, scanlator = "B"),
+        )
+        check(ChapterMigrationPlan.resolve(listOf(old), target).map { it.read } == listOf(true, true, false))
+    }
+
+    @Test
+    fun `physical page position requires same source url and translation`() {
+        val old = chapter(1, "Chapter 1", 1.0, scanlator = "A").copy(lastPageRead = 7)
+        val target = old.copy(id = 11, lastPageRead = 0)
+        val match = ChapterMigrationPlan.resolve(listOf(old), listOf(target)).single()
+        check(ChapterMigrationPlan.pagePositionSource(match, true)?.lastPageRead == 7L)
+        check(ChapterMigrationPlan.pagePositionSource(match, false) == null)
+        val other = ChapterMigrationPlan.resolve(listOf(old), listOf(target.copy(scanlator = "B"))).single()
+        check(ChapterMigrationPlan.pagePositionSource(other, true) == null)
+        val changed = ChapterMigrationPlan.resolve(listOf(old), listOf(target.copy(url = "/different"))).single()
+        check(ChapterMigrationPlan.pagePositionSource(changed, true) == null)
+    }
+}
