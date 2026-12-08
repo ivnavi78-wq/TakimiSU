@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.manga
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import eu.kanade.tachiyomi.network.SourceFailureSignal
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,9 +102,18 @@ object RadarSourceHealth {
         // Отмена корутины пользователем не является сбоем источника
         if (error is CancellationException && error !is TimeoutCancellationException) return
 
+        val signal = error?.let(SourceFailureSignal::from)
+        if (signal?.deferred == true) return
+        // A title restriction, missing chapter or login requirement is not a
+        // general source outage. Authentication has its own background gate.
+        if (httpCode in setOf(401, 404, 410, 451) ||
+            signal?.httpCode in setOf(404, 410, 451) && signal?.rateLimited != true && signal?.challenge != true ||
+            signal?.authentication == true && !signal.rateLimited && !signal.challenge
+        ) return
+        val effectiveCode = httpCode ?: signal?.protectionCode ?: signal?.httpCode
         val now = System.currentTimeMillis()
-        val reason = classifyFailureReason(error, httpCode)
-        val isRateLimit = httpCode == 429 || reason.contains("429")
+        val reason = classifyFailureReason(error, effectiveCode)
+        val isRateLimit = effectiveCode == 429
 
         synchronized(lock) {
             val prev = _entries.value[sourceId]
@@ -163,11 +173,8 @@ object RadarSourceHealth {
         val cls = error?.javaClass?.simpleName.orEmpty().lowercase()
         return when {
             "cloudflare" in msg -> "Cloudflare"
-            Regex("""\b403\b""").containsMatchIn(msg) -> "HTTP 403 (доступ запрещён)"
-            "429" in msg || "too many requests" in msg -> "Лимит запросов (429)"
             "timeout" in msg || "timeout" in cls -> "Таймаут ответа"
             "unknownhost" in cls || "connect" in cls -> "Нет связи с сайтом"
-            "502" in msg || "503" in msg || "504" in msg || "500" in msg -> "Ошибка сервера (5xx)"
             else -> error?.javaClass?.simpleName ?: "Сбой источника"
         }
     }
@@ -205,6 +212,6 @@ object RadarSourceHealth {
                 atomic.failWrite(stream)
                 throw e
             }
-        }.onFailure { Log.e("RadarSourceHealth", "Cannot save source health", it) }
+        }.onFailure { Log.e("RadarSourceHealth", "Cannot save source health") }
     }
 }
