@@ -17,6 +17,7 @@ import exh.source.MERGED_SOURCE_ID
 import exh.source.getMainSource
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.MemoColumnAdapter
+import tachiyomi.data.manga.MangaMapper
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
@@ -45,86 +46,89 @@ class MangaBackupCreator(
         }
     }
 
-    private suspend fun backupManga(manga: Manga, options: BackupOptions): BackupManga {
-        // Entry for this manga
-        val mangaObject = manga.toBackupManga(
+    private suspend fun backupManga(selected: Manga, options: BackupOptions): BackupManga {
+        // Custom edits live outside SQLite; do not claim atomicity across the two stores.
+        val customInfo = if (options.customInfo) getCustomMangaInfo.get(selected.id) else null
+        val source = sourceManager.get(selected.source)?.getMainSource<MetadataSource<*, *>>()
+        return handler.await(inTransaction = true) {
+            currentCoroutineContext().ensureActive()
+            val manga = checkNotNull(mangasQueries.getMangaById(selected.id, MangaMapper::mapManga).executeAsOneOrNull()) {
+                "Selected backup entry no longer exists"
+            }
+            check(manga.source == selected.source && manga.url == selected.url) {
+                "Selected backup entry changed identity"
+            }
+            val mangaObject = manga.toBackupManga(customInfo)
+
             // SY -->
-            if (options.customInfo) {
-                getCustomMangaInfo.get(manga.id)
-            } else {
-                null
-            },
-            // SY <--
-        )
-
-        // SY -->
-        if (manga.source == MERGED_SOURCE_ID) {
-            mangaObject.mergedMangaReferences = handler.awaitList {
-                mergedQueries.selectByMergeId(manga.id, backupMergedMangaReferenceMapper)
-            }
-        }
-
-        val source = sourceManager.get(manga.source)?.getMainSource<MetadataSource<*, *>>()
-        if (source != null) {
-            getFlatMetadataById.await(manga.id)?.let { flatMetadata ->
-                mangaObject.flatMetadata = BackupFlatMetadata.copyFrom(flatMetadata)
-            }
-        }
-        // SY <--
-
-        mangaObject.excludedScanlators = handler.awaitList {
-            excluded_scanlatorsQueries.getExcludedScanlatorsByMangaId(manga.id)
-        }
-
-        if (options.chapters) {
-            // Backup all the chapters
-            handler.awaitList {
-                chaptersQueries.getChaptersByMangaId(
-                    mangaId = manga.id,
-                    applyFilter = 0, // false
-                    // KMK -->
-                    Manga.CHAPTER_SHOW_NOT_BOOKMARKED,
-                    Manga.CHAPTER_SHOW_BOOKMARKED,
-                    // KMK <--
-                    mapper = backupChapterMapper,
-                )
-            }
-                .takeUnless(List<BackupChapter>::isEmpty)
-                ?.let { mangaObject.chapters = it }
-        }
-
-        if (options.categories) {
-            // Backup categories for this manga
-            val categoriesForManga = getCategories.await(manga.id)
-            if (categoriesForManga.isNotEmpty()) {
-                mangaObject.categories = categoriesForManga.map { it.order }
-            }
-        }
-
-        if (options.tracking) {
-            val tracks = handler.awaitList { manga_syncQueries.getTracksByMangaId(manga.id, backupTrackMapper) }
-            if (tracks.isNotEmpty()) {
-                mangaObject.tracking = tracks
-            }
-        }
-
-        if (options.history) {
-            mangaObject.history = handler.await(inTransaction = true) {
-                val sessions = historyQueries.getReadingSessions(listOf(manga.id)).executeAsList().groupBy { it.chapter_id }
-                historyQueries.getBackupHistoryByMangaId(manga.id).executeAsList().map { history ->
-                    BackupHistory(
-                        url = history.url,
-                        lastRead = history.last_read?.time ?: 0L,
-                        readDuration = history.time_read,
-                        readingSessions = sessions[history.chapter_id].orEmpty().map {
-                            BackupReadingSession(it.session_id, it.ended_at_millis, it.duration_millis)
-                        },
-                    )
+            if (manga.source == MERGED_SOURCE_ID) {
+                mangaObject.mergedMangaReferences = handler.awaitList {
+                    mergedQueries.selectByMergeId(manga.id, backupMergedMangaReferenceMapper)
                 }
             }
-        }
 
-        return mangaObject
+            if (source != null) {
+                getFlatMetadataById.await(manga.id)?.let { flatMetadata ->
+                    mangaObject.flatMetadata = BackupFlatMetadata.copyFrom(flatMetadata)
+                }
+            }
+            // SY <--
+
+            mangaObject.excludedScanlators = handler.awaitList {
+                excluded_scanlatorsQueries.getExcludedScanlatorsByMangaId(manga.id)
+            }
+
+            if (options.chapters) {
+                // Backup all the chapters
+                handler.awaitList {
+                    chaptersQueries.getChaptersByMangaId(
+                        mangaId = manga.id,
+                        applyFilter = 0, // false
+                        // KMK -->
+                        Manga.CHAPTER_SHOW_NOT_BOOKMARKED,
+                        Manga.CHAPTER_SHOW_BOOKMARKED,
+                        // KMK <--
+                        mapper = backupChapterMapper,
+                    )
+                }
+                    .takeUnless(List<BackupChapter>::isEmpty)
+                    ?.let { mangaObject.chapters = it }
+            }
+
+            if (options.categories) {
+                // Backup categories for this manga
+                val categoriesForManga = getCategories.await(manga.id)
+                if (categoriesForManga.isNotEmpty()) {
+                    mangaObject.categories = categoriesForManga.map { it.order }
+                }
+            }
+
+            if (options.tracking) {
+                val tracks = handler.awaitList { manga_syncQueries.getTracksByMangaId(manga.id, backupTrackMapper) }
+                if (tracks.isNotEmpty()) {
+                    mangaObject.tracking = tracks
+                }
+            }
+
+            if (options.history) {
+                mangaObject.history = handler.await(inTransaction = true) {
+                    val sessions = historyQueries.getReadingSessions(listOf(manga.id)).executeAsList().groupBy { it.chapter_id }
+                    historyQueries.getBackupHistoryByMangaId(manga.id).executeAsList().map { history ->
+                        BackupHistory(
+                            url = history.url,
+                            lastRead = history.last_read?.time ?: 0L,
+                            readDuration = history.time_read,
+                            readingSessions = sessions[history.chapter_id].orEmpty().map {
+                                BackupReadingSession(it.session_id, it.ended_at_millis, it.duration_millis)
+                            },
+                        )
+                    }
+                }
+            }
+
+            currentCoroutineContext().ensureActive()
+            mangaObject
+        }
     }
 }
 
