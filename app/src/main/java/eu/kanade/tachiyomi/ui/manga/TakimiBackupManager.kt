@@ -338,6 +338,20 @@ object TakimiBackupManager {
         return res.matchedMangaCount
     }
 
+    /** Decode before any restore writes; the native backup payload need not enter SharedPreferences. */
+    internal fun decodePortableSnapshot(raw: String): TakimiPortableTachibkSnapshot =
+        parseJson.decodeFromString<TakimiPortableTachibkSnapshot>(raw)
+
+    internal suspend fun restorePortableSnapshot(
+        snapshot: TakimiPortableTachibkSnapshot,
+        restoredMangas: List<Manga>,
+        preferenceStore: PreferenceStore = Injekt.get(),
+    ): Int {
+        val result = applyPortableSnapshot(snapshot, restoredMangas, preferenceStore)
+        check(result.success) { "Portable metadata restore failed" }
+        return result.matchedMangaCount
+    }
+
     private fun buildPrefBundle(
         preferenceStore: PreferenceStore,
         portableOnly: Boolean,
