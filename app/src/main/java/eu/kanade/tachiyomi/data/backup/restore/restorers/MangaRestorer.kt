@@ -425,50 +425,28 @@ class MangaRestorer(
     }
 
     private suspend fun restoreHistory(manga: Manga, backupHistory: List<BackupHistory>) {
-        val toUpdate = backupHistory
-            .groupBy { it.url }
-            .mapNotNull { (chapterUrl, copies) ->
-                val readAt = copies.maxOf { it.lastRead }
-                val readDuration = copies.sumOf { it.readDuration }
-                // KMK -->
-                val dbHistory = handler.awaitList { historyQueries.getHistoryByChapterUrl(manga.id, chapterUrl) }
-                    .firstOrNull()
-                // KMK <--
-                val item = copies.first().getHistoryImpl()
-
-                if (dbHistory == null) {
-                    // KMK -->
-                    val chapter = handler.awaitList { chaptersQueries.getChapterByUrlAndMangaId(chapterUrl, manga.id) }
-                        .firstOrNull()
-                        // KMK <--
-                        // Chapter doesn't exist; skip
-                        ?: return@mapNotNull null
-                    // New history entry
-                    return@mapNotNull item.copy(
-                        chapterId = chapter._id,
-                        readAt = Date(readAt),
-                        readDuration = readDuration,
-                    )
+        handler.await(inTransaction = true) {
+            for ((chapterUrl, copies) in backupHistory.groupBy { it.url }) {
+                val candidates = chaptersQueries.getChapterByUrlAndMangaId(chapterUrl, manga.id).executeAsList()
+                val chapter = candidates.singleOrNull() ?: continue
+                val readAt = copies.maxOf { it.lastRead }.coerceAtLeast(0L)
+                val duration = copies.maxOf { it.readDuration }.coerceAtLeast(0L)
+                historyQueries.restoreHistorySnapshot(chapter._id, Date(readAt), duration)
+                for (session in copies.flatMap { it.readingSessions }.distinct()) {
+                    require(session.id.isNotBlank() && session.endedAtMillis > 0L &&
+                        session.durationMillis in 1L..session.endedAtMillis) { "Invalid reading session" }
+                    val existing = historyQueries.getReadingSessionById(session.id).executeAsOneOrNull()
+                    if (existing != null) {
+                        check(existing.chapter_id == chapter._id &&
+                            existing.ended_at_millis == session.endedAtMillis &&
+                            existing.duration_millis == session.durationMillis
+                        ) { "Conflicting imported reading session" }
+                    } else {
+                        historyQueries.insertReadingSession(chapter._id, session.id, session.endedAtMillis, session.durationMillis)
+                    }
                 }
-
-                // Update history entry
-                item.copy(
-                    id = dbHistory._id,
-                    chapterId = dbHistory.chapter_id,
-                    readAt = Date(max(readAt, dbHistory.last_read?.time ?: 0L)),
-                    readDuration = max(readDuration, dbHistory.time_read) - dbHistory.time_read,
-                )
-            }
-
-        if (toUpdate.isNotEmpty()) {
-            handler.await(true) {
-                toUpdate.forEach {
-                    historyQueries.upsert(
-                        it.chapterId,
-                        it.readAt,
-                        it.readDuration,
-                    )
-                }
+                val recorded = historyQueries.getRecordedSessionDuration(chapter._id).executeAsOne()
+                historyQueries.restoreHistorySnapshot(chapter._id, Date(readAt), maxOf(duration, recorded))
             }
         }
     }
