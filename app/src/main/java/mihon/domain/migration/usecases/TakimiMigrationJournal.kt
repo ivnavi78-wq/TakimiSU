@@ -72,6 +72,13 @@ object TakimiMigrationJournal {
             ids.size == ids.distinct().size
         }
 
+    data class RecoveryStatus(val available: Boolean, val pendingCount: Int?)
+
+    /** A failed read is not evidence that there are no interrupted operations. */
+    fun recoveryStatus(): RecoveryStatus = synchronized(lock) {
+        RecoveryStatus(loaded, entries.size.takeIf { loaded })
+    }
+
     fun pending(): List<Entry> = synchronized(lock) { if (loaded) entries.toList() else emptyList() }
 
     fun canStart(originalId: Long, destinationId: Long): Boolean = synchronized(lock) {
