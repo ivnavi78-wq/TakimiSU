@@ -194,9 +194,7 @@ object TakimiReaderSession {
 
     fun markRelaunchPreserveSession(resumeAutoScroll: Boolean = false) {
         preserveSessionUntilMs = SystemClock.elapsedRealtime() + 3_500L
-        if (resumeAutoScroll) {
-            pendingResumeAutoScroll = true
-        }
+        pendingResumeAutoScroll = resumeAutoScroll
     }
 
     fun clearRelaunchPreserveSession() {
@@ -207,7 +205,13 @@ object TakimiReaderSession {
     fun shouldPreserveSessionOnDispose(): Boolean = SystemClock.elapsedRealtime() < preserveSessionUntilMs
 
     fun consumePendingAutoScrollResume(mangaId: Long, prefStore: PreferenceStore = Injekt.get()) {
-        if (pendingResumeAutoScroll && mangaId > 0L) {
+        if (mangaId <= 0L) return
+        if (!shouldPreserveSessionOnDispose()) {
+            if (preserveSessionUntilMs != 0L) cancel()
+            clearRelaunchPreserveSession()
+            return
+        }
+        if (pendingResumeAutoScroll) {
             pendingResumeAutoScroll = false
             preserveSessionUntilMs = 0L
             startAutoScroll(mangaId, prefStore)
@@ -434,6 +438,8 @@ object TakimiReaderSession {
         _autoScrollActive.value = false
         _autoScrollPausedByButton.value = false
         fingerDown = false
+        touchResumeAtMillis = 0L
+        clearRelaunchPreserveSession()
     }
 
     fun tickOneSecond(): Boolean {
