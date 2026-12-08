@@ -697,7 +697,8 @@ class Downloader(
                 writer.write(file)
             }
         }
-        zip.renameTo("$dirname.cbz")
+        check(zip.renameTo("$dirname.cbz")) { "Failed to finalize CBZ archive" }
+        check(mangaDir.findFile("$dirname.cbz")?.isFile == true) { "Finalized CBZ not found" }
         tmpDir.delete()
     }
 
