@@ -22,13 +22,14 @@ CREATE TABLE chapters(
     ON DELETE CASCADE
 );
 
-CREATE INDEX chapters_manga_id_index ON chapters(manga_id);
+CREATE INDEX idx_chapters_manga_url ON chapters(manga_id, url);
 CREATE INDEX chapters_unread_by_manga_index ON chapters(manga_id, read) WHERE read = 0;
 CREATE INDEX idx_chapters_url ON chapters(url);
 
 CREATE TRIGGER update_last_modified_at_chapters
 AFTER UPDATE ON chapters
 FOR EACH ROW
+WHEN new.last_modified_at IS NOT CAST(strftime('%s', 'now') AS INTEGER)
 BEGIN
   UPDATE chapters
   SET last_modified_at = strftime('%s', 'now')
