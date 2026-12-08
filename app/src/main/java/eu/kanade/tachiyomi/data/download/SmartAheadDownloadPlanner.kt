@@ -2,6 +2,8 @@ package eu.kanade.tachiyomi.data.download
 
 import kotlin.math.roundToLong
 import android.content.Context
+import android.util.AtomicFile
+import android.util.Log
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -149,10 +151,10 @@ object SmartAheadDownloadPlanner {
     private fun loadFromDiskLocked() {
         loaded = true
         val file = storageFile ?: return
-        if (!file.exists()) return
+        if (!file.exists() && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists()) return
         val parsed = runCatching {
-            json.decodeFromString<SmartAheadStateFile>(file.readText(Charsets.UTF_8))
-        }.getOrNull() ?: return
+            json.decodeFromString<SmartAheadStateFile>(AtomicFile(file).readFully().toString(Charsets.UTF_8))
+        }.onFailure { Log.e("SmartAheadPlanner", "Cannot read planner state", it) }.getOrNull() ?: return
         recentReadMap = parsed.recentReadAtByMangaId
         autoDownloadedIds = parsed.autoDownloadedChapterIds
     }
@@ -166,12 +168,15 @@ object SmartAheadDownloadPlanner {
                     autoDownloadedChapterIds = autoDownloadedIds,
                 ),
             )
-            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
-            tmp.writeText(payload, Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(payload, Charsets.UTF_8)
-                tmp.delete()
+            val atomic = AtomicFile(file)
+            val stream = atomic.startWrite()
+            try {
+                stream.write(payload.toByteArray(Charsets.UTF_8))
+                atomic.finishWrite(stream)
+            } catch (e: Exception) {
+                atomic.failWrite(stream)
+                throw e
             }
-        }
+        }.onFailure { Log.e("SmartAheadPlanner", "Cannot save planner state", it) }
     }
 }
