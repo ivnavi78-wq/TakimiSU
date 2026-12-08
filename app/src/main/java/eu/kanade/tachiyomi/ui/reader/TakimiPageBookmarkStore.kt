@@ -257,13 +257,15 @@ object TakimiPageBookmarkStore {
             _bookmarks.value = parsed.filter { it.mangaId > 0L && it.chapterId > 0L && it.pageIndex >= 0 }.map { it.copy(id = makeId(it.mangaId, it.chapterId, it.pageIndex)) }.distinctBy { it.id }
             loaded = true
         } catch (e: java.io.FileNotFoundException) {
-            if (!file.exists() && !File(file.path + ".bak").exists()) {
+            val names = file.parentFile?.list()
+            if (names != null && names.none { it == file.name || it == file.name + ".bak" || it == file.name + ".new" }) {
+                _bookmarks.value = emptyList()
                 loaded = true
             } else {
-                Log.e("TakimiPageBookmarkStore", "Cannot read stored data", e)
+                Log.e("TakimiPageBookmarkStore", "Cannot read stored data")
             }
         } catch (e: Exception) {
-            Log.e("TakimiPageBookmarkStore", "Cannot read stored data", e)
+            Log.e("TakimiPageBookmarkStore", "Cannot read stored data")
         }
     }
 
@@ -272,18 +274,15 @@ object TakimiPageBookmarkStore {
         if (!loaded) return false
         val atomic = AtomicFile(file)
         return try {
-            val payload = json.encodeToString(list)
-            val stream = atomic.startWrite()
-            try {
-                stream.write(payload.toByteArray(Charsets.UTF_8))
-                atomic.finishWrite(stream)
-            } catch (e: Exception) {
-                atomic.failWrite(stream)
-                throw e
-            }
-            true
+            val payload = json.encodeToString(list).toByteArray(Charsets.UTF_8)
+            val verified = eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter.write(
+                payload, atomic::startWrite, atomic::finishWrite, atomic::failWrite, atomic::readFully,
+            )
+            if (!verified) loaded = false
+            verified
         } catch (e: Exception) {
-            Log.e("TakimiPageBookmarkStore", "Cannot save stored data", e)
+            loaded = false
+            Log.e("TakimiPageBookmarkStore", "Cannot save stored data")
             false
         }
     }
