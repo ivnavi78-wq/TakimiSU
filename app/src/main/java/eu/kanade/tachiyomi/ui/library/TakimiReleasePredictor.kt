@@ -24,6 +24,7 @@ import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
+import java.security.MessageDigest
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
@@ -66,6 +67,7 @@ private data class CachedPredictionWindow(
     val predictedNextMs: Long,
     val computedAtMs: Long,
     val stableEnoughToDefer: Boolean = false,
+    val identity: String? = null,
 )
 
 @Serializable
@@ -73,6 +75,13 @@ private data class ReleasePredictorCacheFile(
     val updatedAtMs: Long = 0L,
     val entries: List<CachedPredictionWindow> = emptyList(),
 )
+
+// Local cache identity only; never use this fingerprint as a diagnostic identifier.
+internal fun releasePredictionIdentity(sourceId: Long, url: String): String? {
+    if (url.isBlank()) return null
+    val bytes = "$sourceId:$url".toByteArray(Charsets.UTF_8)
+    return MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+}
 
 object TakimiReleasePredictor {
     private const val FILE_NAME = "takimisu_release_predictor_cache.json"
@@ -271,13 +280,16 @@ object TakimiReleasePredictor {
             }.awaitAll().filterNotNull()
         }
 
-        val cacheEntries = results.map { pred ->
+        val identities = ongoing.associate { it.manga.id to releasePredictionIdentity(it.manga.source, it.manga.url) }
+        val cacheEntries = results.mapNotNull { pred ->
+            val identity = identities[pred.mangaId] ?: return@mapNotNull null
             CachedPredictionWindow(
                 mangaId = pred.mangaId,
                 medianCycleDays = pred.medianCycleDays,
                 predictedNextMs = pred.predictedNextMs,
                 computedAtMs = nowMs,
                 stableEnoughToDefer = pred.stability == ReleaseStability.HIGH && pred.sampleCount >= 5,
+                identity = identity,
             )
         }
 
@@ -327,8 +339,13 @@ object TakimiReleasePredictor {
         Unit
     }
 
-    fun isDueSoon(mangaId: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
-        val entry = cachedWindows[mangaId] ?: return false
+    fun isDueSoon(
+        mangaId: Long,
+        nowMs: Long = System.currentTimeMillis(),
+        sourceId: Long? = null,
+        url: String? = null,
+    ): Boolean {
+        val entry = matchingWindow(mangaId, sourceId, url) ?: return false
         if (nowMs - entry.computedAtMs !in 0..MAX_CACHE_AGE_MS) return false
         return entry.predictedNextMs <= nowMs + DAY_MS
     }
@@ -342,9 +359,11 @@ object TakimiReleasePredictor {
         isOngoing: Boolean,
         lastUpdateMs: Long,
         nowMs: Long = System.currentTimeMillis(),
+        sourceId: Long? = null,
+        url: String? = null,
     ): Boolean {
         if (!isOngoing) return false
-        val entry = cachedWindows[mangaId] ?: return false
+        val entry = matchingWindow(mangaId, sourceId, url) ?: return false
         if (nowMs - entry.computedAtMs !in 0..MAX_CACHE_AGE_MS) return false
         if (!entry.stableEnoughToDefer || !entry.medianCycleDays.isFinite() || entry.medianCycleDays < 2.0) return false
         if (entry.predictedNextMs <= entry.computedAtMs ||
@@ -358,6 +377,13 @@ object TakimiReleasePredictor {
         val todayEndMs = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault())
             .toLocalDate().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         return entry.predictedNextMs > maxOf(nowMs + SMART_WINDOW_LEAD_MS, todayEndMs - 1)
+    }
+
+    private fun matchingWindow(mangaId: Long, sourceId: Long?, url: String?): CachedPredictionWindow? {
+        if (sourceId == null || url == null) return null
+        val entry = cachedWindows[mangaId] ?: return null
+        val identity = releasePredictionIdentity(sourceId, url) ?: return null
+        return entry.takeIf { it.identity == identity }
     }
 
     private fun median(values: List<Double>): Double {
@@ -378,8 +404,9 @@ object TakimiReleasePredictor {
         val parsed = runCatching {
             json.decodeFromString<ReleasePredictorCacheFile>(AtomicFile(file).readFully().toString(Charsets.UTF_8))
         }.onFailure { Log.w("TakimiReleasePredictor", "Cannot load prediction cache", it) }.getOrNull() ?: return
-        lastCacheUpdatedAtMs = parsed.updatedAtMs
-        cachedWindows = parsed.entries.associateBy { it.mangaId }
+        val validEntries = parsed.entries.filter { !it.identity.isNullOrBlank() }
+        lastCacheUpdatedAtMs = if (validEntries.size == parsed.entries.size) parsed.updatedAtMs else 0L
+        cachedWindows = validEntries.associateBy { it.mangaId }
     }
 
     private fun saveToDiskLocked(updatedAtMs: Long, entries: List<CachedPredictionWindow>) {
