@@ -2,7 +2,6 @@ package eu.kanade.tachiyomi.data.sync
 
 import android.content.Context
 import android.content.pm.ServiceInfo
-import android.os.Build
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
@@ -14,6 +13,8 @@ import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.SyncStatus
+import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
+import eu.kanade.tachiyomi.util.crashCategory
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.isRunning
@@ -23,7 +24,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.sync.Mutex
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
@@ -50,7 +50,7 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             }
         }
 
-        if (!workerMutex.tryLock()) return Result.retry()
+        if (!RestoreMutationGate.mutex.tryLock()) return Result.retry()
         try {
             syncStatus.start()
             return try {
@@ -60,14 +60,15 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logcat(LogPriority.ERROR, e)
-                notifier.showSyncError(e.message)
-                Result.success() // Preserve existing scheduling behavior.
+                val category = crashCategory(e)
+                logcat(LogPriority.ERROR) { "Sync failed: $category" }
+                notifier.showSyncError("Синхронизация не завершена ($category)")
+                Result.failure()
             } finally {
                 withContext(NonCancellable) { syncStatus.stop() }
             }
         } finally {
-            workerMutex.unlock()
+            RestoreMutationGate.mutex.unlock()
         }
     }
 
@@ -75,16 +76,11 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
         return ForegroundInfo(
             Notifications.ID_SYNC_PROGRESS,
             notifier.showSyncProgress().build(),
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            } else {
-                0
-            },
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
     }
 
     companion object {
-        private val workerMutex = Mutex()
         private const val TAG_JOB = "SyncDataJob"
         private const val TAG_AUTO = "$TAG_JOB:auto"
         const val TAG_MANUAL = "$TAG_JOB:manual"
