@@ -123,21 +123,6 @@ object TakimiBootstrap {
         safeInit("Marathon") { TakimiMarathonStore.init(context) }
         safeInit("ReleasePredictor") { TakimiReleasePredictor.init(context) }
 
-        // TakimiSU v2.1.1 --> Periodic background auto-freeze (every 24h when enabled)
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            delay(15_000L)
-            runCatching {
-                val enabled = prefStore.getBoolean(TakimiLibraryAudit.AUTO_FREEZE_ENABLED_PREF_KEY, false).get()
-                if (!enabled) return@runCatching
-                val lastRunPref = prefStore.getLong("takimisu_audit_last_auto_run_v1", 0L)
-                val now = System.currentTimeMillis()
-                if (now - lastRunPref.get() >= 24L * 60L * 60L * 1000L) {
-                    TakimiV21Coordinator.runAutoFreezeAudit(force = false, preferenceStore = prefStore)
-                    lastRunPref.set(now)
-                }
-            }
-        }
-
         TakimiBackupManager.registerPrefKeys(
             booleans = mapOf(
                 SourceRadar.AUTO_SCAN_PREF_KEY to true,
@@ -710,7 +695,7 @@ object SettingsTakimiLibraryScreen : Screen() {
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiLibraryAudit.AUTO_FREEZE_ENABLED_PREF_KEY, false),
                             title = "Авто-заморозка заброшенных онгоингов",
-                            subtitle = "Переносить онгоинги без новых глав в «На паузе» и возвращать при выходе главы",
+                            subtitle = "Проверять онгоинги примерно раз в сутки (с учётом ограничений Android) и возвращать при выходе новой главы",
                         ),
                         Preference.PreferenceItem.ListPreference(
                             preference = prefStore.getInt(TakimiLibraryAudit.STALE_DAYS_PREF_KEY, 90),
