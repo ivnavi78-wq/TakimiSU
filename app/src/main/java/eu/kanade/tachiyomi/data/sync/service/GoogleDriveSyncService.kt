@@ -19,6 +19,7 @@ import com.google.api.services.drive.model.File
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
+import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -99,7 +100,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
                 }
             }
             caller.ensureActive()
-            val etag = request.lastResponseHeaders?.etag?.takeIf { DriveRevisionPolicy.isStrongEtag(it) }
+            val etag = request.lastResponseHeaders?.getETag()?.takeIf { DriveRevisionPolicy.isStrongEtag(it) }
             // Reject a read that crossed a visible remote revision change.
             DriveRevisionPolicy.requireUnchanged(revision, currentRevision(drive))
             return RemoteSnapshot(SyncData(backup = backup), revision, etag)
@@ -141,7 +142,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
                 .setFields("id,version")
             // Direct upload sends the precondition with the write, rather than
             // only at resumable session initiation. Live server CAS is unverified.
-            request.mediaHttpUploader.isDirectUploadEnabled = true
+            request.mediaHttpUploader.setDirectUploadEnabled(true)
             remote.etag?.let { request.requestHeaders.setIfMatch(it) }
             request.execute()
         } else {
@@ -179,37 +180,28 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
     }
 
     suspend fun deleteSyncDataFromGoogleDrive(): DeleteSyncDataStatus {
-        val drive = googleDriveService.driveService
-
-        if (drive == null) {
-            logcat(LogPriority.ERROR) { "Google Drive service not initialized" }
-            return DeleteSyncDataStatus.NOT_INITIALIZED
-        }
-        googleDriveService.refreshToken()
-
-        return withIOContext {
-            try {
-                val appDataFileList = getAppDataFileList(drive)
-
-                if (appDataFileList.isEmpty()) {
-                    this@GoogleDriveSyncService
-                        .logcat(LogPriority.DEBUG) { "No sync data file found in appData folder of Google Drive" }
-                    DeleteSyncDataStatus.NO_FILES
-                } else {
-                    for (file in appDataFileList) {
-                        drive.files().delete(file.id).execute()
-                        this@GoogleDriveSyncService.logcat(
-                            LogPriority.DEBUG,
-                        ) { "Deleted sync data file in appData folder of Google Drive" }
-                    }
-                    DeleteSyncDataStatus.SUCCESS
+        if (googleDriveService.driveService == null) return DeleteSyncDataStatus.NOT_INITIALIZED
+        // Do not race a local sync with explicit deletion of its remote data.
+        if (!RestoreMutationGate.mutex.tryLock()) return DeleteSyncDataStatus.ERROR
+        try {
+            googleDriveService.refreshToken()
+            return withIOContext {
+                val drive = googleDriveService.driveService ?: return@withIOContext DeleteSyncDataStatus.NOT_INITIALIZED
+                val files = getAppDataFileList(drive)
+                if (files.isEmpty()) return@withIOContext DeleteSyncDataStatus.NO_FILES
+                for (file in files) {
+                    currentCoroutineContext().ensureActive()
+                    drive.files().delete(file.id).execute()
                 }
-            } catch (e: Exception) {
-                this@GoogleDriveSyncService.logcat(LogPriority.ERROR, throwable = e) {
-                    "Error occurred while interacting with Google Drive"
-                }
-                DeleteSyncDataStatus.ERROR
+                DeleteSyncDataStatus.SUCCESS
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            logcat(LogPriority.ERROR) { "Unable to delete remote sync data" }
+            return DeleteSyncDataStatus.ERROR
+        } finally {
+            RestoreMutationGate.mutex.unlock()
         }
     }
 }
@@ -310,23 +302,15 @@ class GoogleDriveService(private val context: Context) {
             syncPreferences.googleDriveAccessToken().set(newAccessToken)
             setupGoogleDriveService(newAccessToken, credential.refreshToken)
         } catch (e: TokenResponseException) {
-            if (e.details.error == "invalid_grant") {
-                // The refresh token is invalid, prompt the user to sign in again
-                this@GoogleDriveService.logcat(LogPriority.ERROR, throwable = e) {
-                    "Refresh token is invalid, prompt user to sign in again"
-                }
-                throw e.message?.let { Exception(it, e) } ?: Exception("Unknown error", e)
-            } else {
-                // Token refresh failed; handle this situation
-                this@GoogleDriveService.logcat(LogPriority.ERROR) { "Failed to refresh access token ${e.message}" }
-                this@GoogleDriveService.logcat(LogPriority.ERROR) { "Google Drive sync will be disabled" }
-                throw e.message?.let { Exception(it, e) } ?: Exception("Unknown error", e)
+            if (e.details?.error == "invalid_grant") {
+                logcat(LogPriority.ERROR) { "Google Drive authorization expired" }
+                throw IOException("Google Drive authorization expired")
             }
-        } catch (e: IOException) {
-            // Token refresh failed; handle this situation
-            this@GoogleDriveService.logcat(LogPriority.ERROR, throwable = e) { "Failed to refresh access token" }
-            this@GoogleDriveService.logcat(LogPriority.ERROR) { "Google Drive sync will be disabled" }
-            throw e.message?.let { Exception(it, e) } ?: Exception("Unknown error", e)
+            logcat(LogPriority.ERROR) { "Google Drive token refresh failed" }
+            throw IOException("Google Drive token refresh failed")
+        } catch (_: IOException) {
+            logcat(LogPriority.ERROR) { "Google Drive token refresh failed" }
+            throw IOException("Google Drive token refresh failed")
         }
     }
 
@@ -406,9 +390,9 @@ class GoogleDriveService(private val context: Context) {
                 onSuccess()
             }
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, throwable = e) { "Failed to handle authorization code" }
+            logcat(LogPriority.ERROR) { "Failed to handle authorization code" }
             activity.runOnUiThread {
-                onFailure(e.localizedMessage ?: "Unknown error")
+                onFailure("Google Drive authorization failed")
             }
         }
     }
