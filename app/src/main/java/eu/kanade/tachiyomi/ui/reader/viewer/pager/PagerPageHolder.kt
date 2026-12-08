@@ -93,6 +93,7 @@ class PagerPageHolder(
         loadJob = null
         extraLoadJob?.cancel()
         extraLoadJob = null
+        recycle()
     }
 
     private fun initProgressIndicator() {
@@ -183,6 +184,7 @@ class PagerPageHolder(
         val curChId = page.chapter.chapter.id ?: -1L
         eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore.rememberPageStream(curChId, page.index, streamFn)
 
+        var pendingSource: BufferedSource? = null
         try {
             val (source, isAnimated, background) = withIOContext {
                 streamFn().buffered(16).use { source ->
@@ -203,6 +205,7 @@ class PagerPageHolder(
                             isWebtoon = false,
                         )
                         // SY <--
+                        pendingSource = itemSource
                         val isAnimated = ImageUtil.isAnimatedAndSupported(itemSource)
                         val background = if (!isAnimated && viewer.config.automaticBackground) {
                             ImageUtil.chooseBackground(context, itemSource.peek())
@@ -214,6 +217,7 @@ class PagerPageHolder(
                 }
             }
             withUIContext {
+                pendingSource = null // Image view now owns the stream.
                 setImage(
                     source,
                     isAnimated,
@@ -241,6 +245,8 @@ class PagerPageHolder(
             withUIContext {
                 setError(e)
             }
+        } finally {
+            pendingSource?.close()
         }
     }
 
