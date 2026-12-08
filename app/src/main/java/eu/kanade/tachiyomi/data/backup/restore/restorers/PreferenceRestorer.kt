@@ -16,7 +16,11 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.updater.AppUpdateJob
 import eu.kanade.tachiyomi.source.sourcePreferences
 import exh.EXHMigrations
-import exh.log.xLogE
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.core.common.preference.AndroidPreferenceStore
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.plusAssign
@@ -35,37 +39,40 @@ class PreferenceRestorer(
     suspend fun restoreApp(
         preferences: List<BackupPreference>,
         backupCategories: List<BackupCategory>?,
-    ) {
-        restorePreferences(
-            preferences,
-            preferenceStore,
-            backupCategories,
-        )
+    ): Int = restorePreferences(
+        preferences,
+        preferenceStore,
+        backupCategories,
+    )
 
+    fun rescheduleTasks() {
         LibraryUpdateJob.setupTask(context)
         BackupCreateJob.setupTask(context)
-        // KMK -->
         AppUpdateJob.setupTask(context)
-        // KMK <--
     }
 
-    suspend fun restoreSource(preferences: List<BackupSourcePreferences>) {
+    suspend fun restoreSource(preferences: List<BackupSourcePreferences>): Int {
+        var failures = 0
         preferences.forEach {
+            currentCoroutineContext().ensureActive()
             val sourcePrefs = AndroidPreferenceStore(context, sourcePreferences(it.sourceKey))
-            restorePreferences(it.prefs, sourcePrefs)
+            failures += restorePreferences(it.prefs, sourcePrefs)
         }
+        return failures
     }
 
     private suspend fun restorePreferences(
         toRestore: List<BackupPreference>,
         preferenceStore: PreferenceStore,
         backupCategories: List<BackupCategory>? = null,
-    ) {
+    ): Int {
         val allCategories = if (backupCategories != null) getCategories.await() else emptyList()
         val categoriesByName = allCategories.associateBy { it.name }
         val backupCategoriesById = backupCategories?.associateBy { it.id.toString() }.orEmpty()
         val prefs = preferenceStore.getAll()
+        var failures = 0
         toRestore.forEach { (key, value) ->
+            currentCoroutineContext().ensureActive()
             try {
                 when (value) {
                     is IntPreferenceValue -> {
@@ -126,12 +133,14 @@ class PreferenceRestorer(
                         }
                     }
                 }
-            } catch (e: Exception) {
-                // KMK -->
-                xLogE("Failed to restore preference <$key>", e)
-                // KMK <--
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failures++
+                logcat(LogPriority.WARN) { "Failed to restore preference" }
             }
         }
+        return failures
     }
 
     private fun restoreCategoriesPreference(
