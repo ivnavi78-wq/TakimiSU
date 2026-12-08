@@ -665,6 +665,7 @@ object TakimiV21Coordinator {
         val keepManga = getManga.await(keepMangaId) ?: return@withIOContext false
         val dropManga = getManga.await(dropMangaId) ?: return@withIOContext false
         if (!keepManga.favorite || !dropManga.favorite) return@withIOContext false
+        if (!TakimiChapterBridgeStore.canMigratePrimary(dropMangaId, keepMangaId, true)) return@withIOContext false
 
         val getChapters = Injekt.get<GetChaptersByMangaId>()
         val updateChapter = Injekt.get<UpdateChapter>()
@@ -697,6 +698,21 @@ object TakimiV21Coordinator {
         val keepHistoryChapterIds = getHistory.await(keepMangaId)
             .map { it.chapterId }
             .toSet()
+
+        val journal = mihon.domain.migration.usecases.TakimiMigrationJournal
+        var checkpoint = mihon.domain.migration.usecases.TakimiMigrationJournal.Entry(
+            original = mihon.domain.migration.usecases.TakimiMigrationJournal.Identity(dropMangaId, dropManga.source, dropManga.url),
+            destination = mihon.domain.migration.usecases.TakimiMigrationJournal.Identity(keepMangaId, keepManga.source, keepManga.url),
+            replace = true,
+            flags = 0,
+            originalDateAdded = dropManga.dateAdded,
+            originalFavorite = true,
+        )
+        if (!journal.begin(checkpoint)) return@withIOContext false
+        fun advance(stage: mihon.domain.migration.usecases.TakimiMigrationJournal.Stage): Boolean {
+            checkpoint = journal.advance(checkpoint, stage) ?: return false
+            return true
+        }
 
         val chapterUpdates = mutableListOf<ChapterUpdate>()
         val historyUpdates = mutableListOf<HistoryUpdate>()
@@ -816,6 +832,7 @@ object TakimiV21Coordinator {
             if (mergedDateAdded != null && saved.dateAdded != mergedDateAdded) return@withIOContext false
         }
 
+        if (!advance(mihon.domain.migration.usecases.TakimiMigrationJournal.Stage.DESTINATION_SAVED)) return@withIOContext false
         // Переносим все сторы TakimiSU и актуализируем Мост
         runBridgeCatching {
             check(MangaNotesStore.migrateMangaId(dropMangaId, keepMangaId, false))
@@ -826,11 +843,13 @@ object TakimiV21Coordinator {
             check(TakimiCategoryRuleEngine.migrateMangaId(dropMangaId, keepMangaId, false))
             check(TakimiPageBookmarkStore.migrateVerifiedPages(dropMangaId, keepMangaId, dropChapters, keepChapters, dropManga.source == keepManga.source, replace = false, requireComplete = true))
             check(TakimiLibraryAudit.migrateMangaId(dropMangaId, keepMangaId, false))
+            check(advance(mihon.domain.migration.usecases.TakimiMigrationJournal.Stage.METADATA_SAVED))
             if (TakimiChapterBridgeStore.getLinkForPrimary(keepMangaId) == null) {
                 check(TakimiChapterBridgeStore.migratePrimaryMangaId(dropMangaId, keepMangaId, true))
             } else {
                 check(TakimiChapterBridgeStore.getLinkForPrimary(dropMangaId) == null)
             }
+            check(advance(mihon.domain.migration.usecases.TakimiMigrationJournal.Stage.BRIDGE_SAVED))
             reconcileBridgeForPrimary(keepMangaId)
             SourceRadar.clearCacheForManga(keepMangaId)
             TakimiReleasePredictor.invalidateManga(keepMangaId)
@@ -843,6 +862,9 @@ object TakimiV21Coordinator {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         mangaRepository.updateAll(listOf(MangaUpdate(id = dropMangaId, favorite = false, dateAdded = 0)))
         if (getManga.await(dropMangaId)?.favorite != false || getManga.await(keepMangaId)?.favorite != true) return@withIOContext false
+
+        if (!advance(mihon.domain.migration.usecases.TakimiMigrationJournal.Stage.ORIGINAL_REMOVED)) return@withIOContext false
+        if (!journal.finish(checkpoint)) return@withIOContext false
 
         cachedDuplicatesList = cachedDuplicatesList?.filterNot {
             it.pair.firstMangaId == dropMangaId || it.pair.secondMangaId == dropMangaId
