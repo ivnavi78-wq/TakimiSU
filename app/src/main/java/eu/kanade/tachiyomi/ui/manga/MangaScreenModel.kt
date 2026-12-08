@@ -2132,7 +2132,17 @@ class MangaScreenModel(
         onMigrated: (Long) -> Unit,
         onError: (String) -> Unit,
     ) {
-        val currentManga = successState?.manga ?: return
+        val currentManga = successState?.manga ?: run {
+            onError("Тайтл недоступен")
+            return
+        }
+        if (match.mangaId != currentManga.id || !currentManga.favorite ||
+            System.currentTimeMillis() - match.checkedAtMillis !in 0..(36L * 60 * 60 * 1000) ||
+            (match.sourceId == currentManga.source && match.remoteUrl == currentManga.url)
+        ) {
+            onError("Результат поиска устарел. Выполните проверку Радара заново.")
+            return
+        }
         if (match.remoteUrl.isBlank()) {
             onError("У найденного тайтла нет ссылки")
             return
@@ -2159,7 +2169,7 @@ class MangaScreenModel(
                 val verified = getMangaInteractor.await(targetManga.id)
                 val oldAfter = getMangaInteractor.await(currentManga.id)
                 val migratedOk = verified?.favorite == true &&
-                    (targetManga.id == currentManga.id || oldAfter?.favorite == false)
+                    targetManga.id != currentManga.id && oldAfter?.favorite == false
                 if (migratedOk) {
                     withUIContext { onMigrated(targetManga.id) }
                 } else {
