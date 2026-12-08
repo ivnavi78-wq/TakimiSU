@@ -86,9 +86,10 @@ class BackupRestorer(
                 errors.add(Date() to "Portable metadata: ${crashCategory(e)}")
             }
         }
-        if (options.appSettings && !isSync) {
+        if (options.appSettings) {
             try {
-                eu.kanade.tachiyomi.data.library.LibraryUpdateJob.setupTask(context).result.await()
+                preferenceRestorer.rescheduleTasks()
+                if (!isSync) eu.kanade.tachiyomi.data.library.LibraryUpdateJob.setupTask(context).result.await()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -234,10 +235,8 @@ class BackupRestorer(
         categories: List<BackupCategory>?,
     ) {
         ensureActive()
-        preferenceRestorer.restoreApp(
-            preferences,
-            categories,
-        )
+        val failureCount = preferenceRestorer.restoreApp(preferences, categories)
+        repeat(failureCount) { errors.add(Date() to "App preference: failed") }
 
         restoreProgress += 1
         with(notifier) {
@@ -255,7 +254,8 @@ class BackupRestorer(
 
     private suspend fun CoroutineScope.restoreSourcePreferences(preferences: List<BackupSourcePreferences>) {
         ensureActive()
-        preferenceRestorer.restoreSource(preferences)
+        val failureCount = preferenceRestorer.restoreSource(preferences)
+        repeat(failureCount) { errors.add(Date() to "Source preference: failed") }
 
         restoreProgress += 1
         with(notifier) {
