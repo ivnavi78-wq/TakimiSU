@@ -4,9 +4,9 @@ Companion to AUDIT_TODO.md (overall audit and checkpoint history). Record small 
 
 | ID | Priority | Status | Location / targeted change | Verification |
 |---|---|---|---|---|
-| DB-01 | P0 | Implemented, CI pending | MangaRestorer.kt; mangas.sq; chapters.sq: clear per-entry is_syncing flags after manual and sync restore; avoid suppressing future edit version increments | SQLite fixture and real Android restore + edit + sync |
-| DB-02 | P0 | Implemented, CI pending | MangaRestorer.kt: migrate legacy source identity before lookup, refuse ambiguous manga/chapter matches | Legacy backup and duplicate fixture; no automatic deletion |
-| DB-03 | P1 | Implemented, CI pending | SyncManager.kt; mangas.sq: include favorites without timestamp in sync snapshot; remote removal updates favorite only | SQL fixture, two-device add/removal |
+| DB-01 | P0 | Implemented, CI #61 passed; device pending | MangaRestorer.kt; mangas.sq; chapters.sq: clear per-entry is_syncing flags after manual and sync restore; avoid suppressing future edit version increments | SQLite fixture and real Android restore + edit + sync |
+| DB-02 | P0 | Implemented, CI #61 passed; device pending | MangaRestorer.kt: migrate legacy source identity before lookup, refuse ambiguous manga/chapter matches | Legacy backup and duplicate fixture; no automatic deletion |
+| DB-03 | P1 | Implemented, CI #61 passed; device pending | SyncManager.kt; mangas.sq: include favorites without timestamp in sync snapshot; remote removal updates favorite only | SQL fixture, two-device add/removal |
 | DB-04 | P0 | Open | AndroidDatabaseHandler.kt and transaction context helper: inspect dispatcher confinement, nested transaction/cancellation behavior, all long-running transaction callers | Android integration test; don't rewrite global dispatcher blindly |
 | DB-05 | P1 | Open | mangas.sq / chapters.sq: audit duplicate identities and compound index query plans; assess migration cost; no UNIQUE constraint or destructive dedup before inventory | synthetic DB and EXPLAIN QUERY PLAN; validate upgrade |
 | DB-06 | P1 | Open | history.sq: examine reset/history-session semantics, legacy totals and cascade behavior; avoid resurrecting deliberately removed history | repeat restore, reset, migration, concurrent reading |
