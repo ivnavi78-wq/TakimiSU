@@ -1168,11 +1168,13 @@ class SourceRadar(
         manga: Manga,
         localChapters: List<Chapter>,
         trySameSourceFirst: Boolean,
+        automatic: Boolean = true,
     ): RadarRepairCandidate? = findRepairCandidates(
         manga = manga,
         localChapters = localChapters,
         trySameSourceFirst = trySameSourceFirst,
         maxCandidates = 1,
+        automatic = automatic,
     ).firstOrNull()
 
     suspend fun findRepairCandidates(
@@ -1180,15 +1182,15 @@ class SourceRadar(
         localChapters: List<Chapter>,
         trySameSourceFirst: Boolean,
         maxCandidates: Int = 3,
-    ): List<RadarRepairCandidate> = LibraryUpdateJob.withRadarNetworkAccess(automatic = true) {
-        findRepairCandidatesUnlocked(manga, localChapters, trySameSourceFirst, maxCandidates)
-    }
+        automatic: Boolean = true,
+    ): List<RadarRepairCandidate> = findRepairCandidatesUnlocked(manga, localChapters, trySameSourceFirst, maxCandidates, automatic)
 
     private suspend fun findRepairCandidatesUnlocked(
         manga: Manga,
         localChapters: List<Chapter>,
         trySameSourceFirst: Boolean,
         maxCandidates: Int,
+        automatic: Boolean,
     ): List<RadarRepairCandidate> = withIOContext {
         if (manga.isLocal() || manga.source == MERGED_SOURCE_ID) return@withIOContext emptyList()
 
@@ -1219,7 +1221,8 @@ class SourceRadar(
         if (trySameSourceFirst) {
             val sameSource = sourceManager.get(manga.source) as? CatalogueSource
             if (sameSource != null && !isSourceInCooldown(sameSource.id)) {
-                val sameHit = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
+                val sameHit = LibraryUpdateJob.withRadarNetworkAccess(automatic) {
+                    withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
                     runCatching {
                         findRemoteMaxChapter(
                             source = sameSource,
@@ -1234,6 +1237,7 @@ class SourceRadar(
                         if (it is CancellationException) throw it
                         recordSourceFailure(sameSource.id, sameSource.name, shortErrorLabel(it))
                     }.getOrNull()
+                    }
                 }
                 if (sameHit != null && sameHit.third.url.isNotBlank() && sameHit.third.url != manga.url) {
                     val sameCandidate = RadarRepairCandidate(
@@ -1289,7 +1293,8 @@ class SourceRadar(
             .toList()
 
         for (batch in candidates.chunked(2)) {
-            val batchHits = coroutineScope {
+            val batchHits = LibraryUpdateJob.withRadarNetworkAccess(automatic) {
+                coroutineScope {
                 batch.map { src ->
                     async {
                         val hit = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
@@ -1312,6 +1317,7 @@ class SourceRadar(
                         src to hit
                     }
                 }.awaitAll()
+                }
             }
 
             for ((src, hit) in batchHits) {
