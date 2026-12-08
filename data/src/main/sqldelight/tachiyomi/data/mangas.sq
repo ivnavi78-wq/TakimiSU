@@ -106,7 +106,7 @@ FROM mangas;
 getMangasWithFavoriteTimestamp:
 SELECT *
 FROM mangas
-WHERE favorite_modified_at IS NOT NULL;
+WHERE favorite = 1 OR favorite_modified_at IS NOT NULL;
 
 getSourceIdWithFavoriteCount:
 SELECT
@@ -189,8 +189,13 @@ WHERE _id = :mangaId AND is_syncing = 1;
 
 applySyncedFavoriteRemoval:
 UPDATE mangas
-SET favorite = 0, favorite_modified_at = :favoriteModifiedAt, is_syncing = 1
+SET favorite = 0, is_syncing = 1
 WHERE _id = :mangaId AND favorite = 1;
+
+countMangaByUrlAndSource:
+SELECT count(*)
+FROM mangas
+WHERE url = :url AND source = :source;
 
 resetIsSyncing:
 UPDATE mangas
