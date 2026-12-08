@@ -148,15 +148,23 @@ class MigrateMangaUseCase(
 
             // Update categories
             if (MigrationFlag.CATEGORY in flags) {
-                val categoryIds = getCategories.await(current.id).map { it.id }
+                val categoryIds = (getCategories.await(current.id) + getCategories.await(target.id))
+                    .map { it.id }.filter { it > 0L }.distinct()
                 setMangaCategories.await(target.id, categoryIds)
+                currentCoroutineContext().ensureActive()
+                check(getCategories.await(target.id).map { it.id }.toSet().containsAll(categoryIds)) {
+                    "Migration categories were not saved"
+                }
             }
 
             // Update track
             // SY -->
             if (MigrationFlag.TRACK in flags) {
                 // SY <--
-                getTracks.await(current.id).mapNotNull { track ->
+                val trackRepository = Injekt.get<tachiyomi.domain.track.repository.TrackRepository>()
+                val existingTrackerIds = trackRepository.getTracksByMangaId(target.id).map { it.trackerId }.toSet()
+                val missingTracks = trackRepository.getTracksByMangaId(current.id)
+                    .filterNot { it.trackerId in existingTrackerIds }.mapNotNull { track ->
                     val updatedTrack = track.copy(mangaId = target.id)
 
                     val service = enhancedServices
@@ -168,13 +176,22 @@ class MigrateMangaUseCase(
                         updatedTrack
                     }
                 }
-                    .takeIf { it.isNotEmpty() }
-                    ?.let { insertTrack.awaitAll(it) }
+                    if (missingTracks.isNotEmpty()) {
+                    trackRepository.insertAll(missingTracks)
+                    val saved = trackRepository.getTracksByMangaId(target.id).associateBy { it.trackerId }
+                    check(missingTracks.all { saved[it.trackerId]?.remoteId == it.remoteId }) {
+                        "Migration trackers were not saved"
+                    }
+                }
             }
 
             // Update custom cover (recheck if custom cover exists)
             if (MigrationFlag.CUSTOM_COVER in flags && current.hasCustomCover()) {
-                coverCache.setCustomCoverToCache(target, coverCache.getCustomCoverFile(current.id).inputStream())
+                if (!target.hasCustomCover()) {
+                    coverCache.getCustomCoverFile(current.id).inputStream().use { stream ->
+                        coverCache.setCustomCoverToCache(target, stream)
+                    }
+                }
             }
 
             val currentMangaUpdate = MangaUpdate(
@@ -195,7 +212,9 @@ class MigrateMangaUseCase(
                     .takeIf { MigrationFlag.EXTRA in flags },
                 // KMK <--
                 dateAdded = if (replace) current.dateAdded else Instant.now().toEpochMilli(),
-                notes = if (MigrationFlag.NOTES in flags) current.notes else null,
+                notes = if (MigrationFlag.NOTES in flags) {
+                    listOf(target.notes, current.notes).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
+                } else null,
             )
 
             val sourceChaptersForBm = getChaptersByMangaId.await(current.id, applyFilter = false)
