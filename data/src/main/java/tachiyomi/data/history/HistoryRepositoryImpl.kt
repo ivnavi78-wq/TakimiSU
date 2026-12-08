@@ -1,5 +1,8 @@
 package tachiyomi.data.history
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import logcat.LogPriority
 import tachiyomi.core.common.util.lang.toLong
@@ -59,20 +62,36 @@ class HistoryRepositoryImpl(
     // KMK -->
     override suspend fun resetHistory(historyIds: List<Long>) {
         try {
-            handler.await { historyQueries.resetHistoryByIds(historyIds) }
+            if (historyIds.isEmpty()) return
+            handler.await(inTransaction = true) {
+                historyIds.distinct().chunked(500).forEach { ids ->
+                    currentCoroutineContext().ensureActive()
+                    historyQueries.resetHistoryByIds(ids)
+                }
+            }
             // KMK <--
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, throwable = e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            logcat(LogPriority.ERROR) { "History database operation failed" }
         }
     }
 
     // KMK -->
     override suspend fun resetHistoryByMangaIds(mangaIds: List<Long>) {
         try {
-            handler.await { historyQueries.resetHistoryByMangaIds(mangaIds) }
+            if (mangaIds.isEmpty()) return
+            handler.await(inTransaction = true) {
+                mangaIds.distinct().chunked(500).forEach { ids ->
+                    currentCoroutineContext().ensureActive()
+                    historyQueries.resetHistoryByMangaIds(ids)
+                }
+            }
             // KMK <--
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, throwable = e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            logcat(LogPriority.ERROR) { "History database operation failed" }
         }
     }
 
@@ -80,8 +99,10 @@ class HistoryRepositoryImpl(
         return try {
             handler.await { historyQueries.removeAllHistory() }
             true
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, throwable = e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            logcat(LogPriority.ERROR) { "History database operation failed" }
             false
         }
     }
@@ -98,6 +119,7 @@ class HistoryRepositoryImpl(
     override suspend fun recordReadingSession(session: HistoryUpdate) {
         if (session.chapterId <= 0L || session.readAt.time <= 0L || session.sessionReadDuration <= 0L) return
         val id = requireNotNull(session.sessionId) { "Actual session requires a stable identity" }
+        require(id.isNotBlank() && session.sessionReadDuration <= session.readAt.time) { "Invalid reading session" }
         handler.await(inTransaction = true) {
             val existing = historyQueries.getReadingSessionById(id).executeAsOneOrNull()
             if (existing != null) {
@@ -138,8 +160,10 @@ class HistoryRepositoryImpl(
                     historyUpdate.sessionReadDuration,
                 )
             }
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, throwable = e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            logcat(LogPriority.ERROR) { "History database operation failed" }
         }
     }
 
@@ -155,8 +179,10 @@ class HistoryRepositoryImpl(
                     )
                 }
             }
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, throwable = e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            logcat(LogPriority.ERROR) { "History database operation failed" }
         }
     }
     // SY <--
