@@ -173,10 +173,16 @@ object SourceRateLimiter {
     }
 
     fun reset(sourceId: Long) {
-        buckets.remove(sourceId)
+        val bucket = buckets[sourceId] ?: return
+        synchronized(bucket.stateLock) {
+            bucket.dynamicPenaltyMs = 0L
+            bucket.successStreak = 0
+            // Keep server cooldown and existing reservations; resetting statistics
+            // must not create a second limiter for requests already in flight.
+        }
     }
 
     fun resetAll() {
-        buckets.clear()
+        buckets.keys.forEach(::reset)
     }
 }
