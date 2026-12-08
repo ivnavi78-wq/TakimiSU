@@ -498,6 +498,7 @@ object TakimiScanEnhancer {
         skipAnimatedCheck: Boolean = false,
         onOriginalBitmap: ((Bitmap) -> Unit)? = null,
         onFinalBitmap: ((Bitmap) -> Unit)? = null,
+        checkActive: () -> Unit = {},
     ): Any {
         val modifiedBmp = runPixelPipeline(
             imageSource = imageSource,
@@ -506,6 +507,7 @@ object TakimiScanEnhancer {
             skipAnimatedCheck = skipAnimatedCheck,
             onOriginalBitmap = onOriginalBitmap,
             onFinalBitmap = onFinalBitmap,
+            checkActive = checkActive,
         ) ?: return imageSource
 
         if (modifiedBmp.width <= DIRECT_DRAWABLE_MAX_WIDTH &&
@@ -516,8 +518,10 @@ object TakimiScanEnhancer {
         }
 
         return try {
+            checkActive()
             val out = Buffer()
             check(modifiedBmp.compress(Bitmap.CompressFormat.PNG, 100, out.outputStream()))
+            checkActive()
             modifiedBmp.recycle()
             runCatching { imageSource.close() }
             out
@@ -532,8 +536,9 @@ object TakimiScanEnhancer {
         imageSource: BufferedSource,
         isWebtoon: Boolean,
         preferenceStore: PreferenceStore = Injekt.get(),
+        checkActive: () -> Unit = {},
     ): BufferedSource {
-        val modifiedBmp = runPixelPipeline(imageSource, isWebtoon, preferenceStore)
+        val modifiedBmp = runPixelPipeline(imageSource, isWebtoon, preferenceStore, checkActive = checkActive)
             ?: return imageSource
 
         return try {
@@ -556,6 +561,7 @@ object TakimiScanEnhancer {
         skipAnimatedCheck: Boolean = false,
         onOriginalBitmap: ((Bitmap) -> Unit)? = null,
         onFinalBitmap: ((Bitmap) -> Unit)? = null,
+        checkActive: () -> Unit = {},
     ): Bitmap? {
         val gapTrim = isWebtoon && preferenceStore.getBoolean(GAP_TRIM_PREF_KEY, false).get()
         val seamTrim = isWebtoon && preferenceStore.getBoolean(SEAM_TRIM_PREF_KEY, false).get()
@@ -570,6 +576,7 @@ object TakimiScanEnhancer {
             return null
         }
 
+        checkActive()
         if (!pixelPipelineLock.tryLock()) return null
         var currentBmp: Bitmap? = null
         return try {
@@ -590,6 +597,7 @@ object TakimiScanEnhancer {
             var bmp = imageSource.peek().inputStream().use { BitmapFactory.decodeStream(it, null, opts) }
                 ?: return null
             currentBmp = bmp
+            checkActive()
 
             if (onOriginalBitmap != null) {
                 runCatching { onOriginalBitmap(bmp) }.onFailure { if (it is CancellationException) throw it }
@@ -608,7 +616,7 @@ object TakimiScanEnhancer {
             }
 
             if (gapTrim && bmp.height > 180) {
-                val collapsed = collapseWebtoonGaps(bmp)
+                val collapsed = collapseWebtoonGaps(bmp, checkActive)
                 if (collapsed !== bmp) {
                     bmp.recycle()
                     bmp = collapsed
@@ -618,15 +626,16 @@ object TakimiScanEnhancer {
             }
 
             if (smartAmoled && !bmp.hasAlpha() && isGrayscalePage(bmp)) {
-                applySmartAmoledBw(bmp)
+                applySmartAmoledBw(bmp, checkActive)
                 modified = true
             }
 
             if (sharpen && !bmp.hasAlpha() && bmp.width in 120..3000 && bmp.height <= 20000) {
-                applyLightSharpenStreaming(bmp)
+                applyLightSharpenStreaming(bmp, checkActive)
                 modified = true
             }
 
+            checkActive()
             if (onFinalBitmap != null) {
                 runCatching { onFinalBitmap(bmp) }.onFailure { if (it is CancellationException) throw it }
             }
@@ -716,7 +725,7 @@ object TakimiScanEnhancer {
         }
     }
 
-    private fun collapseWebtoonGaps(bmp: Bitmap): Bitmap {
+    private fun collapseWebtoonGaps(bmp: Bitmap, checkActive: () -> Unit): Bitmap {
         val w = bmp.width
         val h = bmp.height
         val minMiddleGapPx = 110
@@ -732,6 +741,7 @@ object TakimiScanEnhancer {
         val rowUniformRgb = IntArray(h) { -1 }
         var cy = 0
         while (cy < h) {
+            checkActive()
             val rows = min(chunkRows, h - cy)
             bmp.getPixels(chunkBuf, 0, w, 0, cy, w, rows)
             for (r in 0 until rows) {
@@ -824,6 +834,7 @@ object TakimiScanEnhancer {
             val canvas = Canvas(result)
             var dstY = 0
             for (seg in keepSegments) {
+                checkActive()
                 val segH = seg.last - seg.first + 1
                 if (segH <= 0) continue
                 val srcRect = Rect(0, seg.first, w, seg.last + 1)
@@ -864,11 +875,12 @@ object TakimiScanEnhancer {
         return (colored.toDouble() / sampled.toDouble()) < 0.055
     }
 
-    private fun applySmartAmoledBw(bmp: Bitmap) {
+    private fun applySmartAmoledBw(bmp: Bitmap, checkActive: () -> Unit) {
         val w = bmp.width
         val h = bmp.height
         val row = IntArray(w)
         for (y in 0 until h) {
+            if (y % 64 == 0) checkActive()
             bmp.getPixels(row, 0, w, 0, y, w, 1)
             for (x in 0 until w) {
                 val c = row[x]
@@ -888,7 +900,7 @@ object TakimiScanEnhancer {
     /**
      * Chunked 64-row sharpen with integer shift (+8 rounding, shr 4) and uniform-pixel fast path (5-8x faster).
      */
-    private fun applyLightSharpenStreaming(bmp: Bitmap) {
+    private fun applyLightSharpenStreaming(bmp: Bitmap, checkActive: () -> Unit) {
         val w = bmp.width
         val h = bmp.height
         if (w < 4 || h < 4) return
@@ -901,6 +913,7 @@ object TakimiScanEnhancer {
 
         var yStart = 1
         while (yStart < h - 1) {
+            checkActive()
             val rows = min(chunkRows, (h - 1) - yStart)
             System.arraycopy(topOverlap, 0, inBuf, 0, w)
             bmp.getPixels(inBuf, w, w, 0, yStart, w, rows + 1)
