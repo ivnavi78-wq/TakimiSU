@@ -4,6 +4,13 @@ import tachiyomi.domain.manga.interactor.GetFavorites
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import android.content.Context
+import android.os.SystemClock
+import eu.kanade.tachiyomi.data.backup.BackupPreferencePolicy
+import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
+import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
+import eu.kanade.tachiyomi.util.crashCategory
+import kotlinx.coroutines.CancellationException
 import android.net.Uri
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
@@ -25,7 +32,6 @@ import eu.kanade.tachiyomi.util.system.createFileInCacheDir
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.guava.await
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
@@ -56,58 +62,46 @@ class BackupRestorer(
     private var restoreProgress = 0
     private val errors = mutableListOf<Pair<Date, String>>()
 
-    /**
-     * Mapping of source ID to source name from backup data
-     */
-    private var sourceMapping: Map<Long, String> = emptyMap()
-
     suspend fun restore(uri: Uri, options: RestoreOptions) {
-        val startTime = System.currentTimeMillis()
+        val startTime = SystemClock.elapsedRealtime()
+        val backup = BackupDecoder(context).decode(uri)
+        val snapshot = if (options.appSettings && !isSync) {
+            val entries = backup.backupPreferences.filter { it.key == TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY }
+            check(entries.size <= 1) { "Duplicate portable metadata" }
+            entries.singleOrNull()?.let {
+                val raw = (it.value as? StringPreferenceValue)?.value ?: error("Invalid portable metadata type")
+                raw.takeIf(String::isNotBlank)?.let(TakimiBackupManager::decodePortableSnapshot)
+            }
+        } else {
+            null
+        }
 
-        if (options.appSettings) eu.kanade.tachiyomi.ui.manga.TakimiBackupManager.clearPortableSnapshotPref()
-        restoreFromFile(uri, options)
+        restoreFromBackup(backup, options)
+        if (snapshot != null) {
+            try {
+                TakimiBackupManager.restorePortableSnapshot(snapshot, Injekt.get<GetFavorites>().await())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errors.add(Date() to "Portable metadata: ${crashCategory(e)}")
+            }
+        }
         if (options.appSettings && !isSync) {
             try {
                 eu.kanade.tachiyomi.data.library.LibraryUpdateJob.setupTask(context).result.await()
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                errors.add(Date() to "Library schedule restore: ${e.message.orEmpty()}")
+                errors.add(Date() to "Library schedule: ${crashCategory(e)}")
             }
         }
-        // TakimiSU --> Restore portable (sourceId, url) metadata from .tachibk
-        if (options.appSettings) {
-            try {
-                val restoredMangas = Injekt.get<GetFavorites>().await()
-                eu.kanade.tachiyomi.ui.manga.TakimiBackupManager.restorePortableSnapshotFromTachibk(restoredMangas)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                errors.add(Date() to "Takimi portable metadata: ${e.message.orEmpty()}")
-            }
-        }
-        // TakimiSU <--
 
-        val time = System.currentTimeMillis() - startTime
-
+        val time = (SystemClock.elapsedRealtime() - startTime).coerceAtLeast(0L)
         val logFile = writeErrorLog()
-
-        notifier.showRestoreComplete(
-            time,
-            errors.size,
-            logFile.parent,
-            logFile.name,
-            isSync,
-        )
+        notifier.showRestoreComplete(time, errors.size, logFile.parent, logFile.name, isSync)
     }
 
-    private suspend fun restoreFromFile(uri: Uri, options: RestoreOptions) {
-        val backup = BackupDecoder(context).decode(uri)
-
-        // Store source mapping for error messages
-        val backupMaps = backup.backupSources
-        sourceMapping = backupMaps.associate { it.sourceId to it.name }
-
+    private suspend fun restoreFromBackup(backup: Backup, options: RestoreOptions) {
         if (options.libraryEntries) {
             restoreAmount += backup.backupManga.size
         }
@@ -144,10 +138,12 @@ class BackupRestorer(
             }
             // SY <--
             if (options.appSettings) {
-                restoreAppPreferences(backup.backupPreferences, backup.backupCategories.takeIf { options.categories })
+                restoreAppPreferences(backup.backupPreferences.filter { BackupPreferencePolicy.allowApp(it.key, includePrivate = true, forSync = isSync) }, backup.backupCategories.takeIf { options.categories })
             }
             if (options.sourceSettings) {
-                restoreSourcePreferences(backup.backupSourcePreferences)
+                restoreSourcePreferences(backup.backupSourcePreferences.map { source ->
+                    source.copy(prefs = source.prefs.filter { BackupPreferencePolicy.allowSource(it.key, includePrivate = true) })
+                })
             }
             if (options.libraryEntries) {
                 restoreManga(backup.backupManga, if (options.categories) backup.backupCategories else emptyList())
@@ -180,12 +176,12 @@ class BackupRestorer(
     }
 
     // SY -->
-    private fun CoroutineScope.restoreSavedSearches(
+    private suspend fun CoroutineScope.restoreSavedSearches(
         backupSavedSearches: List<BackupSavedSearch>,
         // KMK -->
         backupFeeds: List<BackupFeed>,
         // KMK <--
-    ) = launch {
+    ) {
         ensureActive()
         savedSearchRestorer.restoreSavedSearches(backupSavedSearches)
         // KMK -->
@@ -207,19 +203,20 @@ class BackupRestorer(
     }
     // SY <--
 
-    private fun CoroutineScope.restoreManga(
+    private suspend fun CoroutineScope.restoreManga(
         backupMangas: List<BackupManga>,
         backupCategories: List<BackupCategory>,
-    ) = launch {
+    ) {
         mangaRestorer.sortByNew(backupMangas)
             .forEach {
                 ensureActive()
 
                 try {
                     mangaRestorer.restore(it, backupCategories)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    val sourceName = sourceMapping[it.source] ?: it.source.toString()
-                    errors.add(Date() to "${it.title} [$sourceName]: ${e.message}")
+                    errors.add(Date() to "Library entry: ${crashCategory(e)}")
                 }
 
                 restoreProgress += 1
@@ -232,10 +229,10 @@ class BackupRestorer(
             }
     }
 
-    private fun CoroutineScope.restoreAppPreferences(
+    private suspend fun CoroutineScope.restoreAppPreferences(
         preferences: List<BackupPreference>,
         categories: List<BackupCategory>?,
-    ) = launch {
+    ) {
         ensureActive()
         preferenceRestorer.restoreApp(
             preferences,
@@ -256,7 +253,7 @@ class BackupRestorer(
         }
     }
 
-    private fun CoroutineScope.restoreSourcePreferences(preferences: List<BackupSourcePreferences>) = launch {
+    private suspend fun CoroutineScope.restoreSourcePreferences(preferences: List<BackupSourcePreferences>) {
         ensureActive()
         preferenceRestorer.restoreSource(preferences)
 
@@ -274,17 +271,19 @@ class BackupRestorer(
         }
     }
 
-    private fun CoroutineScope.restoreExtensionStores(
+    private suspend fun CoroutineScope.restoreExtensionStores(
         backupExtensionStores: List<BackupExtensionStore>,
-    ) = launch {
+    ) {
         backupExtensionStores
             .forEach {
                 ensureActive()
 
                 try {
                     extensionStoreRestorer(it)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    errors.add(Date() to "Error adding extension store: ${it.name} : ${e.message}")
+                    errors.add(Date() to "Extension store: ${crashCategory(e)}")
                 }
 
                 restoreProgress += 1
