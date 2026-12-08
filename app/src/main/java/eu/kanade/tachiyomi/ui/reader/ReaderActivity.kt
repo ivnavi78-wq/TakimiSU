@@ -662,8 +662,9 @@ class ReaderActivity : BaseActivity() {
     }
 
     override fun onPause() {
-        lifecycleScope.launchNonCancellable {
-            viewModel.updateHistory()
+        val session = viewModel.pauseReadTimer()
+        if (session != null) lifecycleScope.launchNonCancellable {
+            viewModel.saveReadSession(session)
         }
 
         // AM (DISCORD) -->
