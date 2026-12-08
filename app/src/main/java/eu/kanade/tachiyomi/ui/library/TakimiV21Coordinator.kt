@@ -185,8 +185,8 @@ object TakimiV21Coordinator {
         preferenceStore: PreferenceStore = Injekt.get(),
     ) {
         TakimiCategoryRuleEngine.markManuallyCategorized(mangaId)
-        val frozenCatId = preferenceStore.getLong(TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1L).get()
-        if (TakimiLibraryAudit.isFrozen(mangaId) && (frozenCatId <= 0L || frozenCatId !in newCategoryIds)) {
+        val frozenCatId = TakimiLibraryAudit.frozenByMangaId.value[mangaId]?.frozenCategoryId
+        if (frozenCatId != null && frozenCatId !in newCategoryIds) {
             TakimiLibraryAudit.markManuallyUnfrozen(mangaId)
         }
     }
@@ -288,7 +288,7 @@ object TakimiV21Coordinator {
         val existing = getCategories.await().filterNot(Category::isSystemCategory)
         val savedId = preferenceStore.getLong(TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1L).get()
         if (savedId > 0L && existing.any { it.id == savedId }) {
-            ensureCategoryInUpdateWhitelist(savedId)
+
             return savedId
         }
         val byName = existing.firstOrNull {
@@ -296,7 +296,7 @@ object TakimiV21Coordinator {
         }
         if (byName != null) {
             preferenceStore.getLong(TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1L).set(byName.id)
-            ensureCategoryInUpdateWhitelist(byName.id)
+
             return byName.id
         }
 
@@ -308,18 +308,8 @@ object TakimiV21Coordinator {
             ?: return -1L
 
         preferenceStore.getLong(TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1L).set(created.id)
-        ensureCategoryInUpdateWhitelist(created.id)
-        return created.id
-    }
 
-    private fun ensureCategoryInUpdateWhitelist(categoryId: Long) {
-        if (categoryId <= 0L) return
-        val libPrefs = Injekt.get<LibraryPreferences>()
-        val includedPref = libPrefs.updateCategories()
-        val current = includedPref.get()
-        if (current.isNotEmpty() && categoryId.toString() !in current) {
-            includedPref.set(current + categoryId.toString())
-        }
+        return created.id
     }
 
     private val freezeMutex = Mutex()
