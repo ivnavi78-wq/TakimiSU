@@ -20,6 +20,7 @@ object SourceRateLimiter {
     private const val RATE_LIMIT_COOLDOWN_MS = 60_000L
     private const val ACCESS_DENIED_COOLDOWN_MS = 15 * 60_000L
     private const val MIN_READER_INTERVAL_MS = 100L
+    private const val BACKGROUND_PRIORITY_WAIT_MS = 5_000L
 
     private class Bucket {
         val stateLock = Any()
@@ -68,10 +69,7 @@ object SourceRateLimiter {
             bucket.activeReaderRequests.incrementAndGet()
         }
         try {
-            // Фоновый Радар/обновление уступает, пока пользователь активно грузит страницы с этого источника
-            if (priority == SourceRequestPriority.BACKGROUND && bucket.activeReaderRequests.get() > 0) {
-                delay(450L)
-            }
+            val queuedAt = SystemClock.elapsedRealtime()
 
             // Grant only when the request can actually start. Cancelled waiters do
             // not reserve slots, and a new penalty is observed by waiting requests.
@@ -83,7 +81,9 @@ object SourceRateLimiter {
                     if (cooldownWait > 0L) {
                         if (deferOnCooldown) throw SourceCooldownException(sourceId, cooldownWait)
                         cooldownWait
-                    } else if (priority == SourceRequestPriority.BACKGROUND && bucket.activeReaderRequests.get() > 0) {
+                    } else if (priority == SourceRequestPriority.BACKGROUND && bucket.activeReaderRequests.get() > 0 &&
+                        now - queuedAt < BACKGROUND_PRIORITY_WAIT_MS
+                    ) {
                         450L
                     } else {
                         val remaining = (bucket.nextAllowedElapsedMs - now).coerceAtLeast(0L)
