@@ -42,14 +42,16 @@ object TakimiMigrationJournal {
         val path = File(context.applicationContext.filesDir, "takimisu_migration_journal.json")
         val atomic = AtomicFile(path)
         file = atomic
+        entries = emptyList()
         try {
-            entries = json.decodeFromString<List<Entry>>(atomic.readFully().toString(Charsets.UTF_8))
-            require(entries.all(::validEntry) && entries.flatMap { listOf(it.original.id, it.destination.id) }.let { it.size == it.distinct().size }) { "Invalid or overlapping migration journal entries" }
+            val parsed = json.decodeFromString<List<Entry>>(atomic.readFully().toString(Charsets.UTF_8))
+            require(validEntries(parsed)) { "Invalid or overlapping migration journal entries" }
+            entries = parsed
             loaded = true
         } catch (e: java.io.FileNotFoundException) {
             loaded = !path.exists() && !File(path.path + ".bak").exists() && !File(path.path + ".new").exists()
         } catch (e: Exception) {
-            Log.e("TakimiMigrationJournal", "Cannot read migration journal", e)
+            Log.e("TakimiMigrationJournal", "Cannot read migration journal")
         }
     }
 
@@ -58,7 +60,12 @@ object TakimiMigrationJournal {
             entry.original.id != entry.destination.id &&
             entry.original.url.isNotBlank() && entry.destination.url.isNotBlank()
 
-    fun pending(): List<Entry> = synchronized(lock) { entries.toList() }
+    internal fun validEntries(candidate: List<Entry>): Boolean =
+        candidate.all(::validEntry) && candidate.flatMap { listOf(it.original.id, it.destination.id) }.let { ids ->
+            ids.size == ids.distinct().size
+        }
+
+    fun pending(): List<Entry> = synchronized(lock) { if (loaded) entries.toList() else emptyList() }
 
     fun canStart(originalId: Long, destinationId: Long): Boolean = synchronized(lock) {
         loaded && originalId > 0 && destinationId > 0 && originalId != destinationId &&
@@ -69,7 +76,7 @@ object TakimiMigrationJournal {
     }
 
     fun begin(entry: Entry): Boolean = synchronized(lock) {
-        if (!loaded || !validEntry(entry)) return@synchronized false
+        if (!loaded || !validEntry(entry) || entry.stage != Stage.PREPARING) return@synchronized false
         val related = entries.filter {
             it.original.id in setOf(entry.original.id, entry.destination.id) ||
                 it.destination.id in setOf(entry.original.id, entry.destination.id)
@@ -105,7 +112,7 @@ object TakimiMigrationJournal {
             entries = next
             true
         } catch (e: Exception) {
-            Log.e("TakimiMigrationJournal", "Cannot save migration journal", e)
+            Log.e("TakimiMigrationJournal", "Cannot save migration journal")
             false
         }
     }
