@@ -65,7 +65,7 @@ internal class HttpPageLoader(
 
     init {
         // EXH -->
-        repeat(readerPreferences.readerThreads().get()) {
+        repeat(readerPreferences.readerThreads().get().coerceAtLeast(1)) {
             // EXH <--
             scope.launchIO {
                 while (true) {
@@ -101,7 +101,15 @@ internal class HttpPageLoader(
                 .getBoolean(TakimiReaderSession.RATE_LIMITER_ENABLED_PREF_KEY, true).get()
             if (useLimiter) {
                 SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.READER) {
-                    source.getPageList(chapter.chapter)
+                    try {
+                        source.getPageList(chapter.chapter)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        SourceRateLimiter.onRequestFailure(source.id, SourceFailureSignal.from(e), SourceRequestPriority.READER)
+                        throw e
+                    }
                 }
             } else {
                 source.getPageList(chapter.chapter)
