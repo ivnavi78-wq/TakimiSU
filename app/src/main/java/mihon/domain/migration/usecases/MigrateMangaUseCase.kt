@@ -17,7 +17,6 @@ import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
-import tachiyomi.domain.chapter.model.toChapterUpdate
 import tachiyomi.domain.chapter.service.ChapterCoverage
 import tachiyomi.domain.chapter.service.ChapterMigrationPlan
 import tachiyomi.domain.history.interactor.GetHistory
@@ -249,14 +248,29 @@ class MigrateMangaUseCase(
                     )
                 }
 
-                val chapterUpdates = updatedMangaChapters.map { it.toChapterUpdate() }
-                updateChapter.awaitAll(chapterUpdates)
-                val persisted = getChaptersByMangaId.awaitStrict(target.id, applyFilter = false).associateBy { it.id }
-                check(updatedMangaChapters.all { expected ->
-                    val actual = persisted[expected.id]
-                    actual != null && (!expected.read || actual.read) &&
-                        (!expected.bookmark || actual.bookmark) && actual.lastPageRead >= expected.lastPageRead
-                }) { "Migration chapter progress was not saved" }
+                val originalTargets = mangaChapters.associateBy { it.id }
+                val chapterUpdates = updatedMangaChapters.mapNotNull { expected ->
+                    val previous = originalTargets.getValue(expected.id)
+                    tachiyomi.domain.chapter.model.ChapterUpdate(
+                        id = expected.id,
+                        read = true.takeIf { expected.read && !previous.read },
+                        bookmark = true.takeIf { expected.bookmark && !previous.bookmark },
+                        lastPageRead = expected.lastPageRead.takeIf { it > previous.lastPageRead },
+                        dateFetch = expected.dateFetch.takeIf { it != previous.dateFetch },
+                    ).takeIf { it.read != null || it.bookmark != null || it.lastPageRead != null || it.dateFetch != null }
+                }
+                Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                    check(getChaptersByMangaId.awaitStrict(current.id, applyFilter = false) == prevMangaChapters &&
+                        getChaptersByMangaId.awaitStrict(target.id, applyFilter = false) == mangaChapters
+                    ) { "Chapter state changed during migration; retry" }
+                    updateChapter.awaitAllStrict(chapterUpdates)
+                    val persisted = getChaptersByMangaId.awaitStrict(target.id, applyFilter = false).associateBy { it.id }
+                    check(updatedMangaChapters.all { expected ->
+                        val actual = persisted[expected.id]
+                        actual != null && (!expected.read || actual.read) &&
+                            (!expected.bookmark || actual.bookmark) && actual.lastPageRead >= expected.lastPageRead
+                    }) { "Migration chapter progress was not saved" }
+                }
                 // SY -->
                 upsertHistory.copyReadTimestamps(historyUpdates)
                 currentCoroutineContext().ensureActive()
