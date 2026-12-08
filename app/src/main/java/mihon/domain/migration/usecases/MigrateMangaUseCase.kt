@@ -308,6 +308,13 @@ class MigrateMangaUseCase(
             val sourceTrackSnapshot = if (MigrationFlag.TRACK in flags) {
                 val originalTracks = trackRepository.getTracksByMangaId(current.id).associateBy { it.trackerId }
                 val destinationTracks = trackRepository.getTracksByMangaId(target.id).associateBy { it.trackerId }
+                if (replace) {
+                    check(originalTracks.all { (id, sourceTrack) ->
+                        destinationTracks[id]?.let {
+                            tachiyomi.domain.track.service.TrackMigrationPolicy.canRetainDestination(sourceTrack, it)
+                        } != false
+                    }) { "Tracker binding or progress conflict; resolve tracking before replacement" }
+                }
                 val existingTrackerIds = destinationTracks.keys
                 val missingTracks = originalTracks.values
                     .filterNot { it.trackerId in existingTrackerIds }.mapNotNull { track ->
@@ -316,11 +323,24 @@ class MigrateMangaUseCase(
                     val service = enhancedServices
                         .firstOrNull { it.isTrackFrom(updatedTrack, current, currentSource) }
 
-                    if (service != null) {
+                    val prepared = if (service != null) {
                         service.migrateTrack(updatedTrack, target, targetSource)
                     } else {
                         updatedTrack
                     }
+                    check(prepared != null || !replace) { "Tracker cannot be transferred to destination source" }
+                    if (prepared != null) {
+                        check(tachiyomi.domain.track.service.TrackMigrationPolicy.isPreparedFor(prepared, track, target.id)) {
+                            "Prepared tracker identity changed"
+                        }
+                        if (replace) {
+                            check(prepared.lastChapterRead.isFinite() &&
+                                track.lastChapterRead.isFinite() &&
+                                prepared.lastChapterRead >= track.lastChapterRead
+                            ) { "Prepared tracker would lose reading progress" }
+                        }
+                    }
+                    prepared
                 }
                 Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                     val liveSource = checkNotNull(getManga.awaitStrict(current.id))
@@ -333,7 +353,9 @@ class MigrateMangaUseCase(
                     ) { "Trackers changed during migration; retry" }
                     if (missingTracks.isNotEmpty()) trackRepository.insertAll(missingTracks)
                     val saved = trackRepository.getTracksByMangaId(target.id).associateBy { it.trackerId }
-                    check(missingTracks.all { saved[it.trackerId]?.remoteId == it.remoteId } &&
+                    check(missingTracks.all { expected ->
+                        saved[expected.trackerId]?.let { actual -> actual.copy(id = expected.id) == expected } == true
+                    } &&
                         destinationTracks.all { (id, track) -> saved[id] == track }
                     ) { "Migration trackers were not saved" }
                     saved
