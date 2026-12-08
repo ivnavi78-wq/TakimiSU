@@ -170,6 +170,7 @@ fun TakimiErrorRepairDialog(
                         manga = manga,
                         localChapters = localChapters,
                         trySameSourceFirst = (cat == RadarErrorCategory.URL_OR_404),
+                        automatic = false,
                     )
                 }
                 val progressWarn = candidate != null && maxRead > 0.0 && candidate.remoteMaxChapter + 0.001 < maxRead
