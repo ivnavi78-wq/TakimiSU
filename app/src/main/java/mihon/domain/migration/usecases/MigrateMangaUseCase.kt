@@ -301,7 +301,12 @@ class MigrateMangaUseCase(
                     // KMK -->
                     .takeIf { MigrationFlag.EXTRA in flags },
                 // KMK <--
-                dateAdded = if (replace) current.dateAdded else Instant.now().toEpochMilli(),
+                dateAdded = when {
+                    target.favorite && target.dateAdded > 0L && replace && current.dateAdded > 0L -> minOf(target.dateAdded, current.dateAdded)
+                    target.favorite && target.dateAdded > 0L -> target.dateAdded
+                    replace -> current.dateAdded
+                    else -> Instant.now().toEpochMilli()
+                },
                 notes = if (MigrationFlag.NOTES in flags) {
                     when {
                         current.notes.isBlank() -> target.notes
@@ -328,9 +333,13 @@ class MigrateMangaUseCase(
             check(updateManga.await(targetMangaUpdate)) {
                 "Unable to save migrated library entry"
             }
-            check(getManga.await(target.id)?.favorite == true) {
-                "Migration favorite state was not saved"
-            }
+            val savedTarget = getManga.await(target.id) ?: error("Missing migrated destination")
+            check(destinationIdentity.matches(savedTarget) && savedTarget.favorite &&
+                (targetMangaUpdate.dateAdded == null || savedTarget.dateAdded == targetMangaUpdate.dateAdded) &&
+                (targetMangaUpdate.notes == null || savedTarget.notes == targetMangaUpdate.notes) &&
+                (targetMangaUpdate.chapterFlags == null || savedTarget.chapterFlags == targetMangaUpdate.chapterFlags) &&
+                (targetMangaUpdate.viewerFlags == null || savedTarget.viewerFlags == targetMangaUpdate.viewerFlags)
+            ) { "Migration destination metadata was not saved" }
             advance(TakimiMigrationJournal.Stage.DESTINATION_SAVED)
             // TakimiSU -->
             runCatching {
