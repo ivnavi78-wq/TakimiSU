@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.widget.ViewPagerAdapter
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -235,6 +236,7 @@ class PagerPageHolder(
                 removeErrorLayout()
             }
         } catch (e: Throwable) {
+            if (e is CancellationException) throw e
             logcat(LogPriority.ERROR, e)
             withUIContext {
                 setError(e)
@@ -281,12 +283,17 @@ class PagerPageHolder(
             return handleWideImage(imageSource)
         }
 
-        if (page.fullPage) return imageSource
+        if (page.fullPage) {
+            imageSource2.close()
+            return imageSource
+        }
         if (ImageUtil.isAnimatedAndSupported(imageSource)) {
+            imageSource2.close()
             page.fullPage = true
             splitDoublePages()
             return imageSource
         } else if (ImageUtil.isAnimatedAndSupported(imageSource2)) {
+            imageSource2.close()
             page.isolatedPage = true
             extraPage?.fullPage = true
             splitDoublePages()
@@ -304,6 +311,7 @@ class PagerPageHolder(
 
         scope.launch { progressIndicator?.setProgress(96) }
         if (imageBitmap.height < imageBitmap.width) {
+            imageBitmap.recycle()
             imageSource2.close()
             page.fullPage = true
             splitDoublePages()
@@ -312,6 +320,7 @@ class PagerPageHolder(
 
         val imageBitmap2 = decodeImage(imageSource2)
         if (imageBitmap2 == null) {
+            imageBitmap.recycle()
             imageSource2.close()
             extraPage?.fullPage = true
             page.isolatedPage = true
@@ -322,6 +331,8 @@ class PagerPageHolder(
 
         scope.launch { progressIndicator?.setProgress(97) }
         if (imageBitmap2.height < imageBitmap2.width) {
+            imageBitmap.recycle()
+            imageBitmap2.recycle()
             imageSource2.close()
             extraPage?.fullPage = true
             page.isolatedPage = true
@@ -332,11 +343,16 @@ class PagerPageHolder(
         val isLTR = (viewer !is R2LPagerViewer) xor viewer.config.invertDoublePages
         val centerMargin = calculateCenterMargin(imageBitmap.height, imageBitmap2.height)
 
-        imageSource.close()
-        imageSource2.close()
-
-        return ImageUtil.mergeBitmaps(imageBitmap, imageBitmap2, isLTR, centerMargin, viewer.config.pageCanvasColor) {
-            updateProgress(it)
+        return try {
+            val merged = ImageUtil.mergeBitmaps(imageBitmap, imageBitmap2, isLTR, centerMargin, viewer.config.pageCanvasColor) {
+                updateProgress(it)
+            }
+            imageSource.close()
+            imageSource2.close()
+            merged
+        } finally {
+            imageBitmap.recycle()
+            imageBitmap2.recycle()
         }
     }
 
@@ -355,8 +371,9 @@ class PagerPageHolder(
 
     private fun decodeImage(imageSource: BufferedSource): Bitmap? {
         return try {
-            ImageDecoder.newInstance(imageSource.inputStream())?.decode()
+            imageSource.peek().inputStream().use { stream -> ImageDecoder.newInstance(stream)?.decode() }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             logcat(LogPriority.ERROR, e) { "Cannot decode image" }
             null
         }
