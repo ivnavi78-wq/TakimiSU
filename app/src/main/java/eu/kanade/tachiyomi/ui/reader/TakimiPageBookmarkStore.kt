@@ -166,6 +166,49 @@ object TakimiPageBookmarkStore {
         }
     }
 
+    /** Only move page bookmarks with verified physical chapter identity. */
+    fun migrateVerifiedPages(
+        fromId: Long,
+        toId: Long,
+        sourceChapters: List<Chapter>,
+        targetChapters: List<Chapter>,
+        sameSource: Boolean,
+        replace: Boolean,
+    ): Boolean {
+        if (fromId <= 0L || toId <= 0L || fromId == toId) return false
+        val matches = tachiyomi.domain.chapter.service.ChapterMigrationPlan.resolve(sourceChapters, targetChapters)
+            .mapNotNull { match ->
+                tachiyomi.domain.chapter.service.ChapterMigrationPlan.pagePositionSource(match, sameSource)
+                    ?.let { it.id to match.target }
+            }.groupBy({ it.first }, { it.second })
+        synchronized(lock) {
+            if (!loaded) return false
+            val original = _bookmarks.value
+            val targets = original.associateBy { it.id }
+            val moved = mutableSetOf<String>()
+            val copies = original.filter { it.mangaId == fromId }.mapNotNull { entry ->
+                val target = matches[entry.chapterId]?.singleOrNull() ?: return@mapNotNull null
+                val copy = entry.copy(
+                    id = makeId(toId, target.id, entry.pageIndex),
+                    mangaId = toId,
+                    chapterId = target.id,
+                    chapterNumber = target.chapterNumber,
+                    chapterName = target.name,
+                )
+                val existing = targets[copy.id]
+                // Preserve both labels on collision by retaining the original entry.
+                if (existing != null && existing.label != copy.label) return@mapNotNull null
+                moved += entry.id
+                if (existing == null) copy else null
+            }
+            val next = (original.filterNot { replace && it.id in moved } + copies).distinctBy { it.id }
+            if (next == original) return true
+            if (!saveToDiskLocked(next)) return false
+            _bookmarks.value = next
+            return true
+        }
+    }
+
     fun exportAll(): List<PageBookmarkEntry> = _bookmarks.value
 
     fun importAll(entries: List<PageBookmarkEntry>) {
