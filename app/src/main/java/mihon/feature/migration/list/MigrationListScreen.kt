@@ -22,7 +22,6 @@ import mihon.feature.migration.config.MigrationConfigScreenSheet
 import mihon.feature.migration.list.components.MigrationExitDialog
 import mihon.feature.migration.list.components.MigrationMangaDialog
 import mihon.feature.migration.list.components.MigrationProgressDialog
-import mihon.feature.migration.list.models.MigratingManga
 import tachiyomi.i18n.MR
 
 /**
@@ -82,7 +81,7 @@ class MigrationListScreen(
                    with the newly migrated manga to reflect the changes properly.
                    Otherwise, just pop normally. */
                 if (mangaIds.size == 1 && navigator.items.any { it is MangaScreen }) {
-                    val mangaId = (state.items.firstOrNull()?.searchResult?.value as? MigratingManga.SearchResult.Success)?.manga?.id
+                    val mangaId = screenModel.state.value.completedTargetId
                     if (mangaId != null) {
                         val newStack = navigator.items.filter {
                             it !is MangaScreen &&
@@ -102,6 +101,12 @@ class MigrationListScreen(
                     // KMK <--
                     navigator.pop()
                 }
+            }
+        }
+        LaunchedEffect(state.migrationError) {
+            state.migrationError?.let { message ->
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                screenModel.clearMigrationError()
             }
         }
         MigrationListScreenContent(
