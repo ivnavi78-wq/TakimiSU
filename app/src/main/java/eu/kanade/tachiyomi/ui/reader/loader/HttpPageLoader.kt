@@ -53,6 +53,8 @@ internal class HttpPageLoader(
      * A queue used to manage requests one by one while allowing priorities.
      */
     private val queue = PageRequestQueue<Int, ReaderPage> { it.index }
+    @Volatile
+    private var ownedPages: List<ReaderPage>? = null
 
     private val preloadSize = /* SY --> */ readerPreferences.preloadSize().get() // SY <--
 
@@ -69,7 +71,8 @@ internal class HttpPageLoader(
                     val work = queue.take() ?: break
                     try {
                         if (work.value.status == Page.State.Queue) {
-                            internalLoadPage(work.value)
+                            val priority = if (work.priority > 0) SourceRequestPriority.READER else SourceRequestPriority.USER_ACTION
+                            internalLoadPage(work.value, priority)
                         }
                     } finally {
                         queue.finish(work.key)
@@ -108,6 +111,7 @@ internal class HttpPageLoader(
             // Don't trust sources and use our own indexing
             ReaderPage(index, page.url, page.imageUrl)
         }
+        ownedPages = rp
         if (readerPreferences.aggressivePageLoading().get()) {
             rp.forEach {
                 if (it.status == Page.State.Queue) {
@@ -125,7 +129,7 @@ internal class HttpPageLoader(
             for (i in startIdx until endIdx) {
                 val p = rp[i]
                 if (p.status == Page.State.Queue) {
-                    queue.offer(p, 0)
+                    queue.offer(p, if (i == startIdx) 1 else 0)
                 }
             }
         }
@@ -192,16 +196,13 @@ internal class HttpPageLoader(
         scope.cancel()
 
         // Cache current page list progress for online chapters to allow a faster reopen
-        chapter.pages?.let { pages ->
-            launchIO {
-                try {
-                    // Convert to pages without reader information
-                    val pagesToSave = pages.map { Page(it.index, it.url, it.imageUrl) }
-                    chapterCache.putPageListToCache(chapter.chapter.toDomainChapter()!!, pagesToSave)
-                } catch (e: Throwable) {
-                    if (e is CancellationException) {
-                        throw e
-                    }
+        val pagesToSave = ownedPages?.map { Page(it.index, it.url, it.imageUrl) }
+        ownedPages = null
+        if (!pagesToSave.isNullOrEmpty()) {
+            val chapterToCache = chapter.chapter.toDomainChapter()
+            if (chapterToCache != null) {
+                launchIO {
+                    chapterCache.putPageListToCache(chapterToCache, pagesToSave)
                 }
             }
         }
@@ -234,7 +235,7 @@ internal class HttpPageLoader(
      *
      * @param page the page whose source image has to be downloaded.
      */
-    private suspend fun internalLoadPage(page: ReaderPage) {
+    private suspend fun internalLoadPage(page: ReaderPage, priority: SourceRequestPriority) {
         val prefStore = Injekt.get<PreferenceStore>()
         val maxRetries = prefStore.getInt(TakimiReaderSession.AUTO_RETRY_COUNT_PREF_KEY, 2).get().coerceIn(0, 3)
         val useLimiter = prefStore.getBoolean(TakimiReaderSession.RATE_LIMITER_ENABLED_PREF_KEY, true).get()
@@ -246,7 +247,7 @@ internal class HttpPageLoader(
                 if (page.imageUrl.isNullOrEmpty()) {
                     page.status = Page.State.LoadPage
                     page.imageUrl = if (useLimiter) {
-                        SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.READER) {
+                        SourceRateLimiter.withPermitOrDefer(source.id, priority) {
                             source.getImageUrl(page)
                         }
                     } else {
@@ -260,13 +261,14 @@ internal class HttpPageLoader(
                 if (!chapterCache.isImageInCache(imageUrl) || !cachedFile.exists() || cachedFile.length() == 0L) {
                     page.status = Page.State.DownloadImage
                     val imageResponse = if (useLimiter) {
-                        SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.READER) {
+                        SourceRateLimiter.withPermitOrDefer(source.id, priority) {
                             source.getImage(page, dataSaver)
                         }
                     } else {
                         source.getImage(page, dataSaver)
                     }
-                    chapterCache.putImageToCache(imageUrl, imageResponse)
+                    val loadContext = currentCoroutineContext()
+                    chapterCache.putImageToCache(imageUrl, imageResponse) { loadContext.ensureActive() }
                     fetchedImage = true
                 }
 
