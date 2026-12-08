@@ -474,7 +474,10 @@ object TakimiChapterBridgeStore {
             _linksByPrimary.value = map
             loaded = true
         } catch (e: java.io.FileNotFoundException) {
-            if (!file.exists() && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists()) {
+            val names = file.parentFile?.list()
+            if (names != null && names.none { it == file.name || it == file.name + ".bak" || it == file.name + ".new" }) {
+                primaryByBridge = emptyMap()
+                _linksByPrimary.value = emptyMap()
                 loaded = true
             } else {
                 Log.e("TakimiChapterBridgeStore", "Cannot read chapter bridges")
