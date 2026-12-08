@@ -408,7 +408,7 @@ class MigrateMangaUseCase(
                 if (MigrationFlag.CHAPTER in flags) {
                     val latestSource = getChaptersByMangaId.await(current.id, applyFilter = false)
                     val latestTarget = getChaptersByMangaId.await(target.id, applyFilter = false)
-                    check(ChapterMigrationPlan.uncoveredProgress(latestSource, latestTarget, current.source == target.source).isEmpty()) {
+                    check(ChapterMigrationPlan.uncoveredPersistedProgress(latestSource, latestTarget, current.source == target.source).isEmpty()) {
                         "Chapter progress changed during migration"
                     }
                     check(latestSource == sourceChaptersForBm) { "Source chapters changed during migration; retry" }
