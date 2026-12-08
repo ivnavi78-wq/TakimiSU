@@ -12,7 +12,7 @@ def schema(table, first_query):
     raw = (SQL / f"{table}.sq").read_text(encoding="utf-8")
     prefix = raw[:raw.index(f"\n{first_query}:")]
     prefix = re.sub(r"^import .*;\s*$", "", prefix, flags=re.MULTILINE)
-    return re.sub(r"\b(INTEGER|TEXT|BLOB) AS (?:Boolean|UpdateStrategy|List<String>|JsonObject)\b", r"\1", prefix)
+    return re.sub(r"\b(INTEGER|TEXT|BLOB) AS (?:Boolean|UpdateStrategy|List<String>|JsonObject)(?=\s|,|\))", r"\1", prefix)
 
 
 def query(table, name):
