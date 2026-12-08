@@ -223,12 +223,12 @@ class StatsScreenModel(
             .filter { it.primaryMangaId in libraryIds }
             .map { it.bridgeMangaId }
         val sessions = Injekt.get<tachiyomi.domain.history.repository.HistoryRepository>()
-            .getReadingSessions(libraryIds + donorIds)
+            .getAllReadingSessions()
         for (session in sessions) {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val end = session.readAt.time
             val duration = session.sessionReadDuration
-            if (end !in 1L..now || duration !in 1L..end) continue
+            if (end !in 1L..now || duration !in 1L..minOf(end, 7L * 86_400_000L)) continue
             val start = end - duration
             scopedDurationMs += duration.toDouble()
             scopedChapterIds += session.chapterId
