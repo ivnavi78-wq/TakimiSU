@@ -66,6 +66,8 @@
 
 [CI #77](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48150677088) / Build 159 failed at app:compileDebugKotlin: TakimiV21Coordinator.kt:1426 unresolved errMsg, two secondary type-inference errors. [72e8703](https://github.com/ivnavi78-wq/TakimiSU/commit/72e870377dc49811d5f189c7bafc41409f788d52) uses donorFetchError?.message.orEmpty() directly in local notification, preserves existing fallback/truncation. No change to automatic repair policy. App tests/APK not verified, no new V; retry without publication. Последний успешный Build 158; следующий контрольный Build 160. PROGRESS A/I/V/C без изменений.
 
+[CI #78 / Build 160](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026), attempt 1: regression stage blocked by Maven Central HTTP 429 downloading dev.icerock.moko:resources-android:0.26.4 and graphics-android-debug:0.10.0 (generateDebugRFile). No code defect established by this attempt; corrected code and full regression suite still unverified. Retry failed job on the identical commit 12b9bda accepted by GitHub; same run number/build version, no dependency/workflow/source change, no publication. PROGRESS unchanged; latest successful Build 158. If persistent, review bounded dependency-download retries and cache (R0/P-001), not application logic.
+
 ## 4. Этапы, зависимости и условия приёмки
 
 Этапы могут пересекаться: уже выполненные исправления не переделывать ради порядка строк. Для каждого сохранять ссылки на соответствующие подразделы TODO и ID очереди. Непроверенные пункты считаются открытыми.
