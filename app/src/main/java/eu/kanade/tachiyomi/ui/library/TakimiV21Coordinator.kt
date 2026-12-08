@@ -291,9 +291,11 @@ object TakimiV21Coordinator {
 
             return savedId
         }
-        val byName = existing.firstOrNull {
+        val named = existing.filter {
             it.name.equals(TakimiLibraryAudit.DEFAULT_FROZEN_CATEGORY_NAME, ignoreCase = true)
         }
+        if (named.size > 1) return -1L
+        val byName = named.singleOrNull()
         if (byName != null) {
             preferenceStore.getLong(TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1L).set(byName.id)
 
@@ -342,8 +344,11 @@ object TakimiV21Coordinator {
         for (record in TakimiLibraryAudit.frozenByMangaId.value.values) {
             val current = byManga[record.mangaId] ?: continue
             if (record.sourceId != current.manga.source || record.mangaUrl != current.manga.url) continue
-            val categories = current.categories.filter { it > 0L }.toSet()
-            if (record.frozenCategoryId !in categories) {
+            val categories = Injekt.get<GetCategories>().await(record.mangaId)
+                .filterNot(Category::isSystemCategory).map { it.id }.toSet()
+            if (record.frozenCategoryId !in categories &&
+                TakimiLibraryAudit.frozenByMangaId.value[record.mangaId] == record
+            ) {
                 // A crash before the category write, completed restore, or manual edit:
                 // keep the actual shelves intact and exempt from immediate re-freezing.
                 TakimiLibraryAudit.markManuallyUnfrozen(record.mangaId)
