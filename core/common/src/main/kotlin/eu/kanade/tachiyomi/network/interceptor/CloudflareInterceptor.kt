@@ -84,6 +84,10 @@ class CloudflareInterceptor(
         // write releases the read hold of a request made from within another to the same host, like an extension
         // refreshing a token, which would otherwise wait on itself
         lock.write {
+            if (chain.call().isCanceled()) {
+                response.close()
+                throw InterruptedIOException("Request cancelled")
+            }
             // Another request may have solved the challenge while this one waited
             if (isCleared(request.url, clearance)) {
                 response.close()
@@ -175,7 +179,8 @@ class CloudflareInterceptor(
                     return@execute
                 }
                 try {
-                    webview = createWebView(originalRequest)
+                    val view = createWebView(originalRequest)
+                    webview = view
 
                     fun onChallengeEvent(event: String) {
                         if (finished.get()) return
@@ -191,20 +196,20 @@ class CloudflareInterceptor(
 
                     if (useIsolatedWorld) {
                         // An isolated world keeps the bridge out of the page's reach
-                        val world = WebViewCompat.getExecutionWorld(webview, "mihon")
+                        val world = WebViewCompat.getExecutionWorld(view, "mihon")
                         val origins = setOf(originalRequest.url.origin())
-                        WebViewCompat.addWebMessageListener(webview, "mihon", origins, world) { _, message, _, isMainFrame, _ ->
+                        WebViewCompat.addWebMessageListener(view, "mihon", origins, world) { _, message, _, isMainFrame, _ ->
                             if (isMainFrame) message.data?.let(::onChallengeEvent)
                         }
                         listenerScriptHandler = WebViewCompat.addJavaScriptOnEvent(
-                            webview,
+                            view,
                             listenerScript,
                             WebViewCompat.INJECTION_EVENT_DOCUMENT_START,
                             origins,
                             world,
                         )
                     } else {
-                        webview.addJavascriptInterface(
+                        view.addJavascriptInterface(
                             object {
                                 @Suppress("unused")
                                 @JavascriptInterface
@@ -220,7 +225,7 @@ class CloudflareInterceptor(
                         )
                     }
 
-                    webview.webViewClient = object : WebViewClient() {
+                    view.webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView, url: String) {
                             if (finished.get()) return
                             if (!challengeFailed && isCleared(originalRequest.url, originalClearance)) {
@@ -267,7 +272,8 @@ class CloudflareInterceptor(
                         }
                     }
 
-                    webview.loadUrl(challengeUrl, headers)
+                    if (!finished.get() && !call.isCanceled()) view.loadUrl(challengeUrl, headers)
+                    else latch.countDown()
                 } catch (_: Exception) {
                     // A setup failure must release the waiting network request, not crash the UI thread.
                     logcat(LogPriority.WARN) { "WebView setup failed" }
