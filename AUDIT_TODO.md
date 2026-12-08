@@ -185,3 +185,13 @@
 - [ ] Serialize batch start/stop and atomically update status map; propagate reader screen cancellation. Test lifecycle, cancellation and overlapping scans.
 - [ ] Existing implementation already has known-donor preference, library network gate and quiet period; verify rather than duplicate. Still required: automatic migration call-site inventory, persistent failure confirmation, repair identity/coverage, cache atomicity and per-title scan coalescing, chapter-level gaps, source priority and network scheduling integration.
 - [ ] No build or test execution confirmed; branch only.
+
+### Source Radar cache and concurrency checkpoint
+- [ ] e84eaf6 / fb871b6: AtomicFile cache writes and recovery reads, retain legacy preference until successful atomic migration, explicit write result. Test disk full, corrupt JSON, interrupted migration, cache reset, and preference persistence.
+- [ ] 2e1c2d9 / 00ae384: publish only successful/pruned cache snapshots; reject future-dated TTL entries, preserve gap coverage when promoting alternative. Verify UI status on write failure and TTL expiration while screen remains open.
+- [ ] e669fb6: cache snapshot fingerprint includes source/URL, title metadata, chapter IDs/names/URLs/numbers/read state and search preferences; legacy entries remain readable for UI but must be revalidated before automatic reuse. Measure hashing/DB cost with large libraries.
+- [ ] fea08ce: bounded striped coroutine locks serialize overlapping per-title scans; automatic waiters reuse fresh cache, force scans may still repeat. Verify hash collision latency, manual priority, cancellation and repair search interaction.
+- [ ] 68f7102 / 9350936: validate live identity and invalidate in-flight scans upon cache/exclusion changes. Global epoch is intentionally conservative and may invalidate unrelated scans; consider per-title generation and source-policy revision if profiling warrants. Verify stale result is not returned if invalidation races final publication.
+- [ ] 28062fc: pace successive automatic network batches without delaying DB-only candidate checks. Verify source cooldown, host limits and library update gate.
+- [ ] Next: locate actual automatic migration entry points, verify persistent failure evidence and distinguish manual repair from automatic replacement; structured chapter coverage and network gate integration. Cache corrupt-file policy, source availability changes, and real coalescing of forced scans remain open.
+- [ ] Compilation, tests and profiling deferred; no verified runtime results for this checkpoint.
