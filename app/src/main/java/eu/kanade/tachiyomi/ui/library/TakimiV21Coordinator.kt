@@ -812,14 +812,18 @@ object TakimiV21Coordinator {
             }
             if (saved.isFailure) return@withIOContext false
         }
-        if (historyUpdates.isNotEmpty()) {
-            upsertHistory.copyReadTimestamps(historyUpdates)
-            val saved = getHistory.await(keepMangaId).associateBy { it.chapterId }
-            if (historyUpdates.any { expected ->
-                    val actual = saved[expected.chapterId]
-                    actual == null || actual.readAt?.let { it >= expected.readAt } != true
-                }) return@withIOContext false
+        val historySaved = runBridgeCatching {
+            Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                check(getHistory.await(dropMangaId).associateBy { it.chapterId } == dropHistoryByChapterId &&
+                    getHistory.await(keepMangaId).associateBy { it.chapterId } == keepHistoryByChapterId)
+                upsertHistory.copyReadTimestamps(historyUpdates)
+                val saved = getHistory.await(keepMangaId).associateBy { it.chapterId }
+                check(historyUpdates.all { expected ->
+                    saved[expected.chapterId]?.readAt?.let { it >= expected.readAt } == true
+                })
+            }
         }
+        if (historySaved.isFailure) return@withIOContext false
 
         // Объединяем категории с обеих копий
         val sourceCategorySnapshot = runBridgeCatching {
@@ -946,6 +950,11 @@ object TakimiV21Coordinator {
                     getCategories.await(keepMangaId).map { it.id }.toSet().containsAll(sourceCategorySnapshot))
                 check(trackRepository.getTracksByMangaId(dropMangaId).associateBy { it.trackerId } == trackSnapshots.first &&
                     trackRepository.getTracksByMangaId(keepMangaId).associateBy { it.trackerId } == trackSnapshots.second)
+                check(getHistory.await(dropMangaId).associateBy { it.chapterId } == dropHistoryByChapterId)
+                val finalHistory = getHistory.await(keepMangaId).associateBy { it.chapterId }
+                check(historyUpdates.all { expected ->
+                    finalHistory[expected.chapterId]?.readAt?.let { it >= expected.readAt } == true
+                })
                 val finalDropChapters = getChapters.awaitStrict(dropMangaId, applyFilter = false)
                 check(finalDropChapters == dropChapters)
                 val finalKeepChapters = getChapters.awaitStrict(keepMangaId, applyFilter = false)
