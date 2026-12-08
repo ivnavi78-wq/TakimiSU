@@ -513,7 +513,7 @@ object TakimiScanEnhancer {
 
         return try {
             val out = Buffer()
-            check(modifiedBmp.compress(Bitmap.CompressFormat.JPEG, 88, out.outputStream()))
+            check(modifiedBmp.compress(Bitmap.CompressFormat.PNG, 100, out.outputStream()))
             modifiedBmp.recycle()
             runCatching { imageSource.close() }
             out
@@ -534,7 +534,7 @@ object TakimiScanEnhancer {
 
         return try {
             val out = Buffer()
-            check(modifiedBmp.compress(Bitmap.CompressFormat.JPEG, 92, out.outputStream()))
+            check(modifiedBmp.compress(Bitmap.CompressFormat.PNG, 100, out.outputStream()))
             modifiedBmp.recycle()
             runCatching { imageSource.close() }
             out
@@ -613,12 +613,12 @@ object TakimiScanEnhancer {
                 }
             }
 
-            if (smartAmoled && isGrayscalePage(bmp)) {
+            if (smartAmoled && !bmp.hasAlpha() && isGrayscalePage(bmp)) {
                 applySmartAmoledBw(bmp)
                 modified = true
             }
 
-            if (sharpen && bmp.width in 120..3000 && bmp.height <= 20000) {
+            if (sharpen && !bmp.hasAlpha() && bmp.width in 120..3000 && bmp.height <= 20000) {
                 applyLightSharpenStreaming(bmp)
                 modified = true
             }
@@ -874,7 +874,7 @@ object TakimiScanEnhancer {
                     inv > 235 -> 228
                     else -> ((inv - 18) * 228 / 217).coerceIn(0, 228)
                 }
-                row[x] = (0xFF shl 24) or (mapped shl 16) or (mapped shl 8) or mapped
+                row[x] = (c and 0xFF000000.toInt()) or (mapped shl 16) or (mapped shl 8) or mapped
             }
             bmp.setPixels(row, 0, w, 0, y, w, 1)
         }
@@ -927,7 +927,7 @@ object TakimiScanEnhancer {
                     val cr = if (rr < 0) 0 else if (rr > 255) 255 else rr
                     val cg = if (gg < 0) 0 else if (gg > 255) 255 else gg
                     val cb = if (bb < 0) 0 else if (bb > 255) 255 else bb
-                    outBuf[outOff + x] = (0xFF shl 24) or (cr shl 16) or (cg shl 8) or cb
+                    outBuf[outOff + x] = (c and 0xFF000000.toInt()) or (cr shl 16) or (cg shl 8) or cb
                 }
             }
             bmp.setPixels(outBuf, 0, w, 0, yStart, w, rows)
