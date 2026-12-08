@@ -32,9 +32,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.Lock
 import java.util.concurrent.locks.ReentrantReadWriteLock
-import kotlin.concurrent.read
-import kotlin.concurrent.write
 
 class CloudflareInterceptor(
     private val context: Context,
@@ -74,7 +73,7 @@ class CloudflareInterceptor(
 
         // KMK -->
         val host = request.url.host
-        val (response, clearance, attempt) = lock.read {
+        val (response, clearance, attempt) = withCancellableLock(lock.readLock(), chain.call()::isCanceled) {
             val response = chain.proceed(request)
             if (!shouldIntercept(response)) return response
             Triple(response, clearance(request.url), solveAttempts[host])
@@ -83,40 +82,46 @@ class CloudflareInterceptor(
 
         // write releases the read hold of a request made from within another to the same host, like an extension
         // refreshing a token, which would otherwise wait on itself
-        lock.write {
-            if (chain.call().isCanceled()) {
-                response.close()
-                throw InterruptedIOException("Request cancelled")
-            }
-            // Another request may have solved the challenge while this one waited
-            if (isCleared(request.url, clearance)) {
-                response.close()
-            } else {
-                // KMK -->
-                // Another request tried to solve it while this one waited and failed, so opening another WebView for
-                // the same challenge would only fail again after keeping every request to the host waiting
-                if (solveAttempts[host] != attempt) {
+        try {
+            lock.withCancellableWrite(chain.call()::isCanceled) {
+                if (chain.call().isCanceled()) {
                     response.close()
-                    throw IOException(context.stringResource(MR.strings.information_cloudflare_bypass_failure))
+                    throw InterruptedIOException("Request cancelled")
                 }
-                // KMK <--
-                val webViewReady = try {
-                    prepareWebView()
-                } catch (e: Exception) {
+                // Another request may have solved the challenge while this one waited
+                if (isCleared(request.url, clearance)) {
                     response.close()
-                    throw IOException("WebView initialization failed", e)
+                } else {
+                    // KMK -->
+                    // Another request tried to solve it while this one waited and failed, so opening another WebView for
+                    // the same challenge would only fail again after keeping every request to the host waiting
+                    if (solveAttempts[host] != attempt) {
+                        response.close()
+                        throw IOException(context.stringResource(MR.strings.information_cloudflare_bypass_failure))
+                    }
+                    // KMK <--
+                    val webViewReady = try {
+                        prepareWebView()
+                    } catch (e: Exception) {
+                        response.close()
+                        throw IOException("WebView initialization failed", e)
+                    }
+                    if (!webViewReady) return response
+                    // KMK -->
+                    try {
+                        solve(request, response, clearance, chain.call())
+                    } finally {
+                        solveAttempts.merge(host, 1, Int::plus)
+                    }
+                    // KMK <--
                 }
-                if (!webViewReady) return response
-                // KMK -->
-                try {
-                    solve(request, response, clearance, chain.call())
-                } finally {
-                    solveAttempts.merge(host, 1, Int::plus)
-                }
-                // KMK <--
             }
+        } catch (e: Exception) {
+            response.close()
+            throw e
         }
 
+        if (chain.call().isCanceled()) throw InterruptedIOException("Request cancelled")
         return chain.proceed(request)
     }
 
@@ -341,6 +346,47 @@ private val COOKIE_NAMES = listOf("cf_clearance")
 
 private class CloudflareBypassException : Exception()
 
+
+/** Poll while waiting for a host lock so an OkHttp cancellation can release the queued call. */
+internal inline fun <T> withCancellableLock(lock: Lock, isCancelled: () -> Boolean, action: () -> T): T {
+    while (true) {
+        if (isCancelled()) throw InterruptedIOException("Request cancelled")
+        val acquired = try {
+            lock.tryLock(100L, TimeUnit.MILLISECONDS)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw InterruptedIOException("Request interrupted").apply { initCause(e) }
+        }
+        if (!acquired) continue
+        try {
+            if (isCancelled()) throw InterruptedIOException("Request cancelled")
+            return action()
+        } finally {
+            lock.unlock()
+        }
+    }
+}
+
+private inline fun <T> ReentrantReadWriteLock.withCancellableWrite(isCancelled: () -> Boolean, action: () -> T): T {
+    // Preserve Kotlin's write-lock upgrade semantics for nested same-host requests.
+    val readLock = readLock()
+    val readHolds = if (writeHoldCount == 0) readHoldCount else 0
+    repeat(readHolds) { readLock.unlock() }
+    var restored = false
+    try {
+        return withCancellableLock(writeLock(), isCancelled) {
+            try {
+                action()
+            } finally {
+                repeat(readHolds) { readLock.lock() }
+                restored = true
+            }
+        }
+    } finally {
+        // If cancelled before acquiring the write lock, the outer call still owns its original read holds.
+        if (!restored) repeat(readHolds) { readLock.lock() }
+    }
+}
 
 /** Wait off the main thread, without ignoring cancellation or extending the existing timeout. */
 internal fun awaitWebViewCompletion(
