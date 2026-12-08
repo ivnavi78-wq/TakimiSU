@@ -30,6 +30,7 @@ object SourceRateLimiter {
         @Volatile
         var dynamicPenaltyMs: Long = 0L
         var successStreak: Int = 0
+        val backgroundAuth = BackgroundAuthBackoff()
         val activeReaderRequests = AtomicInteger(0)
     }
 
@@ -78,7 +79,9 @@ object SourceRateLimiter {
                 currentCoroutineContext().ensureActive()
                 val waitMs = synchronized(bucket.stateLock) {
                     val now = SystemClock.elapsedRealtime()
-                    val cooldownWait = (bucket.cooldownUntilElapsedMs - now).coerceAtLeast(0L)
+                    val serverWait = (bucket.cooldownUntilElapsedMs - now).coerceAtLeast(0L)
+                    val authWait = if (priority == SourceRequestPriority.BACKGROUND) bucket.backgroundAuth.remaining(now) else 0L
+                    val cooldownWait = maxOf(serverWait, authWait)
                     if (cooldownWait > 0L) {
                         if (deferOnCooldown) throw SourceCooldownException(sourceId, cooldownWait)
                         cooldownWait
@@ -108,7 +111,11 @@ object SourceRateLimiter {
 
             currentCoroutineContext().ensureActive()
             try {
-                return block()
+                val result = block()
+                if (priority == SourceRequestPriority.BACKGROUND) {
+                    synchronized(bucket.stateLock) { bucket.backgroundAuth.success(SystemClock.elapsedRealtime()) }
+                }
+                return result
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -133,7 +140,18 @@ object SourceRateLimiter {
         }
     }
 
-    internal fun onRequestFailure(sourceId: Long, signal: SourceFailureSignal) {
+    internal fun onRequestFailure(
+        sourceId: Long,
+        signal: SourceFailureSignal,
+        priority: SourceRequestPriority = SourceRequestPriority.BACKGROUND,
+    ) {
+        if (!signal.deferred && signal.authentication && !signal.challenge && !signal.rateLimited && !signal.sourceWideAccessDenied) {
+            if (priority == SourceRequestPriority.BACKGROUND) {
+                val bucket = bucketFor(sourceId)
+                synchronized(bucket.stateLock) { bucket.backgroundAuth.failure(SystemClock.elapsedRealtime()) }
+            }
+            return
+        }
         val code = signal.protectionCode ?: return
         onResponseCode(sourceId, code, sourceWideAccessDenied = signal.sourceWideAccessDenied)
     }
