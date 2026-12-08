@@ -1,0 +1,99 @@
+package mihon.domain.migration.usecases
+
+import android.content.Context
+import android.util.AtomicFile
+import android.util.Log
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import tachiyomi.domain.manga.model.Manga
+import java.io.File
+
+/** Local recovery evidence; never automatically replay network or destructive operations. */
+object TakimiMigrationJournal {
+    @Serializable
+    data class Identity(val id: Long, val source: Long, val url: String) {
+        fun matches(manga: Manga): Boolean = id == manga.id && source == manga.source && url == manga.url
+    }
+
+    @Serializable
+    enum class Stage { PREPARING, DESTINATION_SAVED, METADATA_SAVED, BRIDGE_SAVED, ORIGINAL_REMOVED }
+
+    @Serializable
+    data class Entry(
+        val original: Identity,
+        val destination: Identity,
+        val replace: Boolean,
+        val flags: Int,
+        val originalDateAdded: Long,
+        val originalFavorite: Boolean,
+        val stage: Stage = Stage.PREPARING,
+    )
+
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val lock = Any()
+    private var file: AtomicFile? = null
+    private var loaded = false
+    private var entries = emptyList<Entry>()
+
+    fun init(context: Context) = synchronized(lock) {
+        if (loaded) return@synchronized
+        val path = File(context.applicationContext.filesDir, "takimisu_migration_journal.json")
+        val atomic = AtomicFile(path)
+        file = atomic
+        try {
+            entries = json.decodeFromString<List<Entry>>(atomic.readFully().toString(Charsets.UTF_8))
+            loaded = true
+        } catch (e: java.io.FileNotFoundException) {
+            loaded = !path.exists() && !File(path.path + ".bak").exists() && !File(path.path + ".new").exists()
+        } catch (e: Exception) {
+            Log.e("TakimiMigrationJournal", "Cannot read migration journal", e)
+        }
+    }
+
+    fun pending(): List<Entry> = synchronized(lock) { entries.toList() }
+
+    fun begin(entry: Entry): Boolean = synchronized(lock) {
+        if (!loaded || entry.original.id <= 0 || entry.destination.id <= 0 ||
+            entry.original.id == entry.destination.id || entry.original.url.isBlank() || entry.destination.url.isBlank()
+        ) return@synchronized false
+        val related = entries.filter {
+            it.original.id in setOf(entry.original.id, entry.destination.id) ||
+                it.destination.id in setOf(entry.original.id, entry.destination.id)
+        }
+        if (related.isNotEmpty()) return@synchronized false
+        persist(entries + entry)
+    }
+
+    fun advance(entry: Entry, stage: Stage): Entry? = synchronized(lock) {
+        if (!loaded || entry !in entries || stage.ordinal != entry.stage.ordinal + 1) return@synchronized null
+        val next = entry.copy(stage = stage)
+        if (persist(entries.map { if (it == entry) next else it })) next else null
+    }
+
+    fun finish(entry: Entry): Boolean = synchronized(lock) {
+        if (!loaded || entry !in entries) return@synchronized false
+        persist(entries - entry)
+    }
+
+    private fun persist(next: List<Entry>): Boolean {
+        val atomic = file ?: return false
+        if (!loaded) return false
+        return try {
+            val payload = json.encodeToString(next).toByteArray(Charsets.UTF_8)
+            val stream = atomic.startWrite()
+            try {
+                stream.write(payload)
+                atomic.finishWrite(stream)
+            } catch (e: Exception) {
+                atomic.failWrite(stream)
+                throw e
+            }
+            entries = next
+            true
+        } catch (e: Exception) {
+            Log.e("TakimiMigrationJournal", "Cannot save migration journal", e)
+            false
+        }
+    }
+}
