@@ -426,7 +426,14 @@ object TakimiLibraryAudit {
         return pairs
     }
 
-    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean): Boolean {
+    fun migrateMangaId(
+        fromId: Long,
+        toId: Long,
+        replace: Boolean,
+        from: tachiyomi.domain.manga.model.Manga? = null,
+        to: tachiyomi.domain.manga.model.Manga? = null,
+        targetCategories: Set<Long> = emptySet(),
+    ): Boolean {
         if (fromId <= 0L || toId <= 0L || fromId == toId) return false
         synchronized(lock) {
             if (!loaded) return false
@@ -437,9 +444,17 @@ object TakimiLibraryAudit {
 
             val rec = nextFrozen[fromId]
             if (rec != null) {
+                if (from == null || to == null || from.id != fromId || to.id != toId ||
+                    rec.sourceId != from.source || rec.mangaUrl != from.url ||
+                    targetCategories.filter { it > 0L }.toSet() != setOf(rec.frozenCategoryId) ||
+                    toId in nextExempt
+                ) return false
+                val transferred = rec.copy(mangaId = toId, sourceId = to.source, mangaUrl = to.url)
+                val previous = nextFrozen[toId]
+                if (previous != null && previous != transferred) return false
                 val m = nextFrozen.toMutableMap()
                 if (replace) m.remove(fromId)
-                if (!m.containsKey(toId)) m[toId] = rec.copy(mangaId = toId)
+                m[toId] = transferred
                 nextFrozen = m
                 changed = true
             }
