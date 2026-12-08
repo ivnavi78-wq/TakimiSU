@@ -9,6 +9,21 @@ class SetMangaCategories(
     private val mangaRepository: MangaRepository,
 ) {
 
+    suspend fun awaitIfUnchanged(
+        mangaId: Long,
+        sourceId: Long,
+        url: String,
+        expectedCategoryIds: Set<Long>,
+        categoryIds: List<Long>,
+    ): Boolean = try {
+        mangaRepository.setMangaCategoriesIfUnchanged(mangaId, sourceId, url, expectedCategoryIds, categoryIds)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        logcat(LogPriority.ERROR, e)
+        false
+    }
+
     suspend fun await(mangaId: Long, categoryIds: List<Long>) {
         try {
             mangaRepository.setMangaCategories(mangaId, categoryIds)
