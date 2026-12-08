@@ -205,6 +205,7 @@ fun TakimiErrorRepairDialog(
             val migrateUseCase = Injekt.get<MigrateMangaUseCase>()
             val getManga = Injekt.get<GetManga>()
             val deleteErrors = Injekt.get<DeleteLibraryUpdateErrors>()
+            val radar = SourceRadar(Injekt.get<PreferenceStore>(), Injekt.get<SourcePreferences>(), Injekt.get<SourceManager>())
 
             var okCount = 0
             var failCount = 0
@@ -219,6 +220,7 @@ fun TakimiErrorRepairDialog(
                         val current = getManga.await(row.manga.id) ?: return@runCatching false
                         if (!current.favorite || current.source != row.manga.source || current.url != row.manga.url) return@runCatching false
                         if (SourceRateLimiter.remainingCooldownMillis(cand.sourceId) > 0L) return@runCatching false
+                        if (!radar.verifyReplacementIdentity(current, cand.sourceId, cand.remoteUrl, cand.remoteTitle)) return@runCatching false
                         val target = networkToLocal.invoke(
                             manga = Manga.create().copy(
                                 source = cand.sourceId,
@@ -233,7 +235,7 @@ fun TakimiErrorRepairDialog(
                             current = current,
                             target = target,
                             replace = true,
-                            presetFlags = Injekt.get<SourcePreferences>().migrationFlags().get() + MigrationFlag.CHAPTER,
+                            presetFlags = MigrationFlag.entries.filterNot { it == MigrationFlag.REMOVE_DOWNLOAD }.toSet(),
                         )
                         val verified = getManga.await(target.id)
                         val oldAfter = getManga.await(row.manga.id)
