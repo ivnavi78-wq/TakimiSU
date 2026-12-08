@@ -157,27 +157,34 @@ object SmartAheadDownloadPlanner {
         synchronized(lock) {
             if (!loaded) return
             completions = completions + (record.chapterId to record)
-            saveToDiskLocked()
+            if (!saveToDiskLocked()) {
+                completions = emptyMap()
+                loaded = false
+            }
         }
     }
 
     fun verifiedCompletion(chapterId: Long): SmartAheadCompletion? =
-        synchronized(lock) { completions[chapterId] }
+        synchronized(lock) { if (loaded) completions[chapterId] else null }
 
     fun markAutoDownloaded(chapterIds: Collection<Long>) {
         if (chapterIds.isEmpty()) return
         synchronized(lock) {
-            autoDownloadedIds = autoDownloadedIds + chapterIds
-            saveToDiskLocked()
+            // Enqueue IDs are not ownership evidence. Deliberately ignore legacy callers.
         }
     }
 
     fun unmarkAutoDownloaded(chapterIds: Collection<Long>) {
         if (chapterIds.isEmpty()) return
         synchronized(lock) {
-            autoDownloadedIds = autoDownloadedIds - chapterIds.toSet()
-            completions = completions - chapterIds.toSet()
-            saveToDiskLocked()
+            val ids = chapterIds.toSet()
+            if (ids.none { it in completions || it in autoDownloadedIds }) return
+            autoDownloadedIds = autoDownloadedIds - ids
+            completions = completions - ids
+            if (!saveToDiskLocked()) {
+                completions = emptyMap()
+                loaded = false
+            }
         }
     }
 
