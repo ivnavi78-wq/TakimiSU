@@ -1121,14 +1121,16 @@ object TakimiV21Coordinator {
                         donorSourceMissing = true
                     } else {
                         val fetchRes = runBridgeCatching {
-                            SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.USER_ACTION) {
-                                updateFromRemote(
-                                    source = source,
-                                    manga = donor,
-                                    fetchDetails = false,
-                                    fetchChapters = true,
-                                    manualFetch = true,
-                                ).getOrThrow()
+                            eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
+                                SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.USER_ACTION) {
+                                    updateFromRemote(
+                                        source = source,
+                                        manga = donor,
+                                        fetchDetails = false,
+                                        fetchChapters = true,
+                                        manualFetch = true,
+                                    ).getOrThrow()
+                                }
                             }
                         }
                         donorFetchError = fetchRes.exceptionOrNull()
@@ -1236,14 +1238,16 @@ object TakimiV21Coordinator {
                             val repairedSource = sourceManager.get(repairedDonor.source)
                             if (repairedSource != null) {
                                 val refreshed = runBridgeCatching {
-                                    SourceRateLimiter.withPermitOrDefer(repairedSource.id, SourceRequestPriority.USER_ACTION) {
-                                        updateFromRemote(
-                                            source = repairedSource,
-                                            manga = repairedDonor,
-                                            fetchDetails = false,
-                                            fetchChapters = true,
-                                            manualFetch = true,
-                                        ).getOrThrow()
+                                    eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
+                                        SourceRateLimiter.withPermitOrDefer(repairedSource.id, SourceRequestPriority.USER_ACTION) {
+                                            updateFromRemote(
+                                                source = repairedSource,
+                                                manga = repairedDonor,
+                                                fetchDetails = false,
+                                                fetchChapters = true,
+                                                manualFetch = true,
+                                            ).getOrThrow()
+                                        }
                                     }
                                 }
                                 if (refreshed.isFailure) return@withIOContext null
@@ -1399,14 +1403,16 @@ object TakimiV21Coordinator {
 
                 val donorSource = sourceManager.get(donorManga.source) ?: continue
                 val refreshed = runBridgeCatching {
-                    SourceRateLimiter.withPermitOrDefer(donorSource.id, SourceRequestPriority.USER_ACTION) {
-                        updateFromRemote(
-                            source = donorSource,
-                            manga = donorManga,
-                            fetchDetails = false,
-                            fetchChapters = true,
-                            manualFetch = true,
-                        ).getOrThrow()
+                    eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
+                        SourceRateLimiter.withPermitOrDefer(donorSource.id, SourceRequestPriority.USER_ACTION) {
+                            updateFromRemote(
+                                source = donorSource,
+                                manga = donorManga,
+                                fetchDetails = false,
+                                fetchChapters = true,
+                                manualFetch = true,
+                            ).getOrThrow()
+                        }
                     }
                 }
                 if (refreshed.isFailure) continue
