@@ -824,13 +824,14 @@ object TakimiV21Coordinator {
         }
 
         // Объединяем категории с обеих копий
-        runBridgeCatching {
-            val keepCats = getCategories.await(keepMangaId).map { it.id }.filter { it > 0L }
-            val dropCats = getCategories.await(dropMangaId).map { it.id }.filter { it > 0L }
-            val unionCats = (keepCats + dropCats).distinct()
-            if (unionCats.isNotEmpty() && unionCats.toSet() != keepCats.toSet()) {
-                setMangaCategories.await(keepMangaId, unionCats)
-                check(getCategories.await(keepMangaId).map { it.id }.containsAll(unionCats))
+        val sourceCategorySnapshot = runBridgeCatching {
+            Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                val keepCats = getCategories.await(keepMangaId).map { it.id }.filter { it > 0L }.toSet()
+                val dropCats = getCategories.await(dropMangaId).map { it.id }.filter { it > 0L }.toSet()
+                val unionCats = keepCats + dropCats
+                if (unionCats != keepCats) setMangaCategories.awaitStrict(keepMangaId, unionCats.toList())
+                check(getCategories.await(keepMangaId).map { it.id }.filter { it > 0L }.toSet() == unionCats)
+                dropCats
             }
         }.getOrElse { return@withIOContext false }
 
@@ -884,12 +885,23 @@ object TakimiV21Coordinator {
                 )
             }
         }
-        if (mangaUpdates.isNotEmpty()) {
-            if (!mangaRepository.updateAll(mangaUpdates)) return@withIOContext false
-            val saved = getManga.awaitStrict(keepMangaId) ?: return@withIOContext false
-            if (mergedNotes != null && saved.notes != mergedNotes) return@withIOContext false
-            if (mergedDateAdded != null && saved.dateAdded != mergedDateAdded) return@withIOContext false
+        val metadataSaved = runBridgeCatching {
+            Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                val liveKeep = checkNotNull(getManga.awaitStrict(keepMangaId))
+                val liveDrop = checkNotNull(getManga.awaitStrict(dropMangaId))
+                check(liveKeep.favorite && liveDrop.favorite &&
+                    liveKeep.source == keepManga.source && liveKeep.url == keepManga.url &&
+                    liveDrop.source == dropManga.source && liveDrop.url == dropManga.url &&
+                    liveKeep.notes == keepManga.notes && liveDrop.notes == dropManga.notes &&
+                    liveKeep.dateAdded == keepManga.dateAdded && liveDrop.dateAdded == dropManga.dateAdded
+                )
+                if (mangaUpdates.isNotEmpty()) check(mangaRepository.updateAll(mangaUpdates))
+                val saved = checkNotNull(getManga.awaitStrict(keepMangaId))
+                check(mergedNotes == null || saved.notes == mergedNotes)
+                check(mergedDateAdded == null || saved.dateAdded == mergedDateAdded)
+            }
         }
+        if (metadataSaved.isFailure) return@withIOContext false
 
         if (!advance(mihon.domain.migration.usecases.TakimiMigrationJournal.Stage.DESTINATION_SAVED)) return@withIOContext false
         // Переносим все сторы TakimiSU и актуализируем Мост
@@ -928,6 +940,11 @@ object TakimiV21Coordinator {
                     finalDrop.source == dropManga.source && finalDrop.url == dropManga.url &&
                     finalKeep.source == keepManga.source && finalKeep.url == keepManga.url
                 )
+                check(finalDrop.notes == dropManga.notes && finalDrop.dateAdded == dropManga.dateAdded &&
+                    finalKeep.notes == (mergedNotes ?: keepManga.notes) &&
+                    finalKeep.dateAdded == (mergedDateAdded ?: keepManga.dateAdded))
+                check(getCategories.await(dropMangaId).map { it.id }.filter { it > 0L }.toSet() == sourceCategorySnapshot &&
+                    getCategories.await(keepMangaId).map { it.id }.toSet().containsAll(sourceCategorySnapshot))
                 val finalDropChapters = getChapters.awaitStrict(dropMangaId, applyFilter = false)
                 check(finalDropChapters == dropChapters)
                 val finalKeepChapters = getChapters.awaitStrict(keepMangaId, applyFilter = false)
