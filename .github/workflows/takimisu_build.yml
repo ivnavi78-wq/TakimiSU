@@ -156,3 +156,4 @@ jobs:
 # Audit checkpoint: migration 50, composite indexes and recursive trigger safeguards.
 # Audit retry: exact fresh/migrated trigger schema parity after CI 65.
 # Audit checkpoint: per-title database snapshots and merged reference integrity.
+# Audit checkpoint: bounded backup payloads and worker serialization.
