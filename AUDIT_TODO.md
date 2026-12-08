@@ -204,3 +204,12 @@
 - [ ] Inspection found radar "Автомиграция" button requires manual confirmation, while automatic donor repair is separate; no unattended primary library replacement found in inspected library worker, reader and manga screen paths. Complete call-site inventory before introducing or enabling any unattended migration; do not invent a setting or claim full implementation.
 - [ ] Next: structured chapter gap coverage and donor replacement compatibility; check batch repair identity and shared network scheduling, per-source failure evidence and UI. Audit original Gemini requirements for auto-migration separately.
 - [ ] Build and tests deferred; no runtime validation yet.
+
+### Structured radar coverage and batch repair checkpoint
+- [ ] 61f03db / 77f30e1 / b6fa690 / dc90f28: use ChapterIdentity/ChapterCoverage for actual unscoped whole chapter numbers, infer local gaps from identities and count only consecutive remote chapters after a shared boundary. Do not equate maximum chapter number or release count with available continuation.
+- [ ] c7a51a6: conservative numeric fallback suppresses gap/ahead claims for split or unknown chapter identities; explicit season/volume scope also suppressed. This is not full structured radar support: implement scoped and split coverage with translation provenance and UI/backup compatibility, and recover legitimate fractional continuation without guessing.
+- [ ] 2dc4348 / 0f9a857: atomic expected-link check during donor replacement, validate shared chapter boundary and immediate next whole chapter before automatic repair. Verify missing donor, existing gaps, chapter 0, fractional and seasonal editions, legacy cursors and concurrent read recording. Conservative refusal can require manual alternative selection.
+- [ ] 78d2171: batch repair revalidates live candidate identity and requests all preservation flags excluding downloaded-file deletion. Verify partial failures, review warnings and identity changes.
+- [ ] 9b03d21: regression cases added for contiguous continuation, duplicate numbers, extras, parts and season/volume scopes; not executed.
+- [ ] Next: shared network access for repair/bridge refresh, library-update priority and cooldown interactions, structured season/part/fraction coverage, candidate ranking by requested gap, and planner audit. Retain original Gemini feature requirements and compare actual behavior.
+- [ ] No compile, tests or device performance measurements confirmed for this checkpoint.
