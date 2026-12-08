@@ -125,79 +125,57 @@ abstract class SyncService(
         // Create maps using composite keys
         val localMangaMap = localMangaListSafe.associateBy { mangaCompositeKey(it) }
         val remoteMangaMap = remoteMangaListSafe.associateBy { mangaCompositeKey(it) }
+        check(localMangaMap.size == localMangaListSafe.size && remoteMangaMap.size == remoteMangaListSafe.size) { "Duplicate manga identity in sync snapshot" }
 
         val localCategoriesMapByOrder = localCategories.associateBy { it.order }
         val remoteCategoriesMapByOrder = remoteCategories.associateBy { it.order }
         val mergedCategoriesMapByName = mergedCategories.associateBy { it.name }
 
-        fun updateCategories(theManga: BackupManga, theMap: Map<Long, BackupCategory>) {
-            theManga.categories = theManga.categories.mapNotNull {
-                theMap[it]?.let { category ->
-                    mergedCategoriesMapByName[category.name]?.order
-                }
-            }
-        }
+        fun remapCategories(manga: BackupManga, original: Map<Long, BackupCategory>): List<Long> =
+            manga.categories.mapNotNull { order ->
+                original[order]?.let { mergedCategoriesMapByName[it.name]?.order }
+            }.distinct()
 
-        logcat(LogPriority.DEBUG, logTag) {
-            "Starting merge. Local list size: ${localMangaListSafe.size}, Remote list size: ${remoteMangaListSafe.size}"
-        }
-
-        val mergedList = (localMangaMap.keys + remoteMangaMap.keys).distinct().mapNotNull { compositeKey ->
-            val local = localMangaMap[compositeKey]
-            val remote = remoteMangaMap[compositeKey]
-
-            // New version comparison logic
+        val syncCategories = syncPreferences.getSyncSettings().categories
+        val mergedList = (localMangaMap.keys + remoteMangaMap.keys).map { key ->
+            val local = localMangaMap[key]
+            val remote = remoteMangaMap[key]
             when {
-                local != null && remote == null -> {
-                    updateCategories(local, localCategoriesMapByOrder)
-                    local
+                local == null -> requireNotNull(remote).copyForMerge().apply {
+                    categories = remapCategories(remote, remoteCategoriesMapByOrder)
                 }
-                local == null && remote != null -> {
-                    updateCategories(remote, remoteCategoriesMapByOrder)
-                    remote
+                remote == null -> local.copyForMerge().apply {
+                    categories = remapCategories(local, localCategoriesMapByOrder)
                 }
-                local != null && remote != null -> {
-                    // Compare versions to decide which manga to keep
-                    /* KMK --> */ val merged = /* KMK <-- */ if (local.version >= remote.version) {
-
-                        local.chapters = mergeChapters(local.chapters, remote.chapters)
-                        local.history = SyncMergePolicy.mergeHistory(local.history, remote.history)
-                        updateCategories(local, localCategoriesMapByOrder)
-                        local
-                    } else {
-
-                        remote.chapters = mergeChapters(local.chapters, remote.chapters)
-                        remote.history = SyncMergePolicy.mergeHistory(local.history, remote.history)
-                        updateCategories(remote, remoteCategoriesMapByOrder)
-                        remote
+                else -> {
+                    val winner = if (local.version >= remote.version) local else remote
+                    val localTime = local.favoriteModifiedAt ?: 0L
+                    val remoteTime = remote.favoriteModifiedAt ?: 0L
+                    val favoriteWinner = when {
+                        localTime > remoteTime -> local
+                        remoteTime > localTime -> remote
+                        local.favorite != remote.favorite -> if (local.favorite) local else remote
+                        else -> winner
                     }
-                    // KMK -->
-                    // A library update bumps the version of an entry without touching its library state, so the
-                    // version alone can undo an add or a removal made later on the other device. Take the
-                    // library state from the side that changed it last.
-                    val (other, otherCategoriesMap) = if (merged === local) {
-                        remote to remoteCategoriesMapByOrder
-                    } else {
-                        local to localCategoriesMapByOrder
+                    winner.copyForMerge().apply {
+                        chapters = mergeChapters(local.chapters, remote.chapters)
+                        history = SyncMergePolicy.mergeHistory(local.history, remote.history)
+                        // Preserve tracker entries from both sides; the chosen version wins shared trackers.
+                        val other = if (winner === local) remote else local
+                        tracking = (other.tracking + winner.tracking).associateBy { it.syncId }.values.toList()
+                        favorite = favoriteWinner.favorite
+                        favoriteModifiedAt = favoriteWinner.favoriteModifiedAt
+                        dateAdded = favoriteWinner.dateAdded
+                        categories = when {
+                            !syncCategories -> remapCategories(remote, remoteCategoriesMapByOrder)
+                            local.version == remote.version && localTime == remoteTime ->
+                                (remapCategories(local, localCategoriesMapByOrder) +
+                                    remapCategories(remote, remoteCategoriesMapByOrder)).distinct()
+                            favoriteWinner === local -> remapCategories(local, localCategoriesMapByOrder)
+                            else -> remapCategories(remote, remoteCategoriesMapByOrder)
+                        }
                     }
-                    if ((other.favoriteModifiedAt ?: 0L) > (merged.favoriteModifiedAt ?: 0L)) {
-
-                        merged.favorite = other.favorite
-                        merged.favoriteModifiedAt = other.favoriteModifiedAt
-                        merged.dateAdded = other.dateAdded
-                        updateCategories(other, otherCategoriesMap)
-                        merged.categories = other.categories
-                    } else if ((other.favoriteModifiedAt ?: 0L) == (merged.favoriteModifiedAt ?: 0L) && other.favorite && !merged.favorite) {
-                        // In a tied/unknown library-state conflict, preserve the favorite.
-                        merged.favorite = true
-                        merged.dateAdded = other.dateAdded
-                        updateCategories(other, otherCategoriesMap)
-                        merged.categories = other.categories
-                    }
-                    merged
-                    // KMK <--
                 }
-                else -> null // No manga found for key
             }
         }
 
@@ -241,6 +219,7 @@ abstract class SyncService(
 
         val localChapterMap = localChapters.associateBy { chapterCompositeKey(it) }
         val remoteChapterMap = remoteChapters.associateBy { chapterCompositeKey(it) }
+        check(localChapterMap.size == localChapters.size && remoteChapterMap.size == remoteChapters.size) { "Duplicate chapter identity in sync snapshot" }
 
         logcat(LogPriority.DEBUG, logTag) {
             "Starting chapter merge. Local chapters: ${localChapters.size}, Remote chapters: ${remoteChapters.size}"
@@ -318,3 +297,42 @@ abstract class SyncService(
         return (localSearches.orEmpty() + remoteSearches.orEmpty()).distinct()
     }
 }
+
+/** Copy the mutable entry container; nested records are read-only during merge. */
+private fun BackupManga.copyForMerge() = BackupManga(
+    source = source,
+    url = url,
+    title = title,
+    artist = artist,
+    author = author,
+    description = description,
+    genre = genre,
+    status = status,
+    thumbnailUrl = thumbnailUrl,
+    dateAdded = dateAdded,
+    viewer = viewer,
+    chapters = chapters,
+    categories = categories,
+    tracking = tracking,
+    favorite = favorite,
+    chapterFlags = chapterFlags,
+    viewer_flags = viewer_flags,
+    history = history,
+    updateStrategy = updateStrategy,
+    lastModifiedAt = lastModifiedAt,
+    favoriteModifiedAt = favoriteModifiedAt,
+    excludedScanlators = excludedScanlators,
+    version = version,
+    notes = notes,
+    initialized = initialized,
+    memo = memo,
+    mergedMangaReferences = mergedMangaReferences,
+    flatMetadata = flatMetadata,
+    customStatus = customStatus,
+    customThumbnailUrl = customThumbnailUrl,
+    customTitle = customTitle,
+    customArtist = customArtist,
+    customAuthor = customAuthor,
+    customDescription = customDescription,
+    customGenre = customGenre,
+)
