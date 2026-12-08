@@ -106,13 +106,12 @@ object TakimiChapterBridgeStore {
 
     fun isBridgeManga(mangaId: Long): Boolean = mangaId > 0L && primaryByBridge.containsKey(mangaId)
 
-    fun getLinkForPrimary(primaryMangaId: Long): ChapterBridgeLink? = synchronized(lock) {
-        if (loaded) _linksByPrimary.value[primaryMangaId] else null
-    }
+    // Keep the last verified graph visible while writes are blocked. Destructive callers
+    // must separately check storage availability; hiding a known link is not a safe absence.
+    fun getLinkForPrimary(primaryMangaId: Long): ChapterBridgeLink? = _linksByPrimary.value[primaryMangaId]
 
     fun getLinkForBridge(bridgeMangaId: Long): ChapterBridgeLink? {
         return synchronized(lock) {
-            if (!loaded) return@synchronized null
             val primaryId = primaryByBridge[bridgeMangaId] ?: return@synchronized null
             _linksByPrimary.value[primaryId]
         }
