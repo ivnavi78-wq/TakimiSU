@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy
 import eu.kanade.tachiyomi.ui.manga.RadarErrorCategory
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.ui.manga.RadarRepairCandidate
@@ -98,8 +99,10 @@ fun TakimiErrorRepairDialog(
     val urlBrokenCount = remember(classified) { classified.count { it.third == RadarErrorCategory.URL_OR_404 } }
     val deadSourceCount = remember(classified) { classified.count { it.third == RadarErrorCategory.DEAD_OR_MISSING_SOURCE } }
     val tempCount = remember(classified) { classified.count { it.third == RadarErrorCategory.TEMPORARY_OR_AUTH } }
+    val restrictedCount = remember(classified) { classified.count { RadarErrorPolicy.classify(it.second) == RadarErrorPolicy.Kind.ACCESS_RESTRICTED } }
+    val emptyCount = remember(classified) { classified.count { RadarErrorPolicy.classify(it.second) == RadarErrorPolicy.Kind.EMPTY_CHAPTERS } }
 
-    var includeTemporary by remember { mutableStateOf(fromManualSelection) }
+    var includeTemporary by remember { mutableStateOf(false) }
     var phase by remember { mutableStateOf(RepairPhase.CONFIG) }
     var scanJob by remember { mutableStateOf<Job?>(null) }
 
@@ -296,8 +299,9 @@ fun TakimiErrorRepairDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text("• 404 / битый URL (сначала чиним URL на том же сайте): $urlBrokenCount", style = MaterialTheme.typography.bodyMedium)
-                        Text("• Мёртвый источник / 451 / нет глав: $deadSourceCount", style = MaterialTheme.typography.bodyMedium)
-                        Text("• Временные сбои / WebView (502, таймаут): $tempCount", style = MaterialTheme.typography.bodyMedium)
+                        Text("• Отсутствующий источник: $deadSourceCount", style = MaterialTheme.typography.bodyMedium)
+                        Text("• Ограничения доступа: $restrictedCount; пустые главы: $emptyCount", style = MaterialTheme.typography.bodyMedium)
+                        Text("• Временные или неоднозначные ошибки (включая ограничения и пустые главы): $tempCount", style = MaterialTheme.typography.bodyMedium)
                         if (tempCount > 0) {
                             Row(
                                 modifier = Modifier
@@ -308,7 +312,7 @@ fun TakimiErrorRepairDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "Включить временные сбои (502/таймаут)",
+                                    text = "Дополнительно искать варианты для неоднозначных ошибок",
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 )
