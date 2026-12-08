@@ -50,6 +50,7 @@ internal class DownloadPageLoader(
     }
 
     override fun recycle() {
+        if (isRecycled) return
         super.recycle()
         archivePageLoader?.recycle()
     }
