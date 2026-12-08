@@ -65,6 +65,19 @@ class BackupRestorer(
     suspend fun restore(uri: Uri, options: RestoreOptions) {
         val startTime = SystemClock.elapsedRealtime()
         val backup = BackupDecoder(context).decode(uri)
+        restore(backup, options, startTime)
+    }
+
+    /** Apply a decoded sync snapshot directly, returning the number of reported failures. */
+    internal suspend fun restore(
+        backup: Backup,
+        options: RestoreOptions,
+        startTime: Long = SystemClock.elapsedRealtime(),
+        notifyCompletion: Boolean = true,
+    ): Int {
+        restoreAmount = 0
+        restoreProgress = 0
+        errors.clear()
         val snapshot = if (options.appSettings && !isSync) {
             portablePayload(backup.backupPreferences)?.let(TakimiBackupManager::decodePortableSnapshot)
         } else {
@@ -95,7 +108,10 @@ class BackupRestorer(
         currentCoroutineContext().ensureActive()
         val time = (SystemClock.elapsedRealtime() - startTime).coerceAtLeast(0L)
         val logFile = writeErrorLog()
-        notifier.showRestoreComplete(time, errors.size, logFile.parent, logFile.name, isSync)
+        if (notifyCompletion || errors.isNotEmpty()) {
+            notifier.showRestoreComplete(time, errors.size, logFile.parent, logFile.name, isSync)
+        }
+        return errors.size
     }
 
     private suspend fun restoreFromBackup(backup: Backup, options: RestoreOptions) {
