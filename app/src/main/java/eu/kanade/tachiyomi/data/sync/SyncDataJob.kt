@@ -20,7 +20,6 @@ import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -29,6 +28,7 @@ import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executor
 
 class SyncDataJob(private val context: Context, workerParams: WorkerParameters) :
     CoroutineWorker(context, workerParams) {
@@ -83,6 +83,7 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
     companion object {
         private const val TAG_JOB = "SyncDataJob"
         private const val TAG_AUTO = "$TAG_JOB:auto"
+        private const val TAG_AUTO_NOW = "$TAG_JOB:auto:now"
         const val TAG_MANUAL = "$TAG_JOB:manual"
 
         fun isRunning(context: Context): Boolean {
@@ -125,28 +126,36 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
         }
 
         fun stop(context: Context) {
-            // KMK -->
-            val syncPreferences = Injekt.get<SyncPreferences>()
-            val syncEnabled = syncPreferences.isSyncEnabled()
-            // KMK <--
-            val wm = context.workManager
-            val workQuery = WorkQuery.Builder.fromTags(listOf(TAG_JOB, TAG_AUTO, TAG_MANUAL))
+            val appContext = context.applicationContext
+            val wm = appContext.workManager
+            val query = WorkQuery.Builder.fromTags(listOf(TAG_JOB))
                 .addStates(listOf(WorkInfo.State.RUNNING))
                 .build()
-            wm.getWorkInfos(workQuery).get()
-                // Should only return one work but just in case
-                .forEach {
-                    wm.cancelWorkById(it.id)
-                    // KMK -->
-                    val syncStatus: SyncStatus = Injekt.get()
-                    runBlocking { syncStatus.stop() }
-                    // KMK <--
-
-                    // Re-enqueue cancelled scheduled work
-                    if (/* KMK --> */ syncEnabled /* KMK <-- */ && it.tags.contains(TAG_AUTO)) {
-                        setupTask(context)
+            val running = wm.getWorkInfos(query)
+            val direct = Executor { it.run() }
+            // get() is called only after completion; no UI thread wait.
+            running.addListener({
+                try {
+                    for (info in running.get()) {
+                        val cancelled = wm.cancelWorkById(info.id).result
+                        if (info.periodicityInfo != null) {
+                            cancelled.addListener({
+                                try {
+                                    cancelled.get()
+                                    if (Injekt.get<SyncPreferences>().isSyncEnabled()) {
+                                        setupTask(appContext)
+                                    }
+                                } catch (_: Exception) {
+                                    logcat(LogPriority.WARN) { "Unable to reschedule cancelled sync" }
+                                }
+                            }, direct)
+                        }
                     }
+                    // The worker owns status and mutex cleanup in its finally block.
+                } catch (_: Exception) {
+                    logcat(LogPriority.WARN) { "Unable to cancel active sync" }
                 }
+            }, direct)
         }
     }
 }
