@@ -128,3 +128,7 @@ getReadingSessions:
 SELECT S.chapter_id, S.session_id, S.ended_at_millis, S.duration_millis
 FROM reading_sessions S JOIN chapters C ON C._id = S.chapter_id
 WHERE C.manga_id IN :mangaIds;
+
+getAllReadingSessions:
+SELECT chapter_id, session_id, ended_at_millis, duration_millis
+FROM reading_sessions;
