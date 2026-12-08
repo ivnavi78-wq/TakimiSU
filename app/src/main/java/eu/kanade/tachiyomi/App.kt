@@ -254,11 +254,12 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         }
         scope.launch(Dispatchers.IO) {
             try {
+                Migrator.await()
                 Injekt.get<mihon.domain.migration.usecases.MigrateMangaUseCase>().recoverInterruptedMigrations()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logcat(LogPriority.ERROR, e)
+                logcat(LogPriority.ERROR) { "Migration recovery requires local attention" }
             }
         }
     }
