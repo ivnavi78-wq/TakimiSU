@@ -758,8 +758,13 @@ object TakimiV21Coordinator {
         runBridgeCatching {
             val keepTracks = getTracks.await(keepMangaId)
             val dropTracks = getTracks.await(dropMangaId)
-            if (keepTracks.isEmpty() && dropTracks.isNotEmpty()) {
-                insertTrack.awaitAll(dropTracks.map { it.copy(mangaId = keepMangaId) })
+            val existingTrackerIds = keepTracks.map { it.trackerId }.toSet()
+            val missingTracks = dropTracks.filterNot { it.trackerId in existingTrackerIds }
+                .map { it.copy(mangaId = keepMangaId) }
+            if (missingTracks.isNotEmpty()) {
+                insertTrack.awaitAll(missingTracks)
+                val saved = getTracks.await(keepMangaId).associateBy { it.trackerId }
+                check(missingTracks.all { saved[it.trackerId]?.remoteId == it.remoteId })
             }
         }.getOrElse { return@withIOContext false }
 
