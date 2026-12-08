@@ -88,6 +88,11 @@ class MangaRestorer(
                 "Ambiguous local manga identity"
             }
             val dbManga = getMangaByUrlAndSourceId.await(manga.url, manga.source)
+            if (isSync && dbManga != null) {
+                check(!RestoreConflictPolicy.conflictsWithLocalRemoval(
+                    dbManga.favorite, dbManga.favoriteModifiedAt, manga.favorite, manga.favoriteModifiedAt,
+                )) { "Incoming favorite conflicts with local removal" }
+            }
             val restoredManga = if (dbManga == null) {
                 restoreNewManga(manga)
             } else {
@@ -98,7 +103,8 @@ class MangaRestorer(
             // Applying the synced library state fires the favorite trigger, which stamps this device's time on it.
             // Keep the synced time, so the next sync doesn't take this copy as the latest library change.
             if (isSync) {
-                manga.favoriteModifiedAt?.let { mangasQueries.setFavoriteModifiedAt(it, restoredManga.id) }
+                RestoreConflictPolicy.favoriteTimestamp(dbManga?.favoriteModifiedAt, manga.favoriteModifiedAt)
+                    ?.let { mangasQueries.setFavoriteModifiedAt(it, restoredManga.id) }
             }
             // KMK <--
 
@@ -252,24 +258,12 @@ class MangaRestorer(
                 // KMK <--
             )
         } else {
-            chapter.copyFrom(dbChapter)
-                // KMK -->
+            RestoreConflictPolicy.mergeManualProgress(chapter.copyFrom(dbChapter), dbChapter)
                 .copy(
                     id = dbChapter.id,
-                    bookmark = chapter.bookmark || dbChapter.bookmark,
                     sourceOrder = max(chapter.sourceOrder, dbChapter.sourceOrder),
                     dateUpload = min(chapter.dateUpload, dbChapter.dateUpload),
                 )
-                // KMK <--
-                .let {
-                    when {
-                        dbChapter.read && !it.read -> it.copy(read = true, lastPageRead = dbChapter.lastPageRead)
-                        it.lastPageRead == 0L && dbChapter.lastPageRead != 0L -> it.copy(
-                            lastPageRead = dbChapter.lastPageRead,
-                        )
-                        else -> it
-                    }
-                }
         }
     }
 
