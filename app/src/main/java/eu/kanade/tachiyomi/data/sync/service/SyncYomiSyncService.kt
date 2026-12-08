@@ -112,6 +112,7 @@ class SyncYomiSyncService(
             headersBuilder.add("If-Match", eTag)
         } else {
             headersBuilder.add("If-None-Match", "*")
+        }
         val headers = headersBuilder.build()
 
         val byteArray = protoBuf.encodeToByteArray(Backup.serializer(), backup)
