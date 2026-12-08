@@ -174,3 +174,14 @@
 - [ ] d691928 / 5d1a9ae: import validates conflicts and merges compatible read records instead of overwriting; portable and legacy backup restore reports partial bridge failures. Verify legacy raw-ID import identity, portable restore and user-visible recovery; partial restore is not transactional rollback.
 - [ ] Next: automatic repair policy, retry/cancellation handling, Source Radar demand-driven scheduling and shared library-update exclusion. Remaining P0: concurrent reader writes, old history double counts, bridge conflict recovery and regression verification.
 - [ ] Android compilation and regression tests deferred; no new test results confirmed.
+
+### Source Radar demand-driven checkpoint
+- [ ] bcf5d2b: suppress ambiguous season-number gaps; structured seasonal coverage remains to be implemented.
+- [ ] 959e04a: explicit manual search does not remove automatic exclusion.
+- [ ] 248b17d: same-source repair prioritized before remembered donor.
+- [ ] 755bf38: fallback from unsuccessful remembered/known donor lookup to ordinary source search.
+- [ ] 8547cb8: do not cache a negative from incomplete scans or invalid short queries. Verify TTL, source eligibility and chapter snapshot invalidation.
+- [ ] Automatic batch no longer filters out all titles with >1 unread or fresh cache before checking gaps/errors; central scan gate decides. Measure local DB cost for 1813 titles, preserve network pacing and distinguish explicit batch from automatic invocation.
+- [ ] Serialize batch start/stop and atomically update status map; propagate reader screen cancellation. Test lifecycle, cancellation and overlapping scans.
+- [ ] Existing implementation already has known-donor preference, library network gate and quiet period; verify rather than duplicate. Still required: automatic migration call-site inventory, persistent failure confirmation, repair identity/coverage, cache atomicity and per-title scan coalescing, chapter-level gaps, source priority and network scheduling integration.
+- [ ] No build or test execution confirmed; branch only.
