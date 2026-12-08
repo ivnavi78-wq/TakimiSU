@@ -23,7 +23,7 @@ class AndroidCookieJar : CookieJar {
         val cookies = manager.getCookie(url.toString())
 
         return if (cookies != null && cookies.isNotEmpty()) {
-            cookies.split(";").mapNotNull { Cookie.parse(url, it) }
+            cookies.split(";").mapNotNull { Cookie.parse(url, it.trim()) }
         } else {
             emptyList()
         }
@@ -33,17 +33,7 @@ class AndroidCookieJar : CookieJar {
         val urlString = url.toString()
         val cookies = manager.getCookie(urlString) ?: return 0
 
-        fun List<String>.filterNames(): List<String> {
-            return if (cookieNames != null) {
-                this.filter { it in cookieNames }
-            } else {
-                this
-            }
-        }
-
-        return cookies.split(";")
-            .map { it.substringBefore("=") }
-            .filterNames()
+        return matchingCookieNames(cookies, cookieNames)
             .onEach { manager.setCookie(urlString, "$it=;Max-Age=$maxAge") }
             .count()
     }
@@ -52,3 +42,16 @@ class AndroidCookieJar : CookieJar {
         manager.removeAllCookies {}
     }
 }
+
+/** CookieManager returns a Cookie header, not Set-Cookie attributes.
+ * Only select names here; domain/path metadata cannot be recovered from it.
+ */
+internal fun matchingCookieNames(header: String, requested: List<String>?): List<String> =
+    header.split(';')
+        .mapNotNull { entry ->
+            val pair = entry.trim()
+            val separator = pair.indexOf('=')
+            if (separator <= 0) null else pair.substring(0, separator).trim().takeIf { it.isNotEmpty() }
+        }
+        .filter { requested == null || it in requested }
+        .distinct()
