@@ -362,24 +362,24 @@ class SyncManager(
      * @param nonFavorites the list of non-favorite BackupManga objects from the backup.
      */
     private suspend fun updateNonFavorites(nonFavorites: List<BackupManga>) {
-        val localMangaList = getAllMangaFromDB()
-
-        val localMangaMap = localMangaList.associateBy { Pair(it.source, it.url) }
-
-        nonFavorites.forEach { nonFavorite ->
-            val key = Pair(nonFavorite.source, nonFavorite.url)
-            localMangaMap[key]?.let { localManga ->
-                if (localManga.favorite != nonFavorite.favorite) {
-                    val updatedManga = localManga.copy(favorite = nonFavorite.favorite)
-                    mangaRestorer.updateManga(updatedManga)
-                    // KMK -->
-                    // Keep the synced time of the library change rather than the one the trigger stamps
-                    nonFavorite.favoriteModifiedAt?.let {
-                        handler.await { mangasQueries.setFavoriteModifiedAt(it, localManga.id) }
-                    }
-                    // KMK <--
+        // Re-read inside the transaction, after the other restore stages.
+        handler.await(inTransaction = true) {
+            val localMangaMap = mangasQueries.getAllManga(::mapManga).executeAsList()
+                .associateBy { it.source to it.url }
+            nonFavorites.forEach { remote ->
+                val local = localMangaMap[remote.source to remote.url] ?: return@forEach
+                if (!local.favorite || remote.favorite) return@forEach
+                check(canApplyRemoteRemoval(local.favoriteModifiedAt, remote.favoriteModifiedAt)) {
+                    "Remote removal conflicts with local library state"
                 }
+                mangaRestorer.updateManga(local.copy(favorite = false))
+                mangasQueries.setFavoriteModifiedAt(requireNotNull(remote.favoriteModifiedAt), local.id)
             }
+            mangasQueries.resetIsSyncing()
         }
     }
 }
+
+/** A missing or tied timestamp is insufficient evidence to remove a local favorite. */
+internal fun canApplyRemoteRemoval(localTimestamp: Long?, remoteTimestamp: Long?): Boolean =
+    remoteTimestamp != null && remoteTimestamp > 0L && remoteTimestamp > (localTimestamp ?: 0L)
