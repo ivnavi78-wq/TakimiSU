@@ -1244,7 +1244,13 @@ object TakimiV21Coordinator {
                             }.getOrDefault(emptyList())
                             val repairedNext = pickNextChapter(repairedChapters)
                             if (repairedNext != null) {
+                                if (repairedDonor.source != candidate.sourceId || repairedDonor.url != candidate.remoteUrl) {
+                                    return@withIOContext null
+                                }
                                 if (link.primaryMangaId > 0L) {
+                                    if (TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId) != link) {
+                                        return@withIOContext null
+                                    }
                                     if (!TakimiChapterBridgeStore.registerBridge(
                                         primaryMangaId = link.primaryMangaId,
                                         bridgeMangaId = repairedDonor.id,
