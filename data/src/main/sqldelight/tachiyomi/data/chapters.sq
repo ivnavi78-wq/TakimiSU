@@ -139,6 +139,11 @@ removeChaptersWithIds:
 DELETE FROM chapters
 WHERE _id IN :chapterIds;
 
+resetIsSyncingForManga:
+UPDATE chapters
+SET is_syncing = 0
+WHERE manga_id = :mangaId AND is_syncing = 1;
+
 resetIsSyncing:
 UPDATE chapters
 SET is_syncing = 0
