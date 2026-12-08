@@ -38,7 +38,7 @@ object SourceRateLimiter {
     private fun bucketFor(sourceId: Long): Bucket = buckets.computeIfAbsent(sourceId) { Bucket() }
 
     class SourceCooldownException(val sourceId: Long, val remainingMillis: Long) :
-        Exception("Source $sourceId is cooling down")
+        Exception("Source is cooling down")
 
     fun remainingCooldownMillis(sourceId: Long): Long {
         val bucket = buckets[sourceId] ?: return 0L
@@ -133,7 +133,17 @@ object SourceRateLimiter {
         }
     }
 
-    fun onResponseCode(sourceId: Long, httpCode: Int, retryAfterMillis: Long? = null) {
+    internal fun onRequestFailure(sourceId: Long, signal: SourceFailureSignal) {
+        val code = signal.protectionCode ?: return
+        onResponseCode(sourceId, code, sourceWideAccessDenied = signal.sourceWideAccessDenied)
+    }
+
+    fun onResponseCode(
+        sourceId: Long,
+        httpCode: Int,
+        retryAfterMillis: Long? = null,
+        sourceWideAccessDenied: Boolean = httpCode == 403,
+    ) {
         val bucket = bucketFor(sourceId)
         synchronized(bucket.stateLock) {
             when (httpCode) {
@@ -151,8 +161,15 @@ object SourceRateLimiter {
             }
             401, 403 -> {
                 bucket.successStreak = 0
-                bucket.cooldownUntilElapsedMs = maxOf(bucket.cooldownUntilElapsedMs,
-                    SystemClock.elapsedRealtime() + ACCESS_DENIED_COOLDOWN_MS)
+                if (sourceWideAccessDenied) {
+                    bucket.cooldownUntilElapsedMs = maxOf(
+                        bucket.cooldownUntilElapsedMs,
+                        SystemClock.elapsedRealtime() + ACCESS_DENIED_COOLDOWN_MS,
+                    )
+                } else {
+                    // Authentication failure is not proof that every title is blocked.
+                    bucket.dynamicPenaltyMs = (bucket.dynamicPenaltyMs + 500L).coerceAtMost(MAX_INTERVAL_MS)
+                }
             }
             503, 502, 504 -> {
                 bucket.successStreak = 0
