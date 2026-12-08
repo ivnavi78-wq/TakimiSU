@@ -3,6 +3,9 @@ package eu.kanade.tachiyomi.data.sync.service
 import android.content.Context
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import eu.kanade.tachiyomi.data.sync.SyncNotifier
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.PUT
@@ -115,7 +118,8 @@ class WebDavSyncService(
                 response.isSuccessful -> {
                     val etag = response.header("ETag")?.takeIf { it.isNotBlank() && !it.startsWith("W/") }
                         ?: throw WebDavException("Missing strong ETag")
-                    val bytes = response.body.byteStream().use { it.readBytes() }
+                    val caller = currentCoroutineContext()
+                    val bytes = BoundedBackupPayload.read(response.body.source()) { caller.ensureActive() }
                     val backup = protoBuf.decodeFromByteArray(Backup.serializer(), bytes)
                     Pair(SyncData(backup = backup), etag)
                 }
@@ -130,7 +134,8 @@ class WebDavSyncService(
         check(validateSettings()) { "Invalid WebDAV settings" }
 
         val byteArray = protoBuf.encodeToByteArray(Backup.serializer(), backup)
-        if (byteArray.isEmpty()) throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))
+        BoundedBackupPayload.checkEncodedSize(byteArray)
+        currentCoroutineContext().ensureActive()
 
         val body = byteArray.toRequestBody("application/octet-stream".toMediaType())
         val headersBuilder = Headers.Builder().add("Authorization", credentials)
