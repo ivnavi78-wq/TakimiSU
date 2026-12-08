@@ -89,6 +89,19 @@ object ChapterMigrationPlan {
         }.map { it.id }.toSet()
     }
 
+    /** Check actual destination state, without projecting writes that may not have happened. */
+    fun uncoveredPersistedProgress(source: List<Chapter>, destination: List<Chapter>, sameSource: Boolean): Set<Long> {
+        val reverse = resolve(destination, source).associateBy { it.target.id }
+        return source.filter { chapter ->
+            val match = reverse[chapter.id]
+            val logicalRead = !chapter.read || match?.evidence?.allRead == true
+            val bookmark = !chapter.bookmark || match?.sourceChapters?.any { it.bookmark } == true
+            val physical = chapter.lastPageRead <= 0L || (chapter.read && logicalRead) ||
+                (match?.let { pagePositionSource(it, sameSource) }?.lastPageRead ?: 0L) >= chapter.lastPageRead
+            !logicalRead || !bookmark || !physical
+        }.map { it.id }.toSet()
+    }
+
     // The same source and unchanged chapter URL are necessary for reusing page offsets.
     fun pagePositionSource(match: Match, sameSource: Boolean): Chapter? {
         if (!sameSource || match.evidence?.mode != ChapterCoverage.Mode.EXACT) return null
