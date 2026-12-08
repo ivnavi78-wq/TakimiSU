@@ -246,7 +246,9 @@ class ReaderViewModel @JvmOverloads constructor(
     /**
      * The time the chapter was started reading
      */
-    private val chapterReadStartTime = AtomicReference<Long?>(null)
+    private data class ReadTimer(val chapterId: Long, val startedAt: Long)
+    private val chapterReadStartTime = AtomicReference<ReadTimer?>(null)
+    private var readerResumed = false
 
     private var chapterToDownload: Download? = null
 
@@ -574,7 +576,8 @@ class ReaderViewModel @JvmOverloads constructor(
             chapterList.getOrNull(chapterPos + 1),
         )
 
-        withUIContext {
+        val previousSession = withUIContext {
+            val session = takeReadSession()
             mutableState.update {
                 // Add new references first to avoid unnecessary recycling
                 newChapters.ref()
@@ -586,7 +589,10 @@ class ReaderViewModel @JvmOverloads constructor(
                     bookmarked = newChapters.currChapter.chapter.bookmark,
                 )
             }
+            startReadTimerIfResumed()
+            session
         }
+        previousSession?.let { saveReadSession(it) }
         return newChapters
     }
 
@@ -608,9 +614,6 @@ class ReaderViewModel @JvmOverloads constructor(
                 eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.recordLastReadScanlator(mId, chapter.chapter.scanlator)
             }
             // TakimiSU v2.1 <--
-
-            updateHistory()
-            restartReadTimer()
 
             try {
                 loadChapter(loader, chapter)
@@ -987,19 +990,35 @@ class ReaderViewModel @JvmOverloads constructor(
     }
 
     fun restartReadTimer() {
-        chapterReadStartTime.compareAndSet(null, SystemClock.elapsedRealtime())
+        readerResumed = true
+        startReadTimerIfResumed()
     }
 
-    /**
-     * Saves the chapter last read history if incognito mode isn't on.
-     */
-    suspend fun updateHistory() {
-        val startedAt = chapterReadStartTime.getAndSet(null) ?: return
-        if (incognitoMode) return
+    private fun startReadTimerIfResumed() {
+        if (!readerResumed) return
         val chapterId = getCurrentChapter()?.chapter?.id ?: return
-        val endTime = Date()
-        val sessionReadDuration = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
-        upsertHistory.await(HistoryUpdate(chapterId, endTime, sessionReadDuration))
+        if (incognitoMode) return
+        chapterReadStartTime.compareAndSet(null, ReadTimer(chapterId, SystemClock.elapsedRealtime()))
+    }
+
+    private fun takeReadSession(): HistoryUpdate? {
+        val timer = chapterReadStartTime.getAndSet(null) ?: return null
+        val duration = (SystemClock.elapsedRealtime() - timer.startedAt).coerceAtLeast(0L)
+        if (duration == 0L || incognitoMode) return null
+        return HistoryUpdate(timer.chapterId, Date(), duration)
+    }
+
+    fun pauseReadTimer(): HistoryUpdate? {
+        readerResumed = false
+        return takeReadSession()
+    }
+
+    suspend fun saveReadSession(session: HistoryUpdate) {
+        upsertHistory.await(session)
+    }
+
+    suspend fun updateHistory() {
+        takeReadSession()?.let { saveReadSession(it) }
     }
 
     /**
