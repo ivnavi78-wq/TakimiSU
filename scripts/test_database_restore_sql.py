@@ -207,6 +207,25 @@ class RestoreSqlTest(unittest.TestCase):
         self.db.execute("UPDATE mangas SET description='new' WHERE _id=1")
         self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (8,))
 
+    def test_relink_missing_merged_child_preserves_settings_and_existing_binding(self):
+        self.db.executescript(schema("merged", "selectByMergeId"))
+        self.db.executemany("""INSERT INTO merged(_id,info_manga,get_chapter_updates,
+                            chapter_sort_mode,chapter_priority,download_chapters,
+                            merge_id,merge_url,manga_id,manga_url,manga_source)
+                            VALUES(?,1,0,2,7,0,2,'/merge',?,'/fixture/1',?)""",
+                            [(1, None, 1), (2, 2, 2)])
+        sql = query("merged", "relinkMissingChild")
+        self.db.execute(sql, {"mangaId": 1, "referenceId": 1})
+        self.db.execute(sql, {"mangaId": 1, "referenceId": 2})
+        self.assertEqual(self.db.execute("""SELECT manga_id, manga_source, chapter_sort_mode,
+                                           chapter_priority, download_chapters
+                                           FROM merged ORDER BY _id""").fetchall(),
+                         [(1, 1, 2, 7, 0), (2, 2, 2, 7, 0)])
+        self.db.execute("DELETE FROM mangas WHERE _id=1")
+        self.assertEqual(self.db.execute("SELECT manga_id FROM merged WHERE _id=1").fetchone(),
+                         (None,))
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
     def test_rollback_restores_previous_flags_and_progress(self):
         self.db.execute("BEGIN")
         self.clear_flags(1)
