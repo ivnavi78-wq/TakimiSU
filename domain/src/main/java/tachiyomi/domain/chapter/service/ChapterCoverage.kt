@@ -9,6 +9,28 @@ object ChapterCoverage {
     enum class Mode { EXACT, COMPLETE_PARTS, WHOLE_COVERS_PART }
     data class Evidence(val sourceIds: Set<Long>, val mode: Mode, val allRead: Boolean)
 
+    /**
+     * Numeric-only consumers cannot distinguish season/volume resets or split editions.
+     * Return only explicit unscoped whole chapters, never counts or partial chapters.
+     */
+    fun unscopedWholeNumbers(keys: List<ChapterIdentity.Key>): Set<Int> {
+        if (keys.any { it.season != null || it.volume != null }) return emptySet()
+        return keys.mapNotNull { key ->
+            if (key.kind != ChapterIdentity.Kind.WHOLE) return@mapNotNull null
+            val number = key.number ?: return@mapNotNull null
+            runCatching { number.intValueExact() }.getOrNull()?.takeIf { it in 1..9999 }
+        }.toSet()
+    }
+
+    /** Count only consecutive chapters after a verified local boundary. */
+    fun contiguousAhead(local: Set<Int>, remote: Set<Int>): Int {
+        val boundary = local.maxOrNull() ?: return 0
+        if (boundary !in remote) return 0
+        var next = boundary + 1
+        while (next in remote && next <= 9999) next++
+        return next - boundary - 1
+    }
+
     fun resolve(target: Item, source: List<Item>, destination: List<Item>): Evidence? {
         val key = target.key
         if (key.number == null || key.kind == ChapterIdentity.Kind.UNKNOWN ||
