@@ -530,7 +530,7 @@ class SourceRadar(
                                 } catch (e: SourceRateLimiter.SourceCooldownException) {
                                     errorReason = "Отложено: cooldown"
                                     null
-                                } catch (e: Throwable) {
+                                } catch (e: Exception) {
                                     errorReason = shortErrorLabel(e)
                                     null
                                 }
@@ -812,7 +812,7 @@ class SourceRadar(
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
                 if (e is SourceRateLimiter.SourceCooldownException || isSourceRestriction(e)) throw e
                 lastError = e
                 continue
@@ -1608,35 +1608,30 @@ class SourceRadar(
 
         private fun recordSourceFailure(sourceId: Long, sourceName: String = "", reason: String = "") {
             val kind = RadarErrorPolicy.classify(reason)
+            val signal = SourceFailureSignal.from(IOException(reason))
             if (kind == RadarErrorPolicy.Kind.URL_CHANGED ||
                 kind == RadarErrorPolicy.Kind.ACCESS_RESTRICTED ||
                 kind == RadarErrorPolicy.Kind.EMPTY_CHAPTERS ||
-                (kind == RadarErrorPolicy.Kind.AUTH_REQUIRED && reason == "Требуется авторизация") ||
+                kind == RadarErrorPolicy.Kind.MISSING_SOURCE ||
+                (signal.authentication && !signal.rateLimited && !signal.challenge) ||
                 reason.contains("cooldown", ignoreCase = true) ||
                 reason.contains("cooling down", ignoreCase = true)
             ) return
             synchronized(sourceHealthLock) {
                 val count = ((sourceFailCounts[sourceId] ?: 0) + 1).coerceAtMost(1000)
                 sourceFailCounts[sourceId] = count
-                if (count >= SOURCE_FAILURE_THRESHOLD || "429" in reason || "403" in reason || reason.contains("Cloudflare", ignoreCase = true) || "401" in reason) {
+                if (count >= SOURCE_FAILURE_THRESHOLD || signal.rateLimited || signal.sourceWideAccessDenied) {
                     sourceCooldownUntil[sourceId] = maxOf(
                         sourceCooldownUntil[sourceId] ?: 0L,
                         android.os.SystemClock.elapsedRealtime() + SOURCE_COOLDOWN_MILLIS,
                     )
                 }
             }
-            val code = when {
-                "429" in reason -> 429
-                "403" in reason || reason.contains("Cloudflare", ignoreCase = true) -> 403
-                "401" in reason -> 401
-                "5xx" in reason -> 503
-                else -> null
-            }
             RadarSourceHealth.recordFailure(
                 sourceId = sourceId,
                 sourceName = sourceName,
-                error = if (reason.isNotBlank()) RuntimeException(reason) else null,
-                httpCode = code,
+                error = if (reason.isNotBlank()) IOException(reason) else null,
+                httpCode = signal.protectionCode ?: signal.httpCode,
             )
         }
 
