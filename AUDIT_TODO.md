@@ -498,3 +498,4 @@
 
 ### CI #58 non-publishing checkpoint
 - [x] b5fbaf7: CI #58 (48080153665) failed at :app:compileDebugKotlin; six compiler diagnostics stem from missing closing brace in SyncYomiSyncService conditional upload headers. No APK or release. Regression reports uploaded; full app tests not executed. 4873ef1 restores missing brace. Repeat CI on corrected HEAD without release; do not claim success until confirmed.
+- [x] CI #59 (48081632371): application compilation succeeded, app unit test stage failed: 116 tests total, 4 failed, 1 skipped (111 passed). All four failures are existing SyncServiceMergeTest MockKException at line 43. The test mock did not supply newly read getSyncSettings(); 06d5593 supplies explicit settings and checks actual category name after ID/order remapping rather than hard-coded snapshot order. Existing favorite/removal assertions retained, no production policy weakened. Pending rerun; APK not built, no publication.
