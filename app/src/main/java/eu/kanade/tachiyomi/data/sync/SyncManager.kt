@@ -170,7 +170,7 @@ class SyncManager(
 
         // The merged snapshot must be applied locally, even on a first sync or settings-only sync.
         val (filteredFavorites, nonFavorites) = if (syncOptions.libraryEntries) {
-            filterFavoritesAndNonFavorites(remoteBackup)
+            filterFavoritesAndNonFavorites(remoteBackup, syncOptions)
         } else {
             emptyList<BackupManga>() to emptyList()
         }
@@ -254,7 +254,7 @@ class SyncManager(
         return handler.awaitList { mangasQueries.getMangasWithFavoriteTimestamp(::mapManga) }
     }
 
-    private suspend fun isMangaDifferent(localManga: Manga, remoteManga: BackupManga): Boolean {
+    private suspend fun isMangaDifferent(localManga: Manga, remoteManga: BackupManga, backupCategories: List<BackupCategory>, syncOptions: SyncSettings): Boolean {
         val localChapters = handler.await {
             chaptersQueries.getChaptersByMangaId(
                 localManga.id,
@@ -265,9 +265,7 @@ class SyncManager(
                 // KMK <--
             ).executeAsList()
         }
-        val localCategories = getCategories.await(localManga.id).map { it.order }
-
-        if (areChaptersDifferent(localChapters, remoteManga.chapters)) {
+        if (syncOptions.chapters && areChaptersDifferent(localChapters, remoteManga.chapters)) {
             return true
         }
 
@@ -282,9 +280,17 @@ class SyncManager(
         }
         // KMK <--
 
-        if (localCategories.toSet() != remoteManga.categories.toSet()) {
-            return true
+        if (syncOptions.categories) {
+            val localNames = getCategories.await(localManga.id).filterNot { it.isSystemCategory }.map { it.name }.toSet()
+            val byOrder = backupCategories.associateBy { it.order }
+            val remoteNames = remoteManga.categories.mapNotNull { byOrder[it]?.name }.toSet()
+            if (localNames != remoteNames) return true
         }
+
+        // History/tracker data can change without bumping the manga/chapter version.
+        // Reapply nonempty selected sections until a dedicated equality check is available.
+        if (syncOptions.history && remoteManga.history.isNotEmpty()) return true
+        if (syncOptions.tracking && remoteManga.tracking.isNotEmpty()) return true
 
         return false
     }
@@ -301,7 +307,11 @@ class SyncManager(
             val remoteChapter = remoteChapterMap[url]
 
             // If a matching remote chapter doesn't exist, or the version numbers are different, consider them different
-            if (remoteChapter == null || localChapter.version != remoteChapter.version) {
+            if (remoteChapter == null || localChapter.version != remoteChapter.version ||
+                localChapter.read != remoteChapter.read ||
+                localChapter.bookmark != remoteChapter.bookmark ||
+                localChapter.last_page_read != remoteChapter.lastPageRead
+            ) {
                 return true
             }
         }
@@ -316,7 +326,7 @@ class SyncManager(
      * @return a Pair of lists, where the first list contains different favorite manga
      * and the second list contains non-favorite manga.
      */
-    private suspend fun filterFavoritesAndNonFavorites(backup: Backup): Pair<List<BackupManga>, List<BackupManga>> {
+    private suspend fun filterFavoritesAndNonFavorites(backup: Backup, syncOptions: SyncSettings): Pair<List<BackupManga>, List<BackupManga>> {
         val favorites = mutableListOf<BackupManga>()
         val nonFavorites = mutableListOf<BackupManga>()
         val logTag = "filterFavoritesAndNonFavorites"
@@ -335,7 +345,7 @@ class SyncManager(
                 when {
                     // Checks if the manga is in favorites and needs updating or adding
                     remoteManga.favorite -> {
-                        if (localManga == null || isMangaDifferent(localManga, remoteManga)) {
+                        if (localManga == null || isMangaDifferent(localManga, remoteManga, backup.backupCategories, syncOptions)) {
                             favorites.add(remoteManga)
                         }
                     }
