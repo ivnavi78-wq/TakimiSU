@@ -67,6 +67,14 @@ open class ReaderPageImageView @JvmOverloads constructor(
     }
 
     private var pageView: View? = null
+    private var pendingImageRequest: coil3.request.Disposable? = null
+    private var imageGeneration = 0L
+
+    private fun invalidateImageRequest() {
+        imageGeneration++
+        pendingImageRequest?.dispose()
+        pendingImageRequest = null
+    }
 
     private var config: Config? = null
 
@@ -154,6 +162,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
     }
 
     fun setImage(drawable: Drawable, config: Config) {
+        invalidateImageRequest()
         this.config = config
         if (drawable is Animatable) {
             prepareAnimatedImageView()
@@ -165,6 +174,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
     }
 
     fun setImage(source: BufferedSource, isAnimated: Boolean, config: Config) {
+        invalidateImageRequest()
         this.config = config
         if (isAnimated) {
             prepareAnimatedImageView()
@@ -175,12 +185,21 @@ open class ReaderPageImageView @JvmOverloads constructor(
         }
     }
 
-    fun recycle() = pageView?.let {
-        when (it) {
-            is SubsamplingScaleImageView -> it.recycle()
-            is AppCompatImageView -> it.dispose()
+    fun recycle() {
+        invalidateImageRequest()
+        pageView?.let {
+            when (it) {
+                is SubsamplingScaleImageView -> it.recycle()
+                is AppCompatImageView -> {
+                    (it.drawable as? Animatable)?.stop()
+                    it.dispose()
+                    it.setImageDrawable(null)
+                }
+            }
+            it.isVisible = false
         }
-        it.isVisible = false
+        pageBackground = null
+        background = null
     }
 
     /**
@@ -267,6 +286,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
 
     private fun prepareNonAnimatedImageView() {
         if (pageView is SubsamplingScaleImageView) return
+        recycle()
         removeView(pageView)
 
         pageView = if (isWebtoon) {
@@ -352,20 +372,25 @@ open class ReaderPageImageView @JvmOverloads constructor(
                     return@apply
                 }
 
-                ImageRequest.Builder(context)
+                val generation = imageGeneration
+                pendingImageRequest = ImageRequest.Builder(context)
                     .data(data)
                     .memoryCachePolicy(CachePolicy.DISABLED)
                     .diskCachePolicy(CachePolicy.DISABLED)
                     .target(
-                        onSuccess = { result ->
-                            val image = result as BitmapImage
+                        onSuccess = success@{ result ->
+                            if (generation != imageGeneration) return@success
+                            val image = result as? BitmapImage ?: run {
+                                onImageLoadError(IllegalStateException("Expected bitmap image"))
+                                return@success
+                            }
                             setImage(ImageSource.bitmap(image.bitmap))
                             isVisible = true
                         },
                     )
                     .listener(
                         onError = { _, result ->
-                            onImageLoadError(result.throwable)
+                            if (generation == imageGeneration) onImageLoadError(result.throwable)
                         },
                     )
                     .size(ViewSizeResolver(this@ReaderPageImageView))
@@ -429,12 +454,14 @@ open class ReaderPageImageView @JvmOverloads constructor(
             setZoomTransitionDuration(config.zoomDuration.getSystemScaledDuration())
         }
 
+        val generation = imageGeneration
         val request = ImageRequest.Builder(context)
             .data(data)
             .memoryCachePolicy(CachePolicy.DISABLED)
             .diskCachePolicy(CachePolicy.DISABLED)
             .target(
-                onSuccess = { result ->
+                onSuccess = success@{ result ->
+                    if (generation != imageGeneration) return@success
                     val drawable = result.asDrawable(context.resources)
                     setImageDrawable(drawable)
                     (drawable as? Animatable)?.start()
@@ -444,7 +471,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
             )
             .listener(
                 onError = { _, result ->
-                    onImageLoadError(result.throwable)
+                    if (generation == imageGeneration) onImageLoadError(result.throwable)
                 },
             )
             .crossfade(false)
@@ -452,7 +479,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
             .allowHardware(false) // Disable hardware bitmaps for GIFs
             // KMK <--
             .build()
-        context.imageLoader.enqueue(request)
+        pendingImageRequest = context.imageLoader.enqueue(request)
     }
 
     private fun Int.getSystemScaledDuration(): Int {
