@@ -284,6 +284,11 @@ class MigrateMangaUseCase(
             // Merge current categories inside the same transaction as their replacement.
             val sourceCategorySnapshot = if (MigrationFlag.CATEGORY in flags) {
                 Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                    val liveSource = checkNotNull(getManga.awaitStrict(current.id))
+                    val liveTarget = checkNotNull(getManga.awaitStrict(target.id))
+                    check(originalIdentity.matches(liveSource) && destinationIdentity.matches(liveTarget) &&
+                        liveSource.favorite && liveTarget.favorite == target.favorite
+                    ) { "Library identity changed during migration" }
                     val sourceIds = getCategories.await(current.id).map { it.id }.filter { it > 0L }.toSet()
                     val targetIds = getCategories.await(target.id).map { it.id }.filter { it > 0L }.toSet()
                     val categoryIds = sourceIds + targetIds
@@ -318,6 +323,11 @@ class MigrateMangaUseCase(
                     }
                 }
                 Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                    val liveSource = checkNotNull(getManga.awaitStrict(current.id))
+                    val liveTarget = checkNotNull(getManga.awaitStrict(target.id))
+                    check(originalIdentity.matches(liveSource) && destinationIdentity.matches(liveTarget) &&
+                        liveSource.favorite && liveTarget.favorite == target.favorite
+                    ) { "Library identity changed during migration" }
                     check(trackRepository.getTracksByMangaId(current.id).associateBy { it.trackerId } == originalTracks &&
                         trackRepository.getTracksByMangaId(target.id).associateBy { it.trackerId } == destinationTracks
                     ) { "Trackers changed during migration; retry" }
@@ -458,7 +468,9 @@ class MigrateMangaUseCase(
                     check(originalIdentity.matches(original) && destinationIdentity.matches(destination) &&
                         original.favorite && destination.favorite
                     ) { "Library identity or favorite state changed during migration" }
-                    check(original.dateAdded == current.dateAdded) { "Original library date changed during migration" }
+                    check(original.dateAdded == current.dateAdded && destination.dateAdded == targetMangaUpdate.dateAdded) {
+                        "Library date changed during migration"
+                    }
                     if (MigrationFlag.NOTES in flags) {
                         check(original.notes == current.notes && destination.notes == targetMangaUpdate.notes) {
                             "Notes changed during migration; retry"
