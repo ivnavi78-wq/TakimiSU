@@ -207,7 +207,7 @@ class MangaRestorer(
 
     private suspend fun restoreChapters(manga: Manga, backupChapters: List<BackupChapter>) {
         if (backupChapters.isEmpty()) return
-        val localChapters = getChaptersByMangaId.await(manga.id, applyFilter = false)
+        val localChapters = getChaptersByMangaId.awaitStrict(manga.id, applyFilter = false)
         val dbChaptersByUrl = localChapters.associateBy { it.url }
         check(dbChaptersByUrl.size == localChapters.size) { "Ambiguous local chapter identity" }
         check(backupChapters.map { it.url }.toSet().size == backupChapters.size) { "Duplicate backup chapter identity" }
