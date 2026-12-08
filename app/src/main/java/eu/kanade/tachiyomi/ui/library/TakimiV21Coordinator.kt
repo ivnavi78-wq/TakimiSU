@@ -1169,51 +1169,44 @@ object TakimiV21Coordinator {
             if (link.primaryMangaId > 0L &&
                 TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId) != link
             ) return@withIOContext null
-            val donor = getManga.await(link.bridgeMangaId)
-            if (donor != null && (donor.source != link.bridgeSourceId || donor.url != link.bridgeUrl)) {
+            val donor = runBridgeCatching { getManga.awaitStrict(link.bridgeMangaId) }.getOrNull()
+                ?: return@withIOContext null
+            if (donor.source != link.bridgeSourceId || donor.url != link.bridgeUrl) {
                 return@withIOContext null
             }
-            var chapters = if (donor != null) {
-                runBridgeCatching { getChapters.awaitStrict(donor.id, applyFilter = false) }.getOrNull()
-                    ?: return@withIOContext null
-            } else {
-                emptyList()
-            }
+            var chapters = runBridgeCatching { getChapters.awaitStrict(donor.id, applyFilter = false) }.getOrNull()
+                ?: return@withIOContext null
 
             var donorFetchError: Throwable? = null
             var donorSourceMissing = false
 
             val hasCandidate = chapters.any { inRequestedRange(it) && !it.read }
             if (!hasCandidate) {
-                if (donor != null) {
-                    val source = sourceManager.get(donor.source)
-                    if (source == null) {
-                        donorSourceMissing = true
-                    } else {
-                        val fetchRes = runBridgeCatching {
-                            eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
-                                SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.USER_ACTION) {
-                                    updateFromRemote(
-                                        source = source,
-                                        manga = donor,
-                                        fetchDetails = false,
-                                        fetchChapters = true,
-                                        manualFetch = true,
-                                    ).getOrThrow()
-                                }
+                val source = sourceManager.get(donor.source)
+                if (source == null) {
+                    donorSourceMissing = true
+                } else {
+                    val fetchRes = runBridgeCatching {
+                        eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
+                            SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.USER_ACTION) {
+                                updateFromRemote(
+                                    source = source,
+                                    manga = donor,
+                                    fetchDetails = false,
+                                    fetchChapters = true,
+                                    manualFetch = true,
+                                ).getOrThrow()
                             }
                         }
-                        donorFetchError = fetchRes.exceptionOrNull()
-                        chapters = runBridgeCatching { getChapters.awaitStrict(donor.id, applyFilter = false) }.getOrNull()
-                            ?: return@withIOContext null
                     }
-                } else {
-                    donorSourceMissing = true
+                    donorFetchError = fetchRes.exceptionOrNull()
+                    chapters = runBridgeCatching { getChapters.awaitStrict(donor.id, applyFilter = false) }.getOrNull()
+                        ?: return@withIOContext null
                 }
             }
 
             val existingNext = pickNextChapter(chapters)
-            if (donor != null && existingNext != null) {
+            if (existingNext != null) {
                 if (donorFetchError == null && !donorSourceMissing) {
                     SourceRadar.confirmRepairFailure(link.bridgeMangaId, link.bridgeSourceId, link.bridgeUrl, null)
                 }
@@ -1257,15 +1250,17 @@ object TakimiV21Coordinator {
                 withUIContext {
                     context.toast("Мост: чиню донора (${link.bridgeSourceName})...")
                 }
-                val primaryManga = if (link.primaryMangaId > 0L) getManga.await(link.primaryMangaId) else null
-                val brokenUrl = donor?.url?.ifBlank { link.bridgeUrl } ?: link.bridgeUrl
+                val primaryManga = if (link.primaryMangaId > 0L) {
+                    runBridgeCatching { getManga.awaitStrict(link.primaryMangaId) }.getOrNull()
+                        ?: return@withIOContext null
+                } else null
+                val brokenUrl = donor.url.ifBlank { link.bridgeUrl }
                 val probeManga = when {
                     primaryManga != null -> primaryManga.copy(
                         source = link.bridgeSourceId,
                         url = brokenUrl,
                     )
-                    donor != null -> donor
-                    else -> null
+                    else -> donor
                 }
 
                 if (probeManga != null) {
