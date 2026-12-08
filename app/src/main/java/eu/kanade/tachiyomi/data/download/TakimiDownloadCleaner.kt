@@ -129,15 +129,9 @@ object TakimiDownloadCleaner {
             }
 
             if (toDelete.isNotEmpty()) {
-                downloadManager.deleteChapters(
-                    chapters = toDelete,
-                    manga = manga,
-                    source = source,
-                    ignoreCategoryExclusion = false,
-                )
-                SmartAheadDownloadPlanner.unmarkAutoDownloaded(toDelete.map { it.id })
-                totalDeleted += toDelete.size
-                affectedMangas++
+                val deleted = downloadManager.deleteOldReadChapters(toDelete, manga, source)
+                totalDeleted += deleted.size
+                if (deleted.isNotEmpty()) affectedMangas++
             }
         }
 
