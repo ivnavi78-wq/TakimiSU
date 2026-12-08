@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.first
 import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrorWithRelations
 import tachiyomi.domain.libraryUpdateErrorMessage.interactor.GetLibraryUpdateErrorMessages
 import android.content.Context
+import android.util.AtomicFile
+import android.util.Log
 import java.io.File
 import java.io.IOException
 
@@ -1444,23 +1446,30 @@ class SourceRadar(
         private fun writeCacheEntries(
             entries: Map<String, RadarCacheEntry>,
             preferenceStore: PreferenceStore,
-        ) {
-            synchronized(cacheFileLock) {
-                val payload = runCatching { cacheJson.encodeToString(entries) }.getOrNull() ?: return
+        ): Boolean = synchronized(cacheFileLock) {
+            try {
+                val payload = cacheJson.encodeToString(entries)
                 val file = cacheFile
                 if (file != null) {
-                    runCatching {
-                        val tmp = File(file.parentFile, "$CACHE_FILE_NAME.tmp")
-                        tmp.writeText(payload, Charsets.UTF_8)
-                        if (!tmp.renameTo(file)) {
-                            file.writeText(payload, Charsets.UTF_8)
-                            tmp.delete()
-                        }
+                    val atomic = AtomicFile(file)
+                    val stream = atomic.startWrite()
+                    try {
+                        stream.write(payload.toByteArray(Charsets.UTF_8))
+                        atomic.finishWrite(stream)
+                    } catch (e: Exception) {
+                        atomic.failWrite(stream)
+                        throw e
                     }
                 } else {
-                    runCatching { preferenceStore.getString(CACHE_PREF_KEY, "{}").set(payload) }
+                    val pref = preferenceStore.getString(CACHE_PREF_KEY, "{}")
+                    pref.set(payload)
+                    check(pref.get() == payload) { "Cache preference write failed" }
                 }
                 _cacheRevision.value = _cacheRevision.value + 1
+                true
+            } catch (e: Exception) {
+                Log.e("SourceRadar", "Cannot persist radar cache", e)
+                false
             }
         }
 
