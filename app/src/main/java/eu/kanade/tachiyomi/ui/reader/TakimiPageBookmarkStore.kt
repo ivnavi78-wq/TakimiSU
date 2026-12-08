@@ -174,6 +174,7 @@ object TakimiPageBookmarkStore {
         targetChapters: List<Chapter>,
         sameSource: Boolean,
         replace: Boolean,
+        requireComplete: Boolean = false,
     ): Boolean {
         if (fromId <= 0L || toId <= 0L || fromId == toId) return false
         val matches = tachiyomi.domain.chapter.service.ChapterMigrationPlan.resolve(sourceChapters, targetChapters)
@@ -201,6 +202,7 @@ object TakimiPageBookmarkStore {
                 moved += entry.id
                 if (existing == null) copy else null
             }
+            if (requireComplete && original.any { it.mangaId == fromId && it.id !in moved }) return false
             val next = (original.filterNot { replace && it.id in moved } + copies).distinctBy { it.id }
             if (next == original) return true
             if (!saveToDiskLocked(next)) return false
