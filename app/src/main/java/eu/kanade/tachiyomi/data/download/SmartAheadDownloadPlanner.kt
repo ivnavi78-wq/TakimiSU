@@ -83,6 +83,7 @@ object SmartAheadDownloadPlanner {
     fun recordMangaOpened(mangaId: Long, nowMillis: Long = System.currentTimeMillis()) {
         if (mangaId <= 0L) return
         synchronized(lock) {
+            if (!loaded) return
             val cutoff = nowMillis - TimeUnit.DAYS.toMillis(30)
             val pruned = recentReadMap.filterValues { it >= cutoff } + (mangaId to nowMillis)
             recentReadMap = pruned
@@ -93,7 +94,7 @@ object SmartAheadDownloadPlanner {
     fun getActiveMangaIds(activeWindowDays: Int = 5, nowMillis: Long = System.currentTimeMillis()): Set<Long> {
         val cutoff = nowMillis - TimeUnit.DAYS.toMillis(activeWindowDays.coerceIn(1, 30).toLong())
         return synchronized(lock) {
-            recentReadMap.filterValues { it in cutoff..nowMillis }.keys.toSet()
+            if (!loaded) emptySet() else recentReadMap.filterValues { it in cutoff..nowMillis }.keys.toSet()
         }
     }
 
@@ -181,20 +182,25 @@ object SmartAheadDownloadPlanner {
     }
 
     private fun loadFromDiskLocked() {
-        loaded = true
         val file = storageFile ?: return
-        if (!file.exists() && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists()) return
+        if (!file.exists() && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists()) {
+            loaded = true
+            return
+        }
         val parsed = runCatching {
             json.decodeFromString<SmartAheadStateFile>(AtomicFile(file).readFully().toString(Charsets.UTF_8))
         }.onFailure { Log.e("SmartAheadPlanner", "Cannot read planner state", it) }.getOrNull() ?: return
         recentReadMap = parsed.recentReadAtByMangaId
         autoDownloadedIds = parsed.autoDownloadedChapterIds
-        completions = parsed.verifiedCompletions.associateBy { it.chapterId }
+        completions = parsed.verifiedCompletions.groupBy { it.chapterId }
+            .mapNotNull { (id, records) -> records.singleOrNull()?.let { id to it } }.toMap()
+        loaded = true
     }
 
-    private fun saveToDiskLocked() {
-        val file = storageFile ?: return
-        runCatching {
+    private fun saveToDiskLocked(): Boolean {
+        val file = storageFile ?: return false
+        if (!loaded) return false
+        return runCatching {
             val payload = json.encodeToString(
                 SmartAheadStateFile(
                     recentReadAtByMangaId = recentReadMap,
@@ -211,6 +217,6 @@ object SmartAheadDownloadPlanner {
                 atomic.failWrite(stream)
                 throw e
             }
-        }.onFailure { Log.e("SmartAheadPlanner", "Cannot save planner state", it) }
+        }.onFailure { Log.e("SmartAheadPlanner", "Cannot save planner state", it) }.isSuccess
     }
 }
