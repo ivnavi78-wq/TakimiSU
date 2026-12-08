@@ -76,6 +76,7 @@ class MigrateMangaUseCase(
         try {
             TakimiMigrationJournal.init(context.applicationContext)
             TakimiChapterBridgeStore.init(context.applicationContext)
+            eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore.init(context.applicationContext)
             recoverLocked()
         } finally {
             migrationLock.unlock()
