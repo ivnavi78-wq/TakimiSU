@@ -67,6 +67,11 @@ abstract class SyncService(
         // SY <--
 
         // Create the merged Backup object
+        val stores = (remoteSyncData.backup?.backupExtensionStores.orEmpty() +
+            localSyncData.backup?.backupExtensionStores.orEmpty()).groupBy { it.indexUrl }
+        check(stores.values.all { copies -> copies.map { it.signingKey }.distinct().size == 1 }) {
+            "Conflicting extension repository signing keys"
+        }
         val includePrivate = syncPreferences.getSyncSettings().privateSettings
         val mergedBackup = Backup(
             backupManga = mergedMangaList,
@@ -76,8 +81,7 @@ abstract class SyncService(
             backupSourcePreferences = mergedSourcePreferencesList.map { source ->
                 source.copy(prefs = source.prefs.filter { BackupPreferencePolicy.allowSource(it.key, includePrivate) })
             }.filter { it.prefs.isNotEmpty() },
-            backupExtensionStores = (remoteSyncData.backup?.backupExtensionStores.orEmpty() +
-                localSyncData.backup?.backupExtensionStores.orEmpty()).distinctBy { it.indexUrl to it.signingKey },
+            backupExtensionStores = stores.values.map { it.last() },
             backupFeeds = (remoteSyncData.backup?.backupFeeds.orEmpty() +
                 localSyncData.backup?.backupFeeds.orEmpty()).distinct(),
 
