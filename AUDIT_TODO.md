@@ -231,3 +231,12 @@
 - [ ] Full-library completion timestamp and post-update actions distinguish global chapter updates from partial/group/sync operations. Timestamp still represents completed run, not proof every title succeeded.
 - [ ] Next: verify scheduler settings callbacks and backup restore; WorkManager cancellation/re-enqueue ordering, startup auto-freeze (currently one-shot delay despite periodic comment), smart-ahead planner scheduling, predictor cache invalidation and regression tests. Recheck previous uncompiled changes.
 - [ ] No build, tests or device measurements performed; reported scheduler failure cause is plausible, not device-confirmed.
+
+### Scheduler restore and smart-ahead safety checkpoint
+- [ ] f421aaf: apply restored app settings to periodic WorkManager constraints; await operation and report failure. Sync restoration intentionally unchanged.
+- [ ] cae229b: await cancellation before reconciling periodic schedule, worker owns status cleanup. Test stop/restart and queued manual work.
+- [ ] 86b27a0 / 9cc181c / bcbccf7: serialize smart-ahead runs, recheck enablement, skip already queued chapters, stop marking enqueue as completed download. Temporarily disable smart-ahead automatic deletion entirely because legacy ownership IDs cannot distinguish manual re-downloads or failed requests. Restore functionality only with durable completion provenance, manual takeover and identity validation. Queue count is observed, not transactional.
+- [ ] Smart-ahead file writes use AtomicFile; structural chapter identity replaces rounded numeric dedupe; source order preserves season resets and parts. Test duplicate translations, partial read, unknown chapter order, manual selection and download constraints.
+- [ ] Age-based cleaner serialized; requires actual reading history rather than upload/fetch date, records last run only after normal completion, propagates cancellation. Existing DownloadManager deletion is asynchronous; counts and success are not verified yet. General age cleanup is separate from smart-ahead ownership and still may delete manually downloaded read chapters if explicitly enabled.
+- [ ] Next: auto-freeze durable scheduling and journal category transitions; smart-ahead durable download provenance and actual deletion results, WorkManager constraints during downloads, tests and verification of earlier uncompiled changes.
+- [ ] Build and tests deferred; no confirmed device results.
