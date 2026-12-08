@@ -25,6 +25,11 @@ data class Download(
 ) {
     var pages: List<Page>? = null
 
+    // Restored/legacy queue items default to unowned; only new smart-ahead requests opt in.
+    @Volatile
+    var smartAheadOrigin: Boolean = false
+        internal set
+
     val totalProgress: Int
         get() = pages?.sumOf(Page::progress) ?: 0
 
