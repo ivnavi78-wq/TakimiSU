@@ -248,11 +248,11 @@ private fun LazyItemScope.TakimiAnalyticsSection(
                     )
                     StatsItem(
                         title = "${data.chaptersLast7Days}",
-                        subtitle = "7 дн. (${formatHoursCompact(data.readDurationLast7DaysMs)})",
+                        subtitle = "Главы за 7 дн. (${formatHoursCompact(data.readDurationLast7DaysMs)})",
                     )
                     StatsItem(
                         title = "${data.chaptersLast30Days}",
-                        subtitle = "30 дн. ($avgPerDayStr • ${formatHoursCompact(data.readDurationLast30DaysMs)})",
+                        subtitle = "Главы за 30 дн. ($avgPerDayStr • ${formatHoursCompact(data.readDurationLast30DaysMs)})",
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -267,6 +267,11 @@ private fun LazyItemScope.TakimiAnalyticsSection(
                 }
             }
         }
+
+        Text(
+            text = "Серии, периоды и карта учитывают только новые записанные сессии. Старая история сохраняет суммарное время без точных дат; главы в периоде не обязательно дочитаны.",
+            style = MaterialTheme.typography.bodySmall,
+        )
 
         if (data.heatmapDays.size == 84) {
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
@@ -283,7 +288,7 @@ private fun LazyItemScope.TakimiAnalyticsSection(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Тепловая карта чтения (12 недель)",
+                            text = "Главы с сессиями чтения (12 недель)",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
