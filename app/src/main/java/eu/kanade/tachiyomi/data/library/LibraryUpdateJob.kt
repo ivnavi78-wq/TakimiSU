@@ -234,11 +234,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
             val target = inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS
 
-            // If this is a chapter update, set the last update time to now
-            if (target == Target.CHAPTERS) {
-                libraryPreferences.lastUpdatedTimestamp().set(Instant.now().toEpochMilli())
-            }
-
             val categoryId = inputData.getLong(KEY_CATEGORY, -1L)
             // SY -->
             val group = inputData.getInt(KEY_GROUP, LibraryGroup.BY_DEFAULT)
@@ -264,9 +259,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                     }
                     // TakimiSU -->
                     val isGlobalChapterUpdate = target == Target.CHAPTERS &&
-                        categoryId == -1L &&
+                        categoryId == -1L && group == LibraryGroup.BY_DEFAULT &&
                         inputData.getLongArray(KEY_MANGA_IDS) == null
                     if (target == Target.CHAPTERS) {
+                        if (isGlobalChapterUpdate) libraryPreferences.lastUpdatedTimestamp().set(Instant.now().toEpochMilli())
                         val prefStore = Injekt.get<PreferenceStore>()
                         if (isGlobalChapterUpdate) {
                             runCatching {
