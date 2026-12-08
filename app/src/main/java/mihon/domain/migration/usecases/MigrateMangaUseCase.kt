@@ -293,13 +293,13 @@ class MigrateMangaUseCase(
                 }
             } else null
 
-            // Update track
-            // SY -->
-            if (MigrationFlag.TRACK in flags) {
-                // SY <--
-                val trackRepository = Injekt.get<tachiyomi.domain.track.repository.TrackRepository>()
-                val existingTrackerIds = trackRepository.getTracksByMangaId(target.id).map { it.trackerId }.toSet()
-                val missingTracks = trackRepository.getTracksByMangaId(current.id)
+            // Enhanced tracker migration may use the network; never hold a DB transaction around it.
+            val trackRepository = Injekt.get<tachiyomi.domain.track.repository.TrackRepository>()
+            val sourceTrackSnapshot = if (MigrationFlag.TRACK in flags) {
+                val originalTracks = trackRepository.getTracksByMangaId(current.id).associateBy { it.trackerId }
+                val destinationTracks = trackRepository.getTracksByMangaId(target.id).associateBy { it.trackerId }
+                val existingTrackerIds = destinationTracks.keys
+                val missingTracks = originalTracks.values
                     .filterNot { it.trackerId in existingTrackerIds }.mapNotNull { track ->
                     val updatedTrack = track.copy(mangaId = target.id)
 
@@ -312,14 +312,18 @@ class MigrateMangaUseCase(
                         updatedTrack
                     }
                 }
-                if (missingTracks.isNotEmpty()) {
-                    trackRepository.insertAll(missingTracks)
+                Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                    check(trackRepository.getTracksByMangaId(current.id).associateBy { it.trackerId } == originalTracks &&
+                        trackRepository.getTracksByMangaId(target.id).associateBy { it.trackerId } == destinationTracks
+                    ) { "Trackers changed during migration; retry" }
+                    if (missingTracks.isNotEmpty()) trackRepository.insertAll(missingTracks)
                     val saved = trackRepository.getTracksByMangaId(target.id).associateBy { it.trackerId }
-                    check(missingTracks.all { saved[it.trackerId]?.remoteId == it.remoteId }) {
-                        "Migration trackers were not saved"
-                    }
-                }
-            }
+                    check(missingTracks.all { saved[it.trackerId]?.remoteId == it.remoteId } &&
+                        destinationTracks.all { (id, track) -> saved[id] == track }
+                    ) { "Migration trackers were not saved" }
+                    saved
+                }.let { saved -> originalTracks to saved }
+            } else null
 
             // Update custom cover (recheck if custom cover exists)
             if (MigrationFlag.CUSTOM_COVER in flags && current.hasCustomCover()) {
@@ -460,6 +464,11 @@ class MigrateMangaUseCase(
                             destination.chapterFlags == targetMangaUpdate.chapterFlags &&
                             destination.viewerFlags == targetMangaUpdate.viewerFlags
                         ) { "Reader settings changed during migration; retry" }
+                    }
+                    if (sourceTrackSnapshot != null) {
+                        check(trackRepository.getTracksByMangaId(current.id).associateBy { it.trackerId } == sourceTrackSnapshot.first &&
+                            trackRepository.getTracksByMangaId(target.id).associateBy { it.trackerId } == sourceTrackSnapshot.second
+                        ) { "Trackers changed during migration; retry" }
                     }
                     if (sourceCategorySnapshot != null) {
                         check(getCategories.await(current.id).map { it.id }.filter { it > 0L }.toSet() == sourceCategorySnapshot &&
