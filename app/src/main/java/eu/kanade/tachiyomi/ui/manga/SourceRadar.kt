@@ -1416,13 +1416,17 @@ class SourceRadar(
                     cacheFile = File(context.applicationContext.filesDir, CACHE_FILE_NAME)
                 }
                 val file = cacheFile!!
-                if (!file.exists()) {
+                if (!file.exists() && !File(file.path + ".bak").exists() &&
+                    !File(file.path + ".new").exists()
+                ) {
                     val legacyRaw = preferenceStore.getString(CACHE_PREF_KEY, "").get()
                     if (legacyRaw.length > 2) {
                         runCatching {
-                            file.writeText(legacyRaw, Charsets.UTF_8)
-                            preferenceStore.getString(CACHE_PREF_KEY, "{}").set("{}")
-                        }
+                            val entries = cacheJson.decodeFromString<Map<String, RadarCacheEntry>>(legacyRaw)
+                            if (writeCacheEntries(entries, preferenceStore)) {
+                                preferenceStore.getString(CACHE_PREF_KEY, "{}").set("{}")
+                            }
+                        }.onFailure { Log.e("SourceRadar", "Legacy cache migration failed", it) }
                     }
                 }
             }
@@ -1431,8 +1435,12 @@ class SourceRadar(
         private fun readCacheEntries(preferenceStore: PreferenceStore): Map<String, RadarCacheEntry> {
             synchronized(cacheFileLock) {
                 val file = cacheFile
-                val raw = if (file != null && file.exists()) {
-                    runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
+                val raw = if (file != null && (file.exists() || File(file.path + ".bak").exists() ||
+                        File(file.path + ".new").exists())
+                ) {
+                    runCatching { AtomicFile(file).readFully().toString(Charsets.UTF_8) }
+                        .onFailure { Log.e("SourceRadar", "Cannot read radar cache", it) }
+                        .getOrDefault("")
                 } else {
                     preferenceStore.getString(CACHE_PREF_KEY, "{}").get()
                 }
