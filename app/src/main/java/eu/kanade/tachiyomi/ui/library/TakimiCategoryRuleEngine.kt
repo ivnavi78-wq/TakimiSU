@@ -10,6 +10,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import tachiyomi.core.common.preference.PreferenceStore
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 @Serializable
 enum class CategoryRuleStatusFilter {
@@ -160,6 +163,9 @@ object TakimiCategoryRuleEngine {
         }
     }
 
+    private fun reservedCategoryId(): Long = Injekt.get<PreferenceStore>()
+        .getLong(TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1L).get()
+
     fun getRule(categoryId: Long): CategoryAutoRule? = _rulesByCategoryId.value[categoryId]
 
     fun saveRule(rule: CategoryAutoRule) {
@@ -219,8 +225,12 @@ object TakimiCategoryRuleEngine {
         candidate: CategoryMangaCandidate,
         validCategoryIds: Set<Long>,
     ): CategoryRouteDecision {
+        if (!loaded || candidate.mangaId in _manualLockedIds.value || TakimiLibraryAudit.isFrozen(candidate.mangaId)) {
+            return CategoryRouteDecision(candidate.mangaId, candidate.currentCategoryIds, emptyList(), false)
+        }
+        val reserved = reservedCategoryId()
         val activeRules = _rulesByCategoryId.value.values.filter {
-            it.enabled && it.applyOnAdd && it.categoryId in validCategoryIds
+            it.enabled && it.applyOnAdd && it.categoryId in validCategoryIds && it.categoryId != reserved
         }
         return evaluateCandidate(candidate, activeRules, preserveExisting = false)
     }
@@ -232,8 +242,10 @@ object TakimiCategoryRuleEngine {
         respectManualLocks: Boolean = true,
         skipPinned: Boolean = true,
     ): List<CategoryRouteDecision> {
+        if (!loaded) return emptyList()
+        val reserved = reservedCategoryId()
         val activeRules = _rulesByCategoryId.value.values.filter {
-            it.enabled && it.applyOnBulkSort && it.categoryId in validCategoryIds
+            it.enabled && it.applyOnBulkSort && it.categoryId in validCategoryIds && it.categoryId != reserved
         }
         if (activeRules.isEmpty()) return emptyList()
 
@@ -447,7 +459,7 @@ object TakimiCategoryRuleEngine {
             _manualLockedIds.value = parsed.manualLockedMangaIds.filter { it > 0L }.toSet()
             loaded = true
         } catch (e: java.io.FileNotFoundException) {
-            if (!file.exists() && !File(file.path + ".bak").exists()) {
+            if (!file.exists() && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists()) {
                 loaded = true
             } else {
                 Log.e("TakimiCategoryRules", "Cannot read category rules", e)
