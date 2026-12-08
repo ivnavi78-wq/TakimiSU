@@ -40,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -437,12 +438,29 @@ class ReaderActivity : BaseActivity() {
             initialErr?.let { (err, errMangaId, errChapterId) ->
                 val repairScope = rememberCoroutineScope()
                 var repairing by remember(errMangaId, errChapterId) { mutableStateOf(false) }
+                val cooldown = remember(err) { err.readerCooldown() }
+                var remainingMs by remember(err) { mutableStateOf(cooldown?.readerCooldownRemainingMillis() ?: 0L) }
+                LaunchedEffect(cooldown) {
+                    if (cooldown != null) {
+                        while (true) {
+                            remainingMs = cooldown.readerCooldownRemainingMillis()
+                            delay(1000L)
+                        }
+                    }
+                }
                 AlertDialog(
                     onDismissRequest = { if (!repairing) finish() },
-                    title = { Text("Не удалось открыть главу") },
+                    title = { Text(if (cooldown != null) "Источник временно ограничен" else "Не удалось открыть главу") },
                     text = {
                         Text(
-                            if (repairing) {
+                            if (cooldown != null) {
+                                if (remainingMs > 0L) {
+                                    val seconds = remainingMs / 1000L + if (remainingMs % 1000L != 0L) 1L else 0L
+                                    "Защита от частых запросов. Повторить можно через ${seconds} с. Не нужно менять источник."
+                                } else {
+                                    "Пауза завершена. Можно повторить загрузку главы."
+                                }
+                            } else if (repairing) {
                                 "Радар ищет рабочую замену на других источниках..."
                             } else {
                                 err.message?.take(220) ?: "Источник вернул ошибку или пустой список страниц"
@@ -450,7 +468,7 @@ class ReaderActivity : BaseActivity() {
                         )
                     },
                     confirmButton = {
-                        Button(
+                        if (cooldown == null) Button(
                             enabled = !repairing,
                             onClick = {
                                 repairing = true
@@ -476,7 +494,7 @@ class ReaderActivity : BaseActivity() {
                     dismissButton = {
                         Row {
                             TextButton(
-                                enabled = !repairing,
+                                enabled = !repairing && remainingMs == 0L,
                                 onClick = {
                                     takimiInitialError.value = null
                                     val retryIntent = newIntent(this@ReaderActivity, errMangaId, errChapterId)
@@ -1266,8 +1284,13 @@ class ReaderActivity : BaseActivity() {
         mangaId: Long = intent?.extras?.getLong("manga", -1L) ?: -1L,
         chapterId: Long = intent?.extras?.getLong("chapter", -1L) ?: -1L,
     ) {
-        logcat(LogPriority.ERROR, error)
-        if (mangaId > 0L) {
+        val cooldown = error.readerCooldown()
+        if (cooldown != null) {
+            logcat(LogPriority.INFO) { "Reader request deferred by cooldown" }
+        } else {
+            logcat(LogPriority.ERROR, error)
+        }
+        if (mangaId > 0L && cooldown == null) {
             val errMsg = error.message.orEmpty()
             if (errMsg.isNotBlank()) {
                 eu.kanade.tachiyomi.ui.manga.SourceRadar.markBrokenError(mangaId, errMsg)
@@ -1278,7 +1301,7 @@ class ReaderActivity : BaseActivity() {
             takimiInitialError.value = Triple(error, mangaId, chapterId)
         } else {
             finish()
-            toast(error.message)
+            toast(if (cooldown != null) "Источник временно ограничен. Повторите позже." else error.message)
         }
     }
 
