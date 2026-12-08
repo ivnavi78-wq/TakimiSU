@@ -209,12 +209,14 @@ class SourceRadar(
         return readCacheEntries(preferenceStore).toMutableMap()
     }
 
-    private fun writeCache(map: Map<String, RadarCacheEntry>) {
+    private fun writeCache(map: Map<String, RadarCacheEntry>): Boolean {
         val pruned = map.entries
             .sortedByDescending { it.value.checkedAtMillis }
             .take(350)
             .associate { it.key to it.value }
-        writeCacheEntries(pruned, preferenceStore)
+        if (!writeCacheEntries(pruned, preferenceStore)) return false
+        refreshAheadMapFromEntries(pruned)
+        return true
     }
 
     fun getCachedMatch(mangaId: Long, maxAgeMillis: Long = RADAR_CACHE_TTL_MILLIS): RadarMatch? {
@@ -230,7 +232,7 @@ class SourceRadar(
         return now - entry.checkedAtMillis in 0..RADAR_CACHE_TTL_MILLIS
     }
 
-    private fun saveCache(mangaId: Long, match: RadarMatch?) {
+    private fun saveCache(mangaId: Long, match: RadarMatch?): Boolean {
         synchronized(cacheIoLock) {
             val now = System.currentTimeMillis()
             val cache = readCache()
@@ -238,8 +240,7 @@ class SourceRadar(
                 checkedAtMillis = now,
                 match = match,
             )
-            writeCache(cache)
-            refreshAheadMapFromEntries(cache)
+            return writeCache(cache)
         }
     }
 
@@ -631,8 +632,9 @@ class SourceRadar(
             } else {
                 // A partial or failed scan is not proof that no donor exists.
                 if (bestMatch != null || (checkedSources == candidateSources.size && checkedSources > 0 && failedSources == 0)) {
-                    saveCache(manga.id, bestMatch)
-                    if (!effectiveReplacement) bestMatch?.let { rememberDonor(manga, it) }
+                    if (saveCache(manga.id, bestMatch) && !effectiveReplacement) {
+                        bestMatch?.let { rememberDonor(manga, it) }
+                    }
                 }
                 bestMatch
             }
@@ -1494,8 +1496,7 @@ class SourceRadar(
                 val key = mangaId.toString()
                 if (key in parsed) {
                     val updated = parsed - key
-                    writeCacheEntries(updated, preferenceStore)
-                    refreshAheadMapFromEntries(updated)
+                    if (writeCacheEntries(updated, preferenceStore)) refreshAheadMapFromEntries(updated)
                 } else {
                     _aheadMap.value = _aheadMap.value - mangaId
                     _matchMap.value = _matchMap.value - mangaId
@@ -1650,7 +1651,7 @@ class SourceRadar(
 
         fun clearCache(preferenceStore: PreferenceStore = Injekt.get()) {
             synchronized(cacheIoLock) {
-                writeCacheEntries(emptyMap(), preferenceStore)
+                if (!writeCacheEntries(emptyMap(), preferenceStore)) return
                 preferenceStore.getString(CACHE_PREF_KEY, "{}").set("{}")
                 preferenceStore.getString(DONOR_MEMORY_KEY, "{}").set("{}")
                 _aheadMap.value = emptyMap()
