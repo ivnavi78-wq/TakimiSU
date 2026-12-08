@@ -214,20 +214,30 @@ object TakimiPageBookmarkStore {
     fun exportAll(): List<PageBookmarkEntry> = _bookmarks.value
 
     fun importAll(entries: List<PageBookmarkEntry>) {
-        if (entries.isEmpty()) return
-        synchronized(lock) {
-            val map = _bookmarks.value.associateBy { it.id }.toMutableMap()
-            entries.forEach { entry ->
-                if (entry.mangaId > 0L && entry.chapterId > 0L && entry.pageIndex >= 0) {
-                    val normalized = entry.copy(id = makeId(entry.mangaId, entry.chapterId, entry.pageIndex))
-                    val prev = map[normalized.id]
-                    if (prev == null || normalized.createdAtMillis >= prev.createdAtMillis) {
-                        map[normalized.id] = normalized
-                    }
-                }
+        importAllChecked(entries)
+    }
+
+    fun importAllChecked(entries: List<PageBookmarkEntry>): Boolean = synchronized(lock) {
+        if (!loaded) return@synchronized false
+        if (entries.isEmpty()) return@synchronized true
+        if (entries.any { it.mangaId <= 0L || it.chapterId <= 0L || it.pageIndex < 0 }) return@synchronized false
+        val map = _bookmarks.value.associateBy { it.id }.toMutableMap()
+        entries.forEach { entry ->
+            val normalized = entry.copy(id = makeId(entry.mangaId, entry.chapterId, entry.pageIndex))
+            val prev = map[normalized.id]
+            if (prev == null || normalized.createdAtMillis >= prev.createdAtMillis) {
+                map[normalized.id] = normalized
             }
-            updateStateLocked(map.values.toList())
         }
+        val next = map.values.toList()
+        if (!saveToDiskLocked(next)) return@synchronized false
+        _bookmarks.value = next
+        true
+    }
+
+    fun exportAllStrict(): List<PageBookmarkEntry> = synchronized(lock) {
+        check(loaded) { "Page bookmark storage is unavailable" }
+        _bookmarks.value.toList()
     }
 
     private fun makeId(mangaId: Long, chapterId: Long, pageIndex: Int): String {
