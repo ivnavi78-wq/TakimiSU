@@ -133,36 +133,68 @@ object ImageUtil {
     /**
      * Extract the 'side' part from [BufferedSource] and return it as [BufferedSource].
      */
-    fun splitInHalf(imageSource: BufferedSource, side: Side, sidePadding: Int): BufferedSource {
-        val imageBitmap = BitmapFactory.decodeStream(imageSource.inputStream())
-        val height = imageBitmap.height
-        val width = imageBitmap.width
-
-        val singlePage = Rect(0, 0, width / 2 + sidePadding, height)
-
-        val half = createBitmap(width / 2 + sidePadding, height)
-        val part = when (side) {
-            Side.RIGHT -> Rect(width - width / 2, 0, width, height)
-            Side.LEFT -> Rect(0, 0, width / 2, height)
-        }
-        half.applyCanvas {
-            drawBitmap(imageBitmap, part, singlePage, null)
-        }
-        val output = Buffer()
-        half.compress(Bitmap.CompressFormat.JPEG, 100, output.outputStream())
-
-        return output
+    private fun decodeForPageTransform(source: BufferedSource): Bitmap? {
+        if (isAnimatedAndSupported(source)) return null
+        val bounds = extractImageOptions(source)
+        val width = bounds.outWidth
+        val height = bounds.outHeight
+        val budget = (Runtime.getRuntime().maxMemory() / 24L).coerceAtMost(16_000_000L)
+        if (width <= 0 || height <= 0 || width.toLong() * height > budget) return null
+        return source.peek().inputStream().use { BitmapFactory.decodeStream(it) }
     }
 
-    fun rotateImage(imageSource: BufferedSource, degrees: Float): BufferedSource {
-        val imageBitmap = BitmapFactory.decodeStream(imageSource.inputStream())
-        val rotated = rotateBitMap(imageBitmap, degrees)
-
-        val output = Buffer()
-        rotated.compress(Bitmap.CompressFormat.JPEG, 100, output.outputStream())
-
-        return output
+    private fun transformStaticPage(
+        source: BufferedSource,
+        transform: (Bitmap) -> Bitmap,
+    ): BufferedSource {
+        var input: Bitmap? = null
+        var output: Bitmap? = null
+        return try {
+            val decoded = decodeForPageTransform(source) ?: return source
+            input = decoded
+            val transformed = transform(decoded)
+            output = transformed
+            val encoded = Buffer()
+            check(transformed.compress(Bitmap.CompressFormat.PNG, 100, encoded.outputStream()))
+            source.close()
+            encoded
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            source
+        } catch (e: OutOfMemoryError) {
+            source
+        } finally {
+            if (output !== input) output?.recycle()
+            input?.recycle()
+        }
     }
+
+    fun splitInHalf(imageSource: BufferedSource, side: Side, sidePadding: Int): BufferedSource =
+        transformStaticPage(imageSource) { bitmap ->
+            val height = bitmap.height
+            val width = bitmap.width
+            require(width >= 2)
+            val split = width / 2
+            val part = when (side) {
+                Side.RIGHT -> Rect(split, 0, width, height)
+                Side.LEFT -> Rect(0, 0, split, height)
+            }
+            val targetWidth = part.width().toLong() + sidePadding.coerceAtLeast(0)
+            require(targetWidth in 1L..Int.MAX_VALUE.toLong() &&
+                targetWidth * height <= (Runtime.getRuntime().maxMemory() / 24L).coerceAtMost(16_000_000L))
+            val result = createBitmap(targetWidth.toInt(), height)
+            try {
+                result.applyCanvas { drawBitmap(bitmap, part, Rect(0, 0, targetWidth.toInt(), height), null) }
+                result
+            } catch (e: Throwable) {
+                result.recycle()
+                throw e
+            }
+        }
+
+    fun rotateImage(imageSource: BufferedSource, degrees: Float): BufferedSource =
+        transformStaticPage(imageSource) { bitmap -> rotateBitMap(bitmap, degrees) }
 
     private fun rotateBitMap(bitmap: Bitmap, degrees: Float): Bitmap {
         val matrix = Matrix().apply { postRotate(degrees) }
