@@ -111,6 +111,12 @@ SET
     chapter_sort_mode = coalesce(:chapterSortMode, chapter_sort_mode)
 WHERE _id = :id;
 
+-- Relink a preserved reference without overwriting an existing child or its settings.
+relinkMissingChild:
+UPDATE merged
+SET manga_id = :mangaId
+WHERE _id = :referenceId AND manga_id IS NULL;
+
 deleteById:
 DELETE FROM merged WHERE _id = ?;
 
