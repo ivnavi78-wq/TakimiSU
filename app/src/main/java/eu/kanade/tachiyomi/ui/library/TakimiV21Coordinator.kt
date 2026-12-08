@@ -341,6 +341,8 @@ object TakimiV21Coordinator {
         val library = getLibraryManga.await().distinctBy { it.manga.id }
         val snapshots = library.mapNotNull { lib ->
             val m = lib.manga
+            if (!m.favorite || m.isLocal() || m.status.toInt() != SManga.ONGOING) return@mapNotNull null
+            if (!force && !preferenceStore.getBoolean(TakimiLibraryAudit.AUTO_FREEZE_ENABLED_PREF_KEY, false).get()) return@mapNotNull null
             // An active bridge means the primary's release dates alone are insufficient.
             if (TakimiChapterBridgeStore.getLinkForPrimary(m.id) != null) return@mapNotNull null
             val chapters = runBridgeCatching { getChapters.await(m.id, applyFilter = false) }
@@ -350,6 +352,7 @@ object TakimiV21Coordinator {
             AuditMangaSnapshot(
                 mangaId = m.id,
                 sourceId = m.source,
+                mangaUrl = m.url,
                 title = m.title,
                 isOngoing = m.status.toInt() == SManga.ONGOING,
                 isPinned = TakimiMetadataStore.isPinned(m.id),
@@ -373,11 +376,16 @@ object TakimiV21Coordinator {
             val snap = snapshotById[plan.mangaId] ?: continue
             if (TakimiChapterBridgeStore.getLinkForPrimary(plan.mangaId) != null) continue
             val live = Injekt.get<GetManga>().await(plan.mangaId) ?: continue
-            if (!live.favorite || live.source != snap.sourceId || live.status.toInt() != SManga.ONGOING) continue
+            if (!live.favorite || live.source != snap.sourceId || live.url != snap.mangaUrl || live.status.toInt() != SManga.ONGOING) continue
             val currentCategories = Injekt.get<GetCategories>().await(plan.mangaId)
                 .filterNot(Category::isSystemCategory).map { it.id }.toSet()
             if (currentCategories != snap.categoryIds.toSet()) continue
             if (skipPinned && TakimiMetadataStore.isPinned(plan.mangaId)) continue
+            val latestChapters = getChapters.await(plan.mangaId, applyFilter = false)
+            val latestNumber = latestChapters.maxOfOrNull { it.chapterNumber } ?: -1.0
+            val latestDate = latestChapters.maxOfOrNull { ch -> if (ch.dateUpload > 0L) ch.dateUpload else ch.dateFetch } ?: 0L
+            if (latestNumber != snap.latestChapterNumber || latestDate != snap.latestChapterTimestamp) continue
+            if (!force && !preferenceStore.getBoolean(TakimiLibraryAudit.AUTO_FREEZE_ENABLED_PREF_KEY, false).get()) break
             if (!TakimiLibraryAudit.commitFrozen(snap, frozenCatId)) continue
             setMangaCategories.await(plan.mangaId, plan.targetCategoryIds)
             val actualCategories = Injekt.get<GetCategories>().await(plan.mangaId)
