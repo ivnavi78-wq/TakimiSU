@@ -165,3 +165,4 @@ jobs:
 # Audit checkpoint: combined Radar health, bridge strict reads, reader queue/cache and chapter lifecycle regression coverage.
 # Audit checkpoint: migration journal validation, guarded chapter/metadata transactions, API36 cleanup and strict database interfaces.
 # Audit retry: retain modern SplashScreen instance for keep-on-screen callback after CI 75 compile failure.
+# Audit checkpoint: tracker conflict guards, one-shot repair, bridge recovery and checkpoint readback.
