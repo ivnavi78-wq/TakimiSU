@@ -27,6 +27,12 @@ class BackupPreferencePolicyTest {
         assertFalse(BackupPreferencePolicy.allowApp("sync_etag", true))
         assertFalse(BackupPreferencePolicy.allowApp(Preference.appStateKey("unique_device_id"), true))
         assertFalse(BackupPreferencePolicy.allowSource(Preference.appStateKey("fixture"), true))
+        for (key in listOf("takimisu_last_library_update_summary_v1", "takimisu_update_diagnostics_consent_v1")) {
+            val localKey = Preference.appStateKey(key)
+            assertFalse(BackupPreferencePolicy.allowApp(localKey, true))
+            assertFalse(BackupPreferencePolicy.allowApp(localKey, true, forSync = true))
+            assertFalse(BackupPreferencePolicy.allowSource(localKey, true))
+        }
     }
 
     @Test
