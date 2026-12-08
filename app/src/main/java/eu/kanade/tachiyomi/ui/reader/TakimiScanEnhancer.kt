@@ -67,6 +67,7 @@ object TakimiScanEnhancer {
     const val MANGA_AUTOSCROLL_SPEEDS_KEY = "takimisu_manga_autoscroll_speeds_v1"
     const val CHAPTER_PROGRESS_BAR_PREF_KEY = "takimisu_reader_chapter_progress_bar_v1"
 
+    private val pixelPipelineLock = java.util.concurrent.locks.ReentrantLock()
     private const val DIRECT_DRAWABLE_MAX_WIDTH = 4096
     private const val DIRECT_DRAWABLE_MAX_HEIGHT = 8192
 
@@ -565,13 +566,16 @@ object TakimiScanEnhancer {
             return null
         }
 
+        if (!pixelPipelineLock.tryLock()) return null
         var currentBmp: Bitmap? = null
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             imageSource.peek().inputStream().use { BitmapFactory.decodeStream(it, null, bounds) }
             val w = bounds.outWidth
             val h = bounds.outHeight
-            if (w <= 0 || h <= 0 || w.toLong() * h.toLong() > 48_000_000L) {
+            // Allow for two ARGB bitmaps plus decoder, working buffers and displayed pages.
+            val pixelBudget = (Runtime.getRuntime().maxMemory() / 32L).coerceAtMost(12_000_000L)
+            if (w <= 0 || h <= 0 || w > 8192 || h > 32768 || w.toLong() * h.toLong() > pixelBudget) {
                 return null
             }
 
@@ -633,7 +637,10 @@ object TakimiScanEnhancer {
         } catch (e: Throwable) {
             currentBmp?.let { if (!it.isRecycled) it.recycle() }
             if (e is CancellationException) throw e
+            if (e !is Exception && e !is OutOfMemoryError) throw e
             null
+        } finally {
+            pixelPipelineLock.unlock()
         }
     }
 
