@@ -131,16 +131,20 @@ object SmartAheadDownloadPlanner {
         // Берём хвост после последней прочитанной главы (или с начала, если ещё не читали)
         val lastReadIdx = orderedChapters.indexOfLast { it.isRead }
         val startIdx = (lastReadIdx + 1).coerceAtLeast(0)
-        val seenKeys = HashSet<ChapterIdentity.Key>()
-        val upcoming = orderedChapters
-            .drop(startIdx)
-            .filter { ch ->
-                if (ch.isRead) return@filter false
-                val key = ChapterIdentity.identify(ch.chapterName, ch.chapterNumber)
-                if (key.kind == ChapterIdentity.Kind.UNKNOWN || key.kind == ChapterIdentity.Kind.EXTRA) true
-                else seenKeys.add(key)
+        val alternatives = orderedChapters.drop(startIdx).filterNot { it.isRead }
+        val grouped = LinkedHashMap<Any, SmartAheadChapterItem>()
+        for (chapter in alternatives) {
+            val identity = ChapterIdentity.identify(chapter.chapterName, chapter.chapterNumber)
+            val key = when (identity.kind) {
+                ChapterIdentity.Kind.UNKNOWN, ChapterIdentity.Kind.EXTRA -> chapter.chapterId
+                else -> identity
             }
-            .take(aheadCount.coerceIn(1, 5))
+            val existing = grouped[key]
+            if (existing == null || (!existing.isDownloaded && chapter.isDownloaded)) {
+                grouped[key] = chapter
+            }
+        }
+        val upcoming = grouped.values.take(aheadCount.coerceIn(1, 5))
 
         val toDownload = upcoming
             .filter { !it.isDownloaded }
