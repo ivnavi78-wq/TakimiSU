@@ -683,41 +683,28 @@ object TakimiV21Coordinator {
         val chapterUpdates = mutableListOf<ChapterUpdate>()
         val historyUpdates = mutableListOf<HistoryUpdate>()
 
-        for (keepCh in keepChapters) {
-            if (!keepCh.isRecognizedNumber) continue
-            val dropMatches = dropChapters.filter {
-                it.isRecognizedNumber && abs(it.chapterNumber - keepCh.chapterNumber) < 0.001
-            }
-            val readFromMatch = dropMatches.any { it.read }
-            val readFromBridge = dropBridgeLink?.isChapterReadViaBridge(keepCh.chapterNumber) == true
-            val mergedRead = keepCh.read || readFromMatch || readFromBridge
-            val mergedBookmark = keepCh.bookmark || dropMatches.any { it.bookmark }
-            val maxDropLastPage = dropMatches.singleOrNull()?.takeIf { dropManga.source == keepManga.source && it.url == keepCh.url }?.lastPageRead ?: 0L
-            val mergedLastPage = if (!mergedRead && dropMatches.isNotEmpty()) {
-                maxOf(keepCh.lastPageRead, maxDropLastPage)
-            } else {
-                keepCh.lastPageRead
-            }
-            if (mergedRead != keepCh.read || mergedBookmark != keepCh.bookmark || mergedLastPage != keepCh.lastPageRead) {
+        val matches = tachiyomi.domain.chapter.service.ChapterMigrationPlan.resolve(dropChapters, keepChapters)
+        val exactUsage = matches.filter { it.evidence?.mode == ChapterCoverage.Mode.EXACT }
+            .flatMap { it.sourceChapters.map { chapter -> chapter.id } }
+            .groupingBy { it }.eachCount()
+        for (match in matches) {
+            val keepCh = match.target
+            val mergedLastPage = maxOf(keepCh.lastPageRead,
+                tachiyomi.domain.chapter.service.ChapterMigrationPlan.pagePositionSource(
+                    match, dropManga.source == keepManga.source,
+                )?.lastPageRead ?: 0L)
+            if (match.read != keepCh.read || match.bookmark != keepCh.bookmark || mergedLastPage != keepCh.lastPageRead) {
                 chapterUpdates += keepCh.copy(
-                    read = mergedRead,
-                    bookmark = mergedBookmark,
-                    lastPageRead = mergedLastPage,
+                    read = match.read, bookmark = match.bookmark, lastPageRead = mergedLastPage,
                 ).toChapterUpdate()
             }
-            if (dropMatches.isNotEmpty() && keepCh.id !in keepHistoryChapterIds) {
-                val bestHist = dropMatches
-                    .mapNotNull { dropHistoryByChapterId[it.id] }
-                    .filter { it.readAt != null }
-                    .maxByOrNull { it.readAt!! }
-                bestHist?.let { prevHist ->
-                    val readAt = prevHist.readAt
-                    if (readAt != null) {
-                        historyUpdates += HistoryUpdate(
-                            chapterId = keepCh.id,
-                            readAt = readAt,
-                            sessionReadDuration = prevHist.readDuration,
-                        )
+            val exact = match.sourceChapters.singleOrNull()?.takeIf {
+                match.evidence?.mode == ChapterCoverage.Mode.EXACT && exactUsage[it.id] == 1
+            }
+            if (keepCh.id !in keepHistoryChapterIds && exact != null) {
+                dropHistoryByChapterId[exact.id]?.let { previous ->
+                    previous.readAt?.let { readAt ->
+                        historyUpdates += HistoryUpdate(keepCh.id, readAt, previous.readDuration)
                     }
                 }
             }
