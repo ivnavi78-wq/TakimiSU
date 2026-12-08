@@ -121,6 +121,8 @@ object SmartShelfStore {
         if (raw.isBlank()) return defaultShelves()
         return try {
             json.decodeFromString<List<SmartShelfRule>>(raw)
+                .filter { it.id < SMART_SHELF_ID_START && it.name.isNotBlank() }
+                .distinctBy { it.id }
         } catch (_: Exception) {
             defaultShelves()
         }
@@ -189,7 +191,7 @@ private fun matchesSmartShelf(
             normalizeEpochMillis(lm.latestUpload),
             normalizeEpochMillis(lm.chapterFetchedAt),
         )
-        if (updatedAt <= 0L) return false
+        if (updatedAt !in 1L..nowMillis) return false
         val daysAgo = (nowMillis - updatedAt) / DAY_MILLIS
         if (daysAgo > rule.maxDaysSinceUpdated) return false
     }
@@ -221,12 +223,12 @@ private fun matchesSmartShelf(
 
     if (rule.minDaysSinceLastRead != null) {
         val thresholdMs = rule.minDaysSinceLastRead.toLong() * DAY_MILLIS
-        if (referenceTime <= 0L || (nowMillis - referenceTime) < thresholdMs) return false
+        if (referenceTime !in 1L..nowMillis || (nowMillis - referenceTime) < thresholdMs) return false
     }
 
     if (rule.maxDaysSinceLastRead != null) {
         val thresholdMs = rule.maxDaysSinceLastRead.toLong() * DAY_MILLIS
-        if (lastReadMs <= 0L || (nowMillis - lastReadMs) > thresholdMs) return false
+        if (lastReadMs !in 1L..nowMillis || (nowMillis - lastReadMs) > thresholdMs) return false
     }
 
     val includeTags = parseTags(rule.includeGenres)
