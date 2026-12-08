@@ -17,6 +17,8 @@ import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.widget.ViewPagerAdapter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -187,6 +189,7 @@ class PagerPageHolder(
         var pendingSource: BufferedSource? = null
         try {
             val (source, isAnimated, background) = withIOContext {
+                val processingContext = currentCoroutineContext()
                 streamFn().buffered(16).use { source ->
                     // SY -->
                     if (extraPage != null) {
@@ -200,9 +203,11 @@ class PagerPageHolder(
                         } else {
                             mergePages(Buffer().readFrom(source), source2?.let { Buffer().readFrom(it) })
                         }
+                        pendingSource = rawItemSource
                         val itemSource = eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.processImageSource(
                             imageSource = rawItemSource,
                             isWebtoon = false,
+                            checkActive = { processingContext.ensureActive() },
                         )
                         // SY <--
                         pendingSource = itemSource
