@@ -75,6 +75,15 @@ SET
     time_read = time_read + :time_read
 WHERE chapter_id = :chapterId;
 
+-- Migration retains the original history row and its accumulated time.
+-- Only expose its last-read date on the destination; never add the same time twice.
+copyReadTimestamp:
+INSERT INTO history(chapter_id, last_read, time_read)
+VALUES (:chapterId, :readAt, 0)
+ON CONFLICT(chapter_id)
+DO UPDATE SET last_read = :readAt
+WHERE history.last_read IS NULL OR history.last_read < :readAt;
+
 getReadDuration:
 SELECT coalesce(sum(time_read), 0)
 FROM history;
