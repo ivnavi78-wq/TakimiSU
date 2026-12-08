@@ -17,14 +17,12 @@ import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
 import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
 import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
 import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
-import tachiyomi.domain.chapter.model.toChapterUpdate
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.UpsertHistory
 import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.repository.MangaRepository
-import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.InsertTrack
 import kotlin.math.abs
 import eu.kanade.tachiyomi.data.cache.CoverCache
@@ -700,6 +698,10 @@ object TakimiV21Coordinator {
         try {
             Injekt.get<mihon.domain.migration.usecases.MigrateMangaUseCase>().recoverLocked()
             mergeDuplicatePairLocked(keepMangaId, dropMangaId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
         } finally {
             lock.unlock()
         }
@@ -722,7 +724,7 @@ object TakimiV21Coordinator {
         val upsertHistory = Injekt.get<UpsertHistory>()
         val getCategories = Injekt.get<GetCategories>()
         val setMangaCategories = Injekt.get<SetMangaCategories>()
-        val getTracks = Injekt.get<GetTracks>()
+        val trackRepository = Injekt.get<tachiyomi.domain.track.repository.TrackRepository>()
         val insertTrack = Injekt.get<InsertTrack>()
         val coverCache = Injekt.get<CoverCache>()
         val mangaRepository = Injekt.get<MangaRepository>()
@@ -834,14 +836,14 @@ object TakimiV21Coordinator {
 
         // Переносим треки, если у оставшейся копии их нет
         runBridgeCatching {
-            val keepTracks = getTracks.await(keepMangaId)
-            val dropTracks = getTracks.await(dropMangaId)
+            val keepTracks = trackRepository.getTracksByMangaId(keepMangaId)
+            val dropTracks = trackRepository.getTracksByMangaId(dropMangaId)
             val existingTrackerIds = keepTracks.map { it.trackerId }.toSet()
             val missingTracks = dropTracks.filterNot { it.trackerId in existingTrackerIds }
                 .map { it.copy(mangaId = keepMangaId) }
             if (missingTracks.isNotEmpty()) {
                 insertTrack.awaitAll(missingTracks)
-                val saved = getTracks.await(keepMangaId).associateBy { it.trackerId }
+                val saved = trackRepository.getTracksByMangaId(keepMangaId).associateBy { it.trackerId }
                 check(missingTracks.all { saved[it.trackerId]?.remoteId == it.remoteId })
             }
         }.getOrElse { return@withIOContext false }
@@ -883,7 +885,7 @@ object TakimiV21Coordinator {
             }
         }
         if (mangaUpdates.isNotEmpty()) {
-            mangaRepository.updateAll(mangaUpdates)
+            if (!mangaRepository.updateAll(mangaUpdates)) return@withIOContext false
             val saved = getManga.awaitStrict(keepMangaId) ?: return@withIOContext false
             if (mergedNotes != null && saved.notes != mergedNotes) return@withIOContext false
             if (mergedDateAdded != null && saved.dateAdded != mergedDateAdded) return@withIOContext false
