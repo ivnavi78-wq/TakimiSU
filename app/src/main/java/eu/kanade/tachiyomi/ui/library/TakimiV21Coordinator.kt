@@ -1423,7 +1423,11 @@ object TakimiV21Coordinator {
             }
 
             if (donorFetchError != null || donorSourceMissing) {
-                val shortErr = if (donorSourceMissing) "источник не найден" else errMsg.ifBlank { "ошибка" }.take(60)
+                val shortErr = if (donorSourceMissing) {
+                    "источник не найден"
+                } else {
+                    donorFetchError?.message.orEmpty().ifBlank { "ошибка" }.take(60)
+                }
                 withUIContext {
                     context.toast("Донор Моста (${link.bridgeSourceName}) недоступен: $shortErr")
                 }
