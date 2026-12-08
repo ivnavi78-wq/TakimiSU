@@ -245,17 +245,10 @@ abstract class SyncService(
 
 
             when {
-                localChapter != null && remoteChapter == null -> {
-
-                localChapter == null && remoteChapter != null -> {
-
-                localChapter != null && remoteChapter != null -> {
+                localChapter != null && remoteChapter != null ->
                     SyncMergePolicy.mergeChapter(localChapter, remoteChapter, localChapters.size < remoteChapters.size)
-                }
-                else -> {
-
-                    null
-                }
+                localChapter != null -> localChapter
+                else -> remoteChapter
             }
         }
 
