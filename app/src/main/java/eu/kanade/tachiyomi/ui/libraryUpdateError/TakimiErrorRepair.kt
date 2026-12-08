@@ -154,7 +154,7 @@ fun TakimiErrorRepairDialog(
                 }
                 currentTitle = manga.title
                 val localChapters = withIOContext {
-                    runCatching { getChapters.await(manga.id, applyFilter = false) }
+                    runCatching { getChapters.awaitStrict(manga.id, applyFilter = false) }
                         .onFailure { if (it is CancellationException) throw it }.getOrNull()
                 }
                 if (localChapters == null) {
