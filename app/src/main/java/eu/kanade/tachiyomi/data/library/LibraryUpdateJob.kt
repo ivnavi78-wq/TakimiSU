@@ -766,11 +766,11 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
                                                                 else -> e.message
                                                             }
-                                                            val isRateOrCf = TakimiUpdateAccelerator.isRateLimitOrCloudflareError(e, errorMessage)
                                                             val signal = SourceFailureSignal.from(e)
-                                                            val isTemporaryRestriction = !signal.authentication && (isRateOrCf ||
-                                                                signal.deferred ||
-                                                                SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L)
+                                                            val isRateOrCf = signal.rateLimited || signal.challenge
+                                                            val isTemporaryRestriction = isRateOrCf || signal.deferred ||
+                                                                (signal.sourceWideAccessDenied &&
+                                                                    SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L)
                                                             if (isTemporaryRestriction) {
                                                                 markDeferred(manga.id)
                                                                 deferredCount.incrementAndGet()
