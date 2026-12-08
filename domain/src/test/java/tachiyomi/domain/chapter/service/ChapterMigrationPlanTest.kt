@@ -8,6 +8,28 @@ class ChapterMigrationPlanTest {
         Chapter.create().copy(id = id, name = name, chapterNumber = number, read = read, scanlator = scanlator, url = "/chapter/$id")
 
     @Test
+    fun `radar continuation requires a real boundary and consecutive chapters`() {
+        check(ChapterCoverage.contiguousAhead(setOf(1, 2), setOf(2, 3, 5)) == 1)
+        check(ChapterCoverage.contiguousAhead(setOf(1, 2), setOf(3, 4, 5)) == 0)
+        check(ChapterCoverage.contiguousAhead(setOf(1, 2), setOf(2, 4, 100)) == 0)
+        check(ChapterCoverage.contiguousAhead(emptySet(), setOf(1, 2)) == 0)
+    }
+
+    @Test
+    fun `radar whole numbers exclude extras parts and scoped editions`() {
+        fun key(name: String, number: Double) = ChapterIdentity.identify(name, number)
+        check(ChapterCoverage.unscopedWholeNumbers(listOf(
+            key("Chapter 2", 2.0), key("Chapter 2", 2.0),
+            key("Chapter 3 part 1 of 2", 3.0), key("Extra 4", 4.0),
+            key("Chapter 5.5", 5.5),
+        )) == setOf(2))
+        check(ChapterCoverage.unscopedWholeNumbers(listOf(
+            key("Chapter 1", 1.0), key("Season 2 Chapter 1", 1.0),
+        )).isEmpty())
+        check(ChapterCoverage.unscopedWholeNumbers(listOf(key("Volume 2 Chapter 1", 1.0))).isEmpty())
+    }
+
+    @Test
     fun `unmatched gaps and seasons are not marked read`() {
         val old = listOf(chapter(1, "Chapter 1", 1.0, true), chapter(3, "Chapter 3", 3.0, true))
         val target = listOf(chapter(11, "Chapter 1", 1.0), chapter(12, "Chapter 2", 2.0), chapter(13, "Season 2 Chapter 3", 3.0))
