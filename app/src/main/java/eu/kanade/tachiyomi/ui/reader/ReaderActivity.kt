@@ -662,6 +662,7 @@ class ReaderActivity : BaseActivity() {
     }
 
     override fun onPause() {
+        TakimiReaderSession.onUserTouchUp()
         val session = viewModel.pauseReadTimer()
         if (session != null) lifecycleScope.launchNonCancellable {
             viewModel.saveReadSession(session)
