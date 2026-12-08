@@ -32,7 +32,7 @@ import eu.kanade.tachiyomi.util.system.createFileInCacheDir
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.currentCoroutineContext
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
@@ -66,16 +66,12 @@ class BackupRestorer(
         val startTime = SystemClock.elapsedRealtime()
         val backup = BackupDecoder(context).decode(uri)
         val snapshot = if (options.appSettings && !isSync) {
-            val entries = backup.backupPreferences.filter { it.key == TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY }
-            check(entries.size <= 1) { "Duplicate portable metadata" }
-            entries.singleOrNull()?.let {
-                val raw = (it.value as? StringPreferenceValue)?.value ?: error("Invalid portable metadata type")
-                raw.takeIf(String::isNotBlank)?.let(TakimiBackupManager::decodePortableSnapshot)
-            }
+            portablePayload(backup.backupPreferences)?.let(TakimiBackupManager::decodePortableSnapshot)
         } else {
             null
         }
 
+        currentCoroutineContext().ensureActive()
         restoreFromBackup(backup, options)
         if (snapshot != null) {
             try {
@@ -88,8 +84,7 @@ class BackupRestorer(
         }
         if (options.appSettings) {
             try {
-                preferenceRestorer.rescheduleTasks()
-                if (!isSync) eu.kanade.tachiyomi.data.library.LibraryUpdateJob.setupTask(context).result.await()
+                preferenceRestorer.rescheduleTasks(awaitLibrarySchedule = !isSync)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -97,6 +92,7 @@ class BackupRestorer(
             }
         }
 
+        currentCoroutineContext().ensureActive()
         val time = (SystemClock.elapsedRealtime() - startTime).coerceAtLeast(0L)
         val logFile = writeErrorLog()
         notifier.showRestoreComplete(time, errors.size, logFile.parent, logFile.name, isSync)
@@ -321,4 +317,13 @@ class BackupRestorer(
         }
         return File("")
     }
+}
+
+/** Legacy native backups store one optional string payload under this reserved key. */
+internal fun portablePayload(preferences: List<BackupPreference>): String? {
+    val entries = preferences.filter { it.key == TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY }
+    check(entries.size <= 1) { "Duplicate portable metadata" }
+    val entry = entries.singleOrNull() ?: return null
+    val raw = (entry.value as? StringPreferenceValue)?.value ?: error("Invalid portable metadata type")
+    return raw.takeIf(String::isNotBlank)
 }
