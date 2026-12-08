@@ -1005,7 +1005,7 @@ class ReaderViewModel @JvmOverloads constructor(
         val timer = chapterReadStartTime.getAndSet(null) ?: return null
         val duration = (SystemClock.elapsedRealtime() - timer.startedAt).coerceAtLeast(0L)
         if (duration == 0L || incognitoMode) return null
-        return HistoryUpdate(timer.chapterId, Date(), duration)
+        return HistoryUpdate(timer.chapterId, Date(), duration, java.util.UUID.randomUUID().toString())
     }
 
     fun pauseReadTimer(): HistoryUpdate? {
