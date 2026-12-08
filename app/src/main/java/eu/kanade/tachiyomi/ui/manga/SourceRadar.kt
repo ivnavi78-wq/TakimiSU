@@ -163,6 +163,7 @@ private data class RememberedRadarDonor(
 private data class RadarCacheEntry(
     val checkedAtMillis: Long,
     val match: RadarMatch? = null,
+    val snapshotKey: String? = null,
 )
 
 class SourceRadar(
@@ -232,13 +233,14 @@ class SourceRadar(
         return now - entry.checkedAtMillis in 0..RADAR_CACHE_TTL_MILLIS
     }
 
-    private fun saveCache(mangaId: Long, match: RadarMatch?): Boolean {
+    private fun saveCache(mangaId: Long, match: RadarMatch?, snapshotKey: String): Boolean {
         synchronized(cacheIoLock) {
             val now = System.currentTimeMillis()
             val cache = readCache()
             cache[mangaId.toString()] = RadarCacheEntry(
                 checkedAtMillis = now,
                 match = match,
+                snapshotKey = snapshotKey,
             )
             return writeCache(cache)
         }
@@ -260,7 +262,37 @@ class SourceRadar(
 
         // The UI and batch caller may supply scanlator-filtered or outdated chapters.
         val initialChapters = Injekt.get<GetChaptersByMangaId>().await(manga.id, applyFilter = false)
-        fun signature(chapters: List<Chapter>) = chapters.map { Triple(it.id, it.chapterNumber, it.read) }.toSet()
+        fun signature(chapters: List<Chapter>): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            fun add(value: Any?) {
+                val bytes = value.toString().toByteArray(Charsets.UTF_8)
+                digest.update(bytes.size.toString().toByteArray(Charsets.UTF_8))
+                digest.update(0.toByte())
+                digest.update(bytes)
+            }
+            add(manga.source)
+            add(manga.url)
+            add(manga.title)
+            add(manga.ogTitle)
+            add(manga.status)
+            add(manga.author)
+            add(manga.artist)
+            add(manga.description)
+            add(TakimiMetadataStore.getRadarQuery(manga.id))
+            add(sameLangOnlyPref.get())
+            add(maxSourcesPref.get())
+            add(ignoredSourcesPref.get().sorted())
+            add(sourcePreferences.disabledSources().get().sorted())
+            add(getPrioritySourceTokens(preferenceStore))
+            chapters.sortedBy { it.id }.forEach {
+                add(it.id)
+                add(it.url)
+                add(it.name)
+                add(it.chapterNumber)
+                add(it.read)
+            }
+            return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        }
         val initialSignature = signature(initialChapters)
         suspend fun snapshotStillCurrent(): Boolean =
             signature(Injekt.get<GetChaptersByMangaId>().await(manga.id, applyFilter = false)) == initialSignature
@@ -276,12 +308,12 @@ class SourceRadar(
         ) {
             return@withIOContext null
         }
-        if (!force && !effectiveReplacement && hasFreshCache(manga.id)) {
-            return@withIOContext getCachedMatch(manga.id)
-        }
-
-        if (!force && isMangaIgnored(manga.id)) {
-            return@withIOContext null
+        if (!force && isMangaIgnored(manga.id)) return@withIOContext null
+        if (!force && !effectiveReplacement) {
+            val cached = readCache()[manga.id.toString()]
+            if (cached?.snapshotKey == initialSignature &&
+                System.currentTimeMillis() - cached.checkedAtMillis in 0..RADAR_CACHE_TTL_MILLIS
+            ) return@withIOContext cached.match?.takeIf { it.mangaId == manga.id }
         }
         // A one-off manual scan does not change the user's automatic-search exclusions.
 
@@ -632,7 +664,7 @@ class SourceRadar(
             } else {
                 // A partial or failed scan is not proof that no donor exists.
                 if (bestMatch != null || (checkedSources == candidateSources.size && checkedSources > 0 && failedSources == 0)) {
-                    if (saveCache(manga.id, bestMatch) && !effectiveReplacement) {
+                    if (saveCache(manga.id, bestMatch, initialSignature) && !effectiveReplacement) {
                         bestMatch?.let { rememberDonor(manga, it) }
                     }
                 }
