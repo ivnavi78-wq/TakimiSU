@@ -380,6 +380,7 @@ private fun MigrationRecoveryDialog(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var journal by remember { mutableStateOf(mihon.domain.migration.usecases.TakimiMigrationJournal.recoveryStatus()) }
     var bridgeAvailable by remember { mutableStateOf(TakimiChapterBridgeStore.isStorageAvailable()) }
+    var bookmarksAvailable by remember { mutableStateOf(TakimiPageBookmarkStore.isStorageAvailable()) }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf(false) }
 
@@ -390,9 +391,10 @@ private fun MigrationRecoveryDialog(onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (journal.available) "Незавершённых операций: ${journal.pendingCount}" else "Журнал недоступен")
                 Text(if (bridgeAvailable) "Хранилище мостов доступно" else "Хранилище мостов недоступно")
+                Text(if (bookmarksAvailable) "Закладки страниц доступны" else "Хранилище закладок недоступно")
                 Text("Повторная проверка использует только локальные данные. Не удаляет журнал, загрузки или повреждённые файлы.")
                 if (busy) Text("Проверка…")
-                if (failure || !journal.available || !bridgeAvailable || (journal.pendingCount ?: 0) > 0) {
+                if (failure || !journal.available || !bridgeAvailable || !bookmarksAvailable || (journal.pendingCount ?: 0) > 0) {
                     Text("Если проблема остаётся, сохраните текущие данные. Не очищайте хранилище приложения.",
                         color = MaterialTheme.colorScheme.error)
                 }
@@ -417,6 +419,7 @@ private fun MigrationRecoveryDialog(onDismiss: () -> Unit) {
                         } finally {
                             journal = mihon.domain.migration.usecases.TakimiMigrationJournal.recoveryStatus()
                             bridgeAvailable = TakimiChapterBridgeStore.isStorageAvailable()
+                            bookmarksAvailable = TakimiPageBookmarkStore.isStorageAvailable()
                             busy = false
                         }
                     }
