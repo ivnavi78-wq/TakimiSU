@@ -165,3 +165,12 @@
 - [ ] Bridge recovery: restore original journaled donor ownership and union recorded reads when safe, reject unrelated/conflicting ownership, retain journal on failure. Verify interruption before/after move, donor promotion, reconciliation, process death, and old journals without snapshot. No complete rollback guarantee.
 - [ ] Next P0: validate bridge graph invariants and donor identity, check progress with CHAPTER flag disabled, cancellation/automatic repair and history statistics. Then demand-driven Source Radar and network coordination.
 - [ ] Build and tests remain deferred; no compilation or regression result confirmed.
+
+### Bridge ownership and restore integrity checkpoint
+- [ ] 0ba6434 / 9fefd52: enforce unique donor ownership and reject self-links, chains, cycles and same-ID donor identity changes on registration/writes.
+- [ ] cc9b833 / 195fbdc: replacement without CHAPTER transfer refuses meaningful read/bookmark/page state and rechecks before removal; validate source donor identity before migrating its bridge.
+- [ ] cb157b4: fail closed on invalid persisted bridge graphs, retain original file and consider interrupted AtomicFile .new state. Existing conflicting legacy graphs require a recovery/repair UI; do not silently delete them.
+- [ ] f7f66d3 / 644d8fe: registration returns checked persistence result; coordinator refuses donor opening on registration failure. Verify all call sites and existing functionality.
+- [ ] d691928 / 5d1a9ae: import validates conflicts and merges compatible read records instead of overwriting; portable and legacy backup restore reports partial bridge failures. Verify legacy raw-ID import identity, portable restore and user-visible recovery; partial restore is not transactional rollback.
+- [ ] Next: automatic repair policy, retry/cancellation handling, Source Radar demand-driven scheduling and shared library-update exclusion. Remaining P0: concurrent reader writes, old history double counts, bridge conflict recovery and regression verification.
+- [ ] Android compilation and regression tests deferred; no new test results confirmed.
