@@ -65,6 +65,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import logcat.LogPriority
@@ -447,6 +448,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             (inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS) == Target.CHAPTERS &&
             TakimiUpdateAccelerator.isSmartWindowEnabled(Injekt.get<PreferenceStore>())
         val nowForSmartWindowMs = System.currentTimeMillis()
+        val failedMangaIds = if (smartWindowActive) {
+            Injekt.get<tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrorWithRelations>()
+                .subscribeAll().first().map { it.mangaId }.toSet()
+        } else emptySet<Long>()
         releasePriorityIds = if (smartWindowActive && group == LibraryGroup.BY_DEFAULT) {
             listToUpdate.asSequence()
                 .filter { it.manga.status.toInt() == SManga.ONGOING &&
@@ -493,7 +498,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         false
                     }
 
-                    smartWindowActive && eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.shouldDeferInSmartWindow(
+                    smartWindowActive && it.manga.id !in failedMangaIds &&
+                        it.manga.id.toString() !in deferredIds &&
+                        eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.shouldDeferInSmartWindow(
                         mangaId = it.manga.id,
                         isOngoing = it.manga.status.toInt() == SManga.ONGOING,
                         lastUpdateMs = it.manga.lastUpdate,
