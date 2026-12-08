@@ -72,4 +72,49 @@ class PageRequestQueueTest {
             assertNull(queue.offer(1, 1))
         }
     }
+
+    @Test
+    fun `cancelled notified consumer leaves work available to another waiter`() = runBlocking {
+        withTimeout(5_000) {
+            val queue = PageRequestQueue<Int, Int> { it }
+            val first = async(start = CoroutineStart.UNDISPATCHED) { queue.take() }
+            val second = async(start = CoroutineStart.UNDISPATCHED) { queue.take() }
+            queue.offer(7, 1)
+            first.cancelAndJoin()
+            assertEquals(7, second.await()?.value)
+            queue.finish(7)
+            queue.close()
+        }
+    }
+
+    @Test
+    fun `multiple waiting consumers drain independent pending pages`() = runBlocking {
+        withTimeout(5_000) {
+            val queue = PageRequestQueue<Int, Int> { it }
+            val first = async(start = CoroutineStart.UNDISPATCHED) { queue.take() }
+            val second = async(start = CoroutineStart.UNDISPATCHED) { queue.take() }
+            queue.offer(1, 0)
+            queue.offer(2, 1)
+            assertEquals(setOf(1, 2), setOf(first.await()?.value, second.await()?.value))
+            queue.finish(1)
+            queue.finish(2)
+            queue.close()
+        }
+    }
+
+    @Test
+    fun `equal priority preserves FIFO and close discards only pending work`() = runBlocking {
+        withTimeout(5_000) {
+            val queue = PageRequestQueue<Int, Int> { it }
+            queue.offer(1, 1)
+            queue.offer(2, 1)
+            queue.offer(3, 1)
+            assertEquals(1, queue.take()?.value)
+            assertEquals(2, queue.take()?.value)
+            queue.close()
+            assertNull(queue.take())
+            queue.finish(1)
+            queue.finish(2)
+        }
+    }
 }
