@@ -1604,7 +1604,7 @@ class SourceRadar(
             return parsed.values
                 .asSequence()
                 .filter { entry ->
-                    (now - entry.checkedAtMillis) <= maxAgeMillis &&
+                    now - entry.checkedAtMillis in 0..maxAgeMillis &&
                         (entry.match?.aheadBy ?: 0) >= 1
                 }
                 .mapNotNull { it.match?.mangaId }
@@ -1713,6 +1713,7 @@ class SourceRadar(
                                     remoteUrl = nextAlt.remoteUrl,
                                     remoteTitle = nextAlt.remoteTitle,
                                     remoteThumbnailUrl = nextAlt.remoteThumbnailUrl,
+                                    coveredMissingChapters = nextAlt.coveredMissingChapters,
                                     alternatives = remainingAlts,
                                 ),
                             )
