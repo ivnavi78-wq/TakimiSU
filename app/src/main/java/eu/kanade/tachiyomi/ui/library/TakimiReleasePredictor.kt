@@ -147,16 +147,9 @@ object TakimiReleasePredictor {
 
         if (validDates.size < 3) return null
 
-        val releaseTimestamps = ArrayList<Long>()
-        for (ts in validDates) {
-            val prev = releaseTimestamps.lastOrNull()
-            if (prev == null || (ts - prev) >= 12L * 3_600_000L) {
-                releaseTimestamps.add(ts)
-            } else {
-                // Внутри одного релизного дня берём более позднюю отметку пачки
-                releaseTimestamps[releaseTimestamps.lastIndex] = ts
-            }
-        }
+        val releaseTimestamps = validDates.groupBy { ts ->
+            Instant.ofEpochMilli(ts).atZone(zoneId).toLocalDate()
+        }.values.mapNotNull { it.maxOrNull() }.sorted()
 
         if (releaseTimestamps.size < 3) return null
         val recent = if (releaseTimestamps.size > 15) {
