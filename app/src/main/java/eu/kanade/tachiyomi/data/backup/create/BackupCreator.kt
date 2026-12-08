@@ -42,7 +42,7 @@ import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.i18n.MR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import java.io.FileOutputStream
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.util.Date
@@ -136,12 +136,16 @@ class BackupCreator(
             }
             val destination = file?.takeIf { it.isFile }
                 ?: throw IllegalStateException(context.stringResource(MR.strings.create_backup_file_error))
+            // SAF cannot promise atomic replacement across all providers. Never
+            // deliberately truncate an existing backup; require a fresh empty file.
+            val existing = context.contentResolver.openInputStream(destination.uri)
+                ?: throw IOException("Backup destination cannot be inspected")
+            existing.use {
+                if (it.read() != -1) throw IOException("Backup destination is not empty; choose a new file")
+            }
+            currentCoroutineContext().ensureActive()
             outputStarted = true
             destination.openOutputStream()
-                .also {
-                    // Force overwrite old file
-                    (it as? FileOutputStream)?.channel?.truncate(0)
-                }
                 .sink().gzip().buffer().use {
                     it.write(byteArray)
                 }
