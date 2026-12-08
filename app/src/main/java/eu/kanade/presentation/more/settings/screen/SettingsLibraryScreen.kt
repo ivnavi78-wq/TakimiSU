@@ -22,6 +22,7 @@ import eu.kanade.presentation.category.visualName
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.widget.TriStateListDialog
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
+import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.category.genre.SortTagScreen
 import kotlinx.collections.immutable.persistentListOf
@@ -130,6 +131,10 @@ object SettingsLibraryScreen : SearchableSettings {
     ): Preference.PreferenceGroup {
         val context = LocalContext.current
 
+        val summaryPreference = remember { LibraryUpdateSummary.preference(Injekt.get<PreferenceStore>()) }
+        val summaryRaw by summaryPreference.collectAsState()
+        val summary = remember(summaryRaw) { LibraryUpdateSummary.decode(summaryRaw) }
+
         val autoUpdateIntervalPref = libraryPreferences.autoUpdateInterval()
         val autoUpdateCategoriesPref = libraryPreferences.updateCategories()
         val autoUpdateCategoriesExcludePref = libraryPreferences.updateCategoriesExclude()
@@ -159,6 +164,15 @@ object SettingsLibraryScreen : SearchableSettings {
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pref_category_library_update),
             preferenceItems = persistentListOf(
+                Preference.PreferenceItem.TextPreference(
+                    title = "Последняя проверка глав",
+                    subtitle = summary?.displayText() ?: "Статистика появится после обновления библиотеки",
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = "Очистить статистику обновления",
+                    enabled = summary != null,
+                    onClick = { summaryPreference.delete() },
+                ),
                 Preference.PreferenceItem.ListPreference(
                     preference = autoUpdateIntervalPref,
                     entries = persistentMapOf(
