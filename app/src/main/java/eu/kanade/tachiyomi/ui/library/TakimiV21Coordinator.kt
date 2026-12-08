@@ -852,11 +852,18 @@ object TakimiV21Coordinator {
                     liveDrop.source == dropManga.source && liveDrop.url == dropManga.url)
                 val keepTracks = trackRepository.getTracksByMangaId(keepMangaId).associateBy { it.trackerId }
                 val dropTracks = trackRepository.getTracksByMangaId(dropMangaId).associateBy { it.trackerId }
+                check(dropTracks.all { (id, sourceTrack) ->
+                    keepTracks[id]?.let {
+                        tachiyomi.domain.track.service.TrackMigrationPolicy.canRetainDestination(sourceTrack, it)
+                    } != false
+                }) { "Tracker binding or progress conflict; resolve tracking before merging" }
                 val missingTracks = dropTracks.values.filterNot { it.trackerId in keepTracks }
                     .map { it.copy(mangaId = keepMangaId) }
                 if (missingTracks.isNotEmpty()) trackRepository.insertAll(missingTracks)
                 val saved = trackRepository.getTracksByMangaId(keepMangaId).associateBy { it.trackerId }
-                check(missingTracks.all { saved[it.trackerId]?.remoteId == it.remoteId })
+                check(missingTracks.all { expected ->
+                    saved[expected.trackerId]?.let { actual -> actual.copy(id = expected.id) == expected } == true
+                })
                 check(keepTracks.all { (id, track) -> saved[id] == track })
                 dropTracks to saved
             }
