@@ -943,6 +943,29 @@ object SettingsTakimiNetworkScreen : Screen() {
         val scope = rememberCoroutineScope()
         val prefStore = remember { Injekt.get<PreferenceStore>() }
 
+        var schedulerStatus by remember { mutableStateOf("Проверка расписания…") }
+        val intervalPref = remember { Injekt.get<tachiyomi.domain.library.service.LibraryPreferences>().autoUpdateInterval() }
+        val interval by intervalPref.collectPrefAsState()
+        suspend fun refreshScheduler(repair: Boolean = false) {
+            try {
+                val scheduled = withIOContext {
+                    if (repair) eu.kanade.tachiyomi.data.library.LibraryUpdateJob.reconcilePeriodicTask(context.applicationContext)
+                    else eu.kanade.tachiyomi.data.library.LibraryUpdateJob.isPeriodicUpdateScheduled(context.applicationContext)
+                }
+                schedulerStatus = when {
+                    interval <= 0 && scheduled -> "Выключено в настройках, но задача ещё существует"
+                    interval <= 0 -> "Автообновление выключено (интервал: никогда)"
+                    scheduled -> "Задача зарегистрирована, интервал: $interval ч"
+                    else -> "Периодическая задача отсутствует"
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                schedulerStatus = "Не удалось проверить расписание: ${e.message.orEmpty()}"
+            }
+        }
+        LaunchedEffect(interval) { refreshScheduler() }
+
         val retryPref = remember { prefStore.getInt(TakimiReaderSession.AUTO_RETRY_COUNT_PREF_KEY, 2) }
         val daysPref = remember { prefStore.getInt(TakimiDownloadCleaner.CLEANUP_DAYS_PREF_KEY, 0) }
         val keepLastPref = remember { prefStore.getInt(TakimiDownloadCleaner.KEEP_LAST_PREF_KEY, 2) }
@@ -957,7 +980,12 @@ object SettingsTakimiNetworkScreen : Screen() {
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiUpdateAccelerator.SMART_WINDOW_ENABLED_KEY, false),
                             title = "Умное окно обновления (по графику)",
-                            subtitle = "При глобальном обновлении проверять онгоинги ближе к расчётной дате выхода глав",
+                            subtitle = "При автоматическом глобальном обновлении проверять онгоинги ближе к расчётной дате. Нужен ненулевой интервал автообновления библиотеки.",
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = "Расписание автообновления",
+                            subtitle = schedulerStatus,
+                            onClick = { scope.launch { refreshScheduler(repair = true) } },
                         ),
                         Preference.PreferenceItem.TextPreference(
                             title = "Открыть календарь релизов",
