@@ -234,8 +234,9 @@ class SourceRadar(
         return now - entry.checkedAtMillis in 0..RADAR_CACHE_TTL_MILLIS
     }
 
-    private fun saveCache(mangaId: Long, match: RadarMatch?, snapshotKey: String): Boolean {
+    private fun saveCache(mangaId: Long, match: RadarMatch?, snapshotKey: String, expectedEpoch: Long): Boolean {
         synchronized(cacheIoLock) {
+            if (cacheEpoch.get() != expectedEpoch) return false
             val now = System.currentTimeMillis()
             val cache = readCache()
             cache[mangaId.toString()] = RadarCacheEntry(
@@ -299,7 +300,9 @@ class SourceRadar(
             return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
         }
         val initialSignature = signature(initialChapters)
+        val initialEpoch = cacheEpoch.get()
         suspend fun snapshotStillCurrent(): Boolean {
+            if (cacheEpoch.get() != initialEpoch) return false
             val current = Injekt.get<MangaRepository>().getMangaById(manga.id) ?: return false
             if (current.source != manga.source || current.url != manga.url ||
                 current.title != manga.title || current.ogTitle != manga.ogTitle ||
@@ -677,7 +680,7 @@ class SourceRadar(
             } else {
                 // A partial or failed scan is not proof that no donor exists.
                 if (bestMatch != null || (checkedSources == candidateSources.size && checkedSources > 0 && failedSources == 0)) {
-                    if (saveCache(manga.id, bestMatch, initialSignature) && !effectiveReplacement) {
+                    if (saveCache(manga.id, bestMatch, initialSignature, initialEpoch) && !effectiveReplacement) {
                         bestMatch?.let { rememberDonor(manga, it) }
                     }
                 }
@@ -1327,6 +1330,7 @@ class SourceRadar(
 
         private val cacheIoLock = Any()
         private val scanLocks = Array(64) { Mutex() }
+        private val cacheEpoch = java.util.concurrent.atomic.AtomicLong(0)
         private val brokenErrorsByManga = ConcurrentHashMap<Long, String>()
 
         fun markBrokenError(mangaId: Long, message: String) {
@@ -1537,6 +1541,7 @@ class SourceRadar(
         }
 
         fun clearCacheForManga(mangaId: Long, preferenceStore: PreferenceStore = Injekt.get()) {
+            cacheEpoch.incrementAndGet()
             synchronized(cacheIoLock) {
                 val parsed = readCacheEntries(preferenceStore)
                 val key = mangaId.toString()
@@ -1696,6 +1701,7 @@ class SourceRadar(
         }
 
         fun clearCache(preferenceStore: PreferenceStore = Injekt.get()) {
+            cacheEpoch.incrementAndGet()
             synchronized(cacheIoLock) {
                 if (!writeCacheEntries(emptyMap(), preferenceStore)) return
                 preferenceStore.getString(CACHE_PREF_KEY, "{}").set("{}")
@@ -1706,6 +1712,7 @@ class SourceRadar(
         }
 
         fun ignoreManga(mangaId: Long, preferenceStore: PreferenceStore = Injekt.get()) {
+            cacheEpoch.incrementAndGet()
             val pref = preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet())
             val next: Set<String> = pref.get() + mangaId.toString()
             pref.set(next)
@@ -1736,6 +1743,7 @@ class SourceRadar(
         }
 
         fun ignoreSource(sourceId: Long, preferenceStore: PreferenceStore = Injekt.get()) {
+            cacheEpoch.incrementAndGet()
             val pref = preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet())
             pref.set(pref.get() + sourceId.toString())
 
