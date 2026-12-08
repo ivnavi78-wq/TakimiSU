@@ -696,9 +696,7 @@ object TakimiV21Coordinator {
 
         val dropHistoryByChapterId = getHistory.await(dropMangaId)
             .associateBy { it.chapterId }
-        val keepHistoryChapterIds = getHistory.await(keepMangaId)
-            .map { it.chapterId }
-            .toSet()
+        val keepHistoryByChapterId = getHistory.await(keepMangaId).associateBy { it.chapterId }
 
         val journal = mihon.domain.migration.usecases.TakimiMigrationJournal
         var checkpoint = mihon.domain.migration.usecases.TakimiMigrationJournal.Entry(
@@ -736,10 +734,13 @@ object TakimiV21Coordinator {
             val exact = match.sourceChapters.singleOrNull()?.takeIf {
                 match.evidence?.mode == ChapterCoverage.Mode.EXACT && exactUsage[it.id] == 1
             }
-            if (keepCh.id !in keepHistoryChapterIds && exact != null) {
+            if (exact != null) {
                 dropHistoryByChapterId[exact.id]?.let { previous ->
                     previous.readAt?.let { readAt ->
-                        historyUpdates += HistoryUpdate(keepCh.id, readAt, previous.readDuration)
+                        val existing = keepHistoryByChapterId[keepCh.id]?.readAt
+                        if (existing == null || readAt > existing) {
+                            historyUpdates += HistoryUpdate(keepCh.id, readAt, 0L)
+                        }
                     }
                 }
             }
@@ -756,12 +757,11 @@ object TakimiV21Coordinator {
                 }) return@withIOContext false
         }
         if (historyUpdates.isNotEmpty()) {
-            upsertHistory.awaitAll(historyUpdates)
+            upsertHistory.copyReadTimestamps(historyUpdates)
             val saved = getHistory.await(keepMangaId).associateBy { it.chapterId }
             if (historyUpdates.any { expected ->
                     val actual = saved[expected.chapterId]
-                    actual == null || actual.readAt?.let { it >= expected.readAt } != true ||
-                        actual.readDuration < expected.sessionReadDuration
+                    actual == null || actual.readAt?.let { it >= expected.readAt } != true
                 }) return@withIOContext false
         }
 
