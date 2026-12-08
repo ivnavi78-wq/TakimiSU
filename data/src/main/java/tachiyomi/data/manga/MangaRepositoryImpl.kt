@@ -99,6 +99,29 @@ class MangaRepositoryImpl(
         }
     }
 
+    override suspend fun setMangaCategoriesIfUnchanged(
+        mangaId: Long,
+        sourceId: Long,
+        url: String,
+        expectedCategoryIds: Set<Long>,
+        categoryIds: List<Long>,
+    ): Boolean = handler.await(inTransaction = true) {
+        val manga = mangasQueries.getMangaById(mangaId, MangaMapper::mapManga).executeAsOneOrNull()
+            ?: return@await false
+        if (!manga.favorite || manga.source != sourceId || manga.url != url) return@await false
+        val current = categoriesQueries.getCategoriesByMangaId(mangaId).executeAsList()
+            .map { it.id }.filter { it > 0L }.toSet()
+        if (current != expectedCategoryIds.filter { it > 0L }.toSet()) return@await false
+        val target = categoryIds.distinct()
+        if (target.any { it <= 0L }) return@await false
+        val valid = categoriesQueries.getCategories().executeAsList().map { it.id }.toSet()
+        if (!valid.containsAll(target)) return@await false
+        if (current == target.toSet()) return@await true
+        mangas_categoriesQueries.deleteMangaCategoryByMangaId(mangaId)
+        target.forEach { mangas_categoriesQueries.insert(mangaId, it) }
+        true
+    }
+
     override suspend fun update(update: MangaUpdate): Boolean {
         return try {
             partialUpdate(update)
