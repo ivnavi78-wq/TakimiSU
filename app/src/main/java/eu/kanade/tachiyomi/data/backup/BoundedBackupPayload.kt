@@ -1,0 +1,40 @@
+package eu.kanade.tachiyomi.data.backup
+
+import okio.Buffer
+import okio.Source
+import java.io.IOException
+
+/**
+ * Bound the decoded bytes before allocating a protobuf payload. This is not a
+ * bound on protobuf object memory; large-library device testing is still needed.
+ */
+internal object BoundedBackupPayload {
+    const val MAX_BYTES: Long = 128L * 1024L * 1024L
+
+    fun read(
+        source: Source,
+        maxBytes: Long = MAX_BYTES,
+        checkCancelled: () -> Unit = {},
+    ): ByteArray {
+        require(maxBytes in 1L..Int.MAX_VALUE.toLong())
+        val buffer = Buffer()
+        while (true) {
+            checkCancelled()
+            // Read at most one byte beyond the limit to distinguish exact size from overflow.
+            val remaining = maxBytes - buffer.size
+            val read = source.read(buffer, minOf(8192L, remaining + 1L))
+            if (read == -1L) break
+            if (read == 0L) throw IOException("Backup stream made no progress")
+            if (buffer.size > maxBytes) throw IOException("Backup exceeds decoded size limit")
+        }
+        checkCancelled()
+        if (buffer.size == 0L) throw IOException("Empty backup payload")
+        return buffer.readByteArray()
+    }
+
+    fun checkEncodedSize(bytes: ByteArray) {
+        if (bytes.isEmpty() || bytes.size.toLong() > MAX_BYTES) {
+            throw IOException("Backup payload size outside supported limit")
+        }
+    }
+}
