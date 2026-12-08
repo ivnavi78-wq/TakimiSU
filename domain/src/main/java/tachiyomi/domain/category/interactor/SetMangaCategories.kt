@@ -1,6 +1,7 @@
 package tachiyomi.domain.category.interactor
 
 import logcat.LogPriority
+import kotlinx.coroutines.CancellationException
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.repository.MangaRepository
 
@@ -11,6 +12,8 @@ class SetMangaCategories(
     suspend fun await(mangaId: Long, categoryIds: List<Long>) {
         try {
             mangaRepository.setMangaCategories(mangaId, categoryIds)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
         }
