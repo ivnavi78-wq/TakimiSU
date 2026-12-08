@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.library
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -672,9 +673,6 @@ object TakimiV21Coordinator {
         if (dropBridgeLink != null && TakimiChapterBridgeStore.getLinkForPrimary(keepMangaId) != null) {
             return@withIOContext false
         }
-        val dropLocalMaxRead = dropChapters
-            .filter { it.read && it.isRecognizedNumber }
-            .maxOfOrNull { it.chapterNumber }
 
         val dropHistoryByChapterId = getHistory.await(dropMangaId)
             .associateBy { it.chapterId }
@@ -692,10 +690,9 @@ object TakimiV21Coordinator {
             }
             val readFromMatch = dropMatches.any { it.read }
             val readFromBridge = dropBridgeLink?.isChapterReadViaBridge(keepCh.chapterNumber) == true
-            val readFromMax = dropMatches.isEmpty() && dropLocalMaxRead != null && keepCh.chapterNumber <= dropLocalMaxRead + 0.001
-            val mergedRead = keepCh.read || readFromMatch || readFromBridge || readFromMax
+            val mergedRead = keepCh.read || readFromMatch || readFromBridge
             val mergedBookmark = keepCh.bookmark || dropMatches.any { it.bookmark }
-            val maxDropLastPage = dropMatches.maxOfOrNull { it.lastPageRead } ?: 0L
+            val maxDropLastPage = dropMatches.singleOrNull()?.takeIf { dropManga.source == keepManga.source && it.url == keepCh.url }?.lastPageRead ?: 0L
             val mergedLastPage = if (!mergedRead && dropMatches.isNotEmpty()) {
                 maxOf(keepCh.lastPageRead, maxDropLastPage)
             } else {
@@ -738,6 +735,12 @@ object TakimiV21Coordinator {
         }
         if (historyUpdates.isNotEmpty()) {
             upsertHistory.awaitAll(historyUpdates)
+            val saved = getHistory.await(keepMangaId).associateBy { it.chapterId }
+            if (historyUpdates.any { expected ->
+                    val actual = saved[expected.chapterId]
+                    actual == null || actual.readAt?.let { it >= expected.readAt } != true ||
+                        actual.readDuration < expected.sessionReadDuration
+                }) return@withIOContext false
         }
 
         // Объединяем категории с обеих копий
@@ -747,8 +750,9 @@ object TakimiV21Coordinator {
             val unionCats = (keepCats + dropCats).distinct()
             if (unionCats.isNotEmpty() && unionCats.toSet() != keepCats.toSet()) {
                 setMangaCategories.await(keepMangaId, unionCats)
+                check(getCategories.await(keepMangaId).map { it.id }.containsAll(unionCats))
             }
-        }
+        }.getOrElse { return@withIOContext false }
 
         // Переносим треки, если у оставшейся копии их нет
         runBridgeCatching {
@@ -757,7 +761,7 @@ object TakimiV21Coordinator {
             if (keepTracks.isEmpty() && dropTracks.isNotEmpty()) {
                 insertTrack.awaitAll(dropTracks.map { it.copy(mangaId = keepMangaId) })
             }
-        }
+        }.getOrElse { return@withIOContext false }
 
         // Переносим кастомную обложку, если у оставшейся её нет
         runBridgeCatching {
@@ -766,7 +770,7 @@ object TakimiV21Coordinator {
             if (dropCover.exists() && dropCover.length() > 0L && !keepCover.exists()) {
                 dropCover.inputStream().use { coverCache.setCustomCoverToCache(keepManga, it) }
             }
-        }
+        }.getOrElse { return@withIOContext false }
 
         // Обновляем заметки/дату добавления у keepManga и снимаем dropManga с библиотеки
         val keepNotes = keepManga.notes.orEmpty().trim()
@@ -784,13 +788,6 @@ object TakimiV21Coordinator {
         }
 
         val mangaUpdates = buildList {
-            add(
-                MangaUpdate(
-                    id = dropMangaId,
-                    favorite = false,
-                    dateAdded = 0,
-                ),
-            )
             if (mergedNotes != null || mergedDateAdded != null) {
                 add(
                     MangaUpdate(
@@ -801,22 +798,27 @@ object TakimiV21Coordinator {
                 )
             }
         }
-        mangaRepository.updateAll(mangaUpdates)
+        if (mangaUpdates.isNotEmpty()) {
+            mangaRepository.updateAll(mangaUpdates)
+            val saved = getManga.await(keepMangaId) ?: return@withIOContext false
+            if (mergedNotes != null && saved.notes != mergedNotes) return@withIOContext false
+            if (mergedDateAdded != null && saved.dateAdded != mergedDateAdded) return@withIOContext false
+        }
 
         // Переносим все сторы TakimiSU и актуализируем Мост
         runBridgeCatching {
-            MangaNotesStore.migrateMangaId(dropMangaId, keepMangaId, true)
-            TakimiMetadataStore.migrateMangaId(dropMangaId, keepMangaId, true)
-            TakimiScanEnhancer.migrateMangaId(dropMangaId, keepMangaId, true)
-            TakimiScanlatorPinStore.migrateMangaId(dropMangaId, keepMangaId, true)
-            TakimiMarathonStore.migrateMangaId(dropMangaId, keepMangaId, true)
-            TakimiCategoryRuleEngine.migrateMangaId(dropMangaId, keepMangaId, true)
-            TakimiPageBookmarkStore.migrateMangaIdWithChapters(dropMangaId, keepMangaId, keepChapters, true)
-            TakimiLibraryAudit.migrateMangaId(dropMangaId, keepMangaId, true)
+            check(MangaNotesStore.migrateMangaId(dropMangaId, keepMangaId, false))
+            check(TakimiMetadataStore.migrateMangaId(dropMangaId, keepMangaId, false))
+            check(TakimiScanEnhancer.migrateMangaId(dropMangaId, keepMangaId, false))
+            check(TakimiScanlatorPinStore.migrateMangaId(dropMangaId, keepMangaId, false))
+            check(TakimiMarathonStore.migrateMangaId(dropMangaId, keepMangaId, false))
+            check(TakimiCategoryRuleEngine.migrateMangaId(dropMangaId, keepMangaId, false))
+            check(TakimiPageBookmarkStore.migrateVerifiedPages(dropMangaId, keepMangaId, dropChapters, keepChapters, dropManga.source == keepManga.source, replace = false))
+            check(TakimiLibraryAudit.migrateMangaId(dropMangaId, keepMangaId, false))
             if (TakimiChapterBridgeStore.getLinkForPrimary(keepMangaId) == null) {
-                TakimiChapterBridgeStore.migratePrimaryMangaId(dropMangaId, keepMangaId, true)
+                check(TakimiChapterBridgeStore.migratePrimaryMangaId(dropMangaId, keepMangaId, true))
             } else {
-                TakimiChapterBridgeStore.removeBridge(dropMangaId)
+                check(TakimiChapterBridgeStore.getLinkForPrimary(dropMangaId) == null)
             }
             reconcileBridgeForPrimary(keepMangaId)
             SourceRadar.clearCacheForManga(keepMangaId)
@@ -825,7 +827,11 @@ object TakimiV21Coordinator {
             TakimiReleasePredictor.invalidateCache()
             SourceRadar.clearCacheForManga(dropMangaId)
             SourceRadar.clearBrokenError(dropMangaId)
-        }
+        }.getOrElse { return@withIOContext false }
+
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        mangaRepository.updateAll(listOf(MangaUpdate(id = dropMangaId, favorite = false, dateAdded = 0)))
+        if (getManga.await(dropMangaId)?.favorite != false || getManga.await(keepMangaId)?.favorite != true) return@withIOContext false
 
         cachedDuplicatesList = cachedDuplicatesList?.filterNot {
             it.pair.firstMangaId == dropMangaId || it.pair.secondMangaId == dropMangaId
