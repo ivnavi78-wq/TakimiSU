@@ -111,7 +111,7 @@ class MangaBackupCreator(
             }
 
             if (options.history) {
-                mangaObject.history = handler.await(inTransaction = true) {
+                mangaObject.history = run {
                     val sessions = historyQueries.getReadingSessions(listOf(manga.id)).executeAsList().groupBy { it.chapter_id }
                     historyQueries.getBackupHistoryByMangaId(manga.id).executeAsList().map { history ->
                         BackupHistory(
