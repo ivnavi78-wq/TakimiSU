@@ -43,6 +43,7 @@ object TakimiMigrationJournal {
         file = atomic
         try {
             entries = json.decodeFromString<List<Entry>>(atomic.readFully().toString(Charsets.UTF_8))
+            require(entries.all(::validEntry) && entries.flatMap { listOf(it.original.id, it.destination.id) }.let { it.size == it.distinct().size }) { "Invalid or overlapping migration journal entries" }
             loaded = true
         } catch (e: java.io.FileNotFoundException) {
             loaded = !path.exists() && !File(path.path + ".bak").exists() && !File(path.path + ".new").exists()
@@ -51,12 +52,23 @@ object TakimiMigrationJournal {
         }
     }
 
+    private fun validEntry(entry: Entry): Boolean =
+        entry.original.id > 0 && entry.destination.id > 0 &&
+            entry.original.id != entry.destination.id &&
+            entry.original.url.isNotBlank() && entry.destination.url.isNotBlank()
+
     fun pending(): List<Entry> = synchronized(lock) { entries.toList() }
 
+    fun canStart(originalId: Long, destinationId: Long): Boolean = synchronized(lock) {
+        loaded && originalId > 0 && destinationId > 0 && originalId != destinationId &&
+            entries.none {
+                it.original.id in setOf(originalId, destinationId) ||
+                    it.destination.id in setOf(originalId, destinationId)
+            }
+    }
+
     fun begin(entry: Entry): Boolean = synchronized(lock) {
-        if (!loaded || entry.original.id <= 0 || entry.destination.id <= 0 ||
-            entry.original.id == entry.destination.id || entry.original.url.isBlank() || entry.destination.url.isBlank()
-        ) return@synchronized false
+        if (!loaded || !validEntry(entry)) return@synchronized false
         val related = entries.filter {
             it.original.id in setOf(entry.original.id, entry.destination.id) ||
                 it.destination.id in setOf(entry.original.id, entry.destination.id)
