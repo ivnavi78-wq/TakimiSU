@@ -26,6 +26,11 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.InsertTrack
 import java.time.Instant
+import tachiyomi.domain.manga.interactor.GetManga
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 class MigrateMangaUseCase(
     private val sourcePreferences: SourcePreferences,
@@ -154,11 +159,6 @@ class MigrateMangaUseCase(
                     ?.let { insertTrack.awaitAll(it) }
             }
 
-            // Delete downloaded
-            if (MigrationFlag.REMOVE_DOWNLOAD in flags && currentSource != null) {
-                downloadManager.deleteManga(current, currentSource)
-            }
-
             // Update custom cover (recheck if custom cover exists)
             if (MigrationFlag.CUSTOM_COVER in flags && current.hasCustomCover()) {
                 coverCache.setCustomCoverToCache(target, coverCache.getCustomCoverFile(current.id).inputStream())
@@ -185,15 +185,27 @@ class MigrateMangaUseCase(
                 notes = if (MigrationFlag.NOTES in flags) current.notes else null,
             )
 
-            updateManga.awaitAll(listOfNotNull(currentMangaUpdate, targetMangaUpdate))
+            val sourceChaptersForBm = getChaptersByMangaId.await(current.id, applyFilter = false)
+            val targetChaptersForBm = getChaptersByMangaId.await(target.id, applyFilter = false)
+            check(eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore.migrateVerifiedPages(
+                current.id, target.id, sourceChaptersForBm, targetChaptersForBm,
+                current.source == target.source, replace = false,
+            )) { "Unable to preserve page bookmarks" }
+            currentCoroutineContext().ensureActive()
+            check(updateManga.awaitAll(listOfNotNull(currentMangaUpdate, targetMangaUpdate))) {
+                "Unable to save migrated library entry"
+            }
+            val getManga = Injekt.get<GetManga>()
+            check(getManga.await(target.id)?.favorite == true &&
+                (!replace || getManga.await(current.id)?.favorite == false)) {
+                "Migration favorite state was not saved"
+            }
             // TakimiSU -->
             runCatching {
                 eu.kanade.tachiyomi.ui.manga.MangaNotesStore.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.migrateMangaId(current.id, target.id, replace)
-                val targetChaptersForBm = getChaptersByMangaId.await(target.id, applyFilter = false)
-                eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore.migrateMangaIdWithChapters(current.id, target.id, targetChaptersForBm, replace)
                 eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.library.TakimiMarathonStore.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine.migrateMangaId(current.id, target.id, replace)
@@ -207,12 +219,17 @@ class MigrateMangaUseCase(
                     eu.kanade.tachiyomi.ui.manga.SourceRadar.clearCacheForManga(current.id)
                     eu.kanade.tachiyomi.ui.manga.SourceRadar.clearBrokenError(current.id)
                 }
-            }.onFailure { if (it is CancellationException) throw it }
-            // TakimiSU <--
-        } catch (e: Throwable) {
-            if (e is CancellationException) {
-                throw e
+            }.getOrThrow()
+            currentCoroutineContext().ensureActive()
+            // Delete only after the new library entry and metadata operations succeeded.
+            if (replace && MigrationFlag.REMOVE_DOWNLOAD in flags && currentSource != null) {
+                downloadManager.deleteManga(current, currentSource)
             }
+            // TakimiSU <--
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e("MigrateMangaUseCase", "Migration failed: ${current.id} -> ${target.id}", e)
         }
     }
 }
