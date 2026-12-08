@@ -10,7 +10,6 @@ import kotlinx.coroutines.SupervisorJob
 import tachiyomi.domain.history.interactor.GetTotalReadDuration
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.ui.manga.RadarErrorCategory
-import tachiyomi.domain.chapter.model.NoChaptersException
 import tachiyomi.domain.chapter.service.ChapterIdentity
 import tachiyomi.domain.chapter.service.ChapterCoverage
 import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
@@ -28,7 +27,6 @@ import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
-import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
 import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
 import eu.kanade.tachiyomi.util.system.toast
 import okio.buffer
@@ -1384,7 +1382,20 @@ object TakimiV21Coordinator {
                                 if (repairedDonor.source != candidate.sourceId || repairedDonor.url != candidate.remoteUrl) {
                                     return@withIOContext null
                                 }
+                                val liveDonor = runBridgeCatching { getManga.awaitStrict(repairedDonor.id) }.getOrNull()
+                                    ?: return@withIOContext null
+                                val liveOriginalDonor = runBridgeCatching { getManga.awaitStrict(donor.id) }.getOrNull()
+                                    ?: return@withIOContext null
+                                if (liveDonor.source != candidate.sourceId || liveDonor.url != candidate.remoteUrl ||
+                                    liveOriginalDonor.source != link.bridgeSourceId || liveOriginalDonor.url != link.bridgeUrl
+                                ) return@withIOContext null
+                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
                                 if (link.primaryMangaId > 0L) {
+                                    val livePrimary = runBridgeCatching { getManga.awaitStrict(link.primaryMangaId) }.getOrNull()
+                                        ?: return@withIOContext null
+                                    if (primaryManga == null || livePrimary.source != primaryManga.source ||
+                                        livePrimary.url != primaryManga.url || livePrimary.favorite != primaryManga.favorite
+                                    ) return@withIOContext null
                                     if (TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId) != link) {
                                         return@withIOContext null
                                     }
