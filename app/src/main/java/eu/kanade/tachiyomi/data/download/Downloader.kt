@@ -479,8 +479,10 @@ class Downloader(
             if (downloadPreferences.saveChaptersAsCBZ().get()) {
                 archiveChapter(mangaDir, chapterDirname, tmpDir)
             } else {
-                tmpDir.renameTo(chapterDirname)
+                check(tmpDir.renameTo(chapterDirname)) { "Failed to finalize downloaded chapter directory" }
             }
+            check(provider.findChapterDir(download.chapter.name, download.chapter.scanlator, download.chapter.url,
+                download.manga.ogTitle, download.source) != null) { "Finalized chapter not found" }
             cache.addChapter(chapterDirname, mangaDir, download.manga)
 
             DiskUtil.createNoMediaFile(tmpDir, context)
