@@ -222,3 +222,12 @@
 - [ ] Coordinate three bridge donor refresh calls with library update gate. Check lock order, reader latency and cancellation; do not wrap library-update-internal reconciliation recursively.
 - [ ] Next: inspect actual scheduler/WorkManager lifecycle and smart update window; source health persistence, host cooldown handling, shared downloads/migration network boundaries, complete structured chapter coverage and compile/test checkpoint remain open.
 - [ ] No build, regression execution or performance measurements confirmed.
+
+### Smart scheduler and release prediction checkpoint
+- [ ] f3892de / 603d92d: reconcile missing periodic WorkManager job after app migration initialization; retain configured interval and disabled (0) state; do not reset healthy periodic work. Verify startup, restore, preference changes, Android restrictions and migration lifecycle races.
+- [ ] acf888f / 929319d: prediction-based skipping applies only to automatic global chapter updates, excluding failed and deferred titles from predictive deferral. Existing upstream user restrictions remain effective.
+- [ ] Settings network screen shows actual periodic registration and configured interval; explicit tap reconciles missing work. Registered does not mean currently running; enabling smart window alone does not set an auto-update interval.
+- [ ] Predictor refresh serialized, release dates grouped by local calendar day, stability requires recent consistent samples. Validate sparse schedules, season breaks, duplicate translations, source date reliability and cache versioning.
+- [ ] Full-library completion timestamp and post-update actions distinguish global chapter updates from partial/group/sync operations. Timestamp still represents completed run, not proof every title succeeded.
+- [ ] Next: verify scheduler settings callbacks and backup restore; WorkManager cancellation/re-enqueue ordering, startup auto-freeze (currently one-shot delay despite periodic comment), smart-ahead planner scheduling, predictor cache invalidation and regression tests. Recheck previous uncompiled changes.
+- [ ] No build, tests or device measurements performed; reported scheduler failure cause is plausible, not device-confirmed.
