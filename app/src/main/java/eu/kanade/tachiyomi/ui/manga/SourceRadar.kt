@@ -1595,7 +1595,7 @@ class SourceRadar(
 
         private const val SOURCE_COOLDOWN_MILLIS = 15L * 60L * 1000L
         private const val SOURCE_FAILURE_THRESHOLD = 2
-        private val sourceFailCounts = ConcurrentHashMap<Long, Int>()
+        private val sourceFailureStreaks = ConcurrentHashMap<Long, RadarFailureStreak>()
         private val sourceCooldownUntil = ConcurrentHashMap<Long, Long>()
 
         private val sourceHealthLock = Any()
@@ -1608,39 +1608,28 @@ class SourceRadar(
                 val until = sourceCooldownUntil[sourceId] ?: return@synchronized false
                 if (android.os.SystemClock.elapsedRealtime() >= until) {
                     sourceCooldownUntil.remove(sourceId)
-                    sourceFailCounts.remove(sourceId)
+                    sourceFailureStreaks.remove(sourceId)
                     false
                 } else true
             }
         }
 
         private fun recordSourceFailure(sourceId: Long, sourceName: String, error: Exception) {
-            val causes = generateSequence<Throwable>(error) { cause ->
-                cause.cause?.takeUnless { it === cause }
-            }.take(8).toList()
-            // Wrapped cancellation and old textual cooldown errors must not mark a source as failing.
-            if (causes.any { it is CancellationException && it !is kotlinx.coroutines.TimeoutCancellationException }) return
-            if (causes.any {
-                    val message = it.message.orEmpty()
-                    message.contains("cooldown", ignoreCase = true) || message.contains("cooling down", ignoreCase = true)
-                }
-            ) return
-            val kind = RadarErrorPolicy.classify(error.message.orEmpty())
+            if (!RadarHealthPolicy.shouldRecord(error)) return
             val signal = SourceFailureSignal.from(error)
-            if (kind == RadarErrorPolicy.Kind.URL_CHANGED ||
-                kind == RadarErrorPolicy.Kind.ACCESS_RESTRICTED ||
-                kind == RadarErrorPolicy.Kind.EMPTY_CHAPTERS ||
-                kind == RadarErrorPolicy.Kind.MISSING_SOURCE ||
-                (signal.authentication && !signal.rateLimited && !signal.challenge) ||
-                signal.deferred || signal.httpCode in setOf(401, 404, 410, 451) && !signal.rateLimited && !signal.challenge
-            ) return
             synchronized(sourceHealthLock) {
-                val count = ((sourceFailCounts[sourceId] ?: 0) + 1).coerceAtMost(1000)
-                sourceFailCounts[sourceId] = count
-                if (count >= SOURCE_FAILURE_THRESHOLD || signal.rateLimited || signal.sourceWideAccessDenied) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                val existingCooldown = sourceCooldownUntil[sourceId]
+                if (existingCooldown != null && existingCooldown <= now) {
+                    sourceCooldownUntil.remove(sourceId)
+                    sourceFailureStreaks.remove(sourceId)
+                }
+                val streak = (sourceFailureStreaks[sourceId] ?: RadarFailureStreak(0, now)).next(now)
+                sourceFailureStreaks[sourceId] = streak
+                if (streak.count >= SOURCE_FAILURE_THRESHOLD || signal.rateLimited || signal.sourceWideAccessDenied) {
                     sourceCooldownUntil[sourceId] = maxOf(
                         sourceCooldownUntil[sourceId] ?: 0L,
-                        android.os.SystemClock.elapsedRealtime() + SOURCE_COOLDOWN_MILLIS,
+                        now + SOURCE_COOLDOWN_MILLIS,
                     )
                 }
             }
@@ -1655,7 +1644,7 @@ class SourceRadar(
         private fun recordSourceSuccess(sourceId: Long) {
             synchronized(sourceHealthLock) {
                 if ((sourceCooldownUntil[sourceId] ?: 0L) > android.os.SystemClock.elapsedRealtime()) return
-                sourceFailCounts.remove(sourceId)
+                sourceFailureStreaks.remove(sourceId)
                 sourceCooldownUntil.remove(sourceId)
             }
             RadarSourceHealth.recordSuccess(sourceId)
@@ -1663,7 +1652,7 @@ class SourceRadar(
 
         fun clearMemoryCooldowns() {
             synchronized(sourceHealthLock) {
-                sourceFailCounts.clear()
+                sourceFailureStreaks.clear()
                 sourceCooldownUntil.clear()
             }
         }
