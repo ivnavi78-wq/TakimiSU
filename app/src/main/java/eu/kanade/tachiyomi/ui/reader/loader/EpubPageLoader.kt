@@ -25,6 +25,7 @@ internal class EpubPageLoader(private val reader: EpubReader) : PageLoader() {
     }
 
     override fun recycle() {
+        if (isRecycled) return
         super.recycle()
         reader.close()
     }
