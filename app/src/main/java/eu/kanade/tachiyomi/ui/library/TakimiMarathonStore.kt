@@ -152,17 +152,18 @@ object TakimiMarathonStore {
         }
     }
 
-    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean) {
-        if (fromId <= 0L || toId <= 0L || fromId == toId) return
+    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean): Boolean {
+        if (fromId <= 0L || toId <= 0L || fromId == toId) return false
         synchronized(lock) {
+            if (!loaded) return false
             val cur = _queue.value
-            if (fromId !in cur) return
+            if (fromId !in cur) return true
             val next = if (replace) {
                 cur.map { if (it == fromId) toId else it }.distinct()
             } else {
                 (cur + toId).distinct()
             }
-            updateStateLocked(next)
+            return updateStateLocked(next)
         }
     }
 
