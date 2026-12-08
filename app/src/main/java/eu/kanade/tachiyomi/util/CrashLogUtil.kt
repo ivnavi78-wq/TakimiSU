@@ -16,9 +16,20 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.coroutines.resume
 
+private val crashCategories = setOf(
+    "none", "memory", "stack_overflow", "cancelled", "io", "security",
+    "state", "argument", "null_reference", "other",
+)
+
+internal class RecordedCrash(category: String) : Throwable() {
+    val category = category.takeIf { it in crashCategories } ?: "other"
+    override val message: String get() = this.category
+}
+
 /** Only explicitly allowed fields. Never include exception messages, paths or identifiers. */
 internal fun crashCategory(error: Throwable?): String = when (error) {
     null -> "none"
+    is RecordedCrash -> error.category
     is OutOfMemoryError -> "memory"
     is StackOverflowError -> "stack_overflow"
     is CancellationException -> "cancelled"
