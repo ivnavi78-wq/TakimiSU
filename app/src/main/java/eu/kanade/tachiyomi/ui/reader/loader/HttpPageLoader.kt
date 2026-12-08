@@ -73,7 +73,7 @@ internal class HttpPageLoader(
                     try {
                         if (work.value.status == Page.State.Queue) {
                             val priority = if (work.priority > 0) SourceRequestPriority.READER else SourceRequestPriority.USER_ACTION
-                            internalLoadPage(work.value, priority)
+                            internalLoadPage(work.value, priority, work.forceRefresh)
                         }
                     } catch (e: CancellationException) {
                         // Cancellation during a retry delay or an error handler must also reset loading state.
@@ -186,21 +186,18 @@ internal class HttpPageLoader(
      * Retries a page. This method is only called from user interaction on the viewer.
      */
     override fun retryPage(page: ReaderPage) {
-        if (!scope.isActive || queue.isActive(page.index)) return
-        if (page.status is Page.State.Error) {
-            page.status = Page.State.Queue
-        }
-        // EXH -->
-        // Grab a new image URL on EXH sources
-        if (source.isEhBasedSource()) {
-            page.imageUrl = null
-        }
-
-        if (readerPreferences.readerInstantRetry().get()) {
-            boostPage(page)
-        } else {
-            // EXH <--
-            queue.offer(page, 2)
+        if (!scope.isActive) return
+        // Mutate the page only if no worker owns it. Ready pages can have a decode
+        // error in the viewer even though the network loader reported success.
+        queue.offer(page, 2, forceRefresh = true) {
+            if (page.status != Page.State.Queue && page.status != Page.State.Ready && page.status !is Page.State.Error) {
+                false
+            } else {
+                // EXH: resolve the image URL again on an explicit retry.
+                if (source.isEhBasedSource()) page.imageUrl = null
+                page.status = Page.State.Queue
+                true
+            }
         }
     }
 
@@ -250,7 +247,7 @@ internal class HttpPageLoader(
      *
      * @param page the page whose source image has to be downloaded.
      */
-    private suspend fun internalLoadPage(page: ReaderPage, priority: SourceRequestPriority) {
+    private suspend fun internalLoadPage(page: ReaderPage, priority: SourceRequestPriority, forceRefresh: Boolean) {
         val prefStore = Injekt.get<PreferenceStore>()
         val maxRetries = prefStore.getInt(TakimiReaderSession.AUTO_RETRY_COUNT_PREF_KEY, 2).get().coerceIn(0, 3)
         val useLimiter = prefStore.getBoolean(TakimiReaderSession.RATE_LIMITER_ENABLED_PREF_KEY, true).get()
@@ -273,10 +270,10 @@ internal class HttpPageLoader(
 
                 var fetchedImage = false
                 val cachedFile = chapterCache.getImageFile(imageUrl)
-                if (!chapterCache.isImageInCache(imageUrl) || !cachedFile.exists() || cachedFile.length() == 0L) {
+                if (forceRefresh || !chapterCache.isImageInCache(imageUrl) || !cachedFile.exists() || cachedFile.length() == 0L) {
                     page.status = Page.State.DownloadImage
                     val loadContext = currentCoroutineContext()
-                    if (useLimiter) {
+                    fetchedImage = if (useLimiter) {
                         SourceRateLimiter.withPermitOrDefer(source.id, priority) {
                             chapterCache.putImageToCache(imageUrl, source.getImage(page, dataSaver)) {
                                 loadContext.ensureActive()
@@ -287,7 +284,9 @@ internal class HttpPageLoader(
                             loadContext.ensureActive()
                         }
                     }
-                    fetchedImage = true
+                    if (forceRefresh && !fetchedImage) {
+                        throw java.io.IOException("Image cache entry is busy")
+                    }
                 }
 
                 val verifiedFile = chapterCache.getImageFile(imageUrl)
