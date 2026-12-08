@@ -910,7 +910,19 @@ object TakimiV21Coordinator {
         }.getOrElse { return@withIOContext false }
 
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        if (getChapters.await(dropMangaId, applyFilter = false) != dropChapters) return@withIOContext false
+        val finalDrop = getManga.await(dropMangaId) ?: return@withIOContext false
+        val finalKeep = getManga.await(keepMangaId) ?: return@withIOContext false
+        if (!finalDrop.favorite || !finalKeep.favorite ||
+            finalDrop.source != dropManga.source || finalDrop.url != dropManga.url ||
+            finalKeep.source != keepManga.source || finalKeep.url != keepManga.url
+        ) return@withIOContext false
+        val finalDropChapters = getChapters.await(dropMangaId, applyFilter = false)
+        if (finalDropChapters != dropChapters) return@withIOContext false
+        val finalKeepChapters = getChapters.await(keepMangaId, applyFilter = false)
+        if (tachiyomi.domain.chapter.service.ChapterMigrationPlan.uncoveredPersistedProgress(
+                finalDropChapters, finalKeepChapters, finalDrop.source == finalKeep.source,
+            ).isNotEmpty()
+        ) return@withIOContext false
         mangaRepository.updateAll(listOf(MangaUpdate(id = dropMangaId, favorite = false, dateAdded = 0)))
         if (getManga.await(dropMangaId)?.favorite != false || getManga.await(keepMangaId)?.favorite != true) return@withIOContext false
 
