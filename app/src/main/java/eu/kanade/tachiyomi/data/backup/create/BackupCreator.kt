@@ -22,6 +22,9 @@ import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import kotlinx.serialization.protobuf.ProtoBuf
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CancellationException
 import logcat.LogPriority
 import okio.buffer
 import okio.gzip
@@ -41,6 +44,7 @@ import java.text.SimpleDateFormat
 import java.time.Instant
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 class BackupCreator(
     private val context: Context,
@@ -67,26 +71,20 @@ class BackupCreator(
 
     suspend fun backup(uri: Uri, options: BackupOptions): String {
         var file: UniFile? = null
+        var validated = false
+        var outputStarted = false
         try {
-            file = if (isAutoBackup) {
-                // Get dir of file and create
-                val dir = UniFile.fromUri(context, uri)
-
-                // Delete older backups
-                dir?.listFiles { _, filename -> FILENAME_REGEX.matches(filename) }
-                    .orEmpty()
-                    .sortedByDescending { it.name }
-                    .drop(MAX_AUTO_BACKUPS - 1)
-                    .forEach { it.delete() }
-
-                // Create new file to place backup
-                dir?.createFile(getFilename())
+            // Resolve the destination before gathering data, but never rotate existing backups yet.
+            val autoDirectory = if (isAutoBackup) {
+                UniFile.fromUri(context, uri) ?: error("Backup directory unavailable")
             } else {
-                UniFile.fromUri(context, uri)
+                null
             }
-
-            if (file == null || !file.isFile) {
-                throw IllegalStateException(context.stringResource(MR.strings.create_backup_file_error))
+            if (autoDirectory == null) {
+                file = UniFile.fromUri(context, uri)
+                if (file == null || !file.isFile) {
+                    throw IllegalStateException(context.stringResource(MR.strings.create_backup_file_error))
+                }
             }
 
             val nonFavoriteManga = if (options.readEntries) mangaRepository.getReadMangaNotInLibrary() else emptyList()
@@ -128,7 +126,15 @@ class BackupCreator(
                 throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))
             }
 
-            file.openOutputStream()
+            currentCoroutineContext().ensureActive()
+            if (autoDirectory != null) {
+                // A unique filename avoids overwriting a good backup on a same-minute retry.
+                file = autoDirectory.createFile(getAutomaticFilename())
+            }
+            val destination = file?.takeIf { it.isFile }
+                ?: throw IllegalStateException(context.stringResource(MR.strings.create_backup_file_error))
+            outputStarted = true
+            destination.openOutputStream()
                 .also {
                     // Force overwrite old file
                     (it as? FileOutputStream)?.channel?.truncate(0)
@@ -136,19 +142,35 @@ class BackupCreator(
                 .sink().gzip().buffer().use {
                     it.write(byteArray)
                 }
-            val fileUri = file.uri
+            val fileUri = destination.uri
 
-            // Make sure it's a valid backup file
+            // Never prune previous good backups until the new file can be decoded.
             BackupFileValidator(context).validate(fileUri)
+            validated = true
 
-            if (isAutoBackup) {
+            if (autoDirectory != null) {
                 backupPreferences.lastAutoBackupTimestamp().set(Instant.now().toEpochMilli())
+                currentCoroutineContext().ensureActive()
+                try {
+                    autoDirectory.listFiles { _, filename -> FILENAME_REGEX.matches(filename) }
+                        .orEmpty()
+                        .filter { it.uri != fileUri }
+                        .sortedWith(compareByDescending<UniFile> { it.lastModified() }.thenByDescending { it.name })
+                        .drop(MAX_AUTO_BACKUPS - 1)
+                        .forEach { it.delete() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    logcat(LogPriority.WARN) { "Backup rotation failed; validated backup retained" }
+                }
             }
 
             return fileUri.toString()
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e)
-            file?.delete()
+            if (!validated && isAutoBackup && outputStarted) {
+                runCatching { file?.delete() }
+            }
+            if (e !is CancellationException) logcat(LogPriority.ERROR) { "Backup creation failed" }
             throw e
         }
     }
@@ -208,7 +230,13 @@ class BackupCreator(
 
     companion object {
         private const val MAX_AUTO_BACKUPS: Int = 4
-        private val FILENAME_REGEX = """${BuildConfig.APPLICATION_ID}_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}.tachibk""".toRegex()
+        private val FILENAME_REGEX = """${Regex.escape(BuildConfig.APPLICATION_ID)}_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}(?:-\d{2}-[a-f0-9]{12})?\.tachibk""".toRegex()
+
+        private fun getAutomaticFilename(): String {
+            val date = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.ENGLISH).format(Date())
+            val suffix = UUID.randomUUID().toString().replace("-", "").take(12)
+            return "${BuildConfig.APPLICATION_ID}_$date-$suffix.tachibk"
+        }
 
         fun getFilename(): String {
             val date = SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.ENGLISH).format(Date())
