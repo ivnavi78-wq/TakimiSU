@@ -698,13 +698,14 @@ class SourceRadar(
     }
 
     private fun shortErrorLabel(e: Throwable): String {
+        val signal = SourceFailureSignal.from(e)
         val msg = e.message.orEmpty()
         return when {
-            msg.contains("403") || msg.contains("Cloudflare", ignoreCase = true) -> "403/CF"
-            Regex("""\b401\b""").containsMatchIn(msg) -> "401 авторизация"
-            msg.contains("429") -> "429 лимит"
-            msg.contains("404") -> "404"
-            msg.contains("500") || msg.contains("502") || msg.contains("503") || msg.contains("522") -> "5xx"
+            signal.deferred -> "Отложено: cooldown"
+            signal.rateLimited -> "HTTP 429 лимит"
+            signal.challenge -> "Cloudflare"
+            signal.authentication -> "Требуется авторизация"
+            signal.httpCode != null -> "HTTP ${signal.httpCode}"
             msg.contains("timeout", ignoreCase = true) || msg.contains("timed out", ignoreCase = true) -> "Таймаут"
             msg.contains("Unable to resolve host", ignoreCase = true) -> "Нет сети/DNS"
             msg.contains("SSL", ignoreCase = true) || msg.contains("Cert", ignoreCase = true) -> "SSL"
@@ -714,7 +715,7 @@ class SourceRadar(
 
     private fun isSourceRestriction(error: Throwable): Boolean {
         val signal = SourceFailureSignal.from(error)
-        return signal.deferred || signal.authentication || signal.challenge || signal.httpCode in setOf(401, 403, 429, 451)
+        return signal.deferred || signal.authentication || signal.challenge || signal.rateLimited || signal.httpCode in setOf(401, 403, 429, 451)
     }
 
     // Extension calls may perform multiple HTTP requests internally. This gate
@@ -1610,13 +1611,14 @@ class SourceRadar(
             if (kind == RadarErrorPolicy.Kind.URL_CHANGED ||
                 kind == RadarErrorPolicy.Kind.ACCESS_RESTRICTED ||
                 kind == RadarErrorPolicy.Kind.EMPTY_CHAPTERS ||
+                (kind == RadarErrorPolicy.Kind.AUTH_REQUIRED && reason == "Требуется авторизация") ||
                 reason.contains("cooldown", ignoreCase = true) ||
                 reason.contains("cooling down", ignoreCase = true)
             ) return
             synchronized(sourceHealthLock) {
                 val count = ((sourceFailCounts[sourceId] ?: 0) + 1).coerceAtMost(1000)
                 sourceFailCounts[sourceId] = count
-                if (count >= SOURCE_FAILURE_THRESHOLD || "429" in reason || "403" in reason || "CF" in reason || "401" in reason) {
+                if (count >= SOURCE_FAILURE_THRESHOLD || "429" in reason || "403" in reason || reason.contains("Cloudflare", ignoreCase = true) || "401" in reason) {
                     sourceCooldownUntil[sourceId] = maxOf(
                         sourceCooldownUntil[sourceId] ?: 0L,
                         android.os.SystemClock.elapsedRealtime() + SOURCE_COOLDOWN_MILLIS,
@@ -1625,7 +1627,7 @@ class SourceRadar(
             }
             val code = when {
                 "429" in reason -> 429
-                "403" in reason || "CF" in reason -> 403
+                "403" in reason || reason.contains("Cloudflare", ignoreCase = true) -> 403
                 "401" in reason -> 401
                 "5xx" in reason -> 503
                 else -> null
