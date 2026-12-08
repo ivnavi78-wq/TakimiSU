@@ -307,7 +307,8 @@ object TakimiBackupManager {
             val payload = compactJson.encodeToString(snapshot)
             preferenceStore.getString(PORTABLE_SNAPSHOT_PREF_KEY, "").set(payload)
         } catch (e: Throwable) {
-            if (e is CancellationException) throw e
+            clearPortableSnapshotPref(preferenceStore)
+            throw e
         }
     }
 
@@ -324,18 +325,10 @@ object TakimiBackupManager {
         val raw = preferenceStore.getString(PORTABLE_SNAPSHOT_PREF_KEY, "").get().trim()
         if (raw.isBlank()) return 0
 
-        val snapshot = runCatching {
-            parseJson.decodeFromString<TakimiPortableTachibkSnapshot>(raw)
-        }.getOrNull() ?: run {
-            clearPortableSnapshotPref(preferenceStore)
-            return 0
-        }
-
-        val res = try {
-            applyPortableSnapshot(snapshot, restoredMangas, preferenceStore)
-        } finally {
-            clearPortableSnapshotPref(preferenceStore)
-        }
+        val snapshot = parseJson.decodeFromString<TakimiPortableTachibkSnapshot>(raw)
+        val res = applyPortableSnapshot(snapshot, restoredMangas, preferenceStore)
+        check(res.success) { res.message }
+        clearPortableSnapshotPref(preferenceStore)
         return res.matchedMangaCount
     }
 
