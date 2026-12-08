@@ -240,3 +240,12 @@
 - [ ] Age-based cleaner serialized; requires actual reading history rather than upload/fetch date, records last run only after normal completion, propagates cancellation. Existing DownloadManager deletion is asynchronous; counts and success are not verified yet. General age cleanup is separate from smart-ahead ownership and still may delete manually downloaded read chapters if explicitly enabled.
 - [ ] Next: auto-freeze durable scheduling and journal category transitions; smart-ahead durable download provenance and actual deletion results, WorkManager constraints during downloads, tests and verification of earlier uncompiled changes.
 - [ ] Build and tests deferred; no confirmed device results.
+
+### Smart-ahead completion provenance and deletion verification checkpoint
+- [ ] 786c8a4 / 8f1b32e: check directory and CBZ finalization results before publishing download success; retain temporary pages when archive finalization fails. Test SAF, filesystem failure, name collisions and retry.
+- [ ] 03ce574 / 805becb / 48b7158 / d5d57f9 / c947bd1: explicit in-memory smart-ahead queue origin and durable completion records with manga/source/chapter identity; only record after successful finalization. Restored queue entries intentionally default to unowned. Legacy ID-only records are not proof of ownership.
+- [ ] 95800f3: explicit queue promotion revokes smart-ahead ownership. Remaining provenance work: atomic manual takeover across every enqueue/reorder path, identity-bound filesystem generation, invalidation on all deletion/rename/restore paths, serialized queue and storage operations, successful ledger persistence checks.
+- [ ] 39646e3 / 67a4f15: age-based cleanup awaits individual filesystem deletion and counts confirmed successes, rechecks current favorite, identity, chapter read state, category/bookmark exclusions and queue membership. Still not atomic with external filesystem/manual actions; recheck history and current reader use immediately before deletion and guard shared directory aliases.
+- [ ] Smart-ahead automatic deletion remains deliberately disabled: recording completion alone is insufficient to authorize deletion of a subsequently replaced or manually claimed file. Do not mark the feature complete.
+- [ ] Next: durable periodic auto-freeze and recoverable category changes, then finish smart-ahead provenance; compile/static verification of previous changes and tests remain outstanding.
+- [ ] No build or tests run.
