@@ -1416,10 +1416,11 @@ object TakimiV21Coordinator {
             val sourceManager = Injekt.get<SourceManager>()
             val updateFromRemote = Injekt.get<UpdateMangaFromRemote>()
 
-            val currentManga = getManga.await(mangaId) ?: return@withIOContext null
+            val currentManga = runBridgeCatching { getManga.awaitStrict(mangaId) }.getOrNull()
+                ?: return@withIOContext null
             val currentChapters = runBridgeCatching {
-                getChapters.await(mangaId, applyFilter = false)
-            }.getOrDefault(emptyList())
+                getChapters.awaitStrict(mangaId, applyFilter = false)
+            }.getOrNull() ?: return@withIOContext null
             val brokenChapter = currentChapters.firstOrNull { it.id == chapterId }
                 ?: return@withIOContext null
             val targetChNum = brokenChapter.chapterNumber
@@ -1431,7 +1432,8 @@ object TakimiV21Coordinator {
             // Если это донор существующего Моста — ищем по метаданным основного тайтла
             val existingBridgeAsDonor = TakimiChapterBridgeStore.getLinkForBridge(mangaId)
             val primaryManga = if (existingBridgeAsDonor != null) {
-                getManga.await(existingBridgeAsDonor.primaryMangaId) ?: currentManga
+                runBridgeCatching { getManga.awaitStrict(existingBridgeAsDonor.primaryMangaId) }.getOrNull()
+                    ?: return@withIOContext null
             } else {
                 currentManga
             }
@@ -1470,6 +1472,7 @@ object TakimiV21Coordinator {
                     )
                 }.getOrNull() ?: continue
 
+                if (donorManga.source != candidate.sourceId || donorManga.url != candidate.remoteUrl) continue
                 val donorSource = sourceManager.get(donorManga.source) ?: continue
                 val refreshed = runBridgeCatching {
                     eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
@@ -1487,8 +1490,8 @@ object TakimiV21Coordinator {
                 if (refreshed.isFailure) continue
 
                 val donorChapters = runBridgeCatching {
-                    getChapters.await(donorManga.id, applyFilter = false)
-                }.getOrDefault(emptyList())
+                    getChapters.awaitStrict(donorManga.id, applyFilter = false)
+                }.getOrNull() ?: continue
                 if (donorChapters.isEmpty()) continue
 
                 // The persisted bridge still tracks numeric cursors. Until it stores
