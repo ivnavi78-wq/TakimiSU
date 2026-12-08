@@ -11,6 +11,10 @@ class UpsertHistory(
         historyRepository.copyReadTimestamps(historyUpdates)
     }
 
+    suspend fun recordReadingSession(session: HistoryUpdate) {
+        historyRepository.recordReadingSession(session)
+    }
+
     suspend fun await(historyUpdate: HistoryUpdate) {
         historyRepository.upsertHistory(historyUpdate)
     }
