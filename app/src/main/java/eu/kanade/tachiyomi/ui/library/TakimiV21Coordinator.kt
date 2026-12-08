@@ -21,6 +21,7 @@ import tachiyomi.domain.chapter.model.toChapterUpdate
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.UpsertHistory
 import tachiyomi.domain.history.model.HistoryUpdate
+import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.track.interactor.GetTracks
@@ -710,8 +711,8 @@ object TakimiV21Coordinator {
     ): Boolean = withIOContext {
         if (!mihon.domain.migration.usecases.TakimiMigrationJournal.canStart(dropMangaId, keepMangaId)) return@withIOContext false
         val getManga = Injekt.get<GetManga>()
-        val keepManga = getManga.await(keepMangaId) ?: return@withIOContext false
-        val dropManga = getManga.await(dropMangaId) ?: return@withIOContext false
+        val keepManga = getManga.awaitStrict(keepMangaId) ?: return@withIOContext false
+        val dropManga = getManga.awaitStrict(dropMangaId) ?: return@withIOContext false
         if (!keepManga.favorite || !dropManga.favorite) return@withIOContext false
         if (!TakimiChapterBridgeStore.canMigratePrimary(dropMangaId, keepMangaId, true)) return@withIOContext false
 
@@ -726,8 +727,8 @@ object TakimiV21Coordinator {
         val coverCache = Injekt.get<CoverCache>()
         val mangaRepository = Injekt.get<MangaRepository>()
 
-        val keepChapters = getChapters.await(keepMangaId, applyFilter = false)
-        val dropChapters = getChapters.await(dropMangaId, applyFilter = false)
+        val keepChapters = getChapters.awaitStrict(keepMangaId, applyFilter = false)
+        val dropChapters = getChapters.awaitStrict(dropMangaId, applyFilter = false)
         if (keepChapters.isEmpty() || dropChapters.isEmpty()) return@withIOContext false
 
         if (tachiyomi.domain.chapter.service.ChapterMigrationPlan.uncoveredProgress(
@@ -775,9 +776,12 @@ object TakimiV21Coordinator {
                     match, dropManga.source == keepManga.source,
                 )?.lastPageRead ?: 0L)
             if (match.read != keepCh.read || match.bookmark != keepCh.bookmark || mergedLastPage != keepCh.lastPageRead) {
-                chapterUpdates += keepCh.copy(
-                    read = match.read, bookmark = match.bookmark, lastPageRead = mergedLastPage,
-                ).toChapterUpdate()
+                chapterUpdates += ChapterUpdate(
+                    id = keepCh.id,
+                    read = true.takeIf { match.read && !keepCh.read },
+                    bookmark = true.takeIf { match.bookmark && !keepCh.bookmark },
+                    lastPageRead = mergedLastPage.takeIf { it > keepCh.lastPageRead },
+                )
             }
             val exact = match.sourceChapters.singleOrNull()?.takeIf {
                 match.evidence?.mode == ChapterCoverage.Mode.EXACT && exactUsage[it.id] == 1
@@ -795,14 +799,21 @@ object TakimiV21Coordinator {
         }
 
         if (chapterUpdates.isNotEmpty()) {
-            updateChapter.awaitAll(chapterUpdates)
-            val persisted = getChapters.await(keepMangaId, applyFilter = false).associateBy { it.id }
-            if (chapterUpdates.any { update ->
-                    val actual = persisted[update.id]
-                    actual == null || (update.read == true && !actual.read) ||
-                        (update.bookmark == true && !actual.bookmark) ||
-                        actual.lastPageRead < (update.lastPageRead ?: 0L)
-                }) return@withIOContext false
+            val saved = runBridgeCatching {
+                Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                    check(getChapters.awaitStrict(keepMangaId, applyFilter = false) == keepChapters)
+                    check(getChapters.awaitStrict(dropMangaId, applyFilter = false) == dropChapters)
+                    updateChapter.awaitAllStrict(chapterUpdates)
+                    val persisted = getChapters.awaitStrict(keepMangaId, applyFilter = false).associateBy { it.id }
+                    check(chapterUpdates.none { update ->
+                        val actual = persisted[update.id]
+                        actual == null || (update.read == true && !actual.read) ||
+                            (update.bookmark == true && !actual.bookmark) ||
+                            actual.lastPageRead < (update.lastPageRead ?: 0L)
+                    })
+                }
+            }
+            if (saved.isFailure) return@withIOContext false
         }
         if (historyUpdates.isNotEmpty()) {
             upsertHistory.copyReadTimestamps(historyUpdates)
@@ -876,7 +887,7 @@ object TakimiV21Coordinator {
         }
         if (mangaUpdates.isNotEmpty()) {
             mangaRepository.updateAll(mangaUpdates)
-            val saved = getManga.await(keepMangaId) ?: return@withIOContext false
+            val saved = getManga.awaitStrict(keepMangaId) ?: return@withIOContext false
             if (mergedNotes != null && saved.notes != mergedNotes) return@withIOContext false
             if (mergedDateAdded != null && saved.dateAdded != mergedDateAdded) return@withIOContext false
         }
@@ -910,21 +921,26 @@ object TakimiV21Coordinator {
         }.getOrElse { return@withIOContext false }
 
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        val finalDrop = getManga.await(dropMangaId) ?: return@withIOContext false
-        val finalKeep = getManga.await(keepMangaId) ?: return@withIOContext false
-        if (!finalDrop.favorite || !finalKeep.favorite ||
-            finalDrop.source != dropManga.source || finalDrop.url != dropManga.url ||
-            finalKeep.source != keepManga.source || finalKeep.url != keepManga.url
-        ) return@withIOContext false
-        val finalDropChapters = getChapters.await(dropMangaId, applyFilter = false)
-        if (finalDropChapters != dropChapters) return@withIOContext false
-        val finalKeepChapters = getChapters.await(keepMangaId, applyFilter = false)
-        if (tachiyomi.domain.chapter.service.ChapterMigrationPlan.uncoveredPersistedProgress(
-                finalDropChapters, finalKeepChapters, finalDrop.source == finalKeep.source,
-            ).isNotEmpty()
-        ) return@withIOContext false
-        mangaRepository.updateAll(listOf(MangaUpdate(id = dropMangaId, favorite = false, dateAdded = 0)))
-        if (getManga.await(dropMangaId)?.favorite != false || getManga.await(keepMangaId)?.favorite != true) return@withIOContext false
+        val removed = runBridgeCatching {
+            Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                val finalDrop = checkNotNull(getManga.awaitStrict(dropMangaId))
+                val finalKeep = checkNotNull(getManga.awaitStrict(keepMangaId))
+                check(finalDrop.favorite && finalKeep.favorite &&
+                    finalDrop.source == dropManga.source && finalDrop.url == dropManga.url &&
+                    finalKeep.source == keepManga.source && finalKeep.url == keepManga.url
+                )
+                val finalDropChapters = getChapters.awaitStrict(dropMangaId, applyFilter = false)
+                check(finalDropChapters == dropChapters)
+                val finalKeepChapters = getChapters.awaitStrict(keepMangaId, applyFilter = false)
+                check(tachiyomi.domain.chapter.service.ChapterMigrationPlan.uncoveredPersistedProgress(
+                    finalDropChapters, finalKeepChapters, finalDrop.source == finalKeep.source,
+                ).isEmpty())
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                check(mangaRepository.updateAll(listOf(MangaUpdate(id = dropMangaId, favorite = false, dateAdded = 0))))
+                check(getManga.awaitStrict(dropMangaId)?.favorite == false && getManga.awaitStrict(keepMangaId)?.favorite == true)
+            }
+        }
+        if (removed.isFailure) return@withIOContext false
 
         if (!advance(mihon.domain.migration.usecases.TakimiMigrationJournal.Stage.ORIGINAL_REMOVED)) return@withIOContext false
         if (!journal.finish(checkpoint)) return@withIOContext false
