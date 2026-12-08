@@ -48,4 +48,18 @@ class TakimiMigrationJournalTest {
             assertTrue(TakimiMigrationJournal.validEntries(listOf(entry(1, 2).copy(stage = stage))))
         }
     }
+
+    @Test
+    fun `journal bridge must belong to original and have valid donor identity`() {
+        val entry = entry(1, 2)
+        val bridge = eu.kanade.tachiyomi.ui.manga.ChapterBridgeLink(
+            primaryMangaId = 1, bridgeMangaId = 3, bridgeSourceId = 7,
+            bridgeSourceName = "fixture", bridgeUrl = "/donor", maxBridgedChapter = 10.0,
+        )
+        assertTrue(TakimiMigrationJournal.validEntries(listOf(entry.copy(originalBridge = bridge))))
+        for (invalid in listOf(bridge.copy(primaryMangaId = 2), bridge.copy(bridgeMangaId = 1),
+            bridge.copy(bridgeMangaId = 0), bridge.copy(bridgeUrl = " "))) {
+            assertFalse(TakimiMigrationJournal.validEntries(listOf(entry.copy(originalBridge = invalid))))
+        }
+    }
 }
