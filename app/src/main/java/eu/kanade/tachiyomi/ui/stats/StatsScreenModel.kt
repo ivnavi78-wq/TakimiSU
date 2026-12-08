@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import kotlinx.coroutines.ensureActive
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
@@ -208,52 +209,52 @@ class StatsScreenModel(
         val day30Cutoff = todayDate.minusDays(29).atStartOfDay(zone).toInstant().toEpochMilli()
 
         val activeDays = HashSet<Long>()
-        val dailyCounts = HashMap<Long, Int>()
-        var chapters7 = 0
-        var chapters30 = 0
+        val dailyChapters = HashMap<Long, MutableSet<Long>>()
+        val chapters7Ids = HashSet<Long>()
+        val chapters30Ids = HashSet<Long>()
         var duration7Ms = 0L
         var duration30Ms = 0L
         var scopedDurationMs = 0.0
-        var scopedHistoryCount = 0
+        val scopedChapterIds = HashSet<Long>()
 
         val dbSem = Semaphore(6)
         val libraryIds = libraryManga.map { it.id }.toSet()
         val donorIds = TakimiChapterBridgeStore.linksByPrimary.value.values
             .filter { it.primaryMangaId in libraryIds }
             .map { it.bridgeMangaId }
-        val historyMangaIds = (libraryManga.map { it.id } + donorIds).distinct()
-        val allHistoryLists = coroutineScope {
-            historyMangaIds.map { mangaId ->
-                async {
-                    dbSem.withPermit {
-                        runCatching { getHistory.await(mangaId) }
-                            .onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
-                    }
-                }
-            }.awaitAll()
-        }
-        for (historyList in allHistoryLists) {
-            for (h in historyList) {
-                val ts = h.readAt?.time ?: continue
-                if (ts <= 0L || ts > now) continue
-                val epochDay = Instant.ofEpochMilli(ts).atZone(zone).toLocalDate().toEpochDay()
-                activeDays.add(epochDay)
-                dailyCounts[epochDay] = (dailyCounts[epochDay] ?: 0) + 1
-                val dur = h.readDuration.coerceAtLeast(0L)
-                if (dur > 0L) {
-                    scopedDurationMs += dur.toDouble()
-                    scopedHistoryCount++
-                }
-                if (ts >= day7Cutoff) {
-                    chapters7++
-                    duration7Ms += dur
-                }
-                if (ts >= day30Cutoff) {
-                    chapters30++
-                    duration30Ms += dur
-                }
+        val sessions = Injekt.get<tachiyomi.domain.history.repository.HistoryRepository>()
+            .getReadingSessions(libraryIds + donorIds)
+        for (session in sessions) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val end = session.readAt.time
+            val duration = session.sessionReadDuration
+            if (end !in 1L..now || duration !in 1L..end) continue
+            val start = end - duration
+            scopedDurationMs += duration.toDouble()
+            scopedChapterIds += session.chapterId
+            if (end > day7Cutoff) {
+                chapters7Ids += session.chapterId
+                duration7Ms += end - maxOf(start, day7Cutoff)
+            }
+            if (end > day30Cutoff) {
+                chapters30Ids += session.chapterId
+                duration30Ms += end - maxOf(start, day30Cutoff)
+            }
+            var cursor = start
+            while (cursor < end) {
+                val day = Instant.ofEpochMilli(cursor).atZone(zone).toLocalDate()
+                val epochDay = day.toEpochDay()
+                activeDays += epochDay
+                dailyChapters.getOrPut(epochDay) { HashSet() }.add(session.chapterId)
+                val next = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                if (next <= cursor) break
+                cursor = minOf(end, next)
             }
         }
+        val dailyCounts = dailyChapters.mapValues { it.value.size }
+        val chapters7 = chapters7Ids.size
+        val chapters30 = chapters30Ids.size
+        val scopedHistoryCount = scopedChapterIds.size
 
         // 12-недельная тепловая карта (Пн..Вс, 84 ячейки; будущие дни текущей недели = -1)
         val heatmapStart = todayDate
