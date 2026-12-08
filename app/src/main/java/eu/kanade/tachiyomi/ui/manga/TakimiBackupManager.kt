@@ -424,7 +424,7 @@ object TakimiBackupManager {
         val categoryLockedIds = TakimiCategoryRuleEngine.exportManualLockedIds()
 
         val allBookmarks = TakimiPageBookmarkStore.exportAll()
-        val allBridges = TakimiChapterBridgeStore.exportLinks()
+        val allBridges = TakimiChapterBridgeStore.exportLinksStrict()
         val allFrozen = TakimiLibraryAudit.exportFrozenRecords()
         val marathonIds = TakimiMarathonStore.exportQueue()
         val rawDismissedPairs = TakimiLibraryAudit.exportDismissedDuplicatePairs()
@@ -975,7 +975,7 @@ object TakimiBackupManager {
             customRadarQueries = currentAdapters.exportRadarQueries(preferenceStore),
             scanPresets = currentAdapters.exportScanPresets(preferenceStore),
             mangaAutoScrollSpeeds = currentAdapters.exportAutoScrollSpeeds(preferenceStore),
-            chapterBridges = TakimiChapterBridgeStore.exportLinks(),
+            chapterBridges = TakimiChapterBridgeStore.exportLinksStrict(),
             scanlatorPins = TakimiScanlatorPinStore.exportPins(),
         )
         return prettyJson.encodeToString(payload)
