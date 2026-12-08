@@ -805,6 +805,12 @@ object TakimiBackupManager {
                 val newMangaId = resolveMangaId(rec.sourceId, rec.url) ?: return@mapNotNull null
                 val frozenCatId = catIdByLowerName[rec.frozenCategoryName.trim().lowercase()] ?: return@mapNotNull null
                 val origCatIds = rec.originalCategoryNames.mapNotNull { catIdByLowerName[it.trim().lowercase()] }
+                if (origCatIds.size != rec.originalCategoryNames.size || frozenCatId in origCatIds) return@mapNotNull null
+                val live = getManga.await(newMangaId) ?: return@mapNotNull null
+                if (!live.favorite || live.source != rec.sourceId || live.url != rec.url) return@mapNotNull null
+                val currentCats = Injekt.get<GetCategories>().await(newMangaId)
+                    .filterNot(Category::isSystemCategory).map { it.id }.toSet()
+                if (currentCats != setOf(frozenCatId)) return@mapNotNull null
                 FrozenMangaRecord(
                     mangaId = newMangaId,
                     originalCategoryIds = origCatIds,
@@ -812,6 +818,8 @@ object TakimiBackupManager {
                     lastKnownChapterNumber = rec.lastKnownChapterNumber,
                     lastKnownChapterTimestamp = rec.lastKnownChapterTimestamp,
                     frozenAtMillis = rec.frozenAtMillis,
+                    sourceId = rec.sourceId,
+                    mangaUrl = rec.url,
                 )
             }
             if (remappedFrozen.isNotEmpty()) {
