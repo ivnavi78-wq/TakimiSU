@@ -191,10 +191,10 @@ class BackupCreator(
         return sourcesBackupCreator(mangas)
     }
 
-    internal fun backupAppPreferences(options: BackupOptions): List<BackupPreference> {
+    internal fun backupAppPreferences(options: BackupOptions, forSync: Boolean = false): List<BackupPreference> {
         if (!options.appSettings) return emptyList()
 
-        return preferenceBackupCreator.createApp(includePrivatePreferences = options.privateSettings)
+        return preferenceBackupCreator.createApp(includePrivatePreferences = options.privateSettings, forSync = forSync)
     }
 
     internal suspend fun backupExtensionStores(options: BackupOptions): List<BackupExtensionStore> {
