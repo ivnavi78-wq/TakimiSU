@@ -428,7 +428,7 @@ class SourceRadar(
                                         it.source == candidateSource.id &&
                                             TakimiChapterBridgeStore.getLinkForPrimary(manga.id) == knownLink
                                     }
-                                    val res = if (donor != null) {
+                                    val preferredHit = if (donor != null) {
                                         val remote = SManga.create().apply {
                                             url = donor.url
                                             title = donor.ogTitle
@@ -454,7 +454,8 @@ class SourceRadar(
                                             TakimiTitleEngine.compareCreators(manga.author, detail.author) != TakimiTitleEngine.CreatorMatch.CONFLICT &&
                                             TakimiTitleEngine.compareCreators(manga.artist, detail.artist) != TakimiTitleEngine.CreatorMatch.CONFLICT
                                         if (valid) fetchRemoteChapterHit(candidateSource, detail, detail.title, currentMax) else null
-                                    } else findRemoteMaxChapter(
+                                    } else null
+                                    val res = preferredHit ?: findRemoteMaxChapter(
                                         source = candidateSource,
                                         searchQueries = searchQueries,
                                         expectedTitles = candidateTitles,
