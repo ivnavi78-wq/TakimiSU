@@ -20,6 +20,8 @@ data class SmartAheadCompletion(
     val chapterName: String,
     val scanlator: String?,
     val completedAtMillis: Long,
+    val artifactUri: String? = null,
+    val artifactName: String? = null,
 )
 
 @Serializable
@@ -152,7 +154,8 @@ object SmartAheadDownloadPlanner {
 
     fun recordVerifiedCompletion(record: SmartAheadCompletion) {
         if (record.chapterId <= 0L || record.mangaId <= 0L ||
-            record.mangaUrl.isBlank() || record.chapterUrl.isBlank()
+            record.mangaUrl.isBlank() || record.chapterUrl.isBlank() ||
+            record.artifactUri.isNullOrBlank() || record.artifactName.isNullOrBlank()
         ) return
         synchronized(lock) {
             if (!loaded) return
@@ -166,6 +169,14 @@ object SmartAheadDownloadPlanner {
 
     fun verifiedCompletion(chapterId: Long): SmartAheadCompletion? =
         synchronized(lock) { if (loaded) completions[chapterId] else null }
+
+    fun revokeMangaOwnership(mangaId: Long) = synchronized(lock) {
+        unmarkAutoDownloaded(completions.values.filter { it.mangaId == mangaId }.map { it.chapterId })
+    }
+
+    fun revokeSourceOwnership(sourceId: Long) = synchronized(lock) {
+        unmarkAutoDownloaded(completions.values.filter { it.sourceId == sourceId }.map { it.chapterId })
+    }
 
     fun markAutoDownloaded(chapterIds: Collection<Long>) {
         if (chapterIds.isEmpty()) return
