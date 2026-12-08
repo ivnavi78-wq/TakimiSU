@@ -20,7 +20,6 @@ import okhttp3.Cache
 import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Response
-import okhttp3.logging.HttpLoggingInterceptor
 import okio.IOException
 import tachiyomi.core.common.util.system.logcat
 import java.io.File
@@ -74,10 +73,15 @@ import kotlin.random.Random
         // KMK -->
         if (EHLogLevel.isExtraLogging()) {
             // KMK <--
-            val httpLoggingInterceptor = HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.HEADERS
+            // Inherited verbose HTTP logging exposed raw URLs, cookies and other headers.
+            // Keep extra logging useful without recording request identity or payloads.
+            builder.addNetworkInterceptor { chain ->
+                val started = android.os.SystemClock.elapsedRealtime()
+                val response = chain.proceed(chain.request())
+                val elapsed = android.os.SystemClock.elapsedRealtime() - started
+                logcat { "HTTP status=${response.code} elapsedMs=$elapsed" }
+                response
             }
-            builder.addNetworkInterceptor(httpLoggingInterceptor)
         }
 
         when (preferences.dohProvider().get()) {
@@ -200,7 +204,7 @@ import kotlin.random.Random
                 return result
             } catch (e: IOException) {
                 currentCoroutineContext().ensureActive()
-                logcat(LogPriority.ERROR) { "Download interrupted: ${e.message}" }
+                logcat(LogPriority.ERROR) { "Download interrupted" }
                 if (attempt == MAX_RETRY - 1) throw e
                 delay(calculateExponentialBackoff(attempt))
             }
