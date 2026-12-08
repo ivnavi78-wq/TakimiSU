@@ -279,9 +279,7 @@ class SourceRadar(
         if (!force && isMangaIgnored(manga.id)) {
             return@withIOContext null
         }
-        if (force && isMangaIgnored(manga.id)) {
-            unignoreManga(manga.id, preferenceStore)
-        }
+        // A one-off manual scan does not change the user's automatic-search exclusions.
 
         val currentMax = estimateMaxChapter(manga, initialChapters)
         val localMissingCount = countMissingChapters(initialChapters)
