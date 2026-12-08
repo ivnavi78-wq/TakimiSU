@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
+import java.util.UUID
 
 @Serializable
 internal data class LibraryUpdateSummary(
@@ -38,8 +39,36 @@ internal data class LibraryUpdateSummary(
         fun decode(raw: String): LibraryUpdateSummary? =
             runCatching { Json.decodeFromString(serializer(), raw) }.getOrNull()
 
-        fun save(store: PreferenceStore, summary: LibraryUpdateSummary) {
-            preference(store).set(Json.encodeToString(serializer(), summary))
+        private val consentKey = Preference.appStateKey("takimisu_update_diagnostics_consent_v1")
+        private val lock = Any()
+
+        // A new token on each enable or clear prevents an in-flight update from
+        // recreating a report after consent was withdrawn or data was deleted.
+        fun consentPreference(store: PreferenceStore) = store.getString(consentKey, "")
+
+        fun setEnabled(store: PreferenceStore, enabled: Boolean) = synchronized(lock) {
+            preference(store).delete()
+            if (enabled) consentPreference(store).set(UUID.randomUUID().toString())
+            else consentPreference(store).delete()
+        }
+
+        fun clear(store: PreferenceStore) = synchronized(lock) {
+            preference(store).delete()
+            if (consentPreference(store).get().isNotEmpty()) {
+                consentPreference(store).set(UUID.randomUUID().toString())
+            }
+        }
+
+        fun begin(store: PreferenceStore): String? = synchronized(lock) {
+            consentPreference(store).get().takeIf { it.isNotEmpty() }.also {
+                if (it == null) preference(store).delete()
+            }
+        }
+
+        fun save(store: PreferenceStore, token: String, summary: LibraryUpdateSummary) = synchronized(lock) {
+            if (token.isNotEmpty() && consentPreference(store).get() == token) {
+                preference(store).set(Json.encodeToString(serializer(), summary))
+            }
         }
     }
 }
