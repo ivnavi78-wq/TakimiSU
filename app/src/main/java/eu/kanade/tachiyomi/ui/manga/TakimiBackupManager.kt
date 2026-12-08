@@ -692,9 +692,13 @@ object TakimiBackupManager {
         // Категории: автоправила и пакетный скан Радара по имени категории
         val categories = Injekt.get<GetCategories>().await()
             .filterNot(Category::isSystemCategory)
-        val catIdByLowerName = categories.associate { it.name.trim().lowercase() to it.id }
+        val catIdByLowerName = categories.groupBy { it.name.trim().lowercase() }
+            .filterKeys { it.isNotBlank() }
+            .mapNotNull { (name, matches) -> matches.singleOrNull()?.let { name to it.id } }
+            .toMap()
 
-        val remappedRules = snapshot.categoryRules.mapNotNull { item ->
+        val remappedRules = snapshot.categoryRules.groupBy { it.categoryName.trim().lowercase() }
+            .values.mapNotNull { it.distinct().singleOrNull() }.mapNotNull { item ->
             val newCatId = catIdByLowerName[item.categoryName.trim().lowercase()] ?: return@mapNotNull null
             item.rule.copy(categoryId = newCatId)
         }
