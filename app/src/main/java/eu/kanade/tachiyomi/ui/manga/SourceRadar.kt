@@ -265,7 +265,8 @@ class SourceRadar(
             manga.status.toInt() == SManga.COMPLETED ||
                 manga.status.toInt() == SManga.PUBLISHING_FINISHED
             ) && initialChapters.isNotEmpty() && initialChapters.all { it.read }
-        val hasGaps = countMissingChapters(initialChapters) > 0
+        val hasGaps = countMissingChapters(initialChapters) > 0 &&
+            initialChapters.none { extractSeasonKey(it.name).isNotEmpty() }
         if (!force && !effectiveReplacement &&
             ((isCompletedAndRead && !hasGaps) || (initialChapters.count { !it.read } > 1 && !hasGaps))
         ) {
@@ -284,7 +285,7 @@ class SourceRadar(
 
         val currentMax = estimateMaxChapter(manga, initialChapters)
         val localMissingCount = countMissingChapters(initialChapters)
-        val localGapRanges = initialChapters.filter { it.isRecognizedNumber && it.chapterNumber in 0.0..<10_000.0 }
+        val localGapRanges = if (!hasGaps) emptyList() else initialChapters.filter { it.isRecognizedNumber && it.chapterNumber in 0.0..<10_000.0 }
             .map { it.chapterNumber }.missingChapterRanges(includeLeading = false).filter { it.count <= 200 }
         val localHasSeasonMarkers = initialChapters.any { extractSeasonKey(it.name).isNotEmpty() }
         // Reuse a persisted bridge only while its source and URL agree with the donor row.
