@@ -68,6 +68,8 @@ import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.service.ChapterRecognition
+import tachiyomi.domain.chapter.service.ChapterIdentity
+import tachiyomi.domain.chapter.service.ChapterCoverage
 import tachiyomi.domain.chapter.service.missingChapterRanges
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.model.StubSource
@@ -946,14 +948,13 @@ class SourceRadar(
             logicalCount > maxParsed * 1.25 -> logicalCount.toDouble()
             else -> maxParsed
         }
-        val integerNumbers = parsedPairs.mapNotNull { (_, number) ->
-            number.takeIf { it.isFinite() && it in 1.0..<10_000.0 && it == floor(it) &&
-                !(it in 2018.0..2030.0 && max(currentMaxChapter, chapters.size.toDouble()) < 250.0)
-            }?.toInt()
+        val keys = parsedPairs.map { (name, number) -> ChapterIdentity.identify(name, number) }
+        val integerNumbers = ChapterCoverage.unscopedWholeNumbers(keys).filterNot {
+            it in 2018..2030 && max(currentMaxChapter, chapters.size.toDouble()) < 250.0
         }.toSet()
         return resolvedMax.takeIf { it > 0.0 }?.let { maxCh ->
             RemoteChapterHit(maxCh, logicalCount.coerceAtLeast(chapters.size), targetManga,
-                integerNumbers, parsedPairs.any { extractSeasonKey(it.first).isNotEmpty() })
+                integerNumbers, keys.any { it.season != null || it.volume != null })
         }
     }
 
