@@ -132,6 +132,81 @@ class RestoreSqlTest(unittest.TestCase):
         self.db.execute("DELETE FROM history WHERE chapter_id=1")
         self.assertEqual(self.db.execute("SELECT count(*) FROM reading_sessions").fetchone(), (0,))
 
+    def test_null_description_updates_increment_version_once(self):
+        self.clear_flags(1)
+        for value, expected in [("fixture description", 8), ("fixture description", 8),
+                                (None, 9), (None, 9)]:
+            self.db.execute("UPDATE mangas SET description=? WHERE _id=1", (value,))
+            self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(),
+                             (expected,))
+        self.db.execute("UPDATE mangas SET description='sync', is_syncing=1 WHERE _id=1")
+        self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (9,))
+
+    def test_recursive_triggers_terminate_without_extra_version_changes(self):
+        self.db.execute("PRAGMA recursive_triggers = ON")
+        self.clear_flags(1)
+        self.db.execute("UPDATE chapters SET last_page_read=8 WHERE _id=1")
+        self.assertEqual(self.db.execute("SELECT version FROM chapters WHERE _id=1").fetchone(), (8,))
+        self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (8,))
+        self.db.execute("UPDATE mangas SET favorite=0 WHERE _id=1")
+        self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (9,))
+        self.assertGreater(self.db.execute("SELECT favorite_modified_at FROM mangas WHERE _id=1").fetchone()[0], 0)
+
+    def test_migration_50_preserves_legacy_data_and_matches_fresh_schema(self):
+        self.init_history()
+        self.db.execute("INSERT INTO history(chapter_id,last_read,time_read) VALUES(1,100,20)")
+        self.db.execute("INSERT INTO reading_sessions(chapter_id,session_id,ended_at_millis,duration_millis) VALUES(1,'a',100,20)")
+        self.db.execute("UPDATE mangas SET url='/fixture/1' WHERE _id=2")
+        objects = ("mangas", "chapters", "history", "reading_sessions")
+        def snapshot():
+            return [self.db.execute(f"SELECT * FROM {table} ORDER BY _id").fetchall()
+                    for table in objects]
+
+        def schema_objects():
+            return self.db.execute(
+                """SELECT type,name,tbl_name,sql FROM sqlite_master
+                   WHERE sql IS NOT NULL AND type IN ('index','trigger') ORDER BY name"""
+            ).fetchall()
+
+        expected_schema = schema_objects()
+        self.db.executescript("""
+            DROP INDEX idx_mangas_url_source;
+            CREATE INDEX mangas_url_index ON mangas(url);
+            DROP INDEX idx_chapters_manga_url;
+            CREATE INDEX chapters_manga_id_index ON chapters(manga_id);
+
+            DROP TRIGGER update_manga_version;
+            CREATE TRIGGER update_manga_version AFTER UPDATE ON mangas
+            BEGIN
+                UPDATE mangas SET version = version + 1
+                WHERE _id = new._id AND new.is_syncing = 0 AND (
+                    new.url != old.url OR new.description != old.description OR new.favorite != old.favorite
+                );
+            END;
+            DROP TRIGGER update_last_modified_at_mangas;
+            CREATE TRIGGER update_last_modified_at_mangas AFTER UPDATE ON mangas
+            FOR EACH ROW BEGIN
+                UPDATE mangas SET last_modified_at = strftime('%s', 'now') WHERE _id = new._id;
+            END;
+            DROP TRIGGER update_last_modified_at_chapters;
+            CREATE TRIGGER update_last_modified_at_chapters AFTER UPDATE ON chapters
+            FOR EACH ROW BEGIN
+                UPDATE chapters SET last_modified_at = strftime('%s', 'now') WHERE _id = new._id;
+            END;
+        """)
+        before = snapshot()
+        migration = ROOT / "data/src/main/sqldelight/tachiyomi/migrations/50.sqm"
+        self.db.executescript("BEGIN;\n" + migration.read_text(encoding="utf-8") + "\nCOMMIT;")
+        self.assertEqual(snapshot(), before)
+        self.assertEqual(schema_objects(), expected_schema)
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+        self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+        self.assertEqual(self.db.execute(query("mangas", "countMangaByUrlAndSource"),
+                                         {"url": "/fixture/1", "source": 1}).fetchone(), (2,))
+        self.clear_flags(1)
+        self.db.execute("UPDATE mangas SET description='new' WHERE _id=1")
+        self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (8,))
+
     def test_rollback_restores_previous_flags_and_progress(self):
         self.db.execute("BEGIN")
         self.clear_flags(1)
