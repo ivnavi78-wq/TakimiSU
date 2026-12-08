@@ -129,7 +129,14 @@ object TakimiChapterBridgeStore {
     ) {
         if (primaryMangaId <= 0L || bridgeMangaId <= 0L || primaryMangaId == bridgeMangaId) return
         synchronized(lock) {
-            val existing = _linksByPrimary.value[primaryMangaId]
+            if (!loaded || bridgeUrl.isBlank()) return
+            val links = _linksByPrimary.value
+            if (primaryByBridge.containsKey(primaryMangaId) || links.containsKey(bridgeMangaId)) return
+            if (primaryByBridge[bridgeMangaId]?.let { it != primaryMangaId } == true) return
+            val existing = links[primaryMangaId]
+            if (existing?.bridgeMangaId == bridgeMangaId &&
+                (existing.bridgeSourceId != bridgeSourceId || existing.bridgeUrl != bridgeUrl)
+            ) return
             val mergedNumbers = buildList {
                 existing?.readChapterNumbers?.forEach { add(it) }
                 initialReadNumbers.filter { it.isFinite() && it >= 0.0 }.forEach { num ->
