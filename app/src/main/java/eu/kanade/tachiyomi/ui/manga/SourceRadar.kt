@@ -397,7 +397,8 @@ class SourceRadar(
         val emptyDetails = mutableListOf<String>()
         val errorDetails = mutableListOf<String>()
 
-        val knownSource = candidateSources.firstOrNull { it.id == preferredDonorSource }
+        val knownSource = if (allowSameSourceFix) candidateSources.firstOrNull { it.id == manga.source }
+        else candidateSources.firstOrNull { it.id == preferredDonorSource }
         val batches = if (knownSource != null) {
             listOf(listOf(knownSource)) + candidateSources.filterNot { it.id == knownSource.id }.chunked(2)
         } else candidateSources.chunked(2)
