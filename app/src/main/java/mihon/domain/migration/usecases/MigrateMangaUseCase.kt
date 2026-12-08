@@ -88,6 +88,15 @@ class MigrateMangaUseCase(
                 val restored = getManga.await(original.id) ?: continue
                 if (!entry.original.matches(restored) || !restored.favorite) continue
             }
+            val originalBridge = entry.originalBridge
+            if (entry.replace && originalBridge != null) {
+                if (originalBridge.primaryMangaId != original.id ||
+                    !TakimiChapterBridgeStore.restoreInterruptedMigration(originalBridge, destination.id)
+                ) {
+                    android.util.Log.w("MigrateMangaUseCase", "Bridge recovery blocked for ${original.id}")
+                    continue
+                }
+            }
             // Retain destination and all copied data; the user can explicitly retry.
             TakimiMigrationJournal.finish(entry)
         }
