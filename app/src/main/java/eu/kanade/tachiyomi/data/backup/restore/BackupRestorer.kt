@@ -62,11 +62,11 @@ class BackupRestorer(
     private var restoreProgress = 0
     private val errors = mutableListOf<Pair<Date, String>>()
 
-    suspend fun restore(uri: Uri, options: RestoreOptions) {
+    suspend fun restore(uri: Uri, options: RestoreOptions): Int {
         val startTime = SystemClock.elapsedRealtime()
         val caller = currentCoroutineContext()
         val backup = BackupDecoder(context).decode(uri) { caller.ensureActive() }
-        restore(backup, options, startTime)
+        return restore(backup, options, startTime)
     }
 
     /** Apply a decoded sync snapshot directly, returning the number of reported failures. */
