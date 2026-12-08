@@ -157,3 +157,11 @@
 - [ ] Check Android lifecycle and API compatibility, deprecated APIs and dependencies, error reporting, testability and architecture regressions. Separate proven defects from optional modernization.
 - [ ] Prioritize P0 data integrity and P1 stability/performance over broad refactors; preserve all TakimiSU features, old backups, existing settings, database migrations and extension compatibility. Work on fix/full-audit only, use incremental changes and regression tests.
 - [ ] Produce architecture findings with file references, severity, rationale, alternatives and acceptance tests. Include this cross-fork and architecture scope in overall audit progress; no completion claim without verification.
+
+### History and interrupted bridge recovery checkpoint
+- [ ] 98b5496 / 3589332 / 1f8f304 / 61db941: dedicated transactional history timestamp copy, preserving source duration and destination duration; ordinary session upsert unchanged. Verify SQLDelight generated signatures, repository implementations and cancellation.
+- [ ] 5a82b6a / 2426b02: migration and duplicate merge copy only latest read timestamps; no additional accumulated duration on destination. Existing historical double counts are not repaired; per-title totals and streak behavior still need review.
+- [ ] e2935a7 / 69c50d2 / 744179a: journal original bridge snapshot and recheck source chapter state before removal. Verify older journal compatibility, concurrent reader and bridge mutations; snapshot checks are not a database transaction.
+- [ ] Bridge recovery: restore original journaled donor ownership and union recorded reads when safe, reject unrelated/conflicting ownership, retain journal on failure. Verify interruption before/after move, donor promotion, reconciliation, process death, and old journals without snapshot. No complete rollback guarantee.
+- [ ] Next P0: validate bridge graph invariants and donor identity, check progress with CHAPTER flag disabled, cancellation/automatic repair and history statistics. Then demand-driven Source Radar and network coordination.
+- [ ] Build and tests remain deferred; no compilation or regression result confirmed.
