@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.library
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.chapter.model.Chapter
 import java.time.Instant
@@ -48,5 +49,18 @@ class TakimiReleasePredictorTest {
     fun `three release dates alone do not establish high stability`() {
         val result = requireNotNull(predict(now - 15 * day, now - 8 * day, now - day))
         assertEquals(ReleaseStability.MEDIUM, result.stability)
+    }
+    @Test
+    fun `prediction identity is stable and changes with source or URL`() {
+        val identity = requireNotNull(releasePredictionIdentity(2L, "/fixture"))
+        assertEquals(identity, releasePredictionIdentity(2L, "/fixture"))
+        assertEquals(64, identity.length)
+        assertNotEquals(identity, releasePredictionIdentity(3L, "/fixture"))
+        assertNotEquals(identity, releasePredictionIdentity(2L, "/other"))
+    }
+
+    @Test
+    fun `blank URL cannot authorize a prediction`() {
+        assertNull(releasePredictionIdentity(2L, " "))
     }
 }
