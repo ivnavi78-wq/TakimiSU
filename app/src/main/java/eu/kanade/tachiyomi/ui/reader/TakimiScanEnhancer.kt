@@ -14,6 +14,7 @@ import android.graphics.drawable.BitmapDrawable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okio.Buffer
@@ -98,7 +99,7 @@ object TakimiScanEnhancer {
         private set
 
     fun requestChapterReload() {
-        _reloadTrigger.value = _reloadTrigger.value + 1
+        _reloadTrigger.update { it + 1 }
     }
 
     fun reloadPrefsFromStore(preferenceStore: PreferenceStore = Injekt.get()) {
@@ -121,15 +122,18 @@ object TakimiScanEnhancer {
         }
     }
 
+    private fun finiteSetting(value: Float, fallback: Float, min: Float, max: Float): Float =
+        if (value.isFinite()) value.coerceIn(min, max) else fallback
+
     private fun loadLocked(preferenceStore: PreferenceStore) {
         _defaultGpuPreset.value = ScanGpuPreset.fromCode(
             preferenceStore.getString(DEFAULT_PRESET_PREF_KEY, ScanGpuPreset.OFF.code).get(),
         )
 
         _manualAdjustments.value = ScanManualAdjustments(
-            contrast = preferenceStore.getFloat(MANUAL_CONTRAST_PREF_KEY, 1.0f).get().coerceIn(0.70f, 1.50f),
-            saturation = preferenceStore.getFloat(MANUAL_SATURATION_PREF_KEY, 1.0f).get().coerceIn(0.0f, 1.80f),
-            warmth = preferenceStore.getFloat(MANUAL_WARMTH_PREF_KEY, 0.0f).get().coerceIn(-30f, 30f),
+            contrast = finiteSetting(preferenceStore.getFloat(MANUAL_CONTRAST_PREF_KEY, 1.0f).get(), 1.0f, 0.70f, 1.50f),
+            saturation = finiteSetting(preferenceStore.getFloat(MANUAL_SATURATION_PREF_KEY, 1.0f).get(), 1.0f, 0.0f, 1.80f),
+            warmth = finiteSetting(preferenceStore.getFloat(MANUAL_WARMTH_PREF_KEY, 0.0f).get(), 0.0f, -30f, 30f),
         )
 
         val rawPresets = preferenceStore.getString(SCAN_PRESETS_MAP_KEY, "{}").get()
@@ -242,9 +246,9 @@ object TakimiScanEnhancer {
         synchronized(stateLock) {
             ensureLoaded(preferenceStore)
             val next = ScanManualAdjustments(
-                contrast = contrast.coerceIn(0.70f, 1.50f),
-                saturation = saturation.coerceIn(0.0f, 1.80f),
-                warmth = warmth.coerceIn(-30f, 30f),
+                contrast = finiteSetting(contrast, 1.0f, 0.70f, 1.50f),
+                saturation = finiteSetting(saturation, 1.0f, 0.0f, 1.80f),
+                warmth = finiteSetting(warmth, 0.0f, -30f, 30f),
             )
             _manualAdjustments.value = next
             preferenceStore.getFloat(MANUAL_CONTRAST_PREF_KEY, 1.0f).set(next.contrast)
