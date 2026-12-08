@@ -92,9 +92,14 @@ class MigrateMangaUseCase(
             val originalBridge = entry.originalBridge
             if (entry.replace && originalBridge != null) {
                 val donor = getManga.awaitStrict(originalBridge.bridgeMangaId)
+                val verifiedRetirement = donor != null && destination.id == donor.id && destination.favorite &&
+                    entry.stage.ordinal >= TakimiMigrationJournal.Stage.METADATA_SAVED.ordinal &&
+                    eu.kanade.tachiyomi.ui.manga.BridgeRecoveryPolicy.hasVerifiedDonorReads(
+                        originalBridge, donor, getChaptersByMangaId.awaitStrict(donor.id, applyFilter = false),
+                    )
                 if (originalBridge.primaryMangaId != original.id ||
                     donor == null || donor.source != originalBridge.bridgeSourceId || donor.url != originalBridge.bridgeUrl ||
-                    !TakimiChapterBridgeStore.restoreInterruptedMigration(originalBridge, destination.id)
+                    !TakimiChapterBridgeStore.restoreInterruptedMigration(originalBridge, destination.id, verifiedRetirement)
                 ) {
                     android.util.Log.w("MigrateMangaUseCase", "Bridge recovery blocked")
                     continue
@@ -467,7 +472,7 @@ class MigrateMangaUseCase(
                         retiringBridge, savedDonor, getChaptersByMangaId.awaitStrict(target.id, applyFilter = false),
                     )
                 } else {
-                    TakimiChapterBridgeStore.migratePrimaryMangaId(current.id, target.id, replace)
+                    TakimiChapterBridgeStore.migratePrimaryMangaIdChecked(current.id, target.id, replace, originalBridge)
                 }) { "Unable to persist migrated chapter bridge" }
                 advance(TakimiMigrationJournal.Stage.BRIDGE_SAVED)
                 eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.reconcileBridgeForPrimary(target.id)
