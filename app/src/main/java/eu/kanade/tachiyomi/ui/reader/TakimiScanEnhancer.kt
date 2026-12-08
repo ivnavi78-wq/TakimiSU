@@ -18,6 +18,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okio.Buffer
 import okio.BufferedSource
+import tachiyomi.core.common.preference.AndroidPreference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.system.ImageUtil
 import uy.kohesive.injekt.Injekt
@@ -133,7 +134,7 @@ object TakimiScanEnhancer {
         val rawPresets = preferenceStore.getString(SCAN_PRESETS_MAP_KEY, "{}").get()
         val parsedPresets: Map<String, String> = runCatching {
             json.decodeFromString<Map<String, String>>(rawPresets)
-        }.getOrDefault(emptyMap())
+        }.getOrElse { return }
         _presetsMap.value = parsedPresets.mapNotNull { (k, v) ->
             val id = k.toLongOrNull()?.takeIf { it > 0L } ?: return@mapNotNull null
             id to ScanGpuPreset.fromCode(v)
@@ -142,7 +143,7 @@ object TakimiScanEnhancer {
         val rawSpeeds = preferenceStore.getString(MANGA_AUTOSCROLL_SPEEDS_KEY, "{}").get()
         val parsedSpeeds: Map<String, Float> = runCatching {
             json.decodeFromString<Map<String, Float>>(rawSpeeds)
-        }.getOrDefault(emptyMap())
+        }.getOrElse { return }
         _mangaSpeedsMap.value = parsedSpeeds.mapNotNull { (k, v) ->
             val id = k.toLongOrNull()?.takeIf { it > 0L } ?: return@mapNotNull null
             if (v in 0.4f..6.0f) id to v else null
@@ -198,6 +199,7 @@ object TakimiScanEnhancer {
     ) {
         synchronized(stateLock) {
             ensureLoaded(preferenceStore)
+            if (!loaded) return
             if (mangaId > 0L && _presetsMap.value.containsKey(mangaId)) {
                 val updated = _presetsMap.value - mangaId
                 _presetsMap.value = updated
@@ -217,6 +219,7 @@ object TakimiScanEnhancer {
     ) {
         synchronized(stateLock) {
             ensureLoaded(preferenceStore)
+            if (!loaded) return
             if (mangaId > 0L) {
                 val updated = _presetsMap.value + (mangaId to preset)
                 _presetsMap.value = updated
@@ -265,6 +268,7 @@ object TakimiScanEnhancer {
     ) {
         synchronized(stateLock) {
             ensureLoaded(preferenceStore)
+            if (!loaded) return
             if (mangaId <= 0L || !speed.isFinite()) return
             val clamped = speed.coerceIn(0.4f, 6.0f)
             val updated = _mangaSpeedsMap.value + (mangaId to clamped)
@@ -274,30 +278,35 @@ object TakimiScanEnhancer {
         }
     }
 
-    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean, preferenceStore: PreferenceStore = Injekt.get()) {
+    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean, preferenceStore: PreferenceStore = Injekt.get()): Boolean {
         synchronized(stateLock) {
-            if (fromId <= 0L || toId <= 0L || fromId == toId) return
+            if (fromId <= 0L || toId <= 0L || fromId == toId) return false
             ensureLoaded(preferenceStore)
+            if (!loaded) return false
 
             val oldPreset = _presetsMap.value[fromId]
             if (oldPreset != null) {
                 val updated = _presetsMap.value.toMutableMap()
                 if (!updated.containsKey(toId)) updated[toId] = oldPreset
-                if (replace) updated.remove(fromId)
-                _presetsMap.value = updated
+                if (replace && updated[toId] == oldPreset) updated.remove(fromId)
                 val serialized = json.encodeToString(updated.mapKeys { it.key.toString() }.mapValues { it.value.code })
-                preferenceStore.getString(SCAN_PRESETS_MAP_KEY, "{}").set(serialized)
+                val pref = preferenceStore.getString(SCAN_PRESETS_MAP_KEY, "{}")
+                if (pref !is AndroidPreference<String> || !pref.setCommitted(serialized)) return false
+                _presetsMap.value = updated
+                _activeGpuPreset.value = updated[currentMangaId] ?: _defaultGpuPreset.value
             }
 
             val oldSpeed = _mangaSpeedsMap.value[fromId]
             if (oldSpeed != null) {
                 val updated = _mangaSpeedsMap.value.toMutableMap()
                 if (!updated.containsKey(toId)) updated[toId] = oldSpeed
-                if (replace) updated.remove(fromId)
-                _mangaSpeedsMap.value = updated
+                if (replace && updated[toId] == oldSpeed) updated.remove(fromId)
                 val serialized = json.encodeToString(updated.mapKeys { it.key.toString() })
-                preferenceStore.getString(MANGA_AUTOSCROLL_SPEEDS_KEY, "{}").set(serialized)
+                val pref = preferenceStore.getString(MANGA_AUTOSCROLL_SPEEDS_KEY, "{}")
+                if (pref !is AndroidPreference<String> || !pref.setCommitted(serialized)) return false
+                _mangaSpeedsMap.value = updated
             }
+            return true
         }
     }
 
@@ -309,6 +318,7 @@ object TakimiScanEnhancer {
     fun importPresets(map: Map<String, String>, preferenceStore: PreferenceStore = Injekt.get()) {
         synchronized(stateLock) {
             ensureLoaded(preferenceStore)
+            if (!loaded) return
             val merged = _presetsMap.value.toMutableMap()
             map.forEach { (k, v) ->
                 val id = k.toLongOrNull()?.takeIf { it > 0L } ?: return@forEach
@@ -330,6 +340,7 @@ object TakimiScanEnhancer {
     fun importSpeeds(map: Map<String, Float>, preferenceStore: PreferenceStore = Injekt.get()) {
         synchronized(stateLock) {
             ensureLoaded(preferenceStore)
+            if (!loaded) return
             val merged = _mangaSpeedsMap.value.toMutableMap()
             map.forEach { (k, v) ->
                 val id = k.toLongOrNull()?.takeIf { it > 0L } ?: return@forEach
