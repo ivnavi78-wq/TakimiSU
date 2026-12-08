@@ -251,13 +251,7 @@ class MigrateMangaUseCase(
                 val originalTargets = mangaChapters.associateBy { it.id }
                 val chapterUpdates = updatedMangaChapters.mapNotNull { expected ->
                     val previous = originalTargets.getValue(expected.id)
-                    tachiyomi.domain.chapter.model.ChapterUpdate(
-                        id = expected.id,
-                        read = true.takeIf { expected.read && !previous.read },
-                        bookmark = true.takeIf { expected.bookmark && !previous.bookmark },
-                        lastPageRead = expected.lastPageRead.takeIf { it > previous.lastPageRead },
-                        dateFetch = expected.dateFetch.takeIf { it != previous.dateFetch },
-                    ).takeIf { it.read != null || it.bookmark != null || it.lastPageRead != null || it.dateFetch != null }
+                    ChapterMigrationPlan.progressUpdate(previous, expected, copyDateFetch = true)
                 }
                 Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                     check(getChaptersByMangaId.awaitStrict(current.id, applyFilter = false) == prevMangaChapters &&
