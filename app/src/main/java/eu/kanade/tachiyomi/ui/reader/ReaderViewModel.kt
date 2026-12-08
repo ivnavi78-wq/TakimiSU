@@ -576,8 +576,10 @@ class ReaderViewModel @JvmOverloads constructor(
             chapterList.getOrNull(chapterPos + 1),
         )
 
-        val previousSession = withUIContext {
-            val session = takeReadSession()
+        var previousSession: HistoryUpdate? = null
+        try {
+        withUIContext {
+            previousSession = takeReadSession()
             mutableState.update {
                 // Add new references first to avoid unnecessary recycling
                 newChapters.ref()
@@ -590,9 +592,14 @@ class ReaderViewModel @JvmOverloads constructor(
                 )
             }
             startReadTimerIfResumed()
-            session
         }
-        previousSession?.let { saveReadSession(it) }
+        } finally {
+            previousSession?.let { session ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                    saveReadSession(session)
+                }
+            }
+        }
         return newChapters
     }
 
