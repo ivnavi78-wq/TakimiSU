@@ -1,0 +1,63 @@
+package eu.kanade.tachiyomi.ui.manga
+
+import kotlinx.coroutines.CancellationException
+import org.junit.jupiter.api.Test
+import java.io.IOException
+import java.net.SocketTimeoutException
+
+class RepairEvidenceTest {
+    private val changed = RadarErrorCategory.URL_OR_404
+
+    @Test
+    fun `repair requires spaced evidence and authorization is consumed`() {
+        val evidence = RepairEvidence()
+        check(!evidence.observe(1, 2, "/a", changed, 1000))
+        check(!evidence.observe(1, 2, "/a", changed, 60_999))
+        check(evidence.observe(1, 2, "/a", changed, 61_000))
+        check(!evidence.observe(1, 2, "/a", changed, 61_001))
+    }
+
+    @Test
+    fun `success temporary failure and identity changes invalidate observations`() {
+        val evidence = RepairEvidence()
+        check(!evidence.observe(1, 2, "/a", changed, 1000))
+        evidence.clear(1)
+        check(!evidence.observe(1, 2, "/a", changed, 61_000))
+        check(!evidence.observe(1, 2, "/a", null, 62_000))
+        check(!evidence.observe(1, 2, "/a", changed, 123_000))
+        check(!evidence.observe(1, 2, "/b", changed, 124_000))
+        check(!evidence.observe(1, 2, "/a", changed, 184_000))
+    }
+
+    @Test
+    fun `expired or reversed clock evidence cannot authorize repair`() {
+        val evidence = RepairEvidence()
+        check(!evidence.observe(1, 2, "/a", changed, 1000))
+        check(!evidence.observe(1, 2, "/a", changed, 1000 + RadarHealthPolicy.FAILURE_WINDOW_MS))
+        check(!evidence.observe(1, 2, "/a", changed, 500))
+    }
+
+    @Test
+    fun `temporary nested causes veto url change evidence`() {
+        for (cause in listOf(
+            IOException("HTTP 429"),
+            IOException("Cloudflare challenge"),
+            IOException("HTTP 451"),
+            IOException("Login required"),
+            SocketTimeoutException("timeout"),
+            CancellationException("cancelled"),
+            IOException("No chapters"),
+        )) {
+            check(AutomaticRepairPolicy.category(IOException("HTTP 404", cause), false, false) == null)
+        }
+        check(AutomaticRepairPolicy.category(IOException("HTTP 404"), false, true) == null)
+    }
+
+    @Test
+    fun `only explicit url failure or local missing source qualifies`() {
+        check(AutomaticRepairPolicy.category(IOException("wrapper", IOException("HTTP 410")), false, false) == changed)
+        check(AutomaticRepairPolicy.category(IOException("source not found"), false, false) == null)
+        check(AutomaticRepairPolicy.category(null, false, false) == null)
+        check(AutomaticRepairPolicy.category(null, true, false) == RadarErrorCategory.DEAD_OR_MISSING_SOURCE)
+    }
+}
