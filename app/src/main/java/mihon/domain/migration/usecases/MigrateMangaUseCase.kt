@@ -166,7 +166,7 @@ class MigrateMangaUseCase(
                 val savedHistory = getHistory.await(target.id).associateBy { it.chapterId }
                 check(historyUpdates.all { expected ->
                     val actual = savedHistory[expected.chapterId]
-                    actual?.readAt?.let { it >= expected.readAt } == true &&
+                    actual != null && actual.readAt?.let { it >= expected.readAt } == true &&
                         actual.readDuration >= expected.sessionReadDuration
                 }) { "Migration history was not saved" }
                 // SY <--
@@ -255,23 +255,23 @@ class MigrateMangaUseCase(
             } else {
                 TakimiChapterBridgeStore.canMigratePrimary(current.id, target.id, replace)
             }) { "Chapter bridge changed during migration" }
-            check(updateManga.awaitAll(listOfNotNull(currentMangaUpdate, targetMangaUpdate))) {
+            // Stage the destination first. Keep the original in the library until the bridge and metadata are saved.
+            check(updateManga.await(targetMangaUpdate)) {
                 "Unable to save migrated library entry"
             }
             val getManga = Injekt.get<GetManga>()
-            check(getManga.await(target.id)?.favorite == true &&
-                (!replace || getManga.await(current.id)?.favorite == false)) {
+            check(getManga.await(target.id)?.favorite == true) {
                 "Migration favorite state was not saved"
             }
             // TakimiSU -->
             runCatching {
-                eu.kanade.tachiyomi.ui.manga.MangaNotesStore.migrateMangaId(current.id, target.id, replace)
-                eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.migrateMangaId(current.id, target.id, replace)
-                eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.migrateMangaId(current.id, target.id, replace)
-                eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.migrateMangaId(current.id, target.id, replace)
-                eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.migrateMangaId(current.id, target.id, replace)
-                eu.kanade.tachiyomi.ui.library.TakimiMarathonStore.migrateMangaId(current.id, target.id, replace)
-                eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine.migrateMangaId(current.id, target.id, replace)
+                eu.kanade.tachiyomi.ui.manga.MangaNotesStore.migrateMangaId(current.id, target.id, replace = false)
+                eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.migrateMangaId(current.id, target.id, replace = false)
+                eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.migrateMangaId(current.id, target.id, replace = false)
+                eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.migrateMangaId(current.id, target.id, replace = false)
+                eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.migrateMangaId(current.id, target.id, replace = false)
+                eu.kanade.tachiyomi.ui.library.TakimiMarathonStore.migrateMangaId(current.id, target.id, replace = false)
+                eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine.migrateMangaId(current.id, target.id, replace = false)
                 check(if (retiringBridge != null) {
                     val savedDonor = getManga.await(target.id) ?: error("Missing migrated donor")
                     TakimiChapterBridgeStore.retireIntoDonor(
@@ -291,6 +291,10 @@ class MigrateMangaUseCase(
                 }
             }.getOrThrow()
             currentCoroutineContext().ensureActive()
+            if (currentMangaUpdate != null) {
+                check(updateManga.await(currentMangaUpdate)) { "Unable to remove original library entry" }
+                check(getManga.await(current.id)?.favorite == false) { "Original library entry was not removed" }
+            }
             // Delete only after the new library entry and metadata operations succeeded.
             if (replace && MigrationFlag.REMOVE_DOWNLOAD in flags && currentSource != null) {
                 downloadManager.deleteManga(current, currentSource)
