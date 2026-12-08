@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.network.interceptor
 
 import android.content.Context
-import android.os.Build
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.Toast
@@ -16,6 +15,7 @@ import okhttp3.Request
 import okhttp3.Response
 import tachiyomi.core.common.util.lang.launchUI
 import tachiyomi.i18n.MR
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -33,7 +33,7 @@ abstract class WebViewInterceptor(
         // Crashes on some devices. We skip this in some cases since the only impact is slower
         // WebView init in those rare cases.
         // See https://bugs.chromium.org/p/chromium/issues/detail?id=1279562
-        if (DeviceUtil.isMiui || (Build.VERSION.SDK_INT == Build.VERSION_CODES.S && DeviceUtil.isSamsung)) {
+        if (DeviceUtil.isMiui) {
             return@lazy
         }
 
@@ -56,7 +56,13 @@ abstract class WebViewInterceptor(
             return response
         }
 
-        if (!prepareWebView()) return response
+        val ready = try {
+            prepareWebView()
+        } catch (e: Exception) {
+            response.close()
+            throw IOException("WebView initialization failed", e)
+        }
+        if (!ready) return response
 
         return intercept(chain, request, response)
     }
@@ -83,10 +89,19 @@ abstract class WebViewInterceptor(
     }
 
     fun createWebView(request: Request): WebView {
-        return WebView(context).apply {
-            setDefaultSettings()
+        val view = WebView(context)
+        try {
+            view.setDefaultSettings()
             // Avoid sending empty User-Agent, Chromium WebView will reset to default if empty
-            setUserAgent(request.header("User-Agent") ?: defaultUserAgentProvider())
+            view.setUserAgent(request.header("User-Agent") ?: defaultUserAgentProvider())
+            return view
+        } catch (e: Exception) {
+            try {
+                view.destroy()
+            } catch (cleanup: Exception) {
+                e.addSuppressed(cleanup)
+            }
+            throw e
         }
     }
 }
