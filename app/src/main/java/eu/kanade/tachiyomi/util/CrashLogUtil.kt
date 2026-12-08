@@ -1,84 +1,81 @@
 package eu.kanade.tachiyomi.util
 
+import android.app.AlertDialog
 import android.content.Context
 import android.os.Build
-import eu.kanade.domain.base.BasePreferences
+import android.os.Handler
+import android.os.Looper
 import eu.kanade.tachiyomi.BuildConfig
-import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.util.storage.getUriCompat
-import eu.kanade.tachiyomi.util.system.WebViewUtil
-import eu.kanade.tachiyomi.util.system.createFileInCacheDir
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
-import tachiyomi.core.common.util.lang.withNonCancellableContext
-import tachiyomi.core.common.util.lang.withUIContext
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import java.time.OffsetDateTime
-import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.coroutines.resume
 
-class CrashLogUtil(
-    private val context: Context,
-    private val extensionManager: ExtensionManager = Injekt.get(),
-    private val preferences: BasePreferences = Injekt.get(),
-) {
+/** Only explicitly allowed fields. Never include exception messages, paths or identifiers. */
+internal fun crashCategory(error: Throwable?): String = when (error) {
+    null -> "none"
+    is OutOfMemoryError -> "memory"
+    is StackOverflowError -> "stack_overflow"
+    is CancellationException -> "cancelled"
+    is java.io.IOException -> "io"
+    is SecurityException -> "security"
+    is IllegalStateException -> "state"
+    is IllegalArgumentException -> "argument"
+    is NullPointerException -> "null_reference"
+    else -> "other"
+}
 
-    suspend fun dumpLogs(exception: Throwable? = null) = withNonCancellableContext {
+class CrashLogUtil(private val context: Context) {
+
+    suspend fun dumpLogs(exception: Throwable? = null) {
+        val report = getDebugInfo() + "\nError category: ${crashCategory(exception)}\n"
         try {
-            val file = context.createFileInCacheDir("komikku_crash_logs.txt")
-
-            file.appendText(getDebugInfo() + "\n\n")
-            getExtensionsInfo()?.let { file.appendText("$it\n\n") }
-            exception?.let { file.appendText("$it\n\n") }
-
-            Runtime.getRuntime().exec("logcat *:E -d -v year -v zone -f ${file.absolutePath}").waitFor()
-
-            val uri = file.getUriCompat(context)
-            context.startActivity(uri.toShareIntent(context, "text/plain"))
-        } catch (e: Throwable) {
-            withUIContext { context.toast("Failed to get logs") }
-        }
-    }
-
-    fun getDebugInfo(): String {
-        return """
-            App ID: ${BuildConfig.APPLICATION_ID}
-            App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT_SHA}, ${BuildConfig.VERSION_CODE}, ${BuildConfig.BUILD_TIME})
-            Build version: ${BuildConfig.COMMIT_COUNT}
-            Installation ID: ${preferences.installationId().get()}
-            Android version: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}; build ${Build.DISPLAY})
-            Device brand: ${Build.BRAND}
-            Device manufacturer: ${Build.MANUFACTURER}
-            Device name: ${Build.DEVICE} (${Build.PRODUCT})
-            Device model: ${Build.MODEL}
-            WebView: ${WebViewUtil.getVersion(context)}
-            Current time: ${OffsetDateTime.now(ZoneId.systemDefault())}
-        """.trimIndent()
-    }
-
-    private fun getExtensionsInfo(): String? {
-        val availableExtensions = extensionManager.availableExtensionsFlow.value.associateBy { it.pkgName }
-
-        val extensionInfoList = extensionManager.installedExtensionsFlow.value
-            .sortedBy { it.name }
-            .mapNotNull {
-                val availableExtension = availableExtensions[it.pkgName]
-                val hasUpdate = (availableExtension?.versionCode ?: 0) > it.versionCode
-
-                if (!hasUpdate && !it.isObsolete) return@mapNotNull null
-
-                """
-                    - ${it.name}
-                      Installed: ${it.versionName} / Available: ${availableExtension?.versionName ?: "?"}
-                      Orphaned: ${it.isObsolete}
-                """.trimIndent()
+            if (!confirmShare(report)) return
+            val file = withContext(Dispatchers.IO) {
+                val directory = File(context.cacheDir, "safe_crash_reports")
+                check(directory.isDirectory || directory.mkdirs())
+                val cutoff = System.currentTimeMillis() - 86_400_000L
+                directory.listFiles()?.filter { it.name.startsWith("report-") && it.lastModified() < cutoff }
+                    ?.forEach { it.delete() }
+                File.createTempFile("report-", ".txt", directory).apply { writeText(report) }
             }
-
-        return if (extensionInfoList.isNotEmpty()) {
-            (listOf("Problematic extensions:") + extensionInfoList)
-                .joinToString("\n")
-        } else {
-            null
+            withContext(Dispatchers.Main) {
+                context.startActivity(file.getUriCompat(context).toShareIntent(context, "text/plain"))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            withContext(Dispatchers.Main) { context.toast("Failed to prepare report") }
         }
     }
+
+    private suspend fun confirmShare(report: String): Boolean = withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine { continuation ->
+            var approved = false
+            val dialog = AlertDialog.Builder(context)
+                .setTitle("Диагностический отчёт / Diagnostic report")
+                .setMessage(report)
+                .setPositiveButton("Поделиться / Share") { _, _ -> approved = true }
+                .setNegativeButton(android.R.string.cancel, null)
+                .create()
+            dialog.setOnDismissListener {
+                if (continuation.isActive) continuation.resume(approved)
+            }
+            continuation.invokeOnCancellation {
+                Handler(Looper.getMainLooper()).post { dialog.dismiss() }
+            }
+            dialog.show()
+        }
+    }
+
+    fun getDebugInfo(): String = """
+        App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})
+        Build commit: ${BuildConfig.COMMIT_SHA}
+        Android SDK: ${Build.VERSION.SDK_INT}
+    """.trimIndent()
 }
