@@ -475,19 +475,22 @@ object TakimiLibraryAudit {
 
     fun exportFrozenRecords(): List<FrozenMangaRecord> = _frozenByMangaId.value.values.toList()
 
-    fun importFrozenRecords(records: List<FrozenMangaRecord>) {
-        if (records.isEmpty()) return
+    fun importFrozenRecords(records: List<FrozenMangaRecord>): Boolean {
+        if (records.isEmpty()) return true
         synchronized(lock) {
+            if (!loaded || records.map { it.mangaId }.distinct().size != records.size) return false
             val merged = _frozenByMangaId.value.toMutableMap()
-            records.forEach { rec ->
-                if (rec.mangaId > 0L && rec.frozenCategoryId > 0L) {
-                    val prev = merged[rec.mangaId]
-                    if (prev == null || rec.frozenAtMillis >= prev.frozenAtMillis) {
-                        merged[rec.mangaId] = rec
-                    }
-                }
+            for (record in records) {
+                if (record.mangaId <= 0L || record.frozenCategoryId <= 0L ||
+                    record.sourceId == null || record.mangaUrl.isNullOrBlank() ||
+                    record.originalCategoryIds.any { it <= 0L || it == record.frozenCategoryId }
+                ) return false
+                val previous = merged[record.mangaId]
+                if (previous != null && previous != record) return false
+                if (record.mangaId in _exemptIds.value) return false
+                merged[record.mangaId] = record
             }
-            updateStateLocked(merged, _exemptIds.value)
+            return updateStateLocked(merged, _exemptIds.value)
         }
     }
 
