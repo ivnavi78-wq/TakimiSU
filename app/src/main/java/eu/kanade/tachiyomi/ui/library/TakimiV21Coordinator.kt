@@ -1141,6 +1141,9 @@ object TakimiV21Coordinator {
 
             val existingNext = pickNextChapter(chapters)
             if (donor != null && existingNext != null) {
+                if (donorFetchError == null && !donorSourceMissing) {
+                    SourceRadar.confirmRepairFailure(link.bridgeMangaId, link.bridgeSourceId, link.bridgeUrl, null)
+                }
                 return@withIOContext donor.id to existingNext
             }
 
@@ -1162,12 +1165,18 @@ object TakimiV21Coordinator {
                 else -> null
             }
             // Empty chapter responses alone are not proof of a permanently dead source.
-            val shouldAutoRepair = !deferred && (
-                donorSourceMissing ||
-                    errCategory == RadarErrorCategory.URL_OR_404 ||
-                    (errCategory == RadarErrorCategory.DEAD_OR_MISSING_SOURCE &&
-                        causes.none { it is NoChaptersException })
-                )
+            val repairCategory = when {
+                deferred -> null
+                donorSourceMissing -> RadarErrorCategory.DEAD_OR_MISSING_SOURCE
+                errCategory == RadarErrorCategory.URL_OR_404 -> errCategory
+                errCategory == RadarErrorCategory.DEAD_OR_MISSING_SOURCE &&
+                    causes.none { it is NoChaptersException } &&
+                    ("source not found" in errMsg.lowercase() || "источник не найден" in errMsg.lowercase()) -> errCategory
+                else -> null
+            }
+            val shouldAutoRepair = SourceRadar.confirmRepairFailure(
+                link.bridgeMangaId, link.bridgeSourceId, link.bridgeUrl, repairCategory,
+            )
 
             if (shouldAutoRepair) {
                 withUIContext {
