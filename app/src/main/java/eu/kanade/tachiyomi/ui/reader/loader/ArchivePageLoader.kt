@@ -22,28 +22,39 @@ internal class ArchivePageLoader(private val reader: ArchiveReader) : PageLoader
     private val tmpDir = File(context.externalCacheDir ?: context.cacheDir, "reader_${java.util.UUID.randomUUID()}")
 
     init {
-        reader.wrongPassword?.let { wrongPassword ->
-            if (wrongPassword) {
-                error("Incorrect archive password")
+        try {
+            reader.wrongPassword?.let { wrongPassword ->
+                if (wrongPassword) {
+                    error("Incorrect archive password")
+                }
             }
-        }
-        if (archiveMode == ReaderPreferences.ArchiveReaderMode.CACHE_TO_DISK) {
-            tmpDir.mkdirs()
-            reader.useEntries { entries ->
-                entries
-                    .filter { it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! } }
-                    .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
-                    .forEachIndexed { index, entry ->
-                        File(tmpDir, "%08d_%s".format(java.util.Locale.ROOT, index, entry.name.substringAfterLast("/")))
-                            .also { it.createNewFile() }
-                            .outputStream()
-                            .use { output ->
-                                reader.getInputStream(entry.name)?.use { input ->
-                                    input.copyTo(output)
+            if (archiveMode == ReaderPreferences.ArchiveReaderMode.CACHE_TO_DISK) {
+                tmpDir.mkdirs()
+                reader.useEntries { entries ->
+                    entries
+                        .filter { it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! } }
+                        .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
+                        .forEachIndexed { index, entry ->
+                            File(tmpDir, "%08d_%s".format(java.util.Locale.ROOT, index, entry.name.substringAfterLast("/")))
+                                .also { it.createNewFile() }
+                                .outputStream()
+                                .use { output ->
+                                    reader.getInputStream(entry.name)?.use { input ->
+                                        input.copyTo(output)
+                                    }
                                 }
-                            }
-                    }
+                        }
+                }
             }
+        } catch (error: Throwable) {
+            try {
+                reader.close()
+            } catch (cleanup: Exception) {
+                error.addSuppressed(cleanup)
+            } finally {
+                tmpDir.deleteRecursively()
+            }
+            throw error
         }
     }
     // SY <--
@@ -52,7 +63,7 @@ internal class ArchivePageLoader(private val reader: ArchiveReader) : PageLoader
 
     override suspend fun getPages(): List<ReaderPage> = reader.useEntries { entries ->
         // SY -->
-        if (readerPreferences.archiveReaderMode().get() == ReaderPreferences.ArchiveReaderMode.CACHE_TO_DISK) {
+        if (archiveMode == ReaderPreferences.ArchiveReaderMode.CACHE_TO_DISK) {
             return DirectoryPageLoader(UniFile.fromFile(tmpDir)!!).getPages()
         }
         // SY <--
