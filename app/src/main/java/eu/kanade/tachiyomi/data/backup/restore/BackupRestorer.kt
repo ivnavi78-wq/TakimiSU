@@ -64,6 +64,7 @@ class BackupRestorer(
     suspend fun restore(uri: Uri, options: RestoreOptions) {
         val startTime = System.currentTimeMillis()
 
+        if (options.appSettings) eu.kanade.tachiyomi.ui.manga.TakimiBackupManager.clearPortableSnapshotPref()
         restoreFromFile(uri, options)
         if (options.appSettings && !isSync) {
             try {
@@ -75,9 +76,15 @@ class BackupRestorer(
             }
         }
         // TakimiSU --> Restore portable (sourceId, url) metadata from .tachibk
-        runCatching {
-            val restoredMangas = Injekt.get<GetFavorites>().await()
-            eu.kanade.tachiyomi.ui.manga.TakimiBackupManager.restorePortableSnapshotFromTachibk(restoredMangas)
+        if (options.appSettings) {
+            try {
+                val restoredMangas = Injekt.get<GetFavorites>().await()
+                eu.kanade.tachiyomi.ui.manga.TakimiBackupManager.restorePortableSnapshotFromTachibk(restoredMangas)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errors.add(Date() to "Takimi portable metadata: ${e.message.orEmpty()}")
+            }
         }
         // TakimiSU <--
 
