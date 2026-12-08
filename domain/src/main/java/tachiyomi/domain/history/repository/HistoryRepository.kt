@@ -36,6 +36,8 @@ interface HistoryRepository {
 
     suspend fun getReadingSessions(mangaIds: Set<Long>): List<HistoryUpdate> = emptyList()
 
+    suspend fun getAllReadingSessions(): List<HistoryUpdate> = emptyList()
+
     suspend fun upsertHistory(historyUpdate: HistoryUpdate)
 
     // SY -->
