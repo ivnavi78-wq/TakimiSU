@@ -45,29 +45,34 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
             return Result.failure()
         }
 
-        // KMK -->
-        backupRestoreStatus.start()
-        // KMK <--
+        if (!RestoreMutationGate.mutex.tryLock()) return Result.retry()
+        try {
+            // KMK -->
+            backupRestoreStatus.start()
+            // KMK <--
 
-        val isSync = inputData.getBoolean(SYNC_KEY, false)
+            val isSync = inputData.getBoolean(SYNC_KEY, false)
 
-        return try {
-            setForegroundSafely()
-            BackupRestorer(context, notifier, isSync).restore(uri, options)
-            Result.success()
-        } catch (e: CancellationException) {
-            notifier.showRestoreError(context.stringResource(MR.strings.restoring_backup_canceled))
-            throw e
-        } catch (e: Exception) {
-            val category = crashCategory(e)
-            logcat(LogPriority.ERROR) { "Restore failed: $category" }
-            notifier.showRestoreError("Восстановление прервано ($category). Часть данных могла быть восстановлена.")
-            Result.failure()
-        } finally {
-            withContext(NonCancellable) {
-                context.cancelNotification(Notifications.ID_RESTORE_PROGRESS)
-                backupRestoreStatus.stop()
+            return try {
+                setForegroundSafely()
+                BackupRestorer(context, notifier, isSync).restore(uri, options)
+                Result.success()
+            } catch (e: CancellationException) {
+                notifier.showRestoreError(context.stringResource(MR.strings.restoring_backup_canceled))
+                throw e
+            } catch (e: Exception) {
+                val category = crashCategory(e)
+                logcat(LogPriority.ERROR) { "Restore failed: $category" }
+                notifier.showRestoreError("Восстановление прервано ($category). Часть данных могла быть восстановлена.")
+                Result.failure()
+            } finally {
+                withContext(NonCancellable) {
+                    context.cancelNotification(Notifications.ID_RESTORE_PROGRESS)
+                    backupRestoreStatus.stop()
+                }
             }
+        } finally {
+            RestoreMutationGate.mutex.unlock()
         }
     }
 
