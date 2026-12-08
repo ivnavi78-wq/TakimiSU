@@ -1038,14 +1038,14 @@ object TakimiV21Coordinator {
         } ?: return false
 
         if (primaryMangaId > 0L) {
-            TakimiChapterBridgeStore.registerBridge(
+            if (!TakimiChapterBridgeStore.registerBridge(
                 primaryMangaId = primaryMangaId,
                 bridgeMangaId = donorManga.id,
                 bridgeSourceId = bridgeSourceId,
                 bridgeSourceName = bridgeSourceName,
                 bridgeUrl = bridgeUrl,
                 initialReadChapter = if (beforeChapterNumber == null) afterChapterNumber else -1.0,
-            )
+            )) return false
         }
 
         val link = ChapterBridgeLink(
@@ -1239,14 +1239,14 @@ object TakimiV21Coordinator {
                             val repairedNext = pickNextChapter(repairedChapters)
                             if (repairedNext != null) {
                                 if (link.primaryMangaId > 0L) {
-                                    TakimiChapterBridgeStore.registerBridge(
+                                    if (!TakimiChapterBridgeStore.registerBridge(
                                         primaryMangaId = link.primaryMangaId,
                                         bridgeMangaId = repairedDonor.id,
                                         bridgeSourceId = candidate.sourceId,
                                         bridgeSourceName = candidate.sourceName,
                                         bridgeUrl = candidate.remoteUrl,
                                         initialReadChapter = link.maxBridgedChapter,
-                                    )
+                                    )) return@withIOContext null
                                 }
                                 val registered = TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId)
                                 if (registered?.bridgeMangaId != repairedDonor.id ||
@@ -1425,14 +1425,14 @@ object TakimiV21Coordinator {
 
                 if (effectivePrimaryId > 0L && effectivePrimaryId != donorManga.id) {
                     val cursorPos = if (targetChNum > 0.0) (targetChNum - 1.0).coerceAtLeast(0.0) else 0.0
-                    TakimiChapterBridgeStore.registerBridge(
+                    if (!TakimiChapterBridgeStore.registerBridge(
                         primaryMangaId = effectivePrimaryId,
                         bridgeMangaId = donorManga.id,
                         bridgeSourceId = candidate.sourceId,
                         bridgeSourceName = candidate.sourceName,
                         bridgeUrl = candidate.remoteUrl,
                         initialReadChapter = cursorPos,
-                    )
+                    )) continue
                     val registered = TakimiChapterBridgeStore.getLinkForPrimary(effectivePrimaryId)
                     if (registered?.bridgeMangaId != donorManga.id ||
                         registered.bridgeSourceId != candidate.sourceId ||
