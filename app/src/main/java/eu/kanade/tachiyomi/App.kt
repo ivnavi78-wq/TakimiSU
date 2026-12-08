@@ -76,6 +76,8 @@ import exh.log.EnhancedFilePrinter
 import exh.log.XLogLogcatLogger
 import exh.log.xLogD
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import logcat.AndroidLogcatLogger
@@ -147,6 +149,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         // SY <--
         // TakimiSU -->
         eu.kanade.presentation.more.settings.screen.TakimiBootstrap.init(applicationContext)
+        mihon.domain.migration.usecases.TakimiMigrationJournal.init(applicationContext)
         // TakimiSU <--
 
         setupExhLogging() // EXH logging
@@ -237,6 +240,15 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         }
 
         initializeMigrator()
+        scope.launch(Dispatchers.IO) {
+            try {
+                Injekt.get<mihon.domain.migration.usecases.MigrateMangaUseCase>().recoverInterruptedMigrations()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR, e)
+            }
+        }
     }
 
     private fun initializeMigrator() {
