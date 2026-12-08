@@ -11,10 +11,11 @@ import java.util.PriorityQueue
  */
 internal class PageRequestQueue<K, V>(private val keyOf: (V) -> K) {
     internal class Ticket<K>(val key: K)
-    internal data class Work<K, V>(val key: K, val value: V, val priority: Int)
+    internal data class Work<K, V>(val key: K, val value: V, val priority: Int, val forceRefresh: Boolean)
+    private data class Demand(val priority: Int, val forceRefresh: Boolean)
 
     private class Entry<K, V>(val key: K, val value: V, val sequence: Long) {
-        val demands = mutableMapOf<Ticket<K>, Int>()
+        val demands = mutableMapOf<Ticket<K>, Demand>()
         var priority = 0
     }
 
@@ -28,14 +29,16 @@ internal class PageRequestQueue<K, V>(private val keyOf: (V) -> K) {
     private var sequence = 0L
     private var closed = false
 
-    fun offer(value: V, priority: Int): Ticket<K>? = synchronized(lock) {
+    /** prepare runs only for accepted work; it must be short and must not perform I/O. */
+    fun offer(value: V, priority: Int, forceRefresh: Boolean = false, prepare: (() -> Boolean)? = null): Ticket<K>? = synchronized(lock) {
         val key = keyOf(value)
         if (closed || key in active) return@synchronized null
+        if (prepare != null && !prepare()) return@synchronized null
         val entry = pending[key] ?: Entry(key, value, sequence++).also { pending[key] = it }
         ordered.remove(entry)
         val ticket = Ticket(key)
-        entry.demands[ticket] = priority
-        entry.priority = entry.demands.values.maxOrNull() ?: priority
+        entry.demands[ticket] = Demand(priority, forceRefresh)
+        entry.priority = entry.demands.values.maxOfOrNull { it.priority } ?: priority
         ordered.add(entry)
         signal.trySend(Unit)
         ticket
@@ -48,7 +51,7 @@ internal class PageRequestQueue<K, V>(private val keyOf: (V) -> K) {
         if (entry.demands.isEmpty()) {
             pending.remove(ticket.key)
         } else {
-            entry.priority = entry.demands.values.maxOrNull() ?: 0
+            entry.priority = entry.demands.values.maxOfOrNull { it.priority } ?: 0
             ordered.add(entry)
         }
     }
@@ -61,7 +64,7 @@ internal class PageRequestQueue<K, V>(private val keyOf: (V) -> K) {
                     val entry = ordered.poll() ?: return@synchronized null
                     pending.remove(entry.key)
                     active.add(entry.key)
-                    Work(entry.key, entry.value, entry.priority)
+                    Work(entry.key, entry.value, entry.priority, entry.demands.values.any { it.forceRefresh })
                 }
                 if (work != null) return work
                 if (signal.receiveCatching().isClosed) return null
