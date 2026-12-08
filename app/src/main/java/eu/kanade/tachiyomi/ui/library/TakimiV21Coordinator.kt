@@ -774,6 +774,7 @@ object TakimiV21Coordinator {
             val keepCover = coverCache.getCustomCoverFile(keepMangaId)
             if (dropCover.exists() && dropCover.length() > 0L && !keepCover.exists()) {
                 dropCover.inputStream().use { coverCache.setCustomCoverToCache(keepManga, it) }
+                check(keepCover.isFile && keepCover.length() > 0L)
             }
         }.getOrElse { return@withIOContext false }
 
