@@ -70,6 +70,9 @@ class MigrateMangaUseCase(
         val flags = /* KMK --> */ presetFlags ?: /* KMK <-- */ sourcePreferences.migrationFlags().get()
 
         try {
+            check(eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.canMigratePrimary(current.id, target.id, replace)) {
+                "Migration would conflict with an active chapter bridge"
+            }
             updateMangaFromRemote(
                 manga = target,
                 fetchChapters = true,
@@ -192,6 +195,9 @@ class MigrateMangaUseCase(
                 current.source == target.source, replace = false,
             )) { "Unable to preserve page bookmarks" }
             currentCoroutineContext().ensureActive()
+            check(eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.canMigratePrimary(current.id, target.id, replace)) {
+                "Chapter bridge changed during migration"
+            }
             check(updateManga.awaitAll(listOfNotNull(currentMangaUpdate, targetMangaUpdate))) {
                 "Unable to save migrated library entry"
             }
@@ -209,7 +215,9 @@ class MigrateMangaUseCase(
                 eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.library.TakimiMarathonStore.migrateMangaId(current.id, target.id, replace)
                 eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine.migrateMangaId(current.id, target.id, replace)
-                eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.migratePrimaryMangaId(current.id, target.id, replace)
+                check(eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.migratePrimaryMangaId(current.id, target.id, replace)) {
+                    "Unable to persist migrated chapter bridge"
+                }
                 eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.reconcileBridgeForPrimary(target.id)
                 eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateManga(target.id)
                 eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateCache()
