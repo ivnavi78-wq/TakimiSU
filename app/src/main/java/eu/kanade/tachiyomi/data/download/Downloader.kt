@@ -288,8 +288,14 @@ class Downloader(
      * @param chapters the list of chapters to download.
      * @param autoStart whether to start the downloader after enqueing the chapters.
      */
-    fun queueChapters(manga: Manga, chapters: List<Chapter>, autoStart: Boolean) {
+    @Synchronized
+    fun queueChapters(manga: Manga, chapters: List<Chapter>, autoStart: Boolean, smartAhead: Boolean = false) {
         if (chapters.isEmpty()) return
+        val requestedIds = chapters.map { it.id }.toSet()
+        if (!smartAhead) {
+            queueState.value.filter { it.chapter.id in requestedIds }.forEach { it.smartAheadOrigin = false }
+            SmartAheadDownloadPlanner.unmarkAutoDownloaded(requestedIds)
+        }
 
         val source = sourceManager.get(manga.source) as? HttpSource ?: return
 
@@ -308,7 +314,7 @@ class Downloader(
             // Filter out those already enqueued.
             .filter { chapter -> queueState.value.none { it.chapter.id == chapter.id } }
             // Create a download for each one.
-            .map { Download(source, manga, it) }
+            .map { Download(source, manga, it).apply { smartAheadOrigin = smartAhead } }
             .toList()
 
         if (chaptersToQueue.isNotEmpty()) {
@@ -487,6 +493,22 @@ class Downloader(
 
             DiskUtil.createNoMediaFile(tmpDir, context)
 
+            synchronized(this) {
+                if (download.smartAheadOrigin && queueState.value.any { it === download }) {
+                    SmartAheadDownloadPlanner.recordVerifiedCompletion(
+                        SmartAheadCompletion(
+                            chapterId = download.chapter.id,
+                            mangaId = download.manga.id,
+                            sourceId = download.manga.source,
+                            mangaUrl = download.manga.url,
+                            chapterUrl = download.chapter.url,
+                            chapterName = download.chapter.name,
+                            scanlator = download.chapter.scanlator,
+                            completedAtMillis = System.currentTimeMillis(),
+                        ),
+                    )
+                }
+            }
             download.status = Download.State.DOWNLOADED
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
