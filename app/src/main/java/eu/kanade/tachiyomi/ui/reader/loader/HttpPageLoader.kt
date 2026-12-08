@@ -54,7 +54,9 @@ internal class HttpPageLoader(
      * A queue used to manage requests one by one while allowing priorities.
      */
     private val queue = PageRequestQueue<Int, ReaderPage> { it.index }
-    @Volatile
+    private val ownershipLock = Any()
+    private val cacheChapter = chapter.chapter.toDomainChapter()
+    private val cacheSession = cacheChapter?.let(chapterCache::beginPageListSession)
     private var ownedPages: List<ReaderPage>? = null
 
     private val preloadSize = /* SY --> */ readerPreferences.preloadSize().get() // SY <--
@@ -99,7 +101,7 @@ internal class HttpPageLoader(
      */
     override suspend fun getPages(): List<ReaderPage> {
         val pages = try {
-            chapterCache.getPageListFromCache(chapter.chapter.toDomainChapter()!!)
+            chapterCache.getPageListFromCache(checkNotNull(cacheChapter))
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             currentCoroutineContext().ensureActive()
@@ -126,7 +128,11 @@ internal class HttpPageLoader(
             // Don't trust sources and use our own indexing
             ReaderPage(index, page.url, page.imageUrl)
         }
-        ownedPages = rp
+        currentCoroutineContext().ensureActive()
+        synchronized(ownershipLock) {
+            if (isRecycled || !scope.isActive) throw CancellationException("Page loader recycled")
+            ownedPages = rp
+        }
         if (readerPreferences.aggressivePageLoading().get()) {
             rp.forEach {
                 if (it.status == Page.State.Queue) {
@@ -206,20 +212,21 @@ internal class HttpPageLoader(
     }
 
     override fun recycle() {
-        if (isRecycled) return
-        super.recycle()
+        val pagesToSave = synchronized(ownershipLock) {
+            if (isRecycled) return
+            super.recycle()
+            ownedPages?.map { Page(it.index, it.url, it.imageUrl) }.also { ownedPages = null }
+        }
         queue.close()
         scope.cancel()
 
-        // Cache current page list progress for online chapters to allow a faster reopen
-        val pagesToSave = ownedPages?.map { Page(it.index, it.url, it.imageUrl) }
-        ownedPages = null
-        if (!pagesToSave.isNullOrEmpty()) {
-            val chapterToCache = chapter.chapter.toDomainChapter()
-            if (chapterToCache != null) {
-                launchIO {
-                    chapterCache.putPageListToCache(chapterToCache, pagesToSave)
-                }
+        // A newer loader may already own this chapter by the time the IO job runs.
+        // Always retire the cache session, even if the load produced no pages.
+        val session = cacheSession
+        val chapterToCache = cacheChapter
+        if (session != null && chapterToCache != null) {
+            launchIO {
+                chapterCache.finishPageListSession(session, chapterToCache, pagesToSave)
             }
         }
     }
