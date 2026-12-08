@@ -72,12 +72,14 @@ object EXHMigrations {
         return when (mergeReference.mangaSourceId) {
             NHENTAI_OLD_ID -> mergeReference.copy(
                 mangaSourceId = NHENTAI_SOURCE_ID,
+                mangaUrl = getUrlWithoutDomain(mergeReference.mangaUrl),
             )
             TSUMINO_OLD_ID -> mergeReference.copy(
                 mangaSourceId = TSUMINO_SOURCE_ID,
             )
             HBROWSE_OLD_ID -> mergeReference.copy(
                 mangaSourceId = HBROWSE_SOURCE_ID,
+                mangaUrl = mergeReference.mangaUrl + "/c00001/",
             )
             EH_OLD_ID -> mergeReference.copy(
                 mangaSourceId = EH_SOURCE_ID,
