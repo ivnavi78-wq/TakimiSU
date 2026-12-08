@@ -934,10 +934,8 @@ object TakimiV21Coordinator {
             check(TakimiLibraryAudit.migrateMangaId(dropMangaId, keepMangaId, false, from = dropManga, to = keepManga,
                 targetCategories = getCategories.await(keepMangaId).map { it.id }.toSet()))
             check(advance(mihon.domain.migration.usecases.TakimiMigrationJournal.Stage.METADATA_SAVED))
-            if (TakimiChapterBridgeStore.getLinkForPrimary(keepMangaId) == null) {
-                check(TakimiChapterBridgeStore.migratePrimaryMangaId(dropMangaId, keepMangaId, true))
-            } else {
-                check(TakimiChapterBridgeStore.getLinkForPrimary(dropMangaId) == null)
+            check(TakimiChapterBridgeStore.migratePrimaryMangaIdChecked(dropMangaId, keepMangaId, true, dropBridgeLink)) {
+                "Chapter bridge changed during duplicate merge"
             }
             check(advance(mihon.domain.migration.usecases.TakimiMigrationJournal.Stage.BRIDGE_SAVED))
             reconcileBridgeForPrimary(keepMangaId)
