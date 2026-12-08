@@ -83,11 +83,11 @@ class MangaRestorer(
         backupCategories: List<BackupCategory>,
     ) {
         handler.await(inTransaction = true) {
-            val dbManga = findExistingManga(backupManga)
-            var manga = backupManga.getMangaImpl()
-            // SY -->
-            manga = EXHMigrations.migrateBackupEntry(manga)
-            // SY <--
+            val manga = EXHMigrations.migrateBackupEntry(backupManga.getMangaImpl())
+            check(mangasQueries.countMangaByUrlAndSource(manga.url, manga.source).executeAsOne() <= 1L) {
+                "Ambiguous local manga identity"
+            }
+            val dbManga = getMangaByUrlAndSourceId.await(manga.url, manga.source)
             val restoredManga = if (dbManga == null) {
                 restoreNewManga(manga)
             } else {
@@ -123,10 +123,6 @@ class MangaRestorer(
             mangasQueries.resetIsSyncingForManga(restoredManga.id)
             chaptersQueries.resetIsSyncingForManga(restoredManga.id)
         }
-    }
-
-    private suspend fun findExistingManga(backupManga: BackupManga): Manga? {
-        return getMangaByUrlAndSourceId.await(backupManga.url, backupManga.source)
     }
 
     private suspend fun restoreExistingManga(manga: Manga, dbManga: Manga): Manga {
