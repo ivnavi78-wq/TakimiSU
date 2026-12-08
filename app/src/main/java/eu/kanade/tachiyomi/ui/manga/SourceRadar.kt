@@ -1615,6 +1615,16 @@ class SourceRadar(
         }
 
         private fun recordSourceFailure(sourceId: Long, sourceName: String, error: Exception) {
+            val causes = generateSequence<Throwable>(error) { cause ->
+                cause.cause?.takeUnless { it === cause }
+            }.take(8).toList()
+            // Wrapped cancellation and old textual cooldown errors must not mark a source as failing.
+            if (causes.any { it is CancellationException && it !is kotlinx.coroutines.TimeoutCancellationException }) return
+            if (causes.any {
+                    val message = it.message.orEmpty()
+                    message.contains("cooldown", ignoreCase = true) || message.contains("cooling down", ignoreCase = true)
+                }
+            ) return
             val kind = RadarErrorPolicy.classify(error.message.orEmpty())
             val signal = SourceFailureSignal.from(error)
             if (kind == RadarErrorPolicy.Kind.URL_CHANGED ||
@@ -1927,7 +1937,10 @@ class SourceRadar(
                 )
 
                 val candidates = runCatching { getLibraryManga.await() }
-                    .onFailure { if (it is CancellationException) throw it }
+                    .onFailure {
+                        if (it is CancellationException || it !is Exception) throw it
+                        currentCoroutineContext().ensureActive()
+                    }
                     .getOrDefault(emptyList())
                     .distinctBy { it.manga.id }
                     .filter { it.manga.id in idSet }
@@ -1945,7 +1958,10 @@ class SourceRadar(
                     for ((index, libManga) in candidates.withIndex()) {
                         val chapters = runCatching {
                             getChaptersByMangaId.awaitStrict(libManga.manga.id)
-                        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                        }.onFailure {
+                        if (it is CancellationException || it !is Exception) throw it
+                        currentCoroutineContext().ensureActive()
+                    }.getOrNull()
 
                         val match = runCatching {
                             if (chapters == null) return@runCatching null
@@ -1954,7 +1970,10 @@ class SourceRadar(
                                 localChapters = chapters,
                                 force = true,
                             )
-                        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                        }.onFailure {
+                        if (it is CancellationException || it !is Exception) throw it
+                        currentCoroutineContext().ensureActive()
+                    }.getOrNull()
 
                         if (match != null) {
                             foundCount++
@@ -2041,7 +2060,10 @@ class SourceRadar(
                     .toSet()
 
                 val candidates = runCatching { getLibraryManga.await() }
-                    .onFailure { if (it is CancellationException) throw it }
+                    .onFailure {
+                        if (it is CancellationException || it !is Exception) throw it
+                        currentCoroutineContext().ensureActive()
+                    }
                     .getOrDefault(emptyList())
                     .distinctBy { it.manga.id }
                     .filter { libManga ->
@@ -2067,7 +2089,10 @@ class SourceRadar(
                     for ((index, libManga) in candidates.withIndex()) {
                         val chapters = runCatching {
                             getChaptersByMangaId.awaitStrict(libManga.manga.id)
-                        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                        }.onFailure {
+                        if (it is CancellationException || it !is Exception) throw it
+                        currentCoroutineContext().ensureActive()
+                    }.getOrNull()
 
                         val match = runCatching {
                             if (chapters == null) return@runCatching null
@@ -2076,7 +2101,10 @@ class SourceRadar(
                                 localChapters = chapters,
                                 force = false,
                             )
-                        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                        }.onFailure {
+                        if (it is CancellationException || it !is Exception) throw it
+                        currentCoroutineContext().ensureActive()
+                    }.getOrNull()
 
                         if (match != null) {
                             foundCount++
