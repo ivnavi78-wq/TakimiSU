@@ -435,6 +435,8 @@ class MangaRestorer(
         handler.await(inTransaction = true) {
             for ((chapterUrl, copies) in backupHistory.groupBy { it.url }) {
                 val candidates = chaptersQueries.getChapterByUrlAndMangaId(chapterUrl, manga.id).executeAsList()
+                check(candidates.size <= 1) { "Ambiguous history chapter identity" }
+                // History-only imports may intentionally omit the referenced chapter.
                 val chapter = candidates.singleOrNull() ?: continue
                 val readAt = copies.maxOf { it.lastRead }.coerceAtLeast(0L)
                 val duration = copies.maxOf { it.readDuration }.coerceAtLeast(0L)
@@ -525,56 +527,52 @@ class MangaRestorer(
         backupMergedMangaReferences: List<BackupMergedMangaReference>,
     ) {
         if (backupMergedMangaReferences.isEmpty()) return
-        // Get merged manga references from file and from db
-        val dbMergedMangaReferences = handler.awaitList {
-            mergedQueries.selectAll(MergedMangaMapper::map)
-        }
+        handler.await(inTransaction = true) {
+            // Identity is scoped to the actual parent and includes the child source.
+            val existing = mergedQueries.selectByMergeId(mergeMangaId, MergedMangaMapper::map)
+                .executeAsList().groupBy { it.mangaSourceId to it.mangaUrl }
+            val incoming = backupMergedMangaReferences
+                .map(EXHMigrations::migrateBackupMergedMangaReference)
+                .groupBy { it.mangaSourceId to it.mangaUrl }
 
-        // Iterate over them
-        backupMergedMangaReferences
-            // KMK -->
-            .map { EXHMigrations.migrateBackupMergedMangaReference(it) }
-            // KMK <--
-            .forEach { backupMergedMangaReference ->
-                // If the backupMergedMangaReference isn't in the db,
-                // remove the id and insert a new backupMergedMangaReference
-                // Store the inserted id in the backupMergedMangaReference
-                if (dbMergedMangaReferences.none {
-                        backupMergedMangaReference.mergeUrl == it.mergeUrl &&
-                            backupMergedMangaReference.mangaUrl == it.mangaUrl
-                    }
-                ) {
-                    // Let the db assign the id
-                    // KMK -->
-                    val mergedManga = handler.awaitList {
-                        // KMK <--
-                        mangasQueries.getMangaByUrlAndSource(
-                            backupMergedMangaReference.mangaUrl,
-                            backupMergedMangaReference.mangaSourceId,
-                            MangaMapper::mapManga,
-                        )
-                        // KMK -->
-                    }.firstOrNull()
-                        // KMK <--
-                        ?: return@forEach
-                    backupMergedMangaReference.getMergedMangaReference().run {
-                        handler.await {
-                            mergedQueries.insert(
-                                infoManga = isInfoManga,
-                                getChapterUpdates = getChapterUpdates,
-                                chapterSortMode = chapterSortMode.toLong(),
-                                chapterPriority = chapterPriority.toLong(),
-                                downloadChapters = downloadChapters,
-                                mergeId = mergeMangaId,
-                                mergeUrl = mergeUrl,
-                                mangaId = mergedManga.id,
-                                mangaUrl = mangaUrl,
-                                mangaSource = mangaSourceId,
-                            )
+            for ((identity, copies) in incoming) {
+                check(copies.distinct().size == 1) { "Conflicting backup merged references" }
+                val reference = copies.first()
+                val localCopies = existing[identity].orEmpty()
+                check(localCopies.size <= 1) { "Ambiguous local merged references" }
+                check(mangasQueries.countMangaByUrlAndSource(reference.mangaUrl, reference.mangaSourceId)
+                    .executeAsOne() <= 1L) { "Ambiguous merged child identity" }
+                val child = mangasQueries.getMangaByUrlAndSource(
+                    reference.mangaUrl, reference.mangaSourceId, MangaMapper::mapManga,
+                ).executeAsOneOrNull()
+
+                val local = localCopies.singleOrNull()
+                if (local != null) {
+                    // Retain local settings. Resolve an orphan only to the exact identity.
+                    if (child != null) {
+                        check(local.mangaId == null || local.mangaId == child.id) {
+                            "Conflicting merged child binding"
                         }
+                        if (local.mangaId == null) mergedQueries.relinkMissingChild(child.id, local.id)
                     }
+                    continue
                 }
+
+                // Keep unresolved relationships rather than silently dropping them.
+                mergedQueries.insert(
+                    infoManga = reference.isInfoManga,
+                    getChapterUpdates = reference.getChapterUpdates,
+                    chapterSortMode = reference.chapterSortMode.toLong(),
+                    chapterPriority = reference.chapterPriority.toLong(),
+                    downloadChapters = reference.downloadChapters,
+                    mergeId = mergeMangaId,
+                    mergeUrl = reference.mergeUrl,
+                    mangaId = child?.id,
+                    mangaUrl = reference.mangaUrl,
+                    mangaSource = reference.mangaSourceId,
+                )
             }
+        }
     }
 
     private suspend fun restoreFlatMetadata(mangaId: Long, backupFlatMetadata: BackupFlatMetadata) {
@@ -594,7 +592,6 @@ class MangaRestorer(
             customAuthor != null ||
             customThumbnailUrl != null ||
             customDescription != null ||
-            customThumbnailUrl != null ||
             customGenre != null ||
             customStatus != 0
         ) {
