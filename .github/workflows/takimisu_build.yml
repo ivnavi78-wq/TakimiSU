@@ -54,6 +54,9 @@ jobs:
       - name: Run SQLite restore integrity tests
         run: python3 scripts/test_database_restore_sql.py -v
 
+      - name: Benchmark synthetic database identity queries
+        run: python3 scripts/benchmark_database_identity_queries.py
+
       - name: Run regression tests
         run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --no-daemon
 
