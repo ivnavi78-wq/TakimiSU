@@ -124,3 +124,15 @@
 - [ ] 182 8cd101c: single migration dialog stays open on failure, shows error, only completes on success. Verify repeated taps and localization.
 - [ ] 183 f08e86d / 184 7ed80fa: batch retains failed/skipped entries, removes successful entries, reports failures, navigates using verified target ID. Verify cancellation, retries, single-item navigation, concurrent manual actions and localization.
 - [ ] Run domain regression tests and Android compilation on updated branch. TakimiSU Build is workflow_dispatch-only; current connector has no dispatch action. Do not mark tests passed without actual CI results.
+
+### Migration and duplicate merge checkpoint (2026-12-08)
+- [ ] 9a1d17f: checkpoint CI push trigger limited to workflow-file changes on fix/full-audit; publication remains manual-only. No confirmed run for this commit; user requested deferring builds until substantial changes accumulate.
+- [ ] 1e14074: duplicate merge stages metadata before removing original, eliminates max-read inference; verify read/bookmark transfer and failure paths.
+- [ ] e717168: refresh manga state under migration lock, avoid repeated note concatenation. Verify retry and concurrent changes.
+- [ ] d224cc3: duplicate merge uses ChapterMigrationPlan, exact history evidence and page alignment. Verify split chapters, seasons, unknown numbering, bridge read coverage and unmatched progress. Bridge read progress is no longer inferred from a bare chapter number; verify reconciliation preserves it.
+- [ ] 05053f6 / 0f7bf81: shared migration/recovery/duplicate merge mutex. Verify lock ordering, cancellation, and absence of nested acquisition.
+- [ ] ed9cd79 / 18cbbcd: reject invalid or overlapping journals and block duplicate merge if journal unavailable or overlapping. Verify malformed JSON, stale checkpoints, startup ordering, and recovery.
+- [ ] cf3c42f / a3731bf: preserve missing tracker bindings and verify custom cover copy in duplicate merge. Verify conflicts and actual persisted cover contents.
+- [ ] f2f0fbf / e1e318c: preserve earlier destination library date, verify selected metadata and custom cover in migration before original removal. Verify repository mappings and existing destination settings.
+- [ ] Remaining P0: journal duplicate merge stages; prevent source removal when unmatched meaningful chapter state or bridge state would become inaccessible; ensure bridge donor ownership and reconciliation are correct; history duration accounting remains unresolved (source rows retained, copied duration may double count); inspect automatic repair call sites, failure UI/localization and concurrent reader updates. Do not treat retained source records as proof that progress is accessible.
+- [ ] Next: Source Radar structured coverage, repair identity, demand-driven scan policy and shared network scheduling after P0 risks are addressed. Full Android compile/domain tests and device validation are deferred, not passed.
