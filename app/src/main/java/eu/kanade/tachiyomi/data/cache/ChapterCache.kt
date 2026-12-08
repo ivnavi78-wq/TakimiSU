@@ -43,6 +43,7 @@ class ChapterCache(
 
     /** Cache class used for cache management.  */
     private val diskCache = setupDiskCache(readerPreferences.cacheSize().get().toLong())
+    private val pageListSessions = PageListCacheSessions<String>()
 
     init {
         readerPreferences.cacheSize().changes()
@@ -99,6 +100,19 @@ class ChapterCache(
             json.decodeFromString<List<Page>>(it.getString(0)).also { pages ->
                 if (pages.isEmpty()) throw IOException("Empty cached page list")
             }
+        }
+    }
+
+    internal fun beginPageListSession(chapter: Chapter): PageListCacheSessions.Session<String> =
+        pageListSessions.begin(getKey(chapter))
+
+    internal fun finishPageListSession(
+        session: PageListCacheSessions.Session<String>,
+        chapter: Chapter,
+        pages: List<Page>?,
+    ) {
+        pageListSessions.finish(session) {
+            if (!pages.isNullOrEmpty()) putPageListToCache(chapter, pages)
         }
     }
 
