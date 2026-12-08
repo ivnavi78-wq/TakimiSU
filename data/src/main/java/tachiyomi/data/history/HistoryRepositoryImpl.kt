@@ -112,6 +112,12 @@ class HistoryRepositoryImpl(
         }
     }
 
+    override suspend fun getAllReadingSessions(): List<HistoryUpdate> = handler.await {
+        historyQueries.getAllReadingSessions().executeAsList().map {
+            HistoryUpdate(it.chapter_id, java.util.Date(it.ended_at_millis), it.duration_millis, it.session_id)
+        }
+    }
+
     override suspend fun getReadingSessions(mangaIds: Set<Long>): List<HistoryUpdate> {
         if (mangaIds.isEmpty()) return emptyList()
         return handler.await(inTransaction = true) {
