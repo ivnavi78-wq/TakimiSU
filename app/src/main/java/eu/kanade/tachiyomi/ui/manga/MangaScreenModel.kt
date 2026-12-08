@@ -2163,6 +2163,9 @@ class MangaScreenModel(
                     ),
                     updateInfo = false,
                 )
+                check(targetManga.source == match.sourceId && targetManga.url == match.remoteUrl) {
+                    "Результат поиска изменился. Выполните проверку Радара заново."
+                }
                 val migrateUseCase = Injekt.get<mihon.domain.migration.usecases.MigrateMangaUseCase>()
                 migrateUseCase(
                     current = currentManga,
@@ -2172,10 +2175,10 @@ class MangaScreenModel(
                         .filterNot { it == mihon.domain.migration.models.MigrationFlag.REMOVE_DOWNLOAD }.toSet(),
                 )
                 val getMangaInteractor = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>()
-                val verified = getMangaInteractor.await(targetManga.id)
-                val oldAfter = getMangaInteractor.await(currentManga.id)
-                val migratedOk = verified?.favorite == true &&
-                    targetManga.id != currentManga.id && oldAfter?.favorite == false
+                val verified = getMangaInteractor.awaitStrict(targetManga.id)
+                val oldAfter = getMangaInteractor.awaitStrict(currentManga.id)
+                val migratedOk = verified?.favorite == true && verified.source == match.sourceId && verified.url == match.remoteUrl &&
+                    targetManga.id != currentManga.id && oldAfter?.favorite == false && oldAfter.source == currentManga.source && oldAfter.url == currentManga.url
                 if (migratedOk) {
                     withUIContext { onMigrated(targetManga.id) }
                 } else {
@@ -2183,7 +2186,7 @@ class MangaScreenModel(
                         onError("Источник ${match.sourceName} не отдал главы. Попробуйте «Открыть» или ручную миграцию.")
                     }
                 }
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 withUIContext {
                     onError(e.message ?: e::class.simpleName ?: "Ошибка миграции")
