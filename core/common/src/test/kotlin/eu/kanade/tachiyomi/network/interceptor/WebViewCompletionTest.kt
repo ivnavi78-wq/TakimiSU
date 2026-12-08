@@ -10,6 +10,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
+import java.util.concurrent.locks.ReentrantReadWriteLock
 
 class WebViewCompletionTest {
     @Test
@@ -83,5 +84,60 @@ class WebViewCompletionTest {
             withCancellableLock(lock, { false }) { error("Test failure") }
         }
         assertFalse(lock.isLocked)
+    }
+
+    @Test
+    fun `nested host write restores outer read holds after success and failure`() {
+        val lock = ReentrantReadWriteLock()
+        repeat(2) { lock.readLock().lock() }
+        try {
+            assertEquals(42, lock.withCancellableWrite({ false }) {
+                assertEquals(0, lock.readHoldCount)
+                assertEquals(1, lock.writeHoldCount)
+                42
+            })
+            assertEquals(2, lock.readHoldCount)
+            assertFalse(lock.isWriteLocked)
+            assertThrows(IllegalStateException::class.java) {
+                lock.withCancellableWrite({ false }) { error("Test failure") }
+            }
+            assertEquals(2, lock.readHoldCount)
+            assertFalse(lock.isWriteLocked)
+        } finally {
+            repeat(2) { lock.readLock().unlock() }
+        }
+    }
+
+    @Test
+    fun `cancelled nested host upgrade restores outer read holds`() {
+        val lock = ReentrantReadWriteLock()
+        lock.readLock().lock()
+        try {
+            assertThrows(InterruptedIOException::class.java) {
+                lock.withCancellableWrite({ true }) { error("Cancelled upgrade must not execute") }
+            }
+            assertEquals(1, lock.readHoldCount)
+            assertFalse(lock.isWriteLocked)
+        } finally {
+            lock.readLock().unlock()
+        }
+    }
+
+    @Test
+    fun `reentrant host write preserves existing read and write ownership`() {
+        val lock = ReentrantReadWriteLock()
+        lock.writeLock().lock()
+        lock.readLock().lock()
+        try {
+            lock.withCancellableWrite({ false }) {
+                assertEquals(2, lock.writeHoldCount)
+                assertEquals(1, lock.readHoldCount)
+            }
+            assertEquals(1, lock.writeHoldCount)
+            assertEquals(1, lock.readHoldCount)
+        } finally {
+            lock.readLock().unlock()
+            lock.writeLock().unlock()
+        }
     }
 }
