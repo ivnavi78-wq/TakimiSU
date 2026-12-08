@@ -118,3 +118,9 @@
 - [ ] 179 7452646: conservative recovery retains destination and restores original favorite where appropriate, no automatic network replay or download cleanup. Verify moved bridge ownership, repeated notes/history and mismatched identity handling; this is not a complete rollback.
 - [ ] 180 f3e416f: startup recovery on IO dispatcher and shared migration lock. Verify DB/schema migration and sync ordering; recovery errors must not be silently interpreted as successful migration.
 - [ ] Ensure successful copy/replace and failed single/batch/automatic migration are distinguishable at every caller. Validate all updated source files in CI before closing these items.
+
+### Migration result checkpoint (181–184)
+- [ ] 181 a15b480: propagate migration precondition failures and exceptions; preserve cancellation. Audit all callers, including automatic repair and duplicate merge; no success on failure.
+- [ ] 182 8cd101c: single migration dialog stays open on failure, shows error, only completes on success. Verify repeated taps and localization.
+- [ ] 183 f08e86d / 184 7ed80fa: batch retains failed/skipped entries, removes successful entries, reports failures, navigates using verified target ID. Verify cancellation, retries, single-item navigation, concurrent manual actions and localization.
+- [ ] Run domain regression tests and Android compilation on updated branch. TakimiSU Build is workflow_dispatch-only; current connector has no dispatch action. Do not mark tests passed without actual CI results.
