@@ -647,6 +647,19 @@ object TakimiV21Coordinator {
         keepMangaId: Long,
         dropMangaId: Long,
     ): Boolean = withIOContext {
+        val lock = mihon.domain.migration.usecases.MigrateMangaUseCase.migrationLock
+        lock.lock()
+        try {
+            mergeDuplicatePairLocked(keepMangaId, dropMangaId)
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    private suspend fun mergeDuplicatePairLocked(
+        keepMangaId: Long,
+        dropMangaId: Long,
+    ): Boolean = withIOContext {
         if (keepMangaId <= 0L || dropMangaId <= 0L || keepMangaId == dropMangaId) return@withIOContext false
         val getManga = Injekt.get<GetManga>()
         val keepManga = getManga.await(keepMangaId) ?: return@withIOContext false
