@@ -64,6 +64,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
@@ -1314,25 +1317,28 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             return true
         }
 
-        fun stop(context: Context) {
-            val wm = context.workManager
-            val workQuery = WorkQuery.Builder.fromTags(listOf(TAG))
-                .addStates(listOf(WorkInfo.State.RUNNING))
-                .build()
-            wm.getWorkInfos(workQuery).get()
-                // Should only return one work but just in case
-                .forEach {
-                    wm.cancelWorkById(it.id)
-                    // KMK -->
-                    val libraryUpdateStatus: LibraryUpdateStatus = Injekt.get()
-                    runBlocking { libraryUpdateStatus.stop() }
-                    // KMK <--
+        private val stopScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-                    // Re-enqueue cancelled scheduled work
-                    if (it.tags.contains(WORK_NAME_AUTO)) {
-                        setupTask(context)
+        fun stop(context: Context) {
+            val appContext = context.applicationContext
+            stopScope.launch {
+                try {
+                    val wm = appContext.workManager
+                    val workQuery = WorkQuery.Builder.fromTags(listOf(TAG))
+                        .addStates(listOf(WorkInfo.State.RUNNING))
+                        .build()
+                    val running = wm.getWorkInfos(workQuery).await()
+                    for (work in running) wm.cancelWorkById(work.id).result.await()
+                    if (running.any { WORK_NAME_AUTO in it.tags }) {
+                        reconcilePeriodicTask(appContext)
                     }
+                    // The worker owns its status and notification cleanup in finally.
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logcat(LogPriority.ERROR, e)
                 }
+            }
         }
 
         // KMK -->
