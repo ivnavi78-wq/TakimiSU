@@ -433,19 +433,33 @@ object TakimiChapterBridgeStore {
 
     fun exportLinks(): List<ChapterBridgeLink> = _linksByPrimary.value.values.toList()
 
-    fun importLinks(links: List<ChapterBridgeLink>) {
-        if (links.isEmpty()) return
+    fun importLinks(links: List<ChapterBridgeLink>): Boolean {
+        if (links.isEmpty()) return true
         synchronized(lock) {
+            if (!loaded || links.map { it.primaryMangaId }.distinct().size != links.size) return false
             val merged = _linksByPrimary.value.toMutableMap()
-            links.forEach { link ->
-                if (link.primaryMangaId > 0L && link.bridgeMangaId > 0L && link.primaryMangaId != link.bridgeMangaId) {
-                    val prev = merged[link.primaryMangaId]
-                    if (prev == null || link.updatedAtMillis >= prev.updatedAtMillis) {
-                        merged[link.primaryMangaId] = link
-                    }
+            for (link in links) {
+                if (link.primaryMangaId <= 0L || link.bridgeMangaId <= 0L ||
+                    link.primaryMangaId == link.bridgeMangaId || link.bridgeUrl.isBlank()
+                ) return false
+                val prev = merged[link.primaryMangaId]
+                if (prev != null && (prev.bridgeMangaId != link.bridgeMangaId ||
+                        prev.bridgeSourceId != link.bridgeSourceId || prev.bridgeUrl != link.bridgeUrl)
+                ) return false
+                if (prev == null) {
+                    merged[link.primaryMangaId] = link
+                } else {
+                    merged[link.primaryMangaId] = prev.copy(
+                        maxBridgedChapter = maxOf(prev.maxBridgedChapter, link.maxBridgedChapter),
+                        maxReadBridgedChapter = maxOf(prev.maxReadBridgedChapter, link.maxReadBridgedChapter),
+                        readChapterNumbers = (prev.readChapterNumbers + link.readChapterNumbers).distinct().sorted(),
+                        readRecords = (prev.readRecords + link.readRecords).distinct(),
+                        pendingPortableReads = (prev.pendingPortableReads + link.pendingPortableReads).distinct(),
+                        updatedAtMillis = maxOf(prev.updatedAtMillis, link.updatedAtMillis),
+                    )
                 }
             }
-            updateStateLocked(merged)
+            return updateStateLocked(merged)
         }
     }
 
