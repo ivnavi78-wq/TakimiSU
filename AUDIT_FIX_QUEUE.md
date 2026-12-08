@@ -1,5 +1,7 @@
 # TakimiSU targeted fix queue
 
+Общий порядок этапов, зависимости, измеримый прогресс и точка продолжения: [AUDIT_ROADMAP.md](AUDIT_ROADMAP.md). Подробные задачи и доказательства остаются в текущем реестре.
+
 Companion to AUDIT_TODO.md (overall audit and checkpoint history). Record small findings here before moving on. P0 = potential data loss/security, P1 = reliability or correctness, P2 = efficiency/maintenance. Status "implemented" does not mean device-verified. Never include user title names, URLs, cookies, credentials or raw logs.
 
 | ID | Priority | Status | Location / targeted change | Verification | Commit evidence | CI evidence |
