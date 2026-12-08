@@ -110,7 +110,15 @@ class MigrateMangaUseCase(
         migrationLock.lock()
         try {
             recoverLocked()
-            migrateLocked(current, target, replace, presetFlags, throttleFunc)
+            val getManga = Injekt.get<GetManga>()
+            val original = getManga.await(current.id) ?: error("Migration original is missing")
+            val destination = getManga.await(target.id) ?: error("Migration destination is missing")
+            check(TakimiMigrationJournal.Identity(current.id, current.source, current.url).matches(original) &&
+                TakimiMigrationJournal.Identity(target.id, target.source, target.url).matches(destination)) {
+                "Migration identity changed"
+            }
+            check(original.favorite) { "Migration original is no longer in the library" }
+            migrateLocked(original, destination, replace, presetFlags, throttleFunc)
         } finally {
             migrationLock.unlock()
         }
@@ -295,7 +303,12 @@ class MigrateMangaUseCase(
                 // KMK <--
                 dateAdded = if (replace) current.dateAdded else Instant.now().toEpochMilli(),
                 notes = if (MigrationFlag.NOTES in flags) {
-                    listOf(target.notes, current.notes).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
+                    when {
+                        current.notes.isBlank() -> target.notes
+                        target.notes.isBlank() -> current.notes
+                        target.notes.contains(current.notes) -> target.notes
+                        else -> "${target.notes}\n\n${current.notes}"
+                    }
                 } else null,
             )
 
