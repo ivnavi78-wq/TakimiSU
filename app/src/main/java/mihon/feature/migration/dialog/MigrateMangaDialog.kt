@@ -25,6 +25,7 @@ import eu.kanade.domain.manga.model.hasCustomCover
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.migration.usecases.MigrateMangaUseCase
@@ -74,6 +75,9 @@ internal fun Screen.MigrateMangaDialog(
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
+                state.error?.let { message ->
+                    Text(text = message, color = MaterialTheme.colorScheme.error)
+                }
                 state.applicableFlags.fastForEach { flag ->
                     LabeledCheckbox(
                         label = stringResource(flag.getLabel()),
@@ -104,8 +108,9 @@ internal fun Screen.MigrateMangaDialog(
                 TextButton(
                     onClick = {
                         scope.launchIO {
-                            screenModel.migrateManga(replace = false)
-                            withUIContext { onComplete() }
+                            if (screenModel.migrateManga(replace = false)) {
+                                withUIContext { onComplete() }
+                            }
                         }
                     },
                 ) {
@@ -114,8 +119,9 @@ internal fun Screen.MigrateMangaDialog(
                 TextButton(
                     onClick = {
                         scope.launchIO {
-                            screenModel.migrateManga(replace = true)
-                            withUIContext { onComplete() }
+                            if (screenModel.migrateManga(replace = true)) {
+                                withUIContext { onComplete() }
+                            }
                         }
                     },
                 ) {
@@ -172,21 +178,25 @@ private class MigrateDialogScreenModel(
         }
     }
 
-    suspend fun migrateManga(replace: Boolean) {
+    suspend fun migrateManga(replace: Boolean): Boolean {
         val state = state.value
-        val current = state.current ?: return
-        val target = state.target ?: return
+        val current = state.current ?: return false
+        val target = state.target ?: return false
         // KMK -->
         // sourcePreference.migrationFlags().set(state.selectedFlags)
         // KMK <--
-        mutableState.update { it.copy(isMigrating = true) }
+        mutableState.update { it.copy(isMigrating = true, error = null) }
         try {
             migrateManga(current, target, replace, /* KMK --> */ state.selectedFlags /* KMK <-- */)
-            mutableState.update { it.copy(isMigrating = false, isMigrated = true) }
-            // KMK -->
-        } catch (_: Throwable) {
-            mutableState.update { it.copy(isMigrating = false, isMigrated = false) }
-            // KMK <--
+            mutableState.update { it.copy(isMigrated = true) }
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            mutableState.update { it.copy(isMigrated = false, error = e.message ?: e.javaClass.simpleName) }
+            return false
+        } finally {
+            mutableState.update { it.copy(isMigrating = false) }
         }
     }
 
@@ -197,5 +207,6 @@ private class MigrateDialogScreenModel(
         val selectedFlags: Set<MigrationFlag> = emptySet(),
         val isMigrating: Boolean = false,
         val isMigrated: Boolean = false,
+        val error: String? = null,
     )
 }
