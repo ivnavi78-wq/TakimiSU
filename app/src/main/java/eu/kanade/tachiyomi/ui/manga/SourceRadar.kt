@@ -1923,11 +1923,9 @@ class SourceRadar(
                             libManga.categories.any { it in allowedCatIds } ||
                             (0L in allowedCatIds && libManga.categories.isEmpty())
                         inAllowedCategory &&
-                            libManga.unreadCount <= 1L &&
                             libManga.manga.source != 0L &&
                             libManga.manga.source != MERGED_SOURCE_ID &&
-                            !radar.isMangaIgnored(libManga.manga.id) &&
-                            !radar.hasFreshCache(libManga.manga.id)
+                            !radar.isMangaIgnored(libManga.manga.id)
                     }
 
                 _batchState.value = RadarBatchState(
@@ -1941,9 +1939,6 @@ class SourceRadar(
                 val foundLines = mutableListOf<String>()
                 try {
                     for ((index, libManga) in candidates.withIndex()) {
-                        if (index > 0) {
-                            delay(1_200L)
-                        }
                         val chapters = runCatching {
                             getChaptersByMangaId.await(libManga.manga.id)
                         }.onFailure { if (it is CancellationException) throw it }.getOrNull()
