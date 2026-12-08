@@ -4,7 +4,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean as JAtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -741,8 +741,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                         logcat { "Library update deferred for manga ${manga.id}: source cooldown ${e.remainingMillis}ms" }
                                                     } catch (e: TimeoutCancellationException) {
                                                         ensureActive()
-                                                        val sec = (mangaTimeoutMillis / 1000L).coerceAtLeast(1L)
-                                                        val errorMessage = "Таймаут обновления (${sec}с)"
+                                                        val errorMessage = "Таймаут запроса источника"
                                                         writeErrorToDB(manga to errorMessage)
                                                         failedUpdates.add(manga to errorMessage)
                                                         if (sourceId != MERGED_SOURCE_ID) {
@@ -877,7 +876,12 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         fetchWindow = fetchWindow,
                     ).getOrThrow()
                 }
-                if (mangaTimeoutMillis > 0L) withTimeout(mangaTimeoutMillis) { fetch() } else fetch()
+                if (mangaTimeoutMillis > 0L) {
+                    withTimeoutOrNull(mangaTimeoutMillis) { fetch() }
+                        ?: throw java.net.SocketTimeoutException("Таймаут обновления (${mangaTimeoutMillis / 1000L}с)")
+                } else {
+                    fetch()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
