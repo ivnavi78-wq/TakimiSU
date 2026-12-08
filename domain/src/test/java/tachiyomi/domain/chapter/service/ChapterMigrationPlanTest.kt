@@ -105,4 +105,34 @@ class ChapterMigrationPlanTest {
         check(ChapterMigrationPlan.uncoveredProgress(listOf(partial), listOf(target), false) == setOf(2L))
         check(ChapterMigrationPlan.uncoveredProgress(listOf(partial), listOf(target), true).isEmpty())
     }
+
+    @Test
+    fun `projected progress is not evidence of a successful write`() {
+        val old = chapter(1, "Chapter 1", 1.0, true).copy(bookmark = true)
+        val target = chapter(11, "Chapter 1", 1.0)
+        check(ChapterMigrationPlan.uncoveredProgress(listOf(old), listOf(target), false).isEmpty())
+        check(ChapterMigrationPlan.uncoveredPersistedProgress(listOf(old), listOf(target), false) == setOf(1L))
+        check(ChapterMigrationPlan.uncoveredPersistedProgress(listOf(old), listOf(target.copy(read = true)), false) == setOf(1L))
+        check(ChapterMigrationPlan.uncoveredPersistedProgress(listOf(old), listOf(target.copy(read = true, bookmark = true)), false).isEmpty())
+    }
+
+    @Test
+    fun `persisted partial page must match physical identity and actual offset`() {
+        val old = chapter(1, "Chapter 1", 1.0, scanlator = "A").copy(lastPageRead = 7)
+        val target = old.copy(id = 11, lastPageRead = 3)
+        check(ChapterMigrationPlan.uncoveredPersistedProgress(listOf(old), listOf(target), true) == setOf(1L))
+        check(ChapterMigrationPlan.uncoveredPersistedProgress(listOf(old), listOf(target.copy(lastPageRead = 7)), true).isEmpty())
+        check(ChapterMigrationPlan.uncoveredPersistedProgress(listOf(old), listOf(target.copy(lastPageRead = 7)), false) == setOf(1L))
+    }
+
+    @Test
+    fun `persisted split coverage requires all parts to be read`() {
+        val old = chapter(1, "Chapter 15", 15.0, true)
+        val parts = listOf(
+            chapter(11, "Chapter 15 part 1 of 2", 15.0, true, "A"),
+            chapter(12, "Chapter 15 part 2 of 2", 15.0, false, "A"),
+        )
+        check(ChapterMigrationPlan.uncoveredPersistedProgress(listOf(old), parts, false) == setOf(1L))
+        check(ChapterMigrationPlan.uncoveredPersistedProgress(listOf(old), parts.map { it.copy(read = true) }, false).isEmpty())
+    }
 }
