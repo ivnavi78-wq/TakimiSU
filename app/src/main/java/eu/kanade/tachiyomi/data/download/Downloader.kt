@@ -304,7 +304,7 @@ class Downloader(
         // KMK <--
 
         val wasEmpty = queueState.value.isEmpty()
-        val chaptersToQueue = chapters.asSequence()
+        val chaptersToQueue = chapters.asSequence().distinctBy { it.id }
             // Filter out those already downloaded.
             .filter {
                 provider.findChapterDir(it.name, it.scanlator, it.url, /* SY --> */ manga.ogTitle /* SY <-- */, source) == null
@@ -507,6 +507,8 @@ class Downloader(
                             chapterName = download.chapter.name,
                             scanlator = download.chapter.scanlator,
                             completedAtMillis = System.currentTimeMillis(),
+                            artifactUri = finalized.uri.toString(),
+                            artifactName = finalized.name,
                         ),
                     )
                 }
@@ -820,6 +822,7 @@ class Downloader(
         }
     }
 
+    @Synchronized
     fun updateQueue(downloads: List<Download>) {
         val wasRunning = isRunning
 
@@ -831,7 +834,7 @@ class Downloader(
 
         pause()
         internalClearQueue()
-        addAllToQueue(downloads)
+        addAllToQueue(downloads.distinctBy { it.chapter.id })
 
         if (wasRunning) {
             start()
