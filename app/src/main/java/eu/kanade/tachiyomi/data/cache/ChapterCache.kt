@@ -109,13 +109,14 @@ class ChapterCache(
      * @param pages list of pages.
      */
     fun putPageListToCache(chapter: Chapter, pages: List<Page>) {
-        // Convert list of pages to json string.
-        val cachedValue = json.encodeToString(pages)
+        // An empty page list is never a valid cache entry.
+        if (pages.isEmpty()) return
 
         // Initialize the editor (edits the values for an entry).
         var editor: DiskLruCache.Editor? = null
 
         try {
+            val cachedValue = json.encodeToString(pages)
             // Get editor from md5 key.
             val key = DiskUtil.hashKeyForDisk(getKey(chapter))
             editor = diskCache.edit(key) ?: return
@@ -203,8 +204,11 @@ class ChapterCache(
             checkActive()
             editor.commit()
         } finally {
-            response.body.close()
-            editor?.abortUnlessCommitted()
+            try {
+                response.body.close()
+            } finally {
+                editor?.abortUnlessCommitted()
+            }
         }
     }
 
@@ -236,7 +240,7 @@ class ChapterCache(
             // Remove file from cache
             diskCache.remove(key)
         } catch (e: Exception) {
-            logcat(LogPriority.WARN, e) { "Failed to remove file from cache" }
+            logcat(LogPriority.WARN) { "Failed to remove file from cache" }
             false
         }
     }
