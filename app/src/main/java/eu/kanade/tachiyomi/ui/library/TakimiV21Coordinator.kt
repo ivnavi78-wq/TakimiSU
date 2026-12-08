@@ -660,7 +660,7 @@ object TakimiV21Coordinator {
         keepMangaId: Long,
         dropMangaId: Long,
     ): Boolean = withIOContext {
-        if (keepMangaId <= 0L || dropMangaId <= 0L || keepMangaId == dropMangaId) return@withIOContext false
+        if (!mihon.domain.migration.usecases.TakimiMigrationJournal.canStart(dropMangaId, keepMangaId)) return@withIOContext false
         val getManga = Injekt.get<GetManga>()
         val keepManga = getManga.await(keepMangaId) ?: return@withIOContext false
         val dropManga = getManga.await(dropMangaId) ?: return@withIOContext false
