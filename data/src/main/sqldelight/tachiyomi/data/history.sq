@@ -71,7 +71,7 @@ VALUES (:chapterId, :readAt, :time_read)
 ON CONFLICT(chapter_id)
 DO UPDATE
 SET
-    last_read = :readAt,
+    last_read = CASE WHEN last_read IS NULL OR last_read < :readAt THEN :readAt ELSE last_read END,
     time_read = time_read + :time_read
 WHERE chapter_id = :chapterId;
 
