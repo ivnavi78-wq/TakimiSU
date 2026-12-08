@@ -1,6 +1,10 @@
 name: TakimiSU Build
 
 on:
+  push:
+    branches: [fix/full-audit]
+    paths:
+      - '.github/workflows/takimisu_build.yml'
   workflow_dispatch:
     inputs:
       publish_update:
@@ -92,7 +96,7 @@ jobs:
           path: app/build/outputs/apk/devRelease/*.apk
 
       - name: Publish verified TakimiSU test update
-        if: github.ref == 'refs/heads/fix/full-audit' && inputs.publish_update
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/full-audit' && inputs.publish_update
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
