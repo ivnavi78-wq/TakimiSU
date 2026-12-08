@@ -650,6 +650,7 @@ object TakimiV21Coordinator {
         val lock = mihon.domain.migration.usecases.MigrateMangaUseCase.migrationLock
         lock.lock()
         try {
+            Injekt.get<mihon.domain.migration.usecases.MigrateMangaUseCase>().recoverLocked()
             mergeDuplicatePairLocked(keepMangaId, dropMangaId)
         } finally {
             lock.unlock()
