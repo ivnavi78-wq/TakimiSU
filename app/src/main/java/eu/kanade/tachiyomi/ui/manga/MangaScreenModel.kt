@@ -2150,6 +2150,9 @@ class MangaScreenModel(
         }
         screenModelScope.launchIO {
             try {
+                check(sourceRadar.verifyReplacementIdentity(currentManga, match.sourceId, match.remoteUrl, match.remoteTitle.ifBlank { match.queryTitle })) {
+                    "Не удалось подтвердить совпадение тайтлов. Используйте ручной поиск."
+                }
                 val networkToLocalManga = Injekt.get<NetworkToLocalManga>()
                 val targetManga = networkToLocalManga.invoke(
                     manga = Manga.create().copy(
