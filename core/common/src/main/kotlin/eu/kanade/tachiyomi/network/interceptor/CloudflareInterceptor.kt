@@ -100,7 +100,13 @@ class CloudflareInterceptor(
                     throw IOException(context.stringResource(MR.strings.information_cloudflare_bypass_failure))
                 }
                 // KMK <--
-                if (!prepareWebView()) return response
+                val webViewReady = try {
+                    prepareWebView()
+                } catch (e: Exception) {
+                    response.close()
+                    throw IOException("WebView initialization failed", e)
+                }
+                if (!webViewReady) return response
                 // KMK -->
                 try {
                     solve(request, response, clearance, chain.call())
@@ -282,6 +288,8 @@ class CloudflareInterceptor(
             }
 
             awaitWebViewCompletion(latch, call::isCanceled)
+            finished.set(true)
+            if (call.isCanceled()) throw InterruptedIOException("Request cancelled")
             if (!cloudflareBypassed.get()) {
                 cookieManager.remove(originalRequest.url, COOKIE_NAMES, 0)
                 throw CloudflareBypassException()
