@@ -202,12 +202,15 @@ class MigrateMangaUseCase(
                         ?.takeIf { match.evidence?.mode == ChapterCoverage.Mode.EXACT }
                     exactSource?.takeIf { exactUsage[it.id] == 1 }
                         ?.let { prevHistoryList[it.id] }
-                        ?.takeIf { targetHistoryByChapter[mangaChapter.id]?.readAt == null }
+                        ?.takeIf { previous ->
+                            val existing = targetHistoryByChapter[mangaChapter.id]?.readAt
+                            existing == null || previous.readAt?.let { it > existing } == true
+                        }
                         ?.let { previous ->
                             historyUpdates += HistoryUpdate(
                                 mangaChapter.id,
                                 previous.readAt ?: return@let,
-                                previous.readDuration,
+                                0L,
                             )
                         }
 
@@ -228,13 +231,12 @@ class MigrateMangaUseCase(
                         (!expected.bookmark || actual.bookmark) && actual.lastPageRead >= expected.lastPageRead
                 }) { "Migration chapter progress was not saved" }
                 // SY -->
-                upsertHistory.awaitAll(historyUpdates)
+                upsertHistory.copyReadTimestamps(historyUpdates)
                 currentCoroutineContext().ensureActive()
                 val savedHistory = getHistory.await(target.id).associateBy { it.chapterId }
                 check(historyUpdates.all { expected ->
                     val actual = savedHistory[expected.chapterId]
-                    actual != null && actual.readAt?.let { it >= expected.readAt } == true &&
-                        actual.readDuration >= expected.sessionReadDuration
+                    actual != null && actual.readAt?.let { it >= expected.readAt } == true
                 }) { "Migration history was not saved" }
                 // SY <--
             }
