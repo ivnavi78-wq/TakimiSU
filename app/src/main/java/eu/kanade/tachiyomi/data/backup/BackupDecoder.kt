@@ -21,12 +21,14 @@ class BackupDecoder(
     /**
      * Decode a potentially-gzipped backup.
      */
-    fun decode(uri: Uri): Backup {
-        return context.contentResolver.openInputStream(uri)!!.use { inputStream ->
+    fun decode(uri: Uri, checkCancelled: () -> Unit = {}): Backup {
+        checkCancelled()
+        val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Backup input unavailable")
+        return input.use { inputStream ->
             val source = inputStream.source().buffer()
 
             val peeked = source.peek().apply {
-                require(2)
+                if (!request(2)) throw IOException("Truncated backup header")
             }
             val id1id2 = peeked.readShort()
             val backupString = when (id1id2.toInt()) {
@@ -35,10 +37,11 @@ class BackupDecoder(
                     throw IOException(context.stringResource(MR.strings.invalid_backup_file_json))
                 }
                 else -> source
-            }.use { it.readByteArray() }
+            }.use { BoundedBackupPayload.read(it, checkCancelled = checkCancelled) }
 
+            checkCancelled()
             try {
-                parser.decodeFromByteArray(Backup.serializer(), backupString)
+                parser.decodeFromByteArray(Backup.serializer(), backupString).also { checkCancelled() }
             } catch (_: SerializationException) {
                 throw IOException(context.stringResource(MR.strings.invalid_backup_file_unknown))
             }
