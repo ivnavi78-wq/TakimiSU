@@ -453,7 +453,7 @@ class SourceRadar(
         val batches = if (knownSource != null) {
             listOf(listOf(knownSource)) + candidateSources.filterNot { it.id == knownSource.id }.chunked(2)
         } else candidateSources.chunked(2)
-        for (batch in batches) {
+        for ((batchIndex, batch) in batches.withIndex()) {
             val confirmed = bestMatch
             if (!force && !effectiveReplacement && confirmed != null) {
                 val coversGaps = localGapRanges.all { range ->
@@ -466,6 +466,7 @@ class SourceRadar(
                 val allNonPriority = batch.all { priorityRankForSourceName(it.name, priorityTokens) == Int.MAX_VALUE }
                 if (allNonPriority) break
             }
+            if (!force && batchIndex > 0) delay(RADAR_REQUEST_DELAY_MILLIS)
             val batchResults = LibraryUpdateJob.withRadarNetworkAccess(automatic = !force) {
                 if (!snapshotStillCurrent()) return@withRadarNetworkAccess null
                 coroutineScope {
