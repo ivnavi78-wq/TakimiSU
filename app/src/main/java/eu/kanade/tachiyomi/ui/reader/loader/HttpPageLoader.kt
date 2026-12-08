@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
-import java.util.concurrent.ConcurrentHashMap
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
 import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
@@ -27,18 +26,11 @@ import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withIOContext
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import java.util.concurrent.PriorityBlockingQueue
-import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.math.min
 
 /**
@@ -60,11 +52,7 @@ internal class HttpPageLoader(
     /**
      * A queue used to manage requests one by one while allowing priorities.
      */
-    private val queue = PriorityBlockingQueue<PriorityPage>()
-
-    // TakimiSU v2.4.2 --> Atomic per-page lock prevents duplicate concurrent downloads
-    private val inFlightPages = ConcurrentHashMap<Int, Boolean>()
-    // TakimiSU v2.4.2 <--
+    private val queue = PageRequestQueue<Int, ReaderPage> { it.index }
 
     private val preloadSize = /* SY --> */ readerPreferences.preloadSize().get() // SY <--
 
@@ -77,22 +65,16 @@ internal class HttpPageLoader(
         repeat(readerPreferences.readerThreads().get()) {
             // EXH <--
             scope.launchIO {
-                flow {
-                    while (true) {
-                        emit(runInterruptible { queue.take() }.page)
+                while (true) {
+                    val work = queue.take() ?: break
+                    try {
+                        if (work.value.status == Page.State.Queue) {
+                            internalLoadPage(work.value)
+                        }
+                    } finally {
+                        queue.finish(work.key)
                     }
                 }
-                    .filter { it.status == Page.State.Queue }
-                    .collect { page ->
-                        if (inFlightPages.putIfAbsent(page.index, true) != null) return@collect
-                        try {
-                            if (page.status == Page.State.Queue) {
-                                internalLoadPage(page)
-                            }
-                        } finally {
-                            inFlightPages.remove(page.index)
-                        }
-                    }
             }
             // EXH -->
         }
@@ -129,7 +111,7 @@ internal class HttpPageLoader(
         if (readerPreferences.aggressivePageLoading().get()) {
             rp.forEach {
                 if (it.status == Page.State.Queue) {
-                    queue.offer(PriorityPage(it, 0))
+                    queue.offer(it, 0)
                 }
             }
         } else if (rp.isNotEmpty()) {
@@ -143,7 +125,7 @@ internal class HttpPageLoader(
             for (i in startIdx until endIdx) {
                 val p = rp[i]
                 if (p.status == Page.State.Queue) {
-                    queue.offer(PriorityPage(p, 0))
+                    queue.offer(p, 0)
                 }
             }
         }
@@ -168,19 +150,15 @@ internal class HttpPageLoader(
             page.status = Page.State.Queue
         }
 
-        val queuedPages = mutableListOf<PriorityPage>()
+        val queuedPages = mutableListOf<PageRequestQueue.Ticket<Int>>()
         if (page.status == Page.State.Queue) {
-            queuedPages += PriorityPage(page, 1).also { queue.offer(it) }
+            queue.offer(page, 1)?.let { queuedPages.add(it) }
         }
         queuedPages += preloadNextPages(page, preloadSize)
 
         suspendCancellableCoroutine<Nothing> { continuation ->
             continuation.invokeOnCancellation {
-                queuedPages.forEach {
-                    if (it.page.status == Page.State.Queue) {
-                        queue.remove(it)
-                    }
-                }
+                queuedPages.forEach(queue::cancel)
             }
         }
     }
@@ -189,7 +167,7 @@ internal class HttpPageLoader(
      * Retries a page. This method is only called from user interaction on the viewer.
      */
     override fun retryPage(page: ReaderPage) {
-        if (!scope.isActive || inFlightPages.containsKey(page.index)) return
+        if (!scope.isActive || queue.isActive(page.index)) return
         if (page.status is Page.State.Error) {
             page.status = Page.State.Queue
         }
@@ -203,15 +181,15 @@ internal class HttpPageLoader(
             boostPage(page)
         } else {
             // EXH <--
-            queue.offer(PriorityPage(page, 2))
+            queue.offer(page, 2)
         }
     }
 
     override fun recycle() {
         if (isRecycled) return
         super.recycle()
+        queue.close()
         scope.cancel()
-        queue.clear()
 
         // Cache current page list progress for online chapters to allow a faster reopen
         chapter.pages?.let { pages ->
@@ -232,9 +210,9 @@ internal class HttpPageLoader(
     /**
      * Preloads the given [amount] of pages after the [currentPage] with a lower priority.
      *
-     * @return a list of [PriorityPage] that were added to the [queue]
+     * @return a list of demand tickets added to the queue
      */
-    private fun preloadNextPages(currentPage: ReaderPage, amount: Int): List<PriorityPage> {
+    private fun preloadNextPages(currentPage: ReaderPage, amount: Int): List<PageRequestQueue.Ticket<Int>> {
         val pageIndex = currentPage.index
         val pages = currentPage.chapter.pages ?: return emptyList()
         if (pageIndex !in pages.indices || pageIndex == pages.lastIndex || amount <= 0) return emptyList()
@@ -243,7 +221,7 @@ internal class HttpPageLoader(
             .subList(pageIndex + 1, (pageIndex + 1) + min(amount, pages.size - pageIndex - 1))
             .mapNotNull {
                 if (it.status == Page.State.Queue) {
-                    PriorityPage(it, 0).apply { queue.offer(this) }
+                    queue.offer(it, 0)
                 } else {
                     null
                 }
@@ -349,28 +327,9 @@ internal class HttpPageLoader(
     // EXH -->
     fun boostPage(page: ReaderPage) {
         if (scope.isActive && page.status == Page.State.Queue) {
-            queue.offer(PriorityPage(page, 2))
+            queue.offer(page, 2)
         }
     }
     // EXH <--
 }
 
-/**
- * Data class used to keep ordering of pages in order to maintain priority.
- */
-@OptIn(ExperimentalAtomicApi::class)
-private class PriorityPage(
-    val page: ReaderPage,
-    val priority: Int,
-) : Comparable<PriorityPage> {
-    companion object {
-        private val idGenerator = AtomicInt(0)
-    }
-
-    private val identifier = idGenerator.incrementAndFetch()
-
-    override fun compareTo(other: PriorityPage): Int {
-        val p = other.priority.compareTo(priority)
-        return if (p != 0) p else identifier.compareTo(other.identifier)
-    }
-}
