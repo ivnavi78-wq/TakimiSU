@@ -6,6 +6,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /** Shares only overlapping requests. No completed-result cache. */
 internal class InFlightRequests<K, V>(private val scope: CoroutineScope) {
@@ -16,7 +18,7 @@ internal class InFlightRequests<K, V>(private val scope: CoroutineScope) {
     suspend fun await(key: K, fetch: suspend () -> V): V {
         currentCoroutineContext().ensureActive()
         val entry = synchronized(lock) {
-            val existing = entries[key]?.takeUnless { it.task.isCompleted }
+            val existing = entries[key]?.takeUnless { it.task.isCompleted || it.task.isCancelled }
             val selected = existing ?: Entry(scope.async(start = CoroutineStart.LAZY) { fetch() })
                 .also { entries[key] = it }
             selected.waiters++
@@ -25,13 +27,15 @@ internal class InFlightRequests<K, V>(private val scope: CoroutineScope) {
         try {
             return entry.task.await()
         } finally {
-            synchronized(lock) {
+            val lastWaiter = synchronized(lock) {
                 entry.waiters--
                 if (entry.waiters == 0) {
                     if (entries[key] === entry) entries.remove(key)
                     entry.task.cancel()
-                }
+                    true
+                } else false
             }
+            if (lastWaiter) withContext(NonCancellable) { entry.task.join() }
         }
     }
 }
