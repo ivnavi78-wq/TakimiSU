@@ -52,6 +52,10 @@ class MigrateMangaUseCase(
     private val upsertHistory: UpsertHistory,
     // KMK <--
 ) {
+    companion object {
+        private val migrationLock = kotlinx.coroutines.sync.Mutex()
+    }
+
     private val enhancedServices by lazy { trackerManager.trackers.filterIsInstance<EnhancedTracker>() }
 
     suspend operator fun invoke(
@@ -66,6 +70,21 @@ class MigrateMangaUseCase(
         // SY <--
     ) {
         if (current.id == target.id) return
+        migrationLock.lock()
+        try {
+            migrateLocked(current, target, replace, presetFlags, throttleFunc)
+        } finally {
+            migrationLock.unlock()
+        }
+    }
+
+    private suspend fun migrateLocked(
+        current: Manga,
+        target: Manga,
+        replace: Boolean,
+        presetFlags: Set<MigrationFlag>?,
+        throttleFunc: suspend () -> Unit,
+    ) {
         val targetSource = sourceManager.get(target.source) ?: return
         val currentSource = sourceManager.get(current.source)
         val flags = /* KMK --> */ presetFlags ?: /* KMK <-- */ sourcePreferences.migrationFlags().get()
@@ -143,6 +162,13 @@ class MigrateMangaUseCase(
                 }) { "Migration chapter progress was not saved" }
                 // SY -->
                 upsertHistory.awaitAll(historyUpdates)
+                currentCoroutineContext().ensureActive()
+                val savedHistory = getHistory.await(target.id).associateBy { it.chapterId }
+                check(historyUpdates.all { expected ->
+                    val actual = savedHistory[expected.chapterId]
+                    actual?.readAt?.let { it >= expected.readAt } == true &&
+                        actual.readDuration >= expected.sessionReadDuration
+                }) { "Migration history was not saved" }
                 // SY <--
             }
 
@@ -176,7 +202,7 @@ class MigrateMangaUseCase(
                         updatedTrack
                     }
                 }
-                    if (missingTracks.isNotEmpty()) {
+                if (missingTracks.isNotEmpty()) {
                     trackRepository.insertAll(missingTracks)
                     val saved = trackRepository.getTracksByMangaId(target.id).associateBy { it.trackerId }
                     check(missingTracks.all { saved[it.trackerId]?.remoteId == it.remoteId }) {
