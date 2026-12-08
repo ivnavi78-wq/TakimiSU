@@ -43,6 +43,11 @@ sealed class AndroidPreference<T>(
         preferences.edit(action = write(key, value))
     }
 
+    /** Explicit synchronous write for critical migration checkpoints, not ordinary UI settings. */
+    fun setCommitted(value: T): Boolean {
+        return preferences.edit().apply(write(key, value)).commit()
+    }
+
     override fun isSet(): Boolean {
         return preferences.contains(key)
     }
