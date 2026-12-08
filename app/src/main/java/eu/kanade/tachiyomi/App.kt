@@ -126,6 +126,11 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         // SY -->
         Injekt.importModule(SYPreferenceModule(this))
         Injekt.importModule(SYDomainModule())
+
+        // Remove summaries written by older builds before explicit consent existed.
+        runCatching {
+            eu.kanade.tachiyomi.data.library.LibraryUpdateSummary.begin(Injekt.get<PreferenceStore>())
+        }
         // SY <--
         // TakimiSU -->
         eu.kanade.presentation.more.settings.screen.TakimiBootstrap.init(applicationContext)
