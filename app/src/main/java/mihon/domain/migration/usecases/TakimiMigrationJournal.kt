@@ -115,16 +115,10 @@ object TakimiMigrationJournal {
         if (!loaded) return false
         return try {
             val payload = json.encodeToString(next).toByteArray(Charsets.UTF_8)
-            val stream = atomic.startWrite()
-            try {
-                stream.write(payload)
-                atomic.finishWrite(stream)
-            } catch (e: Exception) {
-                atomic.failWrite(stream)
-                throw e
-            }
-            // finishWrite may log an unsuccessful rename without throwing.
-            if (!atomic.readFully().contentEquals(payload)) {
+            if (!eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter.write(
+                    payload, atomic::startWrite, atomic::finishWrite, atomic::failWrite, atomic::readFully,
+                )
+            ) {
                 loaded = false
                 Log.e("TakimiMigrationJournal", "Migration checkpoint verification failed")
                 return false
