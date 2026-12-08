@@ -97,9 +97,18 @@ class HistoryRepositoryImpl(
 
     override suspend fun recordReadingSession(session: HistoryUpdate) {
         if (session.chapterId <= 0L || session.readAt.time <= 0L || session.sessionReadDuration <= 0L) return
+        val id = requireNotNull(session.sessionId) { "Actual session requires a stable identity" }
         handler.await(inTransaction = true) {
+            val existing = historyQueries.getReadingSessionById(id).executeAsOneOrNull()
+            if (existing != null) {
+                check(existing.chapter_id == session.chapterId &&
+                    existing.ended_at_millis == session.readAt.time &&
+                    existing.duration_millis == session.sessionReadDuration
+                ) { "Conflicting reading session identity" }
+                return@await
+            }
             historyQueries.upsert(session.chapterId, session.readAt, session.sessionReadDuration)
-            historyQueries.insertReadingSession(session.chapterId, session.readAt.time, session.sessionReadDuration)
+            historyQueries.insertReadingSession(session.chapterId, id, session.readAt.time, session.sessionReadDuration)
         }
     }
 
@@ -108,7 +117,7 @@ class HistoryRepositoryImpl(
         return handler.await(inTransaction = true) {
             mangaIds.chunked(500).flatMap { ids ->
                 historyQueries.getReadingSessions(ids).executeAsList().map {
-                    HistoryUpdate(it.chapter_id, java.util.Date(it.ended_at_millis), it.duration_millis)
+                    HistoryUpdate(it.chapter_id, java.util.Date(it.ended_at_millis), it.duration_millis, it.session_id)
                 }
             }
         }
