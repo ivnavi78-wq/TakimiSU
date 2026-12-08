@@ -167,3 +167,4 @@ jobs:
 # Audit retry: retain modern SplashScreen instance for keep-on-screen callback after CI 75 compile failure.
 # Audit checkpoint: tracker conflict guards, one-shot repair, bridge recovery and checkpoint readback.
 # Audit retry: fix stale donor error notification variable after CI 77.
+# Audit checkpoint: local recovery status, verified payload writer and portable bookmark/bridge restore.
