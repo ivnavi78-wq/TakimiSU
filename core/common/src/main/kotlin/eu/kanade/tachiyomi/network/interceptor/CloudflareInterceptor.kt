@@ -243,7 +243,7 @@ class CloudflareInterceptor(
                     // Not handling it kills the app, failing the bypass is enough
                     logcat(LogPriority.ERROR) {
                         "WebView renderer gone during Cloudflare bypass: crashed=${detail.didCrash()}, " +
-                            "priority=${detail.rendererPriorityAtExit()}, url=$origRequestUrl"
+                            "priority=${detail.rendererPriorityAtExit()}"
                     }
                     isRenderProcessGone = true
                     latch.countDown()
