@@ -39,9 +39,13 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
 
     override suspend fun doWork(): Result {
         val uri = inputData.getString(LOCATION_URI_KEY)?.toUri()
-        val options = inputData.getBooleanArray(OPTIONS_KEY)?.let { RestoreOptions.fromBooleanArray(it) }
+        val options = try {
+            inputData.getBooleanArray(OPTIONS_KEY)?.let { RestoreOptions.fromBooleanArray(it) }
+        } catch (_: IllegalArgumentException) {
+            return Result.failure()
+        }
 
-        if (uri == null || options == null) {
+        if (uri == null || options == null || !options.canRestore()) {
             return Result.failure()
         }
 
@@ -55,8 +59,8 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
 
             return try {
                 setForegroundSafely()
-                BackupRestorer(context, notifier, isSync).restore(uri, options)
-                Result.success()
+                val errors = BackupRestorer(context, notifier, isSync).restore(uri, options)
+                if (errors == 0) Result.success() else Result.failure()
             } catch (e: CancellationException) {
                 notifier.showRestoreError(context.stringResource(MR.strings.restoring_backup_canceled))
                 throw e
