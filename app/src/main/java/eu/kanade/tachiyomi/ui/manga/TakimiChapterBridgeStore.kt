@@ -126,17 +126,17 @@ object TakimiChapterBridgeStore {
         initialActuallyReadChapter: Double = -1.0,
         initialReadNumbers: List<Double> = emptyList(),
         initialPortableReads: List<PortableBridgeRead> = emptyList(),
-    ) {
-        if (primaryMangaId <= 0L || bridgeMangaId <= 0L || primaryMangaId == bridgeMangaId) return
+    ): Boolean {
+        if (primaryMangaId <= 0L || bridgeMangaId <= 0L || primaryMangaId == bridgeMangaId) return false
         synchronized(lock) {
-            if (!loaded || bridgeUrl.isBlank()) return
+            if (!loaded || bridgeUrl.isBlank()) return false
             val links = _linksByPrimary.value
-            if (primaryByBridge.containsKey(primaryMangaId) || links.containsKey(bridgeMangaId)) return
-            if (primaryByBridge[bridgeMangaId]?.let { it != primaryMangaId } == true) return
+            if (primaryByBridge.containsKey(primaryMangaId) || links.containsKey(bridgeMangaId)) return false
+            if (primaryByBridge[bridgeMangaId]?.let { it != primaryMangaId } == true) return false
             val existing = links[primaryMangaId]
             if (existing?.bridgeMangaId == bridgeMangaId &&
                 (existing.bridgeSourceId != bridgeSourceId || existing.bridgeUrl != bridgeUrl)
-            ) return
+            ) return false
             val mergedNumbers = buildList {
                 existing?.readChapterNumbers?.forEach { add(it) }
                 initialReadNumbers.filter { it.isFinite() && it >= 0.0 }.forEach { num ->
@@ -159,7 +159,7 @@ object TakimiChapterBridgeStore {
                 pendingPortableReads = (existing?.pendingPortableReads.orEmpty() + initialPortableReads).distinct(),
                 updatedAtMillis = System.currentTimeMillis(),
             )
-            updateStateLocked(_linksByPrimary.value + (primaryMangaId to link))
+            return updateStateLocked(_linksByPrimary.value + (primaryMangaId to link))
         }
     }
 
