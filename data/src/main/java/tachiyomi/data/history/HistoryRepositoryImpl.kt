@@ -95,6 +95,25 @@ class HistoryRepositoryImpl(
         }
     }
 
+    override suspend fun recordReadingSession(session: HistoryUpdate) {
+        if (session.chapterId <= 0L || session.readAt.time <= 0L || session.sessionReadDuration <= 0L) return
+        handler.await(inTransaction = true) {
+            historyQueries.upsert(session.chapterId, session.readAt, session.sessionReadDuration)
+            historyQueries.insertReadingSession(session.chapterId, session.readAt.time, session.sessionReadDuration)
+        }
+    }
+
+    override suspend fun getReadingSessions(mangaIds: Set<Long>): List<HistoryUpdate> {
+        if (mangaIds.isEmpty()) return emptyList()
+        return handler.await(inTransaction = true) {
+            mangaIds.chunked(500).flatMap { ids ->
+                historyQueries.getReadingSessions(ids).executeAsList().map {
+                    HistoryUpdate(it.chapter_id, java.util.Date(it.ended_at_millis), it.duration_millis)
+                }
+            }
+        }
+    }
+
     override suspend fun upsertHistory(historyUpdate: HistoryUpdate) {
         try {
             handler.await {
