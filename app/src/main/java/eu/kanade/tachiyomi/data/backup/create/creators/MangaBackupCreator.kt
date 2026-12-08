@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.data.backup.create.creators
 
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupFlatMetadata
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
@@ -37,7 +39,8 @@ class MangaBackupCreator(
 ) {
 
     suspend operator fun invoke(mangas: List<Manga>, options: BackupOptions): List<BackupManga> {
-        return mangas.map {
+        return mangas.distinctBy { it.id }.map {
+            currentCoroutineContext().ensureActive()
             backupManga(it, options)
         }
     }
@@ -108,11 +111,9 @@ class MangaBackupCreator(
         if (options.history) {
             mangaObject.history = handler.await(inTransaction = true) {
                 val sessions = historyQueries.getReadingSessions(listOf(manga.id)).executeAsList().groupBy { it.chapter_id }
-                historyQueries.getHistoryByMangaId(manga.id).executeAsList().mapNotNull { history ->
-                    val chapter = chaptersQueries.getChapterById(history.chapter_id).executeAsOneOrNull()
-                        ?: return@mapNotNull null
+                historyQueries.getBackupHistoryByMangaId(manga.id).executeAsList().map { history ->
                     BackupHistory(
-                        url = chapter.url,
+                        url = history.url,
                         lastRead = history.last_read?.time ?: 0L,
                         readDuration = history.time_read,
                         readingSessions = sessions[history.chapter_id].orEmpty().map {
