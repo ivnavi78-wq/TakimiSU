@@ -12,6 +12,8 @@ import java.io.File
 import java.io.IOException
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 import eu.kanade.tachiyomi.source.model.SChapter
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -479,7 +481,7 @@ class SourceRadar(
                 coroutineScope {
                     batch.map { candidateSource ->
                         async {
-                            var errorReason: String? = null
+                            var sourceError: Exception? = null
                             var completedNormally = false
                             val remoteHit = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
                                 try {
@@ -528,17 +530,18 @@ class SourceRadar(
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: SourceRateLimiter.SourceCooldownException) {
-                                    errorReason = "Отложено: cooldown"
+                                    sourceError = e
                                     null
                                 } catch (e: Exception) {
-                                    errorReason = shortErrorLabel(e)
+                                    currentCoroutineContext().ensureActive()
+                                    sourceError = e
                                     null
                                 }
                             }
-                            if (!completedNormally && errorReason == null) {
-                                errorReason = "Таймаут"
+                            if (!completedNormally && sourceError == null) {
+                                sourceError = java.net.SocketTimeoutException("Radar source timeout")
                             }
-                            Triple(candidateSource, errorReason, remoteHit)
+                            Triple(candidateSource, sourceError, remoteHit)
                         }
                     }.awaitAll()
                 }
@@ -547,16 +550,16 @@ class SourceRadar(
                 return@withIOContext null
             }
 
-            for ((candidateSource, errorReason, remoteHit) in batchResults) {
+            for ((candidateSource, sourceError, remoteHit) in batchResults) {
+                currentCoroutineContext().ensureActive()
                 checkedSources++
-                if (errorReason != null) {
+                if (sourceError != null) {
+                    val errorReason = shortErrorLabel(sourceError)
                     failedSources++
                     if (errorDetails.size < 4) {
                         errorDetails.add("${candidateSource.name} ($errorReason)")
                     }
-                    if (errorReason != "Отложено: cooldown") {
-                        recordSourceFailure(candidateSource.id, candidateSource.name, errorReason)
-                    }
+                    recordSourceFailure(candidateSource.id, candidateSource.name, sourceError)
                     continue
                 } else {
                     recordSourceSuccess(candidateSource.id)
@@ -727,6 +730,7 @@ class SourceRadar(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
                 SourceRateLimiter.onRequestFailure(sourceId, SourceFailureSignal.from(e))
                 throw e
             }
@@ -1223,7 +1227,9 @@ class SourceRadar(
                         )
                     }.onFailure {
                         if (it is CancellationException) throw it
-                        recordSourceFailure(sameSource.id, sameSource.name, shortErrorLabel(it))
+                        currentCoroutineContext().ensureActive()
+                        if (it !is Exception) throw it
+                        recordSourceFailure(sameSource.id, sameSource.name, it)
                     }.getOrNull()
                     }
                 }
@@ -1297,7 +1303,9 @@ class SourceRadar(
                                 )
                             }.onFailure {
                                 if (it is CancellationException) throw it
-                                recordSourceFailure(src.id, src.name, shortErrorLabel(it))
+                                currentCoroutineContext().ensureActive()
+                                if (it !is Exception) throw it
+                                recordSourceFailure(src.id, src.name, it)
                             }.onSuccess {
                                 recordSourceSuccess(src.id)
                             }.getOrNull()
@@ -1606,16 +1614,15 @@ class SourceRadar(
             }
         }
 
-        private fun recordSourceFailure(sourceId: Long, sourceName: String = "", reason: String = "") {
-            val kind = RadarErrorPolicy.classify(reason)
-            val signal = SourceFailureSignal.from(IOException(reason))
+        private fun recordSourceFailure(sourceId: Long, sourceName: String, error: Exception) {
+            val kind = RadarErrorPolicy.classify(error.message.orEmpty())
+            val signal = SourceFailureSignal.from(error)
             if (kind == RadarErrorPolicy.Kind.URL_CHANGED ||
                 kind == RadarErrorPolicy.Kind.ACCESS_RESTRICTED ||
                 kind == RadarErrorPolicy.Kind.EMPTY_CHAPTERS ||
                 kind == RadarErrorPolicy.Kind.MISSING_SOURCE ||
                 (signal.authentication && !signal.rateLimited && !signal.challenge) ||
-                reason.contains("cooldown", ignoreCase = true) ||
-                reason.contains("cooling down", ignoreCase = true)
+                signal.deferred || signal.httpCode in setOf(401, 404, 410, 451) && !signal.rateLimited && !signal.challenge
             ) return
             synchronized(sourceHealthLock) {
                 val count = ((sourceFailCounts[sourceId] ?: 0) + 1).coerceAtMost(1000)
@@ -1630,7 +1637,7 @@ class SourceRadar(
             RadarSourceHealth.recordFailure(
                 sourceId = sourceId,
                 sourceName = sourceName,
-                error = if (reason.isNotBlank()) IOException(reason) else null,
+                error = error,
                 httpCode = signal.protectionCode ?: signal.httpCode,
             )
         }
