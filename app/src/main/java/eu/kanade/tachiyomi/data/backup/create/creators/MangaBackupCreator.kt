@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupFlatMetadata
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
+import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.backupChapterMapper
 import eu.kanade.tachiyomi.data.backup.models.backupMergedMangaReferenceMapper
@@ -105,14 +106,19 @@ class MangaBackupCreator(
         }
 
         if (options.history) {
-            val historyByMangaId = getHistory.await(manga.id)
-            if (historyByMangaId.isNotEmpty()) {
-                val history = historyByMangaId.map { history ->
-                    val chapter = handler.awaitOne { chaptersQueries.getChapterById(history.chapterId) }
-                    BackupHistory(chapter.url, history.readAt?.time ?: 0L, history.readDuration)
-                }
-                if (history.isNotEmpty()) {
-                    mangaObject.history = history
+            mangaObject.history = handler.await(inTransaction = true) {
+                val sessions = historyQueries.getReadingSessions(listOf(manga.id)).executeAsList().groupBy { it.chapter_id }
+                historyQueries.getHistoryByMangaId(manga.id).executeAsList().mapNotNull { history ->
+                    val chapter = chaptersQueries.getChapterById(history.chapter_id).executeAsOneOrNull()
+                        ?: return@mapNotNull null
+                    BackupHistory(
+                        url = chapter.url,
+                        lastRead = history.last_read?.time ?: 0L,
+                        readDuration = history.time_read,
+                        readingSessions = sessions[history.chapter_id].orEmpty().map {
+                            BackupReadingSession(it.session_id, it.ended_at_millis, it.duration_millis)
+                        },
+                    )
                 }
             }
         }
