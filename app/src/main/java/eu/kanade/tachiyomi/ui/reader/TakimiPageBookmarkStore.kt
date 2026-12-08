@@ -235,6 +235,8 @@ object TakimiPageBookmarkStore {
         true
     }
 
+    fun isStorageAvailable(): Boolean = synchronized(lock) { loaded }
+
     fun exportAllStrict(): List<PageBookmarkEntry> = synchronized(lock) {
         check(loaded) { "Page bookmark storage is unavailable" }
         _bookmarks.value.toList()
