@@ -165,6 +165,12 @@ class MigrateMangaUseCase(
         }
         try {
             val originalBridge = checkpoint.originalBridge
+            if (replace && originalBridge != null) {
+                val donor = getManga.await(originalBridge.bridgeMangaId)
+                check(donor != null && donor.source == originalBridge.bridgeSourceId &&
+                    donor.url == originalBridge.bridgeUrl
+                ) { "Bridge donor identity changed" }
+            }
             val retiringBridge = originalBridge?.takeIf { replace && it.bridgeMangaId == target.id }
             check(retiringBridge != null || TakimiChapterBridgeStore.canMigratePrimary(current.id, target.id, replace)) {
                 "Migration would conflict with an active chapter bridge"
@@ -405,6 +411,10 @@ class MigrateMangaUseCase(
                         "Chapter progress changed during migration"
                     }
                     check(latestSource == sourceChaptersForBm) { "Source chapters changed during migration; retry" }
+                } else {
+                    check(getChaptersByMangaId.await(current.id, applyFilter = false).none {
+                        it.read || it.bookmark || it.lastPageRead > 0L
+                    }) { "Reading progress changed; enable chapter transfer or use Copy" }
                 }
                 check(updateManga.await(currentMangaUpdate)) { "Unable to remove original library entry" }
                 check(getManga.await(current.id)?.favorite == false) { "Original library entry was not removed" }
