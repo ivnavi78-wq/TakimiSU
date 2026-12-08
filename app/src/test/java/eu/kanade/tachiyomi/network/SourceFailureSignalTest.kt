@@ -1,0 +1,63 @@
+package eu.kanade.tachiyomi.network
+
+import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class SourceFailureSignalTest {
+    @Test
+    fun `arbitrary numeric identifier is not HTTP status`() {
+        val signal = SourceFailureSignal.from(IllegalStateException("Failed to parse item 403"))
+        assertNull(signal.httpCode)
+        assertNull(signal.protectionCode)
+        assertFalse(signal.sourceWideAccessDenied)
+    }
+
+    @Test
+    fun `authentication failures stop retry but do not require source wide denial`() {
+        for (message in listOf("HTTP error 401", "HTTP error 403: login required", "HTTP error 404. Необходима авторизация через WebView")) {
+            val signal = SourceFailureSignal.from(IllegalStateException(message))
+            assertTrue(signal.authentication)
+            assertTrue(signal.stopImmediateRetry)
+            assertFalse(signal.sourceWideAccessDenied)
+        }
+    }
+
+    @Test
+    fun `generic forbidden and challenge retain conservative protection`() {
+        for (message in listOf("HTTP error 403", "Cloudflare challenge failed")) {
+            val signal = SourceFailureSignal.from(IllegalStateException(message))
+            assertTrue(signal.sourceWideAccessDenied)
+            assertEquals(403, signal.protectionCode)
+            assertTrue(signal.stopImmediateRetry)
+        }
+    }
+
+    @Test
+    fun `wrapped rate limit takes precedence over login message`() {
+        val signal = SourceFailureSignal.from(IllegalStateException("login required", java.io.IOException("HTTP error 429")))
+        assertTrue(signal.rateLimited)
+        assertEquals(429, signal.protectionCode)
+    }
+
+    @Test
+    fun `deferred host and source requests do not extend existing penalties`() {
+        for (error in listOf(HostCooldownException("example.invalid", 429, 1000L), SourceRateLimiter.SourceCooldownException(1L, 1000L))) {
+            val signal = SourceFailureSignal.from(java.io.IOException("wrapper", error))
+            assertTrue(signal.deferred)
+            assertTrue(signal.stopImmediateRetry)
+            assertNull(signal.protectionCode)
+        }
+    }
+
+    @Test
+    fun `restricted content is not a source wide restriction`() {
+        val signal = SourceFailureSignal.from(IllegalStateException("HTTP error 451"))
+        assertTrue(signal.stopImmediateRetry)
+        assertFalse(signal.sourceWideAccessDenied)
+        assertNull(signal.protectionCode)
+    }
+}
