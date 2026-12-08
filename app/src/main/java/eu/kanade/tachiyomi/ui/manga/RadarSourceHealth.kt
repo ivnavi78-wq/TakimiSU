@@ -4,8 +4,6 @@ import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
 import eu.kanade.tachiyomi.network.SourceFailureSignal
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -99,17 +97,8 @@ object RadarSourceHealth {
         error: Throwable? = null,
         httpCode: Int? = null,
     ) {
-        // Отмена корутины пользователем не является сбоем источника
-        if (error is CancellationException && error !is TimeoutCancellationException) return
-
-        val signal = error?.let { SourceFailureSignal.from(it) }
-        if (signal?.deferred == true) return
-        // A title restriction, missing chapter or login requirement is not a
-        // general source outage. Authentication has its own background gate.
-        if (httpCode in setOf(401, 404, 410, 451) ||
-            signal?.httpCode in setOf(404, 410, 451) && signal?.rateLimited != true && signal?.challenge != true ||
-            signal?.authentication == true && !signal.rateLimited && !signal.challenge
-        ) return
+        if (!RadarHealthPolicy.shouldRecord(error, httpCode)) return
+        val signal = error?.let(SourceFailureSignal::from)
         val effectiveCode = httpCode ?: signal?.protectionCode ?: signal?.httpCode
         val now = System.currentTimeMillis()
         val reason = classifyFailureReason(error, effectiveCode)
@@ -118,7 +107,7 @@ object RadarSourceHealth {
         synchronized(lock) {
             val prev = _entries.value[sourceId]
             val previousFailures = prev?.takeIf {
-                now - it.lastUpdatedMillis in 0..TimeUnit.HOURS.toMillis(24)
+                RadarHealthPolicy.isRecent(it.lastUpdatedMillis, now)
             }?.consecutiveFailures ?: 0
             val nextFailures = previousFailures.coerceIn(0, 1000) + 1
 
@@ -194,7 +183,7 @@ object RadarSourceHealth {
         }.getOrDefault(emptyList())
         // Убираем протухшие записи старше 24 часов
         val fresh = parsed
-            .filter { it.isInCooldown(now) || (now - it.lastUpdatedMillis) < TimeUnit.HOURS.toMillis(24) }
+            .filter { it.isInCooldown(now) || RadarHealthPolicy.isRecent(it.lastUpdatedMillis, now) }
             .associateBy { it.sourceId }
         _entries.value = fresh
     }
