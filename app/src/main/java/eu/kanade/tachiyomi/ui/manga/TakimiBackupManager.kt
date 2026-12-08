@@ -559,11 +559,15 @@ object TakimiBackupManager {
 
         val portableFrozen = allFrozen.mapNotNull { rec ->
             val m = mangaById[rec.mangaId] ?: return@mapNotNull null
+            if (rec.sourceId != m.source || rec.mangaUrl != m.url) return@mapNotNull null
+            val frozenName = catNameById[rec.frozenCategoryId] ?: return@mapNotNull null
+            val originalNames = rec.originalCategoryIds.mapNotNull { catNameById[it] }
+            if (originalNames.size != rec.originalCategoryIds.size) return@mapNotNull null
             PortableFrozenRecord(
                 sourceId = m.source,
                 url = m.url,
-                originalCategoryNames = rec.originalCategoryIds.mapNotNull { catNameById[it] },
-                frozenCategoryName = catNameById[rec.frozenCategoryId] ?: TakimiLibraryAudit.DEFAULT_FROZEN_CATEGORY_NAME,
+                originalCategoryNames = originalNames,
+                frozenCategoryName = frozenName,
                 lastKnownChapterNumber = rec.lastKnownChapterNumber,
                 lastKnownChapterTimestamp = rec.lastKnownChapterTimestamp,
                 frozenAtMillis = rec.frozenAtMillis,
