@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.network
 
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -11,6 +13,7 @@ import okhttp3.Dispatcher
 import android.content.Context
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import eu.kanade.tachiyomi.network.interceptor.HostCooldownInterceptor
+import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
 import eu.kanade.tachiyomi.network.interceptor.MangaDexUserAgentInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
@@ -132,7 +135,9 @@ import kotlin.random.Random
             downloadFileWithResumeCancellable(url, outputFile, progressListener)
         }
 
-    suspend fun downloadFileWithResumeCancellable(url: String, outputFile: File, progressListener: ProgressListener) {
+    suspend fun downloadFileWithResumeCancellable(url: String, outputFile: File, progressListener: ProgressListener): Unit = withContext(Dispatchers.IO) {
+        val downloadContext = currentCoroutineContext()
+        downloadContext.ensureActive()
         val client = clientWithTimeOut(
             callTimeout = 120,
         )
@@ -146,6 +151,10 @@ import kotlin.random.Random
         repeat(MAX_RETRY) { attempt ->
             currentCoroutineContext().ensureActive()
             try {
+                if (expectedTotal?.let { outputFile.length() >= it } == true) {
+                    validator = null
+                    expectedTotal = null
+                }
                 val downloadedBytes = if (validator != null) outputFile.length() else 0L
                 val headers = Headers.Builder().add("Accept-Encoding", "identity")
                 if (downloadedBytes > 0L) {
@@ -157,13 +166,27 @@ import kotlin.random.Random
                 val result = suspendCancellableCoroutine<Unit> { continuation ->
                     continuation.invokeOnCancellation { call.cancel() }
                     try {
+                        downloadContext.ensureActive()
                         call.execute().use { response ->
+                    downloadContext.ensureActive()
+                    if (response.code == 429 || response.code == 503 && response.header("Retry-After") != null ||
+                        response.code in 400..499 && response.code != 416
+                    ) {
+                        throw NonRetryableDownloadException(response.code)
+                    }
+                    if (response.code in listOf(200, 206) &&
+                        response.header("Content-Encoding")?.equals("identity", ignoreCase = true) == false
+                    ) {
+                        validator = null
+                        expectedTotal = null
+                        throw IOException("Unexpected download content encoding")
+                    }
                     val responseTag = response.header("ETag")?.takeIf { it.startsWith("\"") && it.endsWith("\"") }
                     when (response.code) {
                         200 -> {
                             validator = responseTag
                             expectedTotal = response.body.contentLength().takeIf { it >= 0L }
-                            saveResponseToFile(response, outputFile, 0L)
+                            saveResponseToFile(response, outputFile, 0L, expectedTotal) { downloadContext.ensureActive() }
                         }
                         206 -> {
                             val range = Regex("""bytes (\d+)-(\d+)/(\d+)""")
@@ -181,7 +204,7 @@ import kotlin.random.Random
                                 throw IOException("Invalid resumed response")
                             }
                             expectedTotal = total
-                            saveResponseToFile(response, outputFile, downloadedBytes)
+                            saveResponseToFile(response, outputFile, downloadedBytes, expectedTotal) { downloadContext.ensureActive() }
                         }
                         416 -> {
                             validator = null
@@ -190,6 +213,7 @@ import kotlin.random.Random
                         }
                         else -> throw IOException("Unexpected HTTP response: ${response.code}")
                     }
+                    downloadContext.ensureActive()
                     val actual = outputFile.length()
                     if (actual <= 0L || expectedTotal?.let { it != actual } == true) {
                         if (expectedTotal?.let { actual > it } == true) validator = null
@@ -201,9 +225,13 @@ import kotlin.random.Random
                         continuation.resumeWithException(e)
                     }
                 }
-                return result
+                return@withContext result
             } catch (e: IOException) {
                 currentCoroutineContext().ensureActive()
+                if (e is NonRetryableDownloadException || generateSequence<Throwable>(e) { cause ->
+                        cause.cause?.takeUnless { it === cause }
+                    }.take(8).any { it is HostCooldownException }
+                ) throw e
                 logcat(LogPriority.ERROR) { "Download interrupted" }
                 if (attempt == MAX_RETRY - 1) throw e
                 delay(calculateExponentialBackoff(attempt))
@@ -212,8 +240,16 @@ import kotlin.random.Random
         throw IOException("Max retry attempts reached.")
     }
 
+    private class NonRetryableDownloadException(code: Int) : IOException("HTTP $code: download deferred or rejected")
+
     // Helper function to save data incrementally
-    private fun saveResponseToFile(response: Response, outputFile: File, startPosition: Long) {
+    private fun saveResponseToFile(
+        response: Response,
+        outputFile: File,
+        startPosition: Long,
+        expectedTotal: Long?,
+        checkActive: () -> Unit,
+    ) {
         val body = response.body
 
         // Use RandomAccessFile to write from specific position
@@ -222,9 +258,17 @@ import kotlin.random.Random
             file.seek(startPosition)
             body.byteStream().use { input ->
                 val buffer = ByteArray(8 * 1024)
-                var bytesRead: Int
-                while (input.read(buffer).also { bytesRead = it } != -1) {
+                var written = startPosition
+                while (true) {
+                    checkActive()
+                    val bytesRead = input.read(buffer)
+                    if (bytesRead == -1) break
+                    checkActive()
+                    if (expectedTotal != null && bytesRead.toLong() > expectedTotal - written) {
+                        throw IOException("Download exceeded expected length")
+                    }
                     file.write(buffer, 0, bytesRead)
+                    written += bytesRead
                 }
             }
         }
