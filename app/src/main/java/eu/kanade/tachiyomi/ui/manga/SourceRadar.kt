@@ -1625,49 +1625,65 @@ class SourceRadar(
         private val sourceFailCounts = ConcurrentHashMap<Long, Int>()
         private val sourceCooldownUntil = ConcurrentHashMap<Long, Long>()
 
+        private val sourceHealthLock = Any()
+
         private fun isSourceInCooldown(sourceId: Long): Boolean {
-            if (RadarSourceHealth.shouldSkipInBatch(sourceId)) return true
-            val until = sourceCooldownUntil[sourceId] ?: return false
-            if (System.currentTimeMillis() >= until) {
-                sourceCooldownUntil.remove(sourceId)
-                sourceFailCounts.remove(sourceId)
-                return false
+            if (SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L ||
+                RadarSourceHealth.shouldSkipInBatch(sourceId)
+            ) return true
+            return synchronized(sourceHealthLock) {
+                val until = sourceCooldownUntil[sourceId] ?: return@synchronized false
+                if (android.os.SystemClock.elapsedRealtime() >= until) {
+                    sourceCooldownUntil.remove(sourceId)
+                    sourceFailCounts.remove(sourceId)
+                    false
+                } else true
             }
-            return true
         }
 
         private fun recordSourceFailure(sourceId: Long, sourceName: String = "", reason: String = "") {
-            val count = (sourceFailCounts[sourceId] ?: 0) + 1
-            sourceFailCounts[sourceId] = count
-            if (count >= SOURCE_FAILURE_THRESHOLD || "429" in reason || "403" in reason || "CF" in reason || "401" in reason) {
-                sourceCooldownUntil[sourceId] = System.currentTimeMillis() + SOURCE_COOLDOWN_MILLIS
-            }
-            if (reason != "404") {
-                val code = when {
-                    "429" in reason -> 429
-                    "403" in reason || "CF" in reason -> 403
-                    "401" in reason -> 401
-                    "5xx" in reason -> 503
-                    else -> null
+            if (classifyErrorMessage(reason) == RadarErrorCategory.URL_OR_404 ||
+                reason.contains("cooldown", ignoreCase = true)
+            ) return
+            synchronized(sourceHealthLock) {
+                val count = ((sourceFailCounts[sourceId] ?: 0) + 1).coerceAtMost(1000)
+                sourceFailCounts[sourceId] = count
+                if (count >= SOURCE_FAILURE_THRESHOLD || "429" in reason || "403" in reason || "CF" in reason || "401" in reason) {
+                    sourceCooldownUntil[sourceId] = maxOf(
+                        sourceCooldownUntil[sourceId] ?: 0L,
+                        android.os.SystemClock.elapsedRealtime() + SOURCE_COOLDOWN_MILLIS,
+                    )
                 }
-                RadarSourceHealth.recordFailure(
-                    sourceId = sourceId,
-                    sourceName = sourceName,
-                    error = if (reason.isNotBlank()) RuntimeException(reason) else null,
-                    httpCode = code,
-                )
             }
+            val code = when {
+                "429" in reason -> 429
+                "403" in reason || "CF" in reason -> 403
+                "401" in reason -> 401
+                "5xx" in reason -> 503
+                else -> null
+            }
+            RadarSourceHealth.recordFailure(
+                sourceId = sourceId,
+                sourceName = sourceName,
+                error = if (reason.isNotBlank()) RuntimeException(reason) else null,
+                httpCode = code,
+            )
         }
 
         private fun recordSourceSuccess(sourceId: Long) {
-            sourceFailCounts.remove(sourceId)
-            sourceCooldownUntil.remove(sourceId)
+            synchronized(sourceHealthLock) {
+                if ((sourceCooldownUntil[sourceId] ?: 0L) > android.os.SystemClock.elapsedRealtime()) return
+                sourceFailCounts.remove(sourceId)
+                sourceCooldownUntil.remove(sourceId)
+            }
             RadarSourceHealth.recordSuccess(sourceId)
         }
 
         fun clearMemoryCooldowns() {
-            sourceFailCounts.clear()
-            sourceCooldownUntil.clear()
+            synchronized(sourceHealthLock) {
+                sourceFailCounts.clear()
+                sourceCooldownUntil.clear()
+            }
         }
 
         private val batchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
