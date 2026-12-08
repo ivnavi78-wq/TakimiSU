@@ -495,3 +495,6 @@
 - [ ] e6df71f: reject conflicting signing keys for same extension repository URL instead of selecting an untrusted replacement; remote-only stores still follow user sync configuration.
 - [ ] 79934df: seven synthetic tests for merge policies (settings overlap, equal-version progress, newer reset, history idempotence/conflict, category collisions/remap, ambiguous input). No build/test execution yet. Verify single-sided input and actual multi-device merge/restore with synthetic fixtures. Remove remaining per-entry logs and audit disabled custom info/tracking/category settings before declaring sync complete.
 - [ ] Next priority: run a non-publishing CI compilation/regression checkpoint for accumulated post-139 changes before broadening architecture audit; fix compiler/test failures, then database integrity, comparison with upstream forks and remaining privacy/restore work. No release triggered; Build 139 remains published.
+
+### CI #58 non-publishing checkpoint
+- [x] b5fbaf7: CI #58 (48080153665) failed at :app:compileDebugKotlin; six compiler diagnostics stem from missing closing brace in SyncYomiSyncService conditional upload headers. No APK or release. Regression reports uploaded; full app tests not executed. 4873ef1 restores missing brace. Repeat CI on corrected HEAD without release; do not claim success until confirmed.
