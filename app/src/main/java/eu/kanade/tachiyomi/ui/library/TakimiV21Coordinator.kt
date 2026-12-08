@@ -706,6 +706,7 @@ object TakimiV21Coordinator {
             flags = 0,
             originalDateAdded = dropManga.dateAdded,
             originalFavorite = true,
+            originalBridge = dropBridgeLink,
         )
         if (!journal.begin(checkpoint)) return@withIOContext false
         fun advance(stage: mihon.domain.migration.usecases.TakimiMigrationJournal.Stage): Boolean {
@@ -861,6 +862,7 @@ object TakimiV21Coordinator {
         }.getOrElse { return@withIOContext false }
 
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if (getChapters.await(dropMangaId, applyFilter = false) != dropChapters) return@withIOContext false
         mangaRepository.updateAll(listOf(MangaUpdate(id = dropMangaId, favorite = false, dateAdded = 0)))
         if (getManga.await(dropMangaId)?.favorite != false || getManga.await(keepMangaId)?.favorite != true) return@withIOContext false
 
