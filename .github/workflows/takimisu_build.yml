@@ -163,3 +163,4 @@ jobs:
 # Audit checkpoint: cancellation-aware Cloudflare host locks and regression tests.
 # Audit checkpoint: WebView initialization cleanup, Android 16 baseline and nested lock tests.
 # Audit checkpoint: combined Radar health, bridge strict reads, reader queue/cache and chapter lifecycle regression coverage.
+# Audit checkpoint: migration journal validation, guarded chapter/metadata transactions, API36 cleanup and strict database interfaces.
