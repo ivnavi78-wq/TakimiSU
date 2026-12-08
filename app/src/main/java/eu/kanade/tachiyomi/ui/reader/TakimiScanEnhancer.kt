@@ -646,18 +646,18 @@ object TakimiScanEnhancer {
 
     private fun isRowUniform(pixels: IntArray, width: Int, row: Int, tolerance: Int): Int? {
         val base = row * width
-        val step = (width / 48).coerceAtLeast(1)
+        val step = 1
         val first = pixels[base]
         val r0 = Color.red(first)
         val g0 = Color.green(first)
         val b0 = Color.blue(first)
         val chroma = max(r0, max(g0, b0)) - min(r0, min(g0, b0))
-        if (chroma > 22) return null
+        if (Color.alpha(first) != 255 || chroma > 8) return null
 
         var x = step
         while (x < width) {
             val c = pixels[base + x]
-            if (abs(Color.red(c) - r0) > tolerance ||
+            if (Color.alpha(c) != 255 || abs(Color.red(c) - r0) > tolerance ||
                 abs(Color.green(c) - g0) > tolerance ||
                 abs(Color.blue(c) - b0) > tolerance
             ) {
@@ -720,10 +720,9 @@ object TakimiScanEnhancer {
         val minEdgeGapPx = 60
         val keepEdgeGapPx = 14
 
-        val marginX = (w * 0.04f).toInt().coerceIn(2, 32)
-        val scanStartX = marginX.coerceAtMost((w - 2).coerceAtLeast(0))
-        val scanEndX = (w - marginX).coerceAtLeast(scanStartX + 1)
-        val sampleStepX = ((scanEndX - scanStartX) / 40).coerceAtLeast(1)
+        val scanStartX = 0
+        val scanEndX = w
+        val sampleStepX = 1
         val chunkRows = 64
         val chunkBuf = IntArray(w * chunkRows)
         val rowUniformRgb = IntArray(h) { -1 }
@@ -738,13 +737,15 @@ object TakimiScanEnhancer {
                 val g0 = (ref shr 8) and 0xFF
                 val b0 = ref and 0xFF
 
-                var ok = true
+                val neutral = max(r0, max(g0, b0)) - min(r0, min(g0, b0)) <= 6
+                val blank = (r0 >= 248 && g0 >= 248 && b0 >= 248) || (r0 <= 7 && g0 <= 7 && b0 <= 7)
+                var ok = neutral && blank && Color.alpha(ref) == 255
                 var x = scanStartX + sampleStepX
-                while (x < scanEndX) {
+                while (ok && x < scanEndX) {
                     val c = chunkBuf[rowOff + x]
-                    if (abs(((c shr 16) and 0xFF) - r0) > 16 ||
-                        abs(((c shr 8) and 0xFF) - g0) > 16 ||
-                        abs((c and 0xFF) - b0) > 16
+                    if (Color.alpha(c) != 255 || abs(((c shr 16) and 0xFF) - r0) > 4 ||
+                        abs(((c shr 8) and 0xFF) - g0) > 4 ||
+                        abs((c and 0xFF) - b0) > 4
                     ) {
                         ok = false
                         break
@@ -812,7 +813,7 @@ object TakimiScanEnhancer {
             }
         }
 
-        if (savedPx < 40 || (h - savedPx) < 32) return bmp
+        if (savedPx < 40 || savedPx > h / 3 || (h - savedPx) < 32) return bmp
         val newH = h - savedPx
         val result = Bitmap.createBitmap(w, newH, Bitmap.Config.ARGB_8888)
         try {
