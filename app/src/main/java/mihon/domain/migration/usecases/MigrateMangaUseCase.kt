@@ -268,10 +268,10 @@ class MigrateMangaUseCase(
                 eu.kanade.tachiyomi.ui.manga.MangaNotesStore.migrateMangaId(current.id, target.id, replace = false)
                 eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.migrateMangaId(current.id, target.id, replace = false)
                 eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.migrateMangaId(current.id, target.id, replace = false)
-                eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.migrateMangaId(current.id, target.id, replace = false)
-                eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.migrateMangaId(current.id, target.id, replace = false)
-                eu.kanade.tachiyomi.ui.library.TakimiMarathonStore.migrateMangaId(current.id, target.id, replace = false)
-                eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine.migrateMangaId(current.id, target.id, replace = false)
+                check(eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiScanlatorPinStore migration state" }
+                check(eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiLibraryAudit migration state" }
+                check(eu.kanade.tachiyomi.ui.library.TakimiMarathonStore.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiMarathonStore migration state" }
+                check(eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiCategoryRuleEngine migration state" }
                 check(if (retiringBridge != null) {
                     val savedDonor = getManga.await(target.id) ?: error("Missing migrated donor")
                     TakimiChapterBridgeStore.retireIntoDonor(
