@@ -348,20 +348,7 @@ object TakimiChapterBridgeStore {
             _linksByPrimary.value.values.count { it.bridgeMangaId == donor.id } != 1 ||
             expected.pendingPortableReads.isNotEmpty() || chapters.isEmpty()
         ) return@synchronized false
-        val byId = chapters.associateBy { it.id }
-        if (expected.readChapterNumbers.any { number ->
-                expected.readRecords.none { it.chapterNumber == number }
-            }) return@synchronized false
-        if (expected.maxReadBridgedChapter >= 0.0 &&
-            expected.readRecords.none { it.chapterNumber >= expected.maxReadBridgedChapter }
-        ) return@synchronized false
-        expected.readRecords.all { record ->
-            val ch = byId[record.chapterId]
-            record.donorMangaId == donor.id && record.donorSourceId == donor.source &&
-                record.donorUrl == donor.url && ch != null && ch.mangaId == donor.id &&
-                ch.read && ch.url == record.chapterUrl && ch.name == record.chapterName &&
-                ch.chapterNumber == record.chapterNumber
-        }
+        BridgeRecoveryPolicy.hasVerifiedDonorReads(expected, donor, chapters)
     }
 
     fun retireIntoDonor(
@@ -505,17 +492,24 @@ object TakimiChapterBridgeStore {
         }
         val atomicFile = AtomicFile(file)
         try {
-            val payload = json.encodeToString(map.values.toList())
+            val payload = json.encodeToString(map.values.toList()).toByteArray(Charsets.UTF_8)
             val stream = atomicFile.startWrite()
             try {
-                stream.write(payload.toByteArray(Charsets.UTF_8))
+                stream.write(payload)
                 atomicFile.finishWrite(stream)
             } catch (e: Exception) {
                 atomicFile.failWrite(stream)
                 throw e
             }
+            // AtomicFile may log a rename/sync failure without throwing.
+            if (!atomicFile.readFully().contentEquals(payload)) {
+                loaded = false
+                Log.e("TakimiChapterBridgeStore", "Bridge write verification failed")
+                return false
+            }
             return true
         } catch (e: Exception) {
+            loaded = false
             Log.e("TakimiChapterBridgeStore", "Cannot save chapter bridges")
             return false
         }
