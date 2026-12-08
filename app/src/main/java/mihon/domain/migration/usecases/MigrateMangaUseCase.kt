@@ -328,8 +328,8 @@ class MigrateMangaUseCase(
             val targetChaptersForBm = getChaptersByMangaId.await(target.id, applyFilter = false)
             check(eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore.migrateVerifiedPages(
                 current.id, target.id, sourceChaptersForBm, targetChaptersForBm,
-                current.source == target.source, replace = false,
-            )) { "Unable to preserve page bookmarks" }
+                current.source == target.source, replace = false, requireComplete = replace,
+            )) { "Some page bookmarks cannot be transferred safely; use Copy instead" }
             currentCoroutineContext().ensureActive()
             check(if (retiringBridge != null) {
                 TakimiChapterBridgeStore.canRetireIntoDonor(retiringBridge, target, targetChaptersForBm)
