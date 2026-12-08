@@ -1251,7 +1251,24 @@ object TakimiV21Coordinator {
                             val repairedChapters = runBridgeCatching {
                                 getChapters.await(repairedDonor.id, applyFilter = false)
                             }.getOrDefault(emptyList())
-                            val repairedNext = pickNextChapter(repairedChapters)
+                            val referenceChapters = if (chapters.isNotEmpty()) chapters else refChapters
+                            val referenceKeys = referenceChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }
+                            val replacementKeys = repairedChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }
+                            val safeNumeric = (referenceKeys + replacementKeys).none {
+                                it.kind == ChapterIdentity.Kind.PART || it.kind == ChapterIdentity.Kind.UNKNOWN ||
+                                    it.season != null || it.volume != null
+                            }
+                            val referenceNumbers = ChapterCoverage.unscopedWholeNumbers(referenceKeys)
+                            val replacementNumbers = ChapterCoverage.unscopedWholeNumbers(replacementKeys)
+                            val boundary = afterChapterNumber.toInt()
+                            if (!safeNumeric || afterChapterNumber != boundary.toDouble() ||
+                                boundary !in referenceNumbers || boundary !in replacementNumbers ||
+                                boundary + 1 !in replacementNumbers
+                            ) return@withIOContext null
+                            val repairedNext = pickNextChapter(repairedChapters)?.takeIf {
+                                it.chapterNumber == (boundary + 1).toDouble() &&
+                                    ChapterIdentity.identify(it.name, it.chapterNumber).kind == ChapterIdentity.Kind.WHOLE
+                            }
                             if (repairedNext != null) {
                                 if (repairedDonor.source != candidate.sourceId || repairedDonor.url != candidate.remoteUrl) {
                                     return@withIOContext null
@@ -1267,6 +1284,7 @@ object TakimiV21Coordinator {
                                         bridgeSourceName = candidate.sourceName,
                                         bridgeUrl = candidate.remoteUrl,
                                         initialReadChapter = link.maxBridgedChapter,
+                                        expectedExisting = link,
                                     )) return@withIOContext null
                                 }
                                 val registered = TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId)
