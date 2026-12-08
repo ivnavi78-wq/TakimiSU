@@ -156,8 +156,9 @@ object TakimiLibraryAudit {
         snapshot: AuditMangaSnapshot,
         frozenCategoryId: Long,
         nowMillis: Long = System.currentTimeMillis(),
-    ) {
+    ): Boolean {
         synchronized(lock) {
+            if (!loaded || snapshot.mangaId in _frozenByMangaId.value || snapshot.mangaId in _exemptIds.value) return false
             val cleanOriginal = snapshot.categoryIds.filter { it != frozenCategoryId && it > 0L }.distinct()
             val record = FrozenMangaRecord(
                 mangaId = snapshot.mangaId,
@@ -167,7 +168,7 @@ object TakimiLibraryAudit {
                 lastKnownChapterTimestamp = snapshot.latestChapterTimestamp,
                 frozenAtMillis = nowMillis,
             )
-            updateStateLocked(
+            return updateStateLocked(
                 frozen = _frozenByMangaId.value + (snapshot.mangaId to record),
                 exempt = _exemptIds.value - snapshot.mangaId,
             )
