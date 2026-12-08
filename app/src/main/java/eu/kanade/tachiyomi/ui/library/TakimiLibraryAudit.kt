@@ -139,7 +139,7 @@ object TakimiLibraryAudit {
             if (skipPinned && item.isPinned) return@mapNotNull null
             if (item.mangaId in alreadyFrozen || item.mangaId in exempt) return@mapNotNull null
             if (frozenCategoryId in item.categoryIds) return@mapNotNull null
-            if (item.latestChapterTimestamp <= 0L) return@mapNotNull null
+            if (item.mangaUrl.isNullOrBlank() || item.latestChapterTimestamp !in 1L..nowMillis) return@mapNotNull null
 
             val elapsedMs = nowMillis - item.latestChapterTimestamp
             if (elapsedMs < thresholdMs) return@mapNotNull null
@@ -153,7 +153,7 @@ object TakimiLibraryAudit {
     }
 
     /**
-     * Фиксирует перенос тайтла в замороженную полку (вызывается после успешного обновления категорий в БД).
+     * Сохраняет исходные категории до изменения категорий в БД.
      */
     fun commitFrozen(
         snapshot: AuditMangaSnapshot,
@@ -161,7 +161,10 @@ object TakimiLibraryAudit {
         nowMillis: Long = System.currentTimeMillis(),
     ): Boolean {
         synchronized(lock) {
-            if (!loaded || snapshot.mangaId in _frozenByMangaId.value || snapshot.mangaId in _exemptIds.value) return false
+            if (!loaded || snapshot.mangaId <= 0L || frozenCategoryId <= 0L ||
+                snapshot.mangaUrl.isNullOrBlank() || snapshot.latestChapterTimestamp !in 1L..nowMillis ||
+                snapshot.mangaId in _frozenByMangaId.value || snapshot.mangaId in _exemptIds.value
+            ) return false
             val cleanOriginal = snapshot.categoryIds.filter { it != frozenCategoryId && it > 0L }.distinct()
             val record = FrozenMangaRecord(
                 mangaId = snapshot.mangaId,
