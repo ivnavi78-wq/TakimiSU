@@ -12,7 +12,7 @@ class GetManga(
     private val mangaRepository: MangaRepository,
 ) : MetadataSource.GetMangaId {
 
-    suspend fun awaitStrict(id: Long): Manga? = mangaRepository.getMangaById(id)
+    suspend fun awaitStrict(id: Long): Manga? = mangaRepository.getMangaByIdOrNull(id)
 
     suspend fun await(id: Long): Manga? {
         return try {
