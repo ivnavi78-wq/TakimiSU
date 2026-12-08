@@ -86,6 +86,15 @@ class HistoryRepositoryImpl(
         }
     }
 
+    override suspend fun copyReadTimestamps(historyUpdates: List<HistoryUpdate>) {
+        if (historyUpdates.isEmpty()) return
+        handler.await(true) {
+            historyUpdates.forEach { update ->
+                historyQueries.copyReadTimestamp(update.chapterId, update.readAt)
+            }
+        }
+    }
+
     override suspend fun upsertHistory(historyUpdate: HistoryUpdate) {
         try {
             handler.await {
