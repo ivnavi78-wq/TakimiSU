@@ -259,3 +259,11 @@
 - [ ] Remaining P0: category write compare-and-set at DB transaction level, user/manual race between validation and mutation, durable distinction of pending/committed transitions, backup category identity, source failure/false stale release dates, frozen titles excluded by update restrictions and migration handling. Worker result does not yet report all per-title write failures.
 - [ ] Next: verify scheduler/backup behavior and complete freeze recovery, smart-ahead file provenance, prior uncompiled changes; audit remaining Gemini features.
 - [ ] No build or tests run.
+
+### Automatic category routing and virtual shelves checkpoint
+- [ ] ab6c26e / df4538d / 1b11f03: conditional category mutation contract and SQLDelight transaction compare favorite/source/URL/current shelves before writing; validate target categories, preserve cancellation, fail closed for other repository implementations.
+- [ ] 3bb68aa / 960bbc6: bulk sorting, late metadata routing and freeze/restore now use conditional writes; count only accepted mutations. Remaining races include changes to in-memory manual locks/rules, chapter changes, and journal state between validation and transaction; verify SQLDelight generated APIs and integration tests.
+- [ ] b67871d / b499de7: stop rewriting user update whitelist from freeze helper, use record's actual frozen category for manual unfreeze, exclude reserved freeze target from routing; fail closed on unavailable category rule storage. Existing library update whitelist behavior requires separate verification, including explicit user exclusions.
+- [ ] Smart shelves: validate virtual ID range and nonblank names, deduplicate restored shelf IDs and library items, reject future timestamps in age filters, reuse per-build download count lookups. Verify reserved ID boundary (including legacy shelves), settings editor validation, cache refresh and library sort/filter interactions.
+- [ ] Next: migration and portable backup of category rules/locks/freeze journals, test conditional writes against competing user edits, review exclusive routing semantics and manual lock persistence, smart-ahead ownership and reading statistics. Gemini requirement reconciliation remains outstanding.
+- [ ] No build/tests executed; no measured performance claims.
