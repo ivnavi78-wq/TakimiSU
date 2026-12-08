@@ -9,9 +9,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.ServiceInfo
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import android.os.Build
 import android.os.SystemClock
-import androidx.annotation.RequiresApi
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -27,8 +25,6 @@ import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.ProgressListener
 import eu.kanade.tachiyomi.util.storage.getUriCompat
-import eu.kanade.tachiyomi.util.system.connectivityManager
-import eu.kanade.tachiyomi.util.system.isConnectedToWifi
 import eu.kanade.tachiyomi.util.system.notificationManager
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.toast
@@ -61,30 +57,12 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
     private val notifier = AppUpdateNotifier(context)
     private val network: NetworkHelper by injectLazy()
 
-    // KMK -->
-    private val exhPreferences = Injekt.get<ExhPreferences>()
-    // KMK <--
-
     override suspend fun doWork(): Result {
         // KMK -->
         val idleRun = inputData.getBoolean(SCHEDULED_RUN, false)
         if (idleRun) {
             if (!context.packageManager.canRequestPackageInstalls()) {
                 return Result.failure()
-            }
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-                val restrictions = exhPreferences.appShouldAutoUpdate().get()
-                if ((
-                        AppUpdatePolicy.DEVICE_ONLY_ON_WIFI in restrictions &&
-                            !context.isConnectedToWifi()
-                        ) ||
-                    (
-                        AppUpdatePolicy.DEVICE_NETWORK_NOT_METERED in restrictions &&
-                            context.connectivityManager.isActiveNetworkMetered
-                        )
-                ) {
-                    return Result.retry()
-                }
             }
         }
         // KMK <--
@@ -111,11 +89,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         return ForegroundInfo(
             Notifications.ID_APP_UPDATER,
             notifier.onDownloadStarted().build(),
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            } else {
-                0
-            },
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
     }
 
@@ -179,13 +153,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             // KMK <--
 
             notifier.cancel()
-            // KMK -->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                startInstalling(apkFile, title)
-            } else {
-                // KMK <--
-                notifier.promptInstall(apkFile.getUriCompat(context))
-            }
+            startInstalling(apkFile, title)
             Result.success()
         } catch (e: Exception) {
             logcat(LogPriority.ERROR) { "App update stopped: ${e.javaClass.simpleName}" }
@@ -210,32 +178,17 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
     }
 
     // KMK -->
-    @Suppress("DEPRECATION")
     private fun validateUpdateApk(file: File) {
         val pm = context.packageManager
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            PackageManager.GET_SIGNING_CERTIFICATES
-        } else {
-            PackageManager.GET_SIGNATURES
-        }
+        val flags = PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
         val candidate = pm.getPackageArchiveInfo(file.absolutePath, flags)
             ?: error("Invalid update APK")
         val installed = pm.getPackageInfo(context.packageName, flags)
         check(candidate.packageName == context.packageName) { "Update package does not match installed application" }
-        fun version(info: PackageInfo): Long = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.longVersionCode
-        } else {
-            info.versionCode.toLong()
-        }
-        check(version(candidate) > version(installed)) { "Update version code is not newer" }
+        check(candidate.longVersionCode > installed.longVersionCode) { "Update version code is not newer" }
 
-        fun signerSet(info: PackageInfo): Set<android.content.pm.Signature> {
-            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                info.signingInfo?.apkContentsSigners?.toSet().orEmpty()
-            } else {
-                info.signatures?.toSet().orEmpty()
-            }
-        }
+        fun signerSet(info: PackageInfo): Set<android.content.pm.Signature> =
+            info.signingInfo?.apkContentsSigners?.toSet().orEmpty()
         val currentSigners = signerSet(installed)
         val updateSigners = signerSet(candidate)
         check(currentSigners.isNotEmpty() && updateSigners == currentSigners) {
@@ -243,7 +196,6 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         }
     }
 
-    @RequiresApi(31)
     private suspend fun startInstalling(file: File, title: String) {
         val packageInstaller = context.packageManager.packageInstaller
         var createdSessionId: Int? = null
@@ -357,7 +309,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                             networkRequestBuilder.addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
                         }
                         val constraints = Constraints.Builder()
-                            // 'networkRequest' only applies to Android 9+, otherwise 'networkType' is used
+                            // Keep the fallback NetworkType consistent with the requested constraints.
                             .setRequiredNetworkRequest(networkRequestBuilder.build(), networkType)
                             .setRequiresCharging(AppUpdatePolicy.DEVICE_CHARGING in restrictions)
                             .setRequiresBatteryNotLow(true)
