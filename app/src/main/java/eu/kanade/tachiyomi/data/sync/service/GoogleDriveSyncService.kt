@@ -10,7 +10,7 @@ import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeToken
 import com.google.api.client.googleapis.auth.oauth2.GoogleClientSecrets
 import com.google.api.client.googleapis.auth.oauth2.GoogleCredential
 import com.google.api.client.googleapis.auth.oauth2.GoogleTokenResponse
-import com.google.api.client.http.InputStreamContent
+import com.google.api.client.http.ByteArrayContent
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
 import com.google.api.services.drive.Drive
@@ -23,7 +23,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import okio.source
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
@@ -36,8 +35,7 @@ import tachiyomi.i18n.sy.SYMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.IOException
-import java.io.PipedInputStream
-import java.io.PipedOutputStream
+import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
@@ -70,42 +68,41 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
 
     private val protoBuf: ProtoBuf = Injekt.get()
 
+    private data class RemoteSnapshot(val data: SyncData, val revision: DriveRevision, val etag: String?)
+
     override suspend fun doSync(syncData: SyncData): Backup? {
-        beforeSync()
-        val remoteData = withIOContext { pullSyncData() }
-        // The same device may have uploaded a merge and been interrupted before local restore.
-        val merged = if (remoteData != null) mergeSyncData(syncData, remoteData) else syncData
-        pushSyncData(merged)
-        return merged.backup
-    }
-
-    private suspend fun beforeSync() {
         googleDriveService.refreshToken()
+        return withIOContext {
+            val drive = googleDriveService.driveService
+                ?: throw IOException("Google Drive not signed in")
+            val remote = pullSyncData(drive)
+            val merged = if (remote != null) mergeSyncData(syncData, remote.data) else syncData
+            pushSyncData(drive, merged, remote)
+            merged.backup
+        }
     }
 
-    private suspend fun pullSyncData(): SyncData? {
+    private fun currentRevision(drive: Drive): DriveRevision? =
+        DriveRevisionPolicy.single(getAppDataFileList(drive).map {
+            DriveRevision(requireNotNull(it.id), requireNotNull(it.version))
+        })
+
+    private suspend fun pullSyncData(drive: Drive): RemoteSnapshot? {
         val caller = currentCoroutineContext()
-        val drive = googleDriveService.driveService
-            ?: throw Exception(context.stringResource(SYMR.strings.google_drive_not_signed_in))
-
-        val fileList = getAppDataFileList(drive)
-        if (fileList.isEmpty()) {
-            logcat(LogPriority.INFO) { "No files found in app data" }
-            return null
-        }
-
-        check(fileList.size == 1) { "Multiple remote sync files; manual reconciliation required" }
-        val gdriveFileId = fileList[0].id
-
+        val revision = currentRevision(drive) ?: return null
         try {
-            drive.files().get(gdriveFileId).executeMediaAsInputStream().use { inputStream ->
-                GZIPInputStream(inputStream).use { gzipInputStream ->
-                    val byteArray = BoundedBackupPayload.read(gzipInputStream.source()) { caller.ensureActive() }
-                    val backup = protoBuf.decodeFromByteArray(Backup.serializer(), byteArray)
-                    val deviceId = fileList[0].appProperties?.get("deviceId").orEmpty()
-                    return SyncData(deviceId = deviceId, backup = backup)
+            val request = drive.files().get(revision.id)
+            val backup = request.executeMediaAsInputStream().use { input ->
+                GZIPInputStream(input).use { gzip ->
+                    val bytes = BoundedBackupPayload.read(gzip.source()) { caller.ensureActive() }
+                    protoBuf.decodeFromByteArray(Backup.serializer(), bytes)
                 }
             }
+            caller.ensureActive()
+            val etag = request.lastResponseHeaders?.etag?.takeIf { DriveRevisionPolicy.isStrongEtag(it) }
+            // Reject a read that crossed a visible remote revision change.
+            DriveRevisionPolicy.requireUnchanged(revision, currentRevision(drive))
+            return RemoteSnapshot(SyncData(backup = backup), revision, etag)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -113,57 +110,54 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         }
     }
 
-    private suspend fun pushSyncData(syncData: SyncData) {
-        val drive = googleDriveService.driveService
-            ?: throw Exception(context.stringResource(SYMR.strings.google_drive_not_signed_in))
-
-        val fileList = getAppDataFileList(drive)
-        check(fileList.size <= 1) { "Multiple remote sync files; manual reconciliation required" }
-        val backup = requireNotNull(syncData.backup)
-
-        val byteArray = protoBuf.encodeToByteArray(Backup.serializer(), backup)
-        BoundedBackupPayload.checkEncodedSize(byteArray)
-        currentCoroutineContext().ensureActive()
-
-        PipedOutputStream().use { pos ->
-            PipedInputStream(pos).use { pis ->
-                withIOContext {
-                    launch {
-                        GZIPOutputStream(pos).use { gzipOutputStream ->
-                            gzipOutputStream.write(byteArray)
-                        }
-                    }
-
-                    val mediaContent = InputStreamContent("application/octet-stream", pis)
-
-                    if (fileList.isNotEmpty()) {
-                        val fileId = fileList[0].id
-                        val fileMetadata = File().apply {
-                            name = remoteFileName
-                            mimeType = "application/octet-stream"
-                            appProperties = mapOf("deviceId" to syncData.deviceId)
-                        }
-                        drive.files().update(fileId, fileMetadata, mediaContent).execute()
-                        logcat(LogPriority.DEBUG) {
-                            "Updated existing sync data file in Google Drive"
-                        }
-                    } else {
-                        val fileMetadata = File().apply {
-                            name = remoteFileName
-                            mimeType = "application/octet-stream"
-                            parents = listOf("appDataFolder")
-                            appProperties = mapOf("deviceId" to syncData.deviceId)
-                        }
-                        drive.files().create(fileMetadata, mediaContent)
-                            .setFields("id")
-                            .execute()
-                        logcat(LogPriority.DEBUG) {
-                            "Created new sync data file in Google Drive"
-                        }
-                    }
-                }
+    private suspend fun pushSyncData(drive: Drive, syncData: SyncData, remote: RemoteSnapshot?) {
+        val caller = currentCoroutineContext()
+        val bytes = protoBuf.encodeToByteArray(Backup.serializer(), requireNotNull(syncData.backup))
+        BoundedBackupPayload.checkEncodedSize(bytes)
+        // No producer coroutine or pipe: a failed upload cannot strand a writer.
+        // Compressed payload stays in process memory, not in a plaintext cache file.
+        val compressed = ByteArrayOutputStream()
+        GZIPOutputStream(compressed).use { gzip ->
+            var offset = 0
+            while (offset < bytes.size) {
+                caller.ensureActive()
+                val length = minOf(8192, bytes.size - offset)
+                gzip.write(bytes, offset, length)
+                offset += length
             }
         }
+        val mediaContent = ByteArrayContent("application/octet-stream", compressed.toByteArray())
+        caller.ensureActive()
+        DriveRevisionPolicy.requireUnchanged(remote?.revision, currentRevision(drive))
+        caller.ensureActive()
+
+        val metadata = File().apply {
+            name = remoteFileName
+            mimeType = "application/octet-stream"
+            appProperties = mapOf("deviceId" to syncData.deviceId)
+        }
+        val uploaded = if (remote != null) {
+            val request = drive.files().update(remote.revision.id, metadata, mediaContent)
+                .setFields("id,version")
+            // Direct upload sends the precondition with the write, rather than
+            // only at resumable session initiation. Live server CAS is unverified.
+            request.mediaHttpUploader.isDirectUploadEnabled = true
+            remote.etag?.let { request.requestHeaders.setIfMatch(it) }
+            request.execute()
+        } else {
+            metadata.parents = listOf("appDataFolder")
+            drive.files().create(metadata, mediaContent)
+                .setFields("id,version")
+                .execute()
+        }
+        caller.ensureActive()
+        // A simultaneous create can still create duplicate names; fail closed.
+        val actual = currentRevision(drive)
+        DriveRevisionPolicy.requireUnchanged(
+            DriveRevision(requireNotNull(uploaded.id), requireNotNull(uploaded.version)),
+            actual,
+        )
+        logcat(LogPriority.DEBUG) { "Google Drive upload completed" }
     }
 
     private fun getAppDataFileList(drive: Drive): MutableList<File> {
@@ -176,7 +170,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
                 .setSpaces("appDataFolder")
                 .setQ(query)
                 .setPageToken(pageToken)
-                .setFields("nextPageToken, files(id, name, createdTime, appProperties)")
+                .setFields("nextPageToken, files(id, name, version, appProperties)")
                 .execute()
             files.addAll(result.files.orEmpty())
             pageToken = result.nextPageToken
