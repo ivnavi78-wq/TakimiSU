@@ -767,7 +767,7 @@ object TakimiBackupManager {
                     ).id
                 }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: continue
                 if (newPrimaryId == donorId) continue
-                TakimiChapterBridgeStore.registerBridge(
+                if (!TakimiChapterBridgeStore.registerBridge(
                     primaryMangaId = newPrimaryId,
                     bridgeMangaId = donorId,
                     bridgeSourceId = b.bridgeSourceId,
@@ -777,7 +777,7 @@ object TakimiBackupManager {
                     initialActuallyReadChapter = b.maxReadBridgedChapter,
                     initialReadNumbers = b.readChapterNumbers,
                     initialPortableReads = b.readRecords,
-                )
+                )) continue
                 val restored = TakimiChapterBridgeStore.getLinkForPrimary(newPrimaryId)
                 if (restored?.bridgeMangaId == donorId &&
                     restored.bridgeSourceId == b.bridgeSourceId && restored.bridgeUrl == b.bridgeUrl &&
@@ -859,8 +859,8 @@ object TakimiBackupManager {
             baseMsg
         }
         TakimiBackupImportResult(
-            success = true,
-            message = finalMsg,
+            success = restoredBridges == snapshot.bridges.size,
+            message = if (restoredBridges == snapshot.bridges.size) finalMsg else "Частичное восстановление: $finalMsg; мостов $restoredBridges из ${snapshot.bridges.size}",
             schemaVersion = snapshot.schemaVersion,
             matchedMangaCount = matchedCount,
             unmatchedMangaCount = unmatchedCount,
@@ -1042,7 +1042,10 @@ object TakimiBackupManager {
             currentAdapters.importAutoScrollSpeeds(backup.mangaAutoScrollSpeeds, preferenceStore)
         }
         if (backup.chapterBridges.isNotEmpty()) {
-            TakimiChapterBridgeStore.importLinks(backup.chapterBridges)
+            if (!TakimiChapterBridgeStore.importLinks(backup.chapterBridges)) {
+                refreshInMemoryPrefs(preferenceStore)
+                return TakimiBackupImportResult(false, "Конфиг восстановлен частично: конфликт или ошибка сохранения мостов", schemaVersion = backup.schemaVersion)
+            }
             stats += "мостов: ${backup.chapterBridges.size}"
         }
         if (backup.scanlatorPins.isNotEmpty()) {
