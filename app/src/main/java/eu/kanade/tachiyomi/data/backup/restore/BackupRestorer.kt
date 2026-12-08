@@ -64,7 +64,8 @@ class BackupRestorer(
 
     suspend fun restore(uri: Uri, options: RestoreOptions) {
         val startTime = SystemClock.elapsedRealtime()
-        val backup = BackupDecoder(context).decode(uri)
+        val caller = currentCoroutineContext()
+        val backup = BackupDecoder(context).decode(uri) { caller.ensureActive() }
         restore(backup, options, startTime)
     }
 
