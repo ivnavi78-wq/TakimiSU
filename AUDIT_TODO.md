@@ -111,3 +111,10 @@
 - [ ] Journal incomplete migration stages with stable source/URL identity. Preserve originals on interruption, never automatically delete downloads during recovery, do not replay ambiguous operations. Test crash between destination staging, metadata, bridge transfer and original removal.
 - [ ] Source Radar next after migration checkpoint build. Review structured bridge coverage, donor changes, portable backup read records, local chapter gaps and shared network scheduling.
 - [ ] Full Android compile and tests for commits 155 onward, then device scenarios; no checkmarks for unverified correctness.
+
+### Migration journal checkpoint (177–180)
+- [ ] 177 f2d2e6f: atomic local migration journal, identity and overlap guards. Test malformed journals, interrupted writes and overlapping IDs.
+- [ ] 178 c5adf39: integrate stage transitions with migration. Test failures before and after every checkpoint; ordinary failures still need explicit result handling.
+- [ ] 179 7452646: conservative recovery retains destination and restores original favorite where appropriate, no automatic network replay or download cleanup. Verify moved bridge ownership, repeated notes/history and mismatched identity handling; this is not a complete rollback.
+- [ ] 180 f3e416f: startup recovery on IO dispatcher and shared migration lock. Verify DB/schema migration and sync ordering; recovery errors must not be silently interpreted as successful migration.
+- [ ] Ensure successful copy/replace and failed single/batch/automatic migration are distinguishable at every caller. Validate all updated source files in CI before closing these items.
