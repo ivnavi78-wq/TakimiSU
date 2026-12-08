@@ -1363,6 +1363,26 @@ class SourceRadar(
         private val scanLocks = Array(64) { Mutex() }
         private val cacheEpoch = java.util.concurrent.atomic.AtomicLong(0)
         private val brokenErrorsByManga = ConcurrentHashMap<Long, String>()
+        private data class RepairFailure(val category: RadarErrorCategory, val firstElapsed: Long)
+        private val repairFailures = LinkedHashMap<Triple<Long, Long, String>, RepairFailure>()
+
+        // Deliberately forget evidence on process restart; never trust wall clock or old DB messages alone.
+        fun confirmRepairFailure(mangaId: Long, sourceId: Long, url: String, category: RadarErrorCategory?): Boolean =
+            synchronized(repairFailures) {
+                val key = Triple(mangaId, sourceId, url)
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (category == null || category == RadarErrorCategory.TEMPORARY_OR_AUTH) {
+                    repairFailures.remove(key)
+                    return@synchronized false
+                }
+                val previous = repairFailures[key]
+                if (previous != null && previous.category == category &&
+                    now - previous.firstElapsed in 0..(24L * 60 * 60 * 1000)
+                ) return@synchronized now - previous.firstElapsed >= 60_000L
+                repairFailures[key] = RepairFailure(category, now)
+                while (repairFailures.size > 1000) repairFailures.remove(repairFailures.keys.first())
+                false
+            }
 
         fun markBrokenError(mangaId: Long, message: String) {
             if (mangaId > 0L && message.isNotBlank()) {
