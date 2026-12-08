@@ -1,6 +1,6 @@
 # TakimiSU — дорожная карта разработки и полного аудита
 
-Актуальность: 2026-12-08. Ветка: `fix/full-audit`. Последний подтверждённый контрольный билд: 158 ([CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969)); все настроенные этапы CI прошли, публикация пропущена, проверка на устройстве открыта. Последняя опубликованная тестовая версия: 139. Не считать более новые контрольные APK опубликованными или установленными.
+Актуальность: 2026-12-08. Ветка: `fix/full-audit`. Последний подтверждённый контрольный билд: 160 ([CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026)); все настроенные этапы CI прошли, публикация пропущена, проверка на устройстве открыта. Последняя опубликованная тестовая версия: 139. Не считать более новые контрольные APK опубликованными или установленными.
 
 ## 1. Источники истины и порядок работы
 
@@ -19,7 +19,7 @@
 
 Единый реестр прогресса: [AUDIT_PROGRESS.md](AUDIT_PROGRESS.md) — стабильные ID рабочих пакетов, критерии приёмки, A/I/V/C, сводка по всем этапам и история срезов. Исторические записи этого файла остаются источником доказательств; не считать их второй раз как отдельные пакеты.
 
-Актуальный расширенный срез v1 (Build 158): 85 пакетов во всём плане (83 до финального аудита включительно), A 69/85 = 81,2%, I 61/85 = 71,8%, V 40/85 = 47,1%, C 0/85 по строгим критериям полной приёмки. Это покрытие пакетов доказательствами, а не процент трудозатрат или готовности приложения. GPU post-audit отдельно. Ниже прежний показатель 24/30 сохранён только как исторический срез FIX_QUEUE.
+Актуальный расширенный срез v1 (Build 160): 85 пакетов во всём плане (83 до финального аудита включительно), A 69/85 = 81,2%, I 61/85 = 71,8%, V 43/85 = 50,6%, C 0/85 по строгим критериям полной приёмки. Это покрытие пакетов доказательствами, а не процент трудозатрат или готовности приложения. GPU post-audit отдельно. Ниже прежний показатель 24/30 сохранён только как исторический срез FIX_QUEUE.
 
 Статусы этапов: не начат / исследуется / частично реализован / CI подтверждён для конкретного объёма / проверен на устройстве / закрыт по критериям. CI не доказывает прохождение всех сценариев и не закрывает этап автоматически.
 
@@ -67,6 +67,8 @@
 [CI #77](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48150677088) / Build 159 failed at app:compileDebugKotlin: TakimiV21Coordinator.kt:1426 unresolved errMsg, two secondary type-inference errors. [72e8703](https://github.com/ivnavi78-wq/TakimiSU/commit/72e870377dc49811d5f189c7bafc41409f788d52) uses donorFetchError?.message.orEmpty() directly in local notification, preserves existing fallback/truncation. No change to automatic repair policy. App tests/APK not verified, no new V; retry without publication. Последний успешный Build 158; следующий контрольный Build 160. PROGRESS A/I/V/C без изменений.
 
 [CI #78 / Build 160](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026), attempt 1: regression stage blocked by Maven Central HTTP 429 downloading dev.icerock.moko:resources-android:0.26.4 and graphics-android-debug:0.10.0 (generateDebugRFile). No code defect established by this attempt; corrected code and full regression suite still unverified. Retry failed job on the identical commit 12b9bda accepted by GitHub; same run number/build version, no dependency/workflow/source change, no publication. PROGRESS unchanged; latest successful Build 158. If persistent, review bounded dependency-download retries and cache (R0/P-001), not application logic.
+
+**Актуальная точка продолжения: Build 160 / [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026).** Повторный CI на 12b9bda успешен после HTTP 429, 15/15 новых тестов явно PASSED (job 147784630906), 14 SQLite fixtures, regression/APK/signature/upload passed, публикация пропущена. PROGRESS V=43/85 (50,6%), R4 V=8/12 (66,7%), A/I=69/61. Проверка частичная: P-019/P-022/P-024 policy tests, не реальные транзакции, process death или Android. P-043 V=0. Следующий блок: полная инвентаризация auto repair/migration call sites, recovery blocked-state UX, failure fixtures, remaining tracker metadata conflicts, R7A и унаследованная архитектура. Старые записи о pending CI исторические. Не запускать CI ради документации.
 
 ## 4. Этапы, зависимости и условия приёмки
 
