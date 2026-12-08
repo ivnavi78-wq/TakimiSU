@@ -84,10 +84,25 @@ class MigrateMangaUseCase(
                 check(TakimiMigrationJournal.finish(entry)) { "Unable to clear recovered migration checkpoint" }
                 continue
             }
+            if (entry.stage == TakimiMigrationJournal.Stage.ORIGINAL_REMOVED) {
+                // A completed operation followed by a library edit is not an interrupted removal.
+                continue
+            }
             if (entry.originalFavorite && !original.favorite) {
-                if (!updateManga.await(MangaUpdate(id = original.id, favorite = true, dateAdded = entry.originalDateAdded))) continue
-                val restored = getManga.awaitStrict(original.id) ?: continue
-                if (!entry.original.matches(restored) || !restored.favorite) continue
+                // Only this stage can precede a committed original removal.
+                if (!entry.replace || entry.stage != TakimiMigrationJournal.Stage.BRIDGE_SAVED || !destination.favorite) continue
+                val restored = Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                    val liveOriginal = getManga.awaitStrict(original.id) ?: return@await false
+                    val liveDestination = getManga.awaitStrict(destination.id) ?: return@await false
+                    if (!entry.original.matches(liveOriginal) || !entry.destination.matches(liveDestination) ||
+                        !liveDestination.favorite || liveOriginal.favorite || liveOriginal.dateAdded != 0L
+                    ) return@await false
+                    check(updateManga.await(MangaUpdate(id = original.id, favorite = true, dateAdded = entry.originalDateAdded)))
+                    val saved = getManga.awaitStrict(original.id)
+                    check(saved != null && entry.original.matches(saved) && saved.favorite && saved.dateAdded == entry.originalDateAdded)
+                    true
+                }
+                if (!restored) continue
             }
             val originalBridge = entry.originalBridge
             if (entry.replace && originalBridge != null) {
