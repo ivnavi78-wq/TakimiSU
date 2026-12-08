@@ -327,6 +327,43 @@ object TakimiChapterBridgeStore {
         }
     }
 
+    /** A donor may become the primary only when every recorded read survives in its local rows. */
+    fun canRetireIntoDonor(
+        expected: ChapterBridgeLink,
+        donor: tachiyomi.domain.manga.model.Manga,
+        chapters: List<tachiyomi.domain.chapter.model.Chapter>,
+    ): Boolean = synchronized(lock) {
+        if (!loaded || _linksByPrimary.value[expected.primaryMangaId] != expected ||
+            donor.id != expected.bridgeMangaId || donor.source != expected.bridgeSourceId ||
+            donor.url != expected.bridgeUrl || _linksByPrimary.value.containsKey(donor.id) ||
+            _linksByPrimary.value.values.count { it.bridgeMangaId == donor.id } != 1 ||
+            expected.pendingPortableReads.isNotEmpty() || chapters.isEmpty()
+        ) return@synchronized false
+        val byId = chapters.associateBy { it.id }
+        if (expected.readChapterNumbers.any { number ->
+                expected.readRecords.none { it.chapterNumber == number }
+            }) return@synchronized false
+        if (expected.maxReadBridgedChapter >= 0.0 &&
+            expected.readRecords.none { it.chapterNumber >= expected.maxReadBridgedChapter }
+        ) return@synchronized false
+        expected.readRecords.all { record ->
+            val ch = byId[record.chapterId]
+            record.donorMangaId == donor.id && record.donorSourceId == donor.source &&
+                record.donorUrl == donor.url && ch != null && ch.mangaId == donor.id &&
+                ch.read && ch.url == record.chapterUrl && ch.name == record.chapterName &&
+                ch.chapterNumber == record.chapterNumber
+        }
+    }
+
+    fun retireIntoDonor(
+        expected: ChapterBridgeLink,
+        donor: tachiyomi.domain.manga.model.Manga,
+        chapters: List<tachiyomi.domain.chapter.model.Chapter>,
+    ): Boolean = synchronized(lock) {
+        if (!donor.favorite || !canRetireIntoDonor(expected, donor, chapters)) return@synchronized false
+        updateStateLocked(_linksByPrimary.value - expected.primaryMangaId)
+    }
+
     /** The reverse index has one owner per donor; never duplicate or overwrite a live link. */
     fun canMigratePrimary(fromId: Long, toId: Long, replace: Boolean): Boolean = synchronized(lock) {
         if (!loaded || fromId <= 0L || toId <= 0L || fromId == toId) return@synchronized false
