@@ -2,6 +2,8 @@ package eu.kanade.tachiyomi.ui.library
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -875,10 +877,20 @@ object TakimiV21Coordinator {
         true
     }
 
+    private val smartAheadMutex = Mutex()
+
     suspend fun runSmartAheadDownloads(
         context: Context,
         ignoreConstraints: Boolean = false,
         preferenceStore: PreferenceStore = Injekt.get(),
+    ): Pair<Int, Int> = smartAheadMutex.withLock {
+        runSmartAheadLocked(context, ignoreConstraints, preferenceStore)
+    }
+
+    private suspend fun runSmartAheadLocked(
+        context: Context,
+        ignoreConstraints: Boolean,
+        preferenceStore: PreferenceStore,
     ): Pair<Int, Int> = withIOContext {
         val enabled = preferenceStore.getBoolean(SmartAheadDownloadPlanner.ENABLED_PREF_KEY, false).get()
         if (!ignoreConstraints && !enabled) return@withIOContext 0 to 0
@@ -891,6 +903,7 @@ object TakimiV21Coordinator {
 
         fun constraintsMet(): Boolean {
             if (ignoreConstraints) return true
+            if (!preferenceStore.getBoolean(SmartAheadDownloadPlanner.ENABLED_PREF_KEY, false).get()) return false
             val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
             val batteryPct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
             val onWifi = runCatching { context.isConnectedToWifi() }.getOrDefault(false)
