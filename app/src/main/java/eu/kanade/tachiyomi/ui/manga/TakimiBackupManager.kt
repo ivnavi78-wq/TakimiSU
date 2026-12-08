@@ -298,6 +298,12 @@ object TakimiBackupManager {
         importFromJson(trimmed, preferenceStore)
     }
 
+    /** Build the portable payload without putting transient export data into SharedPreferences. */
+    suspend fun encodePortableSnapshotForTachibk(
+        mangas: List<Manga>,
+        preferenceStore: PreferenceStore = Injekt.get(),
+    ): String = compactJson.encodeToString(buildPortableSnapshot(mangas, preferenceStore))
+
     suspend fun preparePortableSnapshotForTachibk(
         mangas: List<Manga>,
         preferenceStore: PreferenceStore = Injekt.get(),
