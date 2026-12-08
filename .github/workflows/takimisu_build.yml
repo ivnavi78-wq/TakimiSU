@@ -160,3 +160,4 @@ jobs:
 # Audit retry: explicit Okio Source for gzip expansion fixture after CI 68.
 # Audit checkpoint: Drive revisions, safe backup destinations and local diagnostic consent.
 # Audit checkpoint: background authentication limits, Radar and transactional migration integrity.
+# Audit checkpoint: cancellation-aware Cloudflare host locks and regression tests.
