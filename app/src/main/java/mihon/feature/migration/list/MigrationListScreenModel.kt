@@ -326,40 +326,42 @@ class MigrationListScreenModel(
     }
 
     private fun migrateMangas(replace: Boolean) {
+        if (migrateJob?.isActive == true) return
         migrateJob = screenModelScope.launchIO {
-            mutableState.update { it.copy(dialog = Dialog.Progress(0f)) }
-            val items = items
+            mutableState.update { it.copy(dialog = Dialog.Progress(0f), migrationError = null) }
+            val batch = items
+            var failed = 0
+            var skipped = 0
             try {
-                items.forEachIndexed { index, manga ->
-                    try {
-                        ensureActive()
-                        val target = manga.searchResult.value.let {
-                            if (it is SearchResult.Success) {
-                                it.manga
-                            } else {
-                                null
+                batch.forEachIndexed { index, manga ->
+                    ensureActive()
+                    val target = (manga.searchResult.value as? SearchResult.Success)?.manga
+                    if (target == null) {
+                        skipped++
+                    } else {
+                        try {
+                            migrateManga(current = manga.manga, target = target, replace = replace,
+                                throttleFunc = throttleManager::throttle)
+                            if (batch.size == 1) {
+                                mutableState.update { it.copy(completedTargetId = target.id) }
                             }
+                            removeManga(manga)
+                            manga.migrationScope.cancel()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            failed++
+                            logcat(LogPriority.WARN, throwable = e)
                         }
-                        if (target != null) {
-                            migrateManga(
-                                current = manga.manga,
-                                target = target,
-                                replace = replace,
-                                // SY -->
-                                throttleFunc = throttleManager::throttle,
-                                // SY <--
-                            )
-                        }
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        logcat(LogPriority.WARN, throwable = e)
                     }
                     mutableState.update {
-                        it.copy(dialog = Dialog.Progress((index.toFloat() / items.size).coerceAtMost(1f)))
+                        it.copy(dialog = Dialog.Progress((index + 1).toFloat() / batch.size))
                     }
                 }
-
-                navigateBack()
+                if (failed + skipped > 0) {
+                    mutableState.update { it.copy(migrationError = "Migration failed: $failed; skipped: $skipped") }
+                }
+                updateMigrationProgress()
             } finally {
                 mutableState.update { it.copy(dialog = null) }
                 migrateJob = null
@@ -380,9 +382,16 @@ class MigrationListScreenModel(
         screenModelScope.launchIO {
             val manga = items.find { it.manga.id == mangaId } ?: return@launchIO
             val target = (manga.searchResult.value as? SearchResult.Success)?.manga ?: return@launchIO
-            migrateManga(current = manga.manga, target = target, replace = replace)
-
-            removeManga(mangaId)
+            try {
+                migrateManga(current = manga.manga, target = target, replace = replace)
+                mutableState.update { it.copy(completedTargetId = target.id) }
+                removeManga(mangaId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, throwable = e)
+                mutableState.update { it.copy(migrationError = e.message ?: e.javaClass.simpleName) }
+            }
         }
     }
 
@@ -433,6 +442,10 @@ class MigrationListScreenModel(
         }
     }
 
+    fun clearMigrationError() {
+        mutableState.update { it.copy(migrationError = null) }
+    }
+
     fun showExitDialog() {
         mutableState.update {
             it.copy(dialog = Dialog.Exit)
@@ -478,6 +491,8 @@ class MigrationListScreenModel(
         val finishedCount: Int = 0,
         val migrationComplete: Boolean = false,
         val dialog: Dialog? = null,
+        val migrationError: String? = null,
+        val completedTargetId: Long? = null,
     ) {
         val mangaIds: List<Long> = items.map { it.manga.id }
     }
