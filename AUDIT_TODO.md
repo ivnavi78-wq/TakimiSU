@@ -657,3 +657,7 @@
 ### Build 159 compilation retry
 - [x] [CI #77](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48150677088) / Build 159 failed at app:compileDebugKotlin: TakimiV21Coordinator.kt:1426 unresolved errMsg, two secondary type-inference errors. [72e8703](https://github.com/ivnavi78-wq/TakimiSU/commit/72e870377dc49811d5f189c7bafc41409f788d52) uses donorFetchError?.message.orEmpty() directly in local notification, preserves existing fallback/truncation. No change to automatic repair policy. App tests/APK not verified, no new V; retry without publication.
 - [ ] Recheck all 15 new test methods and configured CI stages after retry; real device/fault injection remain open.
+
+### Build 160 infrastructure retry
+- [x] [CI #78 / Build 160](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026), attempt 1: regression stage blocked by Maven Central HTTP 429 downloading dev.icerock.moko:resources-android:0.26.4 and graphics-android-debug:0.10.0 (generateDebugRFile). No code defect established by this attempt; corrected code and full regression suite still unverified. Retry failed job on the identical commit 12b9bda accepted by GitHub; same run number/build version, no dependency/workflow/source change, no publication.
+- [ ] If repeated Maven 429, audit Gradle cache and bounded infrastructure-only retries; do not downgrade dependencies or bypass artifact verification. Verify all 15 new tests after successful CI.
