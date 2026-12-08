@@ -58,4 +58,29 @@ class ChapterMigrationPlanTest {
         val changed = ChapterMigrationPlan.resolve(listOf(old), listOf(target.copy(url = "/different"))).single()
         check(ChapterMigrationPlan.pagePositionSource(changed, true) == null)
     }
+    @Test
+    fun `replacement rejects unmatched meaningful state but not unread gaps`() {
+        val old = listOf(
+            chapter(1, "Chapter 1", 1.0, true),
+            chapter(2, "Chapter 2", 2.0).copy(bookmark = true),
+            chapter(3, "Chapter 3", 3.0),
+        )
+        check(ChapterMigrationPlan.uncoveredProgress(old, emptyList(), false) == setOf(1L, 2L))
+        check(ChapterMigrationPlan.uncoveredProgress(old, listOf(chapter(11, "Chapter 1", 1.0)), false) == setOf(2L))
+    }
+
+    @Test
+    fun `replacement requires complete split coverage and physical alignment for unread offsets`() {
+        val whole = chapter(1, "Chapter 15", 15.0, true)
+        val parts = listOf(
+            chapter(11, "Chapter 15 part 1 of 2", 15.0),
+            chapter(12, "Chapter 15 part 2 of 2", 15.0),
+        )
+        check(ChapterMigrationPlan.uncoveredProgress(listOf(whole), parts.take(1), false) == setOf(1L))
+        check(ChapterMigrationPlan.uncoveredProgress(listOf(whole), parts, false).isEmpty())
+        val partial = chapter(2, "Chapter 2", 2.0).copy(lastPageRead = 5)
+        val target = partial.copy(id = 22, lastPageRead = 0)
+        check(ChapterMigrationPlan.uncoveredProgress(listOf(partial), listOf(target), false) == setOf(2L))
+        check(ChapterMigrationPlan.uncoveredProgress(listOf(partial), listOf(target), true).isEmpty())
+    }
 }
