@@ -186,10 +186,14 @@ internal class HttpPageLoader(
      * Retries a page. This method is only called from user interaction on the viewer.
      */
     override fun retryPage(page: ReaderPage) {
-        if (!scope.isActive) return
+        tryRetryPage(page)
+    }
+
+    internal fun tryRetryPage(page: ReaderPage): Boolean {
+        if (!scope.isActive) return false
         // Mutate the page only if no worker owns it. Ready pages can have a decode
         // error in the viewer even though the network loader reported success.
-        queue.offer(page, 2, forceRefresh = true) {
+        return queue.offer(page, 2, forceRefresh = true) {
             if (page.status != Page.State.Queue && page.status != Page.State.Ready && page.status !is Page.State.Error) {
                 false
             } else {
@@ -198,7 +202,7 @@ internal class HttpPageLoader(
                 page.status = Page.State.Queue
                 true
             }
-        }
+        } != null
     }
 
     override fun recycle() {
