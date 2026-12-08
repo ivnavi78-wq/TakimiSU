@@ -1,0 +1,65 @@
+package eu.kanade.tachiyomi.ui.manga
+
+import eu.kanade.tachiyomi.network.SourceFailureSignal
+import kotlinx.coroutines.CancellationException
+import java.io.IOException
+
+/** Two independent observations, scoped to the exact local identity. Not persisted across restart. */
+internal class RepairEvidence(private val maxEntries: Int = 1000) {
+    private data class Failure(val category: RadarErrorCategory, val firstElapsed: Long)
+    private val failures = LinkedHashMap<Triple<Long, Long, String>, Failure>()
+
+    @Synchronized
+    fun observe(mangaId: Long, sourceId: Long, url: String, category: RadarErrorCategory?, now: Long): Boolean {
+        val key = Triple(mangaId, sourceId, url)
+        // A new identity must not inherit earlier observations for this manga.
+        failures.keys.removeAll { it.first == mangaId && it != key }
+        if (mangaId <= 0L || url.isBlank() || now < 0L ||
+            category == null || category == RadarErrorCategory.TEMPORARY_OR_AUTH
+        ) {
+            failures.remove(key)
+            return false
+        }
+        val previous = failures[key]
+        if (previous != null && previous.category == category &&
+            RadarHealthPolicy.isRecent(previous.firstElapsed, now)
+        ) {
+            if (now - previous.firstElapsed < 60_000L) return false
+            // Consume authorization: a failed replacement cannot repeatedly launch a scan
+            // using the same old evidence.
+            failures.remove(key)
+            return true
+        }
+        failures[key] = Failure(category, now)
+        while (failures.size > maxEntries.coerceAtLeast(1)) failures.remove(failures.keys.first())
+        return false
+    }
+
+    @Synchronized
+    fun clear(mangaId: Long) {
+        failures.keys.removeAll { it.first == mangaId }
+    }
+}
+
+internal object AutomaticRepairPolicy {
+    fun category(error: Throwable?, sourceMissing: Boolean, coolingDown: Boolean): RadarErrorCategory? {
+        if (coolingDown) return null
+        if (error == null) return RadarErrorCategory.DEAD_OR_MISSING_SOURCE.takeIf { sourceMissing }
+        val causes = generateSequence(error) { it.cause?.takeUnless { cause -> cause === it } }.take(8).toList()
+        if (causes.any { it is CancellationException || it is java.net.SocketTimeoutException }) return null
+        val signal = SourceFailureSignal.from(error)
+        if (signal.deferred || signal.authentication || signal.challenge || signal.rateLimited ||
+            signal.httpCode in setOf(401, 403, 429, 451) || signal.httpCode in 500..599
+        ) return null
+        val kinds = causes.map { RadarErrorPolicy.classify(it.message.orEmpty()) }
+        if (kinds.any {
+                it == RadarErrorPolicy.Kind.ACCESS_RESTRICTED || it == RadarErrorPolicy.Kind.AUTH_REQUIRED ||
+                    it == RadarErrorPolicy.Kind.EMPTY_CHAPTERS || it == RadarErrorPolicy.Kind.TEMPORARY_NETWORK
+            }
+        ) return null
+        if (causes.any { it is IOException && it.cause == null && RadarErrorPolicy.classify(it.message.orEmpty()) == RadarErrorPolicy.Kind.UNKNOWN }) return null
+        // Only the local source-manager lookup can establish a missing extension.
+        if (sourceMissing) return RadarErrorCategory.DEAD_OR_MISSING_SOURCE
+        return RadarErrorCategory.URL_OR_404.takeIf { RadarErrorPolicy.Kind.URL_CHANGED in kinds }
+    }
+}
