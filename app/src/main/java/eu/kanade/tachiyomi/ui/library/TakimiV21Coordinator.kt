@@ -1077,7 +1077,7 @@ object TakimiV21Coordinator {
     }
 
     private inline fun <T> runBridgeCatching(block: () -> T): Result<T> =
-        runCatching(block).onFailure { if (it is CancellationException) throw it }
+        runCatching(block).onFailure { if (it is CancellationException || it !is Exception) throw it }
 
     suspend fun openBridgeNextChapter(
         context: Context,
@@ -1174,7 +1174,8 @@ object TakimiV21Coordinator {
                 return@withIOContext null
             }
             var chapters = if (donor != null) {
-                runBridgeCatching { getChapters.await(donor.id, applyFilter = false) }.getOrDefault(emptyList())
+                runBridgeCatching { getChapters.awaitStrict(donor.id, applyFilter = false) }.getOrNull()
+                    ?: return@withIOContext null
             } else {
                 emptyList()
             }
@@ -1203,7 +1204,8 @@ object TakimiV21Coordinator {
                             }
                         }
                         donorFetchError = fetchRes.exceptionOrNull()
-                        chapters = runBridgeCatching { getChapters.await(donor.id, applyFilter = false) }.getOrDefault(emptyList())
+                        chapters = runBridgeCatching { getChapters.awaitStrict(donor.id, applyFilter = false) }.getOrNull()
+                            ?: return@withIOContext null
                     }
                 } else {
                     donorSourceMissing = true
@@ -1217,6 +1219,8 @@ object TakimiV21Coordinator {
                 }
                 return@withIOContext donor.id to existingNext
             }
+
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
 
             // Авто-починка донора Моста при 404 / смене slug / удалённом источнике / пустых главах
             val errMsg = donorFetchError?.message.orEmpty()
@@ -1269,7 +1273,8 @@ object TakimiV21Coordinator {
                     val refChapters = if (chapters.isNotEmpty()) {
                         chapters
                     } else if (primaryManga != null) {
-                        runBridgeCatching { getChapters.await(primaryManga.id, applyFilter = false) }.getOrDefault(emptyList())
+                        runBridgeCatching { getChapters.awaitStrict(primaryManga.id, applyFilter = false) }.getOrNull()
+                            ?: return@withIOContext null
                     } else {
                         emptyList()
                     }
@@ -1322,8 +1327,8 @@ object TakimiV21Coordinator {
                                 if (refreshed.isFailure) return@withIOContext null
                             } else return@withIOContext null
                             val repairedChapters = runBridgeCatching {
-                                getChapters.await(repairedDonor.id, applyFilter = false)
-                            }.getOrDefault(emptyList())
+                                getChapters.awaitStrict(repairedDonor.id, applyFilter = false)
+                            }.getOrNull() ?: return@withIOContext null
                             val referenceChapters = if (chapters.isNotEmpty()) chapters else refChapters
                             val referenceKeys = referenceChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }
                             val replacementKeys = repairedChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }
