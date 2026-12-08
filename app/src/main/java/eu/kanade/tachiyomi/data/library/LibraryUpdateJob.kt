@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicBoolean as JAtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import eu.kanade.tachiyomi.network.SourceFailureSignal
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
 import tachiyomi.core.common.preference.PreferenceStore
@@ -766,8 +767,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                 else -> e.message
                                                             }
                                                             val isRateOrCf = TakimiUpdateAccelerator.isRateLimitOrCloudflareError(e, errorMessage)
-                                                            val isTemporaryRestriction = isRateOrCf ||
-                                                                SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
+                                                            val signal = SourceFailureSignal.from(e)
+                                                            val isTemporaryRestriction = !signal.authentication && (isRateOrCf ||
+                                                                signal.deferred ||
+                                                                SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L)
                                                             if (isTemporaryRestriction) {
                                                                 markDeferred(manga.id)
                                                                 deferredCount.incrementAndGet()
@@ -907,14 +910,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val code = generateSequence<Throwable>(e) { cause ->
-                    cause.cause?.takeUnless { it === cause }
-                }.take(8).mapNotNull { cause ->
-                    val message = cause.message.orEmpty()
-                    Regex("""\b(?:401|403|429|502|503|504)\b""").find(message)?.value?.toIntOrNull()
-                        ?: if (message.contains("Cloudflare", ignoreCase = true)) 403 else null
-                }.firstOrNull()
-                if (code != null) SourceRateLimiter.onResponseCode(manga.source, code)
+                SourceRateLimiter.onRequestFailure(manga.source, SourceFailureSignal.from(e))
                 throw e
             }
         }
