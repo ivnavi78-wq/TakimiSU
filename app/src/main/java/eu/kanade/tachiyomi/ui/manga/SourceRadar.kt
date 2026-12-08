@@ -1564,6 +1564,7 @@ class SourceRadar(
 
         @Volatile
         private var aheadMapLoaded = false
+        @Volatile
         private var batchJob: Job? = null
 
         private val cacheJson = Json {
@@ -1784,8 +1785,9 @@ class SourceRadar(
             return true
         }
 
+        @Synchronized
         fun startBatchScanForMangaIds(mangaIds: List<Long>) {
-            if (mangaIds.isEmpty() || batchJob?.isActive == true) return
+            if (mangaIds.isEmpty() || batchJob?.isCompleted == false) return
             val idSet = mangaIds.toSet()
             batchJob = batchScope.launch {
                 val preferenceStore: PreferenceStore = Injekt.get()
@@ -1889,14 +1891,14 @@ class SourceRadar(
             }
         }
 
+        @Synchronized
         fun stopBatchScan() {
             batchJob?.cancel()
-            batchJob = null
-            _batchState.value = _batchState.value.copy(isRunning = false)
         }
 
+        @Synchronized
         fun startBatchScan(): Boolean {
-            if (batchJob?.isActive == true) return false
+            if (batchJob?.isCompleted == false) return false
             batchJob = batchScope.launch {
                 val preferenceStore: PreferenceStore = Injekt.get()
                 val sourcePreferences: SourcePreferences = Injekt.get()
