@@ -406,6 +406,7 @@ class MangaRestorer(
         categories: List<Long>,
         backupCategories: List<BackupCategory>,
     ) {
+        if (categories.isEmpty() || backupCategories.isEmpty()) return
         val dbCategories = getCategories.await()
         val dbCategoriesByName = dbCategories.associateBy { it.name }
 
@@ -430,6 +431,7 @@ class MangaRestorer(
     }
 
     private suspend fun restoreHistory(manga: Manga, backupHistory: List<BackupHistory>) {
+        if (backupHistory.isEmpty()) return
         handler.await(inTransaction = true) {
             for ((chapterUrl, copies) in backupHistory.groupBy { it.url }) {
                 val candidates = chaptersQueries.getChapterByUrlAndMangaId(chapterUrl, manga.id).executeAsList()
@@ -457,6 +459,7 @@ class MangaRestorer(
     }
 
     private suspend fun restoreTracking(manga: Manga, backupTracks: List<BackupTracking>) {
+        if (backupTracks.isEmpty()) return
         val dbTrackByTrackerId = getTracks.await(manga.id).associateBy { it.trackerId }
 
         val (existingTracks, newTracks) = backupTracks
@@ -521,6 +524,7 @@ class MangaRestorer(
         mergeMangaId: Long,
         backupMergedMangaReferences: List<BackupMergedMangaReference>,
     ) {
+        if (backupMergedMangaReferences.isEmpty()) return
         // Get merged manga references from file and from db
         val dbMergedMangaReferences = handler.awaitList {
             mergedQueries.selectAll(MergedMangaMapper::map)
@@ -590,6 +594,7 @@ class MangaRestorer(
             customAuthor != null ||
             customThumbnailUrl != null ||
             customDescription != null ||
+            customThumbnailUrl != null ||
             customGenre != null ||
             customStatus != 0
         ) {
