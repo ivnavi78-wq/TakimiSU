@@ -1937,7 +1937,7 @@ class SourceRadar(
                 try {
                     for ((index, libManga) in candidates.withIndex()) {
                         val chapters = runCatching {
-                            getChaptersByMangaId.await(libManga.manga.id)
+                            getChaptersByMangaId.awaitStrict(libManga.manga.id)
                         }.onFailure { if (it is CancellationException) throw it }.getOrNull()
 
                         val match = runCatching {
@@ -2059,7 +2059,7 @@ class SourceRadar(
                 try {
                     for ((index, libManga) in candidates.withIndex()) {
                         val chapters = runCatching {
-                            getChaptersByMangaId.await(libManga.manga.id)
+                            getChaptersByMangaId.awaitStrict(libManga.manga.id)
                         }.onFailure { if (it is CancellationException) throw it }.getOrNull()
 
                         val match = runCatching {
