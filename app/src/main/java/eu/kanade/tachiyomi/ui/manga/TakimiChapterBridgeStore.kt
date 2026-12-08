@@ -475,14 +475,15 @@ object TakimiChapterBridgeStore {
             val parsed = json.decodeFromString<List<ChapterBridgeLink>>(
                 AtomicFile(file).readFully().toString(Charsets.UTF_8),
             )
-            val map = parsed
-                .filter { it.primaryMangaId > 0L && it.bridgeMangaId > 0L && it.primaryMangaId != it.bridgeMangaId }
-                .associateBy { it.primaryMangaId }
+            val map = parsed.associateBy { it.primaryMangaId }
+            require(map.size == parsed.size && validGraph(map)) {
+                "Conflicting or invalid persisted bridge graph"
+            }
             primaryByBridge = map.values.associate { it.bridgeMangaId to it.primaryMangaId }
             _linksByPrimary.value = map
             loaded = true
         } catch (e: java.io.FileNotFoundException) {
-            if (!file.exists() && !File(file.path + ".bak").exists()) {
+            if (!file.exists() && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists()) {
                 loaded = true
             } else {
                 Log.e("TakimiChapterBridgeStore", "Cannot read chapter bridges", e)
