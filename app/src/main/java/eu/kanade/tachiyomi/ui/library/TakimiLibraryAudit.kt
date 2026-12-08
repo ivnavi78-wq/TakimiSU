@@ -22,6 +22,8 @@ data class FrozenMangaRecord(
     val lastKnownChapterNumber: Double,
     val lastKnownChapterTimestamp: Long,
     val frozenAtMillis: Long = System.currentTimeMillis(),
+    val sourceId: Long? = null,
+    val mangaUrl: String? = null,
 )
 
 @Serializable
@@ -46,6 +48,7 @@ data class AuditMangaSnapshot(
     val author: String? = null,
     val artist: String? = null,
     val catalogIds: Set<TakimiTitleEngine.CatalogId> = emptySet(),
+    val mangaUrl: String? = null,
 )
 
 data class FreezeActionPlan(
@@ -167,6 +170,8 @@ object TakimiLibraryAudit {
                 lastKnownChapterNumber = snapshot.latestChapterNumber,
                 lastKnownChapterTimestamp = snapshot.latestChapterTimestamp,
                 frozenAtMillis = nowMillis,
+                sourceId = snapshot.sourceId,
+                mangaUrl = snapshot.mangaUrl,
             )
             return updateStateLocked(
                 frozen = _frozenByMangaId.value + (snapshot.mangaId to record),
