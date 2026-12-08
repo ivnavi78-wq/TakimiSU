@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.backup
 
 import kotlinx.coroutines.CancellationException
 import okio.Buffer
+import okio.Source
 import okio.buffer
 import okio.gzip
 import org.junit.jupiter.api.Assertions.assertArrayEquals
@@ -32,7 +33,8 @@ class BoundedBackupPayloadTest {
     fun `limit applies after gzip expansion`() {
         val compressed = ByteArrayOutputStream()
         GZIPOutputStream(compressed).use { it.write(ByteArray(4096)) }
-        Buffer().write(compressed.toByteArray()).gzip().buffer().use { source ->
+        val compressedSource: Source = Buffer().write(compressed.toByteArray())
+        compressedSource.gzip().buffer().use { source ->
             assertThrows(IOException::class.java) {
                 BoundedBackupPayload.read(source, 1024)
             }
