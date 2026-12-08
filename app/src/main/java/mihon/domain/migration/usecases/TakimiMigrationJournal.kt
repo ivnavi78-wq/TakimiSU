@@ -28,6 +28,7 @@ object TakimiMigrationJournal {
         val originalDateAdded: Long,
         val originalFavorite: Boolean,
         val stage: Stage = Stage.PREPARING,
+        val originalBridge: eu.kanade.tachiyomi.ui.manga.ChapterBridgeLink? = null,
     )
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
