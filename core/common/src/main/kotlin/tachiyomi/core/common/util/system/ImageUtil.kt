@@ -96,16 +96,19 @@ object ImageUtil {
     private fun getImageType(stream: InputStream): tachiyomi.decoder.ImageType? {
         val bytes = ByteArray(32)
 
-        val length = if (stream.markSupported()) {
-            stream.mark(bytes.size)
-            stream.read(bytes, 0, bytes.size).also { stream.reset() }
-        } else {
-            stream.read(bytes, 0, bytes.size)
+        val marked = stream.markSupported()
+        if (marked) stream.mark(bytes.size)
+        var length = 0
+        try {
+            while (length < bytes.size) {
+                val read = stream.read(bytes, length, bytes.size - length)
+                if (read <= 0) break
+                length += read
+            }
+        } finally {
+            if (marked) stream.reset()
         }
-
-        if (length == -1) {
-            return null
-        }
+        if (length == 0) return null
 
         return ImageDecoder.findType(bytes)
     }
@@ -277,7 +280,8 @@ object ImageUtil {
     private fun isTallImage(imageSource: BufferedSource): Boolean {
         val options = extractImageOptions(imageSource)
 
-        return (options.outHeight / options.outWidth) > 3
+        return options.outWidth > 0 && options.outHeight > 0 &&
+            options.outHeight.toLong() > 3L * options.outWidth
     }
 
     /**
@@ -635,7 +639,7 @@ object ImageUtil {
      */
     private fun extractImageOptions(imageSource: BufferedSource): BitmapFactory.Options {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeStream(imageSource.peek().inputStream(), null, options)
+        imageSource.peek().inputStream().use { BitmapFactory.decodeStream(it, null, options) }
         return options
     }
 
