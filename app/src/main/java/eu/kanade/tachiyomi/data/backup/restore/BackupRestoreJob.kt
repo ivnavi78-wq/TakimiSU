@@ -3,7 +3,6 @@ package eu.kanade.tachiyomi.data.backup.restore
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.net.Uri
-import android.os.Build
 import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -11,6 +10,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import eu.kanade.tachiyomi.util.crashCategory
 import eu.kanade.tachiyomi.data.BackupRestoreStatus
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.notification.Notifications
@@ -19,7 +19,8 @@ import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
@@ -50,25 +51,23 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
 
         val isSync = inputData.getBoolean(SYNC_KEY, false)
 
-        setForegroundSafely()
-
         return try {
+            setForegroundSafely()
             BackupRestorer(context, notifier, isSync).restore(uri, options)
             Result.success()
+        } catch (e: CancellationException) {
+            notifier.showRestoreError(context.stringResource(MR.strings.restoring_backup_canceled))
+            throw e
         } catch (e: Exception) {
-            if (e is CancellationException) {
-                notifier.showRestoreError(context.stringResource(MR.strings.restoring_backup_canceled))
-                Result.success()
-            } else {
-                logcat(LogPriority.ERROR, e)
-                notifier.showRestoreError(e.message)
-                Result.failure()
-            }
+            val category = crashCategory(e)
+            logcat(LogPriority.ERROR) { "Restore failed: $category" }
+            notifier.showRestoreError("Восстановление прервано ($category). Часть данных могла быть восстановлена.")
+            Result.failure()
         } finally {
-            context.cancelNotification(Notifications.ID_RESTORE_PROGRESS)
-            // KMK -->
-            backupRestoreStatus.stop()
-            // KMK <--
+            withContext(NonCancellable) {
+                context.cancelNotification(Notifications.ID_RESTORE_PROGRESS)
+                backupRestoreStatus.stop()
+            }
         }
     }
 
@@ -76,11 +75,7 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
         return ForegroundInfo(
             Notifications.ID_RESTORE_PROGRESS,
             notifier.showRestoreProgress().build(),
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            } else {
-                0
-            },
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
     }
 
@@ -109,10 +104,7 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
 
         fun stop(context: Context) {
             context.workManager.cancelUniqueWork(TAG)
-            // KMK -->
-            val backupRestoreStatus: BackupRestoreStatus = Injekt.get()
-            runBlocking { backupRestoreStatus.stop() }
-            // KMK <--
+            // The running worker owns status cleanup in its finally block.
         }
     }
 }
