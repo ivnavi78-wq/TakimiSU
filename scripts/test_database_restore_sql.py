@@ -12,7 +12,7 @@ def schema(table, first_query):
     raw = (SQL / f"{table}.sq").read_text(encoding="utf-8")
     prefix = raw[:raw.index(f"\n{first_query}:")]
     prefix = re.sub(r"^import .*;\s*$", "", prefix, flags=re.MULTILINE)
-    return re.sub(r"\b(INTEGER|TEXT|BLOB) AS (?:Boolean|UpdateStrategy|List<String>|JsonObject)(?=\s|,|\))", r"\1", prefix)
+    return re.sub(r"\b(INTEGER|TEXT|BLOB) AS (?:Boolean|UpdateStrategy|List<String>|JsonObject|Date)(?=\s|,|\))", r"\1", prefix)
 
 
 def query(table, name):
@@ -72,6 +72,65 @@ class RestoreSqlTest(unittest.TestCase):
         result = self.db.execute(query("mangas", "countMangaByUrlAndSource"),
                                  {"url": "/fixture/1", "source": 1}).fetchone()
         self.assertEqual(result, (2,))
+
+    def test_chapter_filter_does_not_multiply_unfiltered_rows(self):
+        self.db.executescript(schema("excluded_scanlators", "insert"))
+        self.db.execute("UPDATE chapters SET scanlator = 'fixture-team' WHERE _id = 1")
+        self.db.executemany("INSERT INTO excluded_scanlators VALUES (?, ?)",
+                            [(1, "fixture-team"), (1, "fixture-team")])
+        args = {"mangaId": 1, "applyFilter": 0, "bookmarkUnmask": 0, "bookmarkMask": 0}
+        sql = query("chapters", "getChaptersByMangaId")
+        self.assertEqual(len(self.db.execute(sql, args).fetchall()), 1)
+        args["applyFilter"] = 1
+        self.assertEqual(self.db.execute(sql, args).fetchall(), [])
+
+    def test_merged_chapter_filter_uses_parent_exclusions_without_duplicates(self):
+        self.db.executescript(schema("excluded_scanlators", "insert"))
+        self.db.executescript(schema("merged", "selectByMergeId"))
+        self.db.execute("UPDATE chapters SET scanlator = 'fixture-team' WHERE _id = 1")
+        self.db.execute("""INSERT INTO merged(info_manga, get_chapter_updates,
+                        chapter_sort_mode, chapter_priority, download_chapters,
+                        merge_id, merge_url, manga_id, manga_url, manga_source)
+                        VALUES(1, 1, 0, 0, 1, 2, '/merged', 1, '/fixture/1', 1)""")
+        self.db.executemany("INSERT INTO excluded_scanlators VALUES (?, ?)",
+                            [(2, "fixture-team"), (2, "fixture-team")])
+        args = {"mangaId": 2, "applyFilter": 0, "bookmarkUnmask": 0, "bookmarkMask": 0}
+        sql = query("chapters", "getMergedChaptersByMangaId")
+        self.assertEqual(len(self.db.execute(sql, args).fetchall()), 1)
+        args["applyFilter"] = 1
+        self.assertEqual(self.db.execute(sql, args).fetchall(), [])
+
+    def init_history(self):
+        self.db.executescript(schema("history", "getHistoryByMangaId"))
+        migration = ROOT / "data/src/main/sqldelight/tachiyomi/migrations/49.sqm"
+        self.db.executescript(migration.read_text(encoding="utf-8"))
+
+    def test_history_export_keeps_manga_identity_when_urls_overlap(self):
+        self.init_history()
+        self.db.executemany("INSERT INTO history(chapter_id,last_read,time_read) VALUES(?,?,?)",
+                            [(1, 100, 10), (2, 200, 20)])
+        self.assertEqual(self.db.execute(query("history", "getBackupHistoryByMangaId"),
+                                        {"mangaId": 1}).fetchall(), [(1, "/chapter", 100, 10)])
+
+    def test_history_snapshot_restore_is_idempotent(self):
+        self.init_history()
+        sql = query("history", "restoreHistorySnapshot")
+        for _ in range(2):
+            self.db.execute(sql, {"chapterId": 1, "readAt": 100, "durationMillis": 30})
+        self.db.execute(sql, {"chapterId": 1, "readAt": 80, "durationMillis": 10})
+        self.assertEqual(self.db.execute("SELECT last_read,time_read FROM history").fetchall(), [(100, 30)])
+
+    def test_history_reset_and_delete_remove_sessions(self):
+        self.init_history()
+        self.db.execute("INSERT INTO history(chapter_id,last_read,time_read) VALUES(1,100,20)")
+        self.db.execute("INSERT INTO reading_sessions(chapter_id,session_id,ended_at_millis,duration_millis) VALUES(1,'a',100,20)")
+        self.db.execute("UPDATE history SET last_read=0 WHERE chapter_id=1")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM reading_sessions").fetchone(), (0,))
+        self.assertEqual(self.db.execute("SELECT time_read FROM history").fetchone(), (20,))
+        self.db.execute("UPDATE history SET last_read=200 WHERE chapter_id=1")
+        self.db.execute("INSERT INTO reading_sessions(chapter_id,session_id,ended_at_millis,duration_millis) VALUES(1,'b',200,30)")
+        self.db.execute("DELETE FROM history WHERE chapter_id=1")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM reading_sessions").fetchone(), (0,))
 
     def test_rollback_restores_previous_flags_and_progress(self):
         self.db.execute("BEGIN")
