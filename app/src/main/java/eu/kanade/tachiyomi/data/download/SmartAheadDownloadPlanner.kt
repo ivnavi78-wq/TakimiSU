@@ -103,14 +103,10 @@ object SmartAheadDownloadPlanner {
     ): SmartAheadPlan {
         if (orderedChapters.isEmpty()) return SmartAheadPlan(emptyList(), emptyList())
 
-        val trackedAuto = synchronized(lock) { autoDownloadedIds }
-        val toDelete = if (cleanupRead) {
-            orderedChapters
-                .filter { it.isRead && it.isDownloaded && it.chapterId in trackedAuto }
-                .map { it.chapterId }
-        } else {
-            emptyList()
-        }
+        // Legacy chapter IDs were recorded on enqueue, not successful download.
+        // They cannot establish ownership after cancellation, manual re-download or restore.
+        // Keep files until a verified completion/provenance ledger is implemented.
+        val toDelete = emptyList<Long>()
 
         // Берём хвост после последней прочитанной главы (или с начала, если ещё не читали)
         val lastReadIdx = orderedChapters.indexOfLast { it.isRead }
