@@ -1,0 +1,43 @@
+package eu.kanade.tachiyomi.ui.manga
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+
+class RadarErrorPolicyTest {
+    @Test
+    fun `restricted content is not proof of dead source`() {
+        assertEquals(RadarErrorPolicy.Kind.ACCESS_RESTRICTED, RadarErrorPolicy.classify("HTTP error 451"))
+        assertEquals(RadarErrorCategory.TEMPORARY_OR_AUTH, RadarErrorPolicy.repairCategory("HTTP error 451"))
+    }
+
+    @Test
+    fun `authentication takes precedence over missing URL`() {
+        assertEquals(RadarErrorPolicy.Kind.AUTH_REQUIRED, RadarErrorPolicy.classify("HTTP error 404. Необходима авторизация через WebView"))
+        assertEquals(RadarErrorCategory.TEMPORARY_OR_AUTH, RadarErrorPolicy.repairCategory("HTTP 404: login required"))
+    }
+
+    @Test
+    fun `empty chapters are ambiguous`() {
+        assertEquals(RadarErrorPolicy.Kind.EMPTY_CHAPTERS, RadarErrorPolicy.classify("Нет глав"))
+        assertEquals(RadarErrorCategory.TEMPORARY_OR_AUTH, RadarErrorPolicy.repairCategory("No chapters"))
+    }
+
+    @Test
+    fun `explicit obsolete URL remains repairable`() {
+        assertEquals(RadarErrorCategory.URL_OR_404, RadarErrorPolicy.repairCategory("Серия сохранена со старого API/URL"))
+        assertEquals(RadarErrorCategory.URL_OR_404, RadarErrorPolicy.repairCategory("HTTP error 404"))
+        assertEquals(RadarErrorCategory.URL_OR_404, RadarErrorPolicy.repairCategory("Manga not found"))
+    }
+
+    @Test
+    fun `missing extension remains distinguishable`() {
+        assertEquals(RadarErrorCategory.DEAD_OR_MISSING_SOURCE, RadarErrorPolicy.repairCategory("Источник не найден"))
+    }
+
+    @Test
+    fun `network errors and arbitrary digits do not trigger repair`() {
+        assertEquals(RadarErrorPolicy.Kind.TEMPORARY_NETWORK, RadarErrorPolicy.classify("Connection closed"))
+        assertEquals(RadarErrorPolicy.Kind.TEMPORARY_NETWORK, RadarErrorPolicy.classify("Source 123 is cooling down"))
+        assertEquals(RadarErrorPolicy.Kind.UNKNOWN, RadarErrorPolicy.classify("Failed to parse item 404"))
+    }
+}
