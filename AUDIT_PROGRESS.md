@@ -1,6 +1,6 @@
 # TakimiSU — единый реестр прогресса аудита
 
-Срез 2026-12-08; ветка `fix/full-audit`, исходные документы на [e23ede2](https://github.com/ivnavi78-wq/TakimiSU/commit/e23ede23bbe39af945d87b244a6f3c368378095c). Последний подтверждённый CI при составлении: [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845), Build 156. Build 157 не засчитывается до сверки результата и тестов.
+Срез 2026-12-08; ветка `fix/full-audit`, исходные документы на [e23ede2](https://github.com/ivnavi78-wq/TakimiSU/commit/e23ede23bbe39af945d87b244a6f3c368378095c). Последний подтверждённый CI при составлении: [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845), Build 156. [Build 157 / CI #75](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48142424152) завершён ошибкой compileDebugKotlin: MainActivity.kt:456, unresolved setKeepOnScreenCondition. [af022cb](https://github.com/ivnavi78-wq/TakimiSU/commit/af022cbb55b296da3bfccd00a7e110e022e16a05) сохраняет ссылку на современный SplashScreen; исправление ещё не проверено. Новые тесты блока 157 не засчитываются.
 
 ## Методика (v1)
 
@@ -35,7 +35,7 @@
 | Срез | Объём | A | I | V | C | Причина |
 |---|---:|---:|---:|---:|---:|---:|---|
 | Build 156, старый показатель | 30 | — | — | 24/30 = 80% | — | Только FIX_QUEUE, несопоставим с новым |
-| Build 156 + pending 157, v1 | 85 | 69/85 (81,2%) | 61/85 (71,8%) | 38/85 (44,7%) | 0/85 | Начальная тематическая декомпозиция; проверены доказательства, неподтверждённые или пересекающиеся работы не засчитываются |
+| Build 156 + failed 157, v1 | 85 | 69/85 (81,2%) | 61/85 (71,8%) | 38/85 (44,7%) | 0/85 | Начальная тематическая декомпозиция; проверены доказательства, неподтверждённые или пересекающиеся работы не засчитываются |
 
 ## Реестр рабочих пакетов
 
@@ -133,23 +133,23 @@
 
 | Исходный раздел | Исторических checklist-строк | Направление для сверки |
 |---|---:|---|
-| P0 — сохранность данных — [TODO:7](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L7) | 8 | R1 / R2 |
-| P1 — обновление и сеть — [TODO:17](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L17) | 6 | R3 / R4 |
-| P2 — читалка и производительность — [TODO:25](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L25) | 5 | R6 / R3 |
+| P0 — сохранность данных — [TODO:7](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L7) | 8 | R1 / R2 / R4 / R5 |
+| P1 — обновление и сеть — [TODO:17](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L17) | 6 | R3 / R4 / R5 |
+| P2 — читалка и производительность — [TODO:25](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L25) | 5 | R5 / R6 / R8 / R10 |
 | Финальная проверка — [TODO:32](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L32) | 5 | R9 / R0 |
-| Дополнительные сценарии первичного аудита (коммиты 25–29) — [TODO:41](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L41) | 6 | R0–R9 (cross-cutting) |
-| Text Cruise: подтверждённый пользователем дефект последнего master — [TODO:49](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L49) | 5 | R6 / R3 |
-| SourceRateLimiter и загрузчики страниц — [TODO:56](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L56) | 4 | R3 / R4 |
-| Архивы и фильтрация рекламных страниц — [TODO:62](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L62) | 4 | R6 / R3 |
+| Дополнительные сценарии первичного аудита (коммиты 25–29) — [TODO:41](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L41) | 6 | R3 / R4 |
+| Text Cruise: подтверждённый пользователем дефект последнего master — [TODO:49](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L49) | 5 | R6 |
+| SourceRateLimiter и загрузчики страниц — [TODO:56](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L56) | 4 | R3 / R6 |
+| Архивы и фильтрация рекламных страниц — [TODO:62](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L62) | 4 | R6 |
 | Исходная база для сравнения (не эталон качества) — [TODO:68](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L68) | 2 | R7 / R0 |
-| P0/P1 — Единая обработка названий и идентичность произведений — [TODO:72](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L72) | 8 | R4 / R1 |
-| Обязательный регрессионный случай из Gemini: The King of Soloplay — [TODO:82](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L82) | 5 | R4 / R1 |
-| Approved demand-driven radar / bridge / migration policy — [TODO:90](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L90) | 8 | R4 / R1 |
+| P0/P1 — Единая обработка названий и идентичность произведений — [TODO:72](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L72) | 8 | R4 / R7 |
+| Обязательный регрессионный случай из Gemini: The King of Soloplay — [TODO:82](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L82) | 5 | R4 / R0 |
+| Approved demand-driven radar / bridge / migration policy — [TODO:90](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L90) | 8 | R3 / R4 |
 | Migration checkpoint — commits 150–176 (2026-12-08) — [TODO:103](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L103) | 11 | R4 / R1 |
 | Migration journal checkpoint (177–180) — [TODO:117](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L117) | 5 | R4 / R1 |
 | Migration result checkpoint (181–184) — [TODO:124](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L124) | 4 | R4 / R1 |
 | Migration and duplicate merge checkpoint (2026-12-08) — [TODO:130](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L130) | 10 | R4 / R1 |
-| Progress preservation and duplicate journal checkpoint — [TODO:142](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L142) | 6 | R0–R9 (cross-cutting) |
+| Progress preservation and duplicate journal checkpoint — [TODO:142](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L142) | 6 | R4 |
 | Cross-fork and inherited architecture audit (required before stable release) — [TODO:150](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L150) | 10 | R7 / R0 |
 | History and interrupted bridge recovery checkpoint — [TODO:163](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L163) | 6 | R4 / R1 |
 | Bridge ownership and restore integrity checkpoint — [TODO:171](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L171) | 7 | R4 / R1 |
@@ -158,61 +158,61 @@
 | Radar migration and donor repair checkpoint — [TODO:201](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L201) | 7 | R4 / R1 |
 | Structured radar coverage and batch repair checkpoint — [TODO:210](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L210) | 7 | R4 / R1 |
 | Network arbitration checkpoint — [TODO:219](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L219) | 7 | R3 / R4 |
-| Smart scheduler and release prediction checkpoint — [TODO:228](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L228) | 7 | R5 / R1 |
-| Scheduler restore and smart-ahead safety checkpoint — [TODO:237](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L237) | 7 | R5 / R1 |
-| Smart-ahead completion provenance and deletion verification checkpoint — [TODO:246](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L246) | 7 | R5 / R1 |
-| Automatic freeze and category integrity checkpoint — [TODO:255](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L255) | 8 | R5 / R1 |
-| Automatic category routing and virtual shelves checkpoint — [TODO:265](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L265) | 6 | R5 / R1 |
-| Portable category backup and migration checkpoint — [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273) | 6 | R4 / R1 |
+| Smart scheduler and release prediction checkpoint — [TODO:228](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L228) | 7 | R5 |
+| Scheduler restore and smart-ahead safety checkpoint — [TODO:237](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L237) | 7 | R5 |
+| Smart-ahead completion provenance and deletion verification checkpoint — [TODO:246](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L246) | 7 | R5 |
+| Automatic freeze and category integrity checkpoint — [TODO:255](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L255) | 8 | R5 |
+| Automatic category routing and virtual shelves checkpoint — [TODO:265](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L265) | 6 | R5 |
+| Portable category backup and migration checkpoint — [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273) | 6 | R1 / R5 |
 | Reading session statistics checkpoint — [TODO:281](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L281) | 7 | R5 / R1 |
-| Reading session identity and backup checkpoint — [TODO:290](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L290) | 7 | R4 / R1 |
-| Download artifact integrity and cleanup checkpoint — [TODO:299](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L299) | 7 | R5 / R1 |
-| Scan enhancement and reader resource lifecycle checkpoint — [TODO:308](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L308) | 8 | R6 / R3 |
-| Post-audit roadmap: targeted GPU reader pipeline — [TODO:318](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L318) | 5 | R10 / R6 |
-| Reader image cancellation and banner safety checkpoint — [TODO:325](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L325) | 8 | R6 / R3 |
-| Static compatibility and reader lifecycle checkpoint — [TODO:335](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L335) | 10 | R7A / R7 |
-| Pre-release diagnostics and privacy requirements — [TODO:347](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L347) | 7 | R2 / R1 |
-| Regression fixtures and final migration guard checkpoint — [TODO:356](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L356) | 8 | R4 / R1 |
-| Prediction identity and update privacy checkpoint — [TODO:366](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L366) | 4 | R4 / R1 |
-| Library worker concurrency and cancellation checkpoint — [TODO:372](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L372) | 5 | R3 / R4 |
-| Shared network requests, reader cooldown and HTTP log privacy checkpoint — [TODO:379](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L379) | 5 | R2 / R1 |
-| Reader page queue and image cache checkpoint — [TODO:386](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L386) | 5 | R6 / R3 |
-| HTTP cooldown, updater stream and inherited log checkpoint — [TODO:393](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L393) | 6 | R3 / R4 |
-| Inherited telemetry and crash reporting privacy checkpoint — [TODO:401](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L401) | 6 | R2 / R1 |
-| Personal fork: Android platform baseline and legacy compatibility audit — [TODO:409](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L409) | 9 | R7A / R7 |
-| Android 16 baseline cleanup: startup, worker and APK installer — [TODO:422](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L422) | 5 | R7A / R7 |
-| Approved development priorities and legacy cleanup safeguards — [TODO:429](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L429) | 1 | R7A / R7 |
-| Backup retention and sync preference privacy checkpoint — [TODO:432](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L432) | 5 | R2 / R1 |
-| Build 139 device smoke test and cooldown regression (2026-12-08) — [TODO:439](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L439) | 8 | R3 / R4 |
-| Build 139 library error screen evidence — [TODO:449](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L449) | 6 | R9 / R0 |
-| Build 139 follow-up: conservative repair classification and local update summary — [TODO:457](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L457) | 6 | R9 / R0 |
-| Build 139 follow-up: source recovered and network failure attribution — [TODO:465](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L465) | 5 | R3 / R4 |
-| WebView lifecycle and shared cookie handling checkpoint — [TODO:472](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L472) | 4 | R3 / R4 |
+| Reading session identity and backup checkpoint — [TODO:290](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L290) | 7 | R5 / R1 |
+| Download artifact integrity and cleanup checkpoint — [TODO:299](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L299) | 7 | R5 |
+| Scan enhancement and reader resource lifecycle checkpoint — [TODO:308](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L308) | 8 | R6 / R7A |
+| Post-audit roadmap: targeted GPU reader pipeline — [TODO:318](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L318) | 5 | R10 |
+| Reader image cancellation and banner safety checkpoint — [TODO:325](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L325) | 8 | R6 |
+| Static compatibility and reader lifecycle checkpoint — [TODO:335](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L335) | 10 | R5 / R6 / R7A |
+| Pre-release diagnostics and privacy requirements — [TODO:347](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L347) | 7 | R2 / R8 |
+| Regression fixtures and final migration guard checkpoint — [TODO:356](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L356) | 8 | R4 / R5 / R3 |
+| Prediction identity and update privacy checkpoint — [TODO:366](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L366) | 4 | R5 / R3 |
+| Library worker concurrency and cancellation checkpoint — [TODO:372](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L372) | 5 | R3 |
+| Shared network requests, reader cooldown and HTTP log privacy checkpoint — [TODO:379](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L379) | 5 | R3 / R6 / R2 |
+| Reader page queue and image cache checkpoint — [TODO:386](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L386) | 5 | R6 |
+| HTTP cooldown, updater stream and inherited log checkpoint — [TODO:393](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L393) | 6 | R3 / R0 / R2 |
+| Inherited telemetry and crash reporting privacy checkpoint — [TODO:401](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L401) | 6 | R2 |
+| Personal fork: Android platform baseline and legacy compatibility audit — [TODO:409](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L409) | 9 | R7A |
+| Android 16 baseline cleanup: startup, worker and APK installer — [TODO:422](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L422) | 5 | R7A / R0 |
+| Approved development priorities and legacy cleanup safeguards — [TODO:429](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L429) | 1 | R0–R9 |
+| Backup retention and sync preference privacy checkpoint — [TODO:432](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L432) | 5 | R1 / R2 |
+| Build 139 device smoke test and cooldown regression (2026-12-08) — [TODO:439](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L439) | 8 | R9 / R3 / R8 / R1 |
+| Build 139 library error screen evidence — [TODO:449](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L449) | 6 | R3 / R4 / R9 |
+| Build 139 follow-up: conservative repair classification and local update summary — [TODO:457](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L457) | 6 | R3 / R4 / R8 |
+| Build 139 follow-up: source recovered and network failure attribution — [TODO:465](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L465) | 5 | R3 / R4 / R9 |
+| WebView lifecycle and shared cookie handling checkpoint — [TODO:472](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L472) | 4 | R3 |
 | Restore safety, cancellation and portable metadata checkpoint — [TODO:478](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L478) | 5 | R1 / R2 |
-| Cloud sync safety and completion checkpoint — [TODO:485](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L485) | 6 | R2 / R1 |
-| Sync merge integrity, reading progress and privacy checkpoint — [TODO:493](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L493) | 6 | R2 / R1 |
-| CI #58 non-publishing checkpoint — [TODO:501](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L501) | 3 | R9 / R0 |
-| Database integrity checkpoint after CI #60 — [TODO:506](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L506) | 6 | R1 / R2 |
+| Cloud sync safety and completion checkpoint — [TODO:485](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L485) | 6 | R2 |
+| Sync merge integrity, reading progress and privacy checkpoint — [TODO:493](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L493) | 6 | R1 / R2 |
+| CI #58 non-publishing checkpoint — [TODO:501](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L501) | 3 | R0 |
+| Database integrity checkpoint after CI #60 — [TODO:506](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L506) | 6 | R1 |
 | Transaction cancellation and restore conflict checkpoint — [TODO:514](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L514) | 5 | R1 / R2 |
-| Database query efficiency, history and custom metadata checkpoint — [TODO:521](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L521) | 9 | R1 / R2 |
-| Non-destructive index and trigger migration checkpoint — [TODO:532](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L532) | 7 | R4 / R1 |
-| Per-title backup snapshot and merged reference integrity — [TODO:541](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L541) | 5 | R1 / R2 |
-| Backup payload and worker safety checkpoint — [TODO:551](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L551) | 7 | R3 / R4 |
-| Remote revision, non-destructive backup output and opt-in diagnostics checkpoint — [TODO:560](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L560) | 6 | R2 / R1 |
-| Source limiter, Radar and migration integrity checkpoint — [TODO:568](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L568) | 5 | R4 / R1 |
-| WebView host lock cancellation checkpoint — [TODO:579](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L579) | 2 | R3 / R4 |
-| WebView initialization and nested lock checkpoint (R3/R7A) — [TODO:583](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L583) | 3 | R3 / R4 |
-| Reader cache / Radar error provenance checkpoint (accumulating; no build requested) — [TODO:589](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L589) | 4 | R4 / R1 |
-| Shared Radar health policy and reader queue wake-up checkpoint (accumulating; no build) — [TODO:595](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L595) | 4 | R4 / R1 |
-| Explicit page refresh and strict bridge donor reads (accumulating; no build) — [TODO:601](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L601) | 3 | R4 / R1 |
-| Reader chapter ownership and archive lifecycle checkpoint (combined build) — [TODO:606](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L606) | 6 | R6 / R3 |
-| Migration journal fail-closed, strict identities and API36 reader cleanup (accumulating) — [TODO:614](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L614) | 4 | R4 / R1 |
-| Guarded duplicate merge and migration progress writes; API36 splash cleanup (accumulating) — [TODO:620](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L620) | 4 | R4 / R1 |
-| Migration metadata concurrency checkpoint (combined CI) — [TODO:626](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L626) | 6 | R4 / R1 |
+| Database query efficiency, history and custom metadata checkpoint — [TODO:521](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L521) | 9 | R1 |
+| Non-destructive index and trigger migration checkpoint — [TODO:532](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L532) | 7 | R1 |
+| Per-title backup snapshot and merged reference integrity — [TODO:541](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L541) | 5 | R1 |
+| Backup payload and worker safety checkpoint — [TODO:551](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L551) | 7 | R1 |
+| Remote revision, non-destructive backup output and opt-in diagnostics checkpoint — [TODO:560](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L560) | 6 | R1 / R2 / R8 |
+| Source limiter, Radar and migration integrity checkpoint — [TODO:568](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L568) | 5 | R3 / R4 |
+| WebView host lock cancellation checkpoint — [TODO:579](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L579) | 2 | R3 |
+| WebView initialization and nested lock checkpoint (R3/R7A) — [TODO:583](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L583) | 3 | R3 / R7A |
+| Reader cache / Radar error provenance checkpoint (accumulating; no build requested) — [TODO:589](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L589) | 4 | R3 / R4 / R6 |
+| Shared Radar health policy and reader queue wake-up checkpoint (accumulating; no build) — [TODO:595](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L595) | 4 | R4 / R6 |
+| Explicit page refresh and strict bridge donor reads (accumulating; no build) — [TODO:601](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L601) | 3 | R4 / R6 |
+| Reader chapter ownership and archive lifecycle checkpoint (combined build) — [TODO:606](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L606) | 6 | R6 / R0 |
+| Migration journal fail-closed, strict identities and API36 reader cleanup (accumulating) — [TODO:614](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L614) | 4 | R4 / R7A |
+| Guarded duplicate merge and migration progress writes; API36 splash cleanup (accumulating) — [TODO:620](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L620) | 4 | R4 / R1 / R7A |
+| Migration metadata concurrency checkpoint (combined CI) — [TODO:626](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L626) | 6 | R4 / R1 / R0 |
 
 ## Ссылки и актуальная точка
 
 - [ROADMAP](AUDIT_ROADMAP.md) — последовательность, зависимости, Android 16/17 AND-01…08, device matrix, R10.
 - [TODO](AUDIT_TODO.md) — исходные требования и исторические доказательства.
 - [FIX_QUEUE](AUDIT_FIX_QUEUE.md) — конкретные исправления, 30 ID.
-- [Build 157 / CI #75](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48142424152) — новые journal/progress/metadata/strict-interface тесты и legacy cleanup требуют отдельной сверки. До этого не менять V по новым правкам. Следующий кодовый блок: автоматические repair callers, recovery fault injection, Android modernization. Master/release/workflow не изменять ради отчёта.
+- [Build 157 / CI #75](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48142424152) — новые journal/progress/metadata/strict-interface тесты и legacy cleanup требуют отдельной сверки. До этого не менять V по новым правкам. После повторного успешного CI: автоматические repair callers, recovery fault injection, Android modernization. Master/release/workflow не изменять ради отчёта.
