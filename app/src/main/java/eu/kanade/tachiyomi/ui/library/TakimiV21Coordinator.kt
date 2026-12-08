@@ -975,10 +975,10 @@ object TakimiV21Coordinator {
             if (!constraintsMet()) break
             if (plan.chapterIdsToDownload.isNotEmpty()) {
                 val toDl = plan.chapterIdsToDownload.mapNotNull { byId[it] }
+                    .filter { downloadManager.getQueuedDownloadOrNull(it.id) == null }
                 if (toDl.isNotEmpty()) {
                     downloadManager.downloadChapters(manga, toDl, true)
-                    SmartAheadDownloadPlanner.markAutoDownloaded(toDl.map { it.id })
-                    queuedCount += toDl.size
+                    queuedCount += toDl.count { downloadManager.getQueuedDownloadOrNull(it.id) != null }
                 }
             }
         }
