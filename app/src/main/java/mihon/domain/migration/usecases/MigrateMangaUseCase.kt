@@ -201,6 +201,8 @@ class MigrateMangaUseCase(
             }
 
             // Update chapters read, bookmark and dateFetch
+            var sourceHistorySnapshot: Map<Long, tachiyomi.domain.history.model.History>? = null
+            var copiedHistoryTimestamps = emptyList<HistoryUpdate>()
             if (MigrationFlag.CHAPTER in flags) {
                 val prevMangaChapters = getChaptersByMangaId.awaitStrict(current.id, applyFilter = false)
                 val mangaChapters = getChaptersByMangaId.awaitStrict(target.id, applyFilter = false)
@@ -264,16 +266,19 @@ class MigrateMangaUseCase(
                         actual != null && (!expected.read || actual.read) &&
                             (!expected.bookmark || actual.bookmark) && actual.lastPageRead >= expected.lastPageRead
                     }) { "Migration chapter progress was not saved" }
+                    check(getHistory.await(current.id).associateBy { it.chapterId } == prevHistoryList &&
+                        getHistory.await(target.id).associateBy { it.chapterId } == targetHistoryByChapter
+                    ) { "Reading history changed during migration; retry" }
+                    upsertHistory.copyReadTimestamps(historyUpdates)
+                    currentCoroutineContext().ensureActive()
+                    val savedHistory = getHistory.await(target.id).associateBy { it.chapterId }
+                    check(historyUpdates.all { expected ->
+                        val actual = savedHistory[expected.chapterId]
+                        actual != null && actual.readAt?.let { it >= expected.readAt } == true
+                    }) { "Migration history was not saved" }
                 }
-                // SY -->
-                upsertHistory.copyReadTimestamps(historyUpdates)
-                currentCoroutineContext().ensureActive()
-                val savedHistory = getHistory.await(target.id).associateBy { it.chapterId }
-                check(historyUpdates.all { expected ->
-                    val actual = savedHistory[expected.chapterId]
-                    actual != null && actual.readAt?.let { it >= expected.readAt } == true
-                }) { "Migration history was not saved" }
-                // SY <--
+                sourceHistorySnapshot = prevHistoryList
+                copiedHistoryTimestamps = historyUpdates.toList()
             }
 
             // Merge current categories inside the same transaction as their replacement.
@@ -464,6 +469,15 @@ class MigrateMangaUseCase(
                             destination.chapterFlags == targetMangaUpdate.chapterFlags &&
                             destination.viewerFlags == targetMangaUpdate.viewerFlags
                         ) { "Reader settings changed during migration; retry" }
+                    }
+                    sourceHistorySnapshot?.let { expected ->
+                        check(getHistory.await(current.id).associateBy { it.chapterId } == expected) {
+                            "Original reading history changed during migration; retry"
+                        }
+                        val destinationHistory = getHistory.await(target.id).associateBy { it.chapterId }
+                        check(copiedHistoryTimestamps.all { update ->
+                            destinationHistory[update.chapterId]?.readAt?.let { it >= update.readAt } == true
+                        }) { "Destination reading history changed during migration; retry" }
                     }
                     if (sourceTrackSnapshot != null) {
                         check(trackRepository.getTracksByMangaId(current.id).associateBy { it.trackerId } == sourceTrackSnapshot.first &&
