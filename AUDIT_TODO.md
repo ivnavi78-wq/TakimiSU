@@ -96,3 +96,18 @@
 - [ ] Coordinate network limits across radar, library updates, migration, recommendations, bridge and downloads; respect Retry-After, shared host cooldowns, foreground reading priority, request coalescing and bounded retries. Do not guarantee immunity from source bans.
 - [ ] Regression tests: unread > 1, final unread, exhausted chapters, finished work with/without gaps, known donor, same-max different coverage, temporary failure, permanent failure, update starts during radar, cancellation, manual cooldown, migration rollback. Verify Android build and cross-module call sites before declaring complete.
 
+
+
+## Migration checkpoint — commits 150–176 (2026-12-08)
+
+- [x] Dev update channel and mandatory domain test stage implemented (150–154). GitHub Actions run 47990819410 succeeded, including domain regression stage, APK signature check and publication. Device update across two published dev builds remains unverified.
+- [ ] 155–157: ChapterMigrationPlan integrated into migration, tests added for gaps, seasons, complete splits and page alignment. New tests not yet executed in CI.
+- [ ] 158–159: verified page bookmark copy, favorite persistence checks and delayed download cleanup. Unmapped page positions remain with original rows; verify accessibility and backup behavior.
+- [ ] 160–163: bridge ownership conflict prevention and verified promotion into donor. Test copy/replace, conflicting bridges, historic donor records, pending portable reads and cancellation. Verify all primary progress can be preserved before promotion.
+- [ ] 164–166: categories union, preserve existing tracker bindings, notes and cover; migration mutex, history persistence check, destination-first staging and original metadata retention. History SQL upsert adds duration; copied source duration still remains in original history, so global totals can double count. Need atomic/idempotent history policy and retry-safe notes.
+- [ ] 167–171: checked writes for marathon queue, category rules, scanlator pins and library audit; audit AtomicFile and migration checks. Verify freeze/restore callers and persistence errors.
+- [ ] 172–176: checked synchronous preferences for notes, ratings, pinning, radar queries, scan presets and per-title scroll speeds. Verify corrupt JSON, preference implementation, write failures, imports, existing target conflicts and Android compilation.
+- [ ] Migration result must be explicit: single and batch UI currently hide failures; inspect automatic migration and duplicate merge call sites before changing contract.
+- [ ] Journal incomplete migration stages with stable source/URL identity. Preserve originals on interruption, never automatically delete downloads during recovery, do not replay ambiguous operations. Test crash between destination staging, metadata, bridge transfer and original removal.
+- [ ] Source Radar next after migration checkpoint build. Review structured bridge coverage, donor changes, portable backup read records, local chapter gaps and shared network scheduling.
+- [ ] Full Android compile and tests for commits 155 onward, then device scenarios; no checkmarks for unverified correctness.
