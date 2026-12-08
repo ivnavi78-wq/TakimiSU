@@ -243,7 +243,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             val group = inputData.getInt(KEY_GROUP, LibraryGroup.BY_DEFAULT)
             val groupExtra = inputData.getString(KEY_GROUP_EXTRA)
             // SY <--
-            if (target == Target.CHAPTERS && categoryId == -1L &&
+            if (tags.contains(WORK_NAME_AUTO) && target == Target.CHAPTERS && categoryId == -1L &&
                 group == LibraryGroup.BY_DEFAULT && inputData.getLongArray(KEY_MANGA_IDS) == null &&
                 TakimiUpdateAccelerator.isSmartWindowEnabled(Injekt.get<PreferenceStore>())
             ) {
@@ -442,7 +442,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val restrictions = libraryPreferences.autoUpdateMangaRestrictions().get()
         val skippedUpdates = mutableListOf<Pair<Manga, String?>>()
         val (_, fetchWindowUpperBound) = fetchInterval.getWindow(ZonedDateTime.now())
-        val smartWindowActive = categoryId == -1L &&
+        val smartWindowActive = tags.contains(WORK_NAME_AUTO) && categoryId == -1L &&
+            group == LibraryGroup.BY_DEFAULT &&
+            (inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS) == Target.CHAPTERS &&
             TakimiUpdateAccelerator.isSmartWindowEnabled(Injekt.get<PreferenceStore>())
         val nowForSmartWindowMs = System.currentTimeMillis()
         releasePriorityIds = if (smartWindowActive && group == LibraryGroup.BY_DEFAULT) {
