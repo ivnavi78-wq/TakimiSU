@@ -249,3 +249,13 @@
 - [ ] Smart-ahead automatic deletion remains deliberately disabled: recording completion alone is insufficient to authorize deletion of a subsequently replaced or manually claimed file. Do not mark the feature complete.
 - [ ] Next: durable periodic auto-freeze and recoverable category changes, then finish smart-ahead provenance; compile/static verification of previous changes and tests remain outstanding.
 - [ ] No build or tests run.
+
+### Automatic freeze and category integrity checkpoint
+- [ ] 1d55578 / 72a7cae: persist original shelves before changing DB categories; refuse move when journal write fails and verify category update before counting success.
+- [ ] 8b9a246 / e678033: bind new freeze records to source and URL, revalidate favorite, status, chapter snapshot, pinned state and user preference before mutation.
+- [ ] 23f3c3a: category interactor propagates cancellation.
+- [ ] 5366164 / 2aae117: serialize automated freeze/restore transitions; restore only a matching identity still exclusively on the frozen shelf, retain manually changed shelves, recover interrupted move or restore conservatively by exempting records no longer on frozen shelf. Legacy records lacking identity are not automatically restored: portable backup mapping and safe legacy upgrade/manual recovery remain open. Records with additional shelves are retained for review.
+- [ ] e3041b0: independent 24h WorkManager auto-freeze job, battery-not-low constraint, checks enablement on execution; startup and preference-change reconciliation; remove old one-shot bootstrap and post-library-update duplicate trigger. Timing is approximate and Android-dependent.
+- [ ] Remaining P0: category write compare-and-set at DB transaction level, user/manual race between validation and mutation, durable distinction of pending/committed transitions, backup category identity, source failure/false stale release dates, frozen titles excluded by update restrictions and migration handling. Worker result does not yet report all per-title write failures.
+- [ ] Next: verify scheduler/backup behavior and complete freeze recovery, smart-ahead file provenance, prior uncompiled changes; audit remaining Gemini features.
+- [ ] No build or tests run.
