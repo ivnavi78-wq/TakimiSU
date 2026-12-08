@@ -7,6 +7,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.download.service.DownloadPreferences
@@ -26,6 +29,7 @@ object TakimiDownloadCleaner {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val isCleaning = AtomicBoolean(false)
+    private val cleanupMutex = Mutex()
 
     data class CleanupResult(
         val deletedChapters: Int,
@@ -38,19 +42,26 @@ object TakimiDownloadCleaner {
         if (days <= 0) return
         val now = System.currentTimeMillis()
         val lastRun = prefStore.getLong(LAST_AUTO_RUN_PREF_KEY, 0L).get()
-        if (now - lastRun < AUTO_RUN_INTERVAL_MILLIS) return
+        if (now - lastRun in 0 until AUTO_RUN_INTERVAL_MILLIS) return
         if (!isCleaning.compareAndSet(false, true)) return
-        prefStore.getLong(LAST_AUTO_RUN_PREF_KEY, 0L).set(now)
         scope.launch {
             try {
-                runCatching { cleanOldReadDownloads(force = false) }
+                cleanOldReadDownloads(force = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e("TakimiDownloadCleaner", "Auto cleanup failed", e)
             } finally {
                 isCleaning.set(false)
             }
         }
     }
 
-    suspend fun cleanOldReadDownloads(force: Boolean = false): CleanupResult = withContext(Dispatchers.IO) {
+    suspend fun cleanOldReadDownloads(force: Boolean = false): CleanupResult = cleanupMutex.withLock {
+        cleanLocked(force)
+    }
+
+    private suspend fun cleanLocked(force: Boolean): CleanupResult = withContext(Dispatchers.IO) {
         val prefStore = Injekt.get<PreferenceStore>()
         val configuredDays = prefStore.getInt(CLEANUP_DAYS_PREF_KEY, 0).get()
         val maxDays = if (configuredDays > 0) configuredDays else if (force) 7 else return@withContext CleanupResult(0, 0)
@@ -112,11 +123,8 @@ object TakimiDownloadCleaner {
             if (readDownloaded.size <= keepLast) continue
 
             val toDelete = readDownloaded.drop(keepLast).filter { ch ->
-                val refTime = listOf(
-                    historyMap[ch.id] ?: 0L,
-                    ch.dateFetch,
-                    ch.dateUpload,
-                ).firstOrNull { it > 0L } ?: 0L
+                // Upload/fetch dates do not establish when a user read a chapter.
+                val refTime = historyMap[ch.id] ?: 0L
                 refTime in 1L..cutoffMillis
             }
 
