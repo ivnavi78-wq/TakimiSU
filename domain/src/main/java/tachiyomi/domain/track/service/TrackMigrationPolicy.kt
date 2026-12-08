@@ -16,7 +16,7 @@ object TrackMigrationPolicy {
     }
 
     fun canRetainDestination(source: Track, destination: Track): Boolean =
-        !hasBindingConflict(source, destination) &&
+        source.trackerId == destination.trackerId && !hasBindingConflict(source, destination) &&
             source.lastChapterRead.isFinite() && destination.lastChapterRead.isFinite() &&
             destination.lastChapterRead >= source.lastChapterRead
 
