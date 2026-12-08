@@ -828,6 +828,11 @@ object TakimiV21Coordinator {
         // Объединяем категории с обеих копий
         val sourceCategorySnapshot = runBridgeCatching {
             Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                val liveKeep = checkNotNull(getManga.awaitStrict(keepMangaId))
+                val liveDrop = checkNotNull(getManga.awaitStrict(dropMangaId))
+                check(liveKeep.favorite && liveDrop.favorite &&
+                    liveKeep.source == keepManga.source && liveKeep.url == keepManga.url &&
+                    liveDrop.source == dropManga.source && liveDrop.url == dropManga.url)
                 val keepCats = getCategories.await(keepMangaId).map { it.id }.filter { it > 0L }.toSet()
                 val dropCats = getCategories.await(dropMangaId).map { it.id }.filter { it > 0L }.toSet()
                 val unionCats = keepCats + dropCats
@@ -840,6 +845,11 @@ object TakimiV21Coordinator {
         // Переносим треки, если у оставшейся копии их нет
         val trackSnapshots = runBridgeCatching {
             Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                val liveKeep = checkNotNull(getManga.awaitStrict(keepMangaId))
+                val liveDrop = checkNotNull(getManga.awaitStrict(dropMangaId))
+                check(liveKeep.favorite && liveDrop.favorite &&
+                    liveKeep.source == keepManga.source && liveKeep.url == keepManga.url &&
+                    liveDrop.source == dropManga.source && liveDrop.url == dropManga.url)
                 val keepTracks = trackRepository.getTracksByMangaId(keepMangaId).associateBy { it.trackerId }
                 val dropTracks = trackRepository.getTracksByMangaId(dropMangaId).associateBy { it.trackerId }
                 val missingTracks = dropTracks.values.filterNot { it.trackerId in keepTracks }
