@@ -62,6 +62,33 @@ object ChapterMigrationPlan {
         }
     }
 
+    /** Conservative check before removing the original library entry.
+     * A reverse plan ensures that a whole chapter is not considered covered by
+     * a single destination fragment. Physical offsets require exact alignment.
+     */
+    fun uncoveredProgress(source: List<Chapter>, destination: List<Chapter>, sameSource: Boolean): Set<Long> {
+        val forward = resolve(source, destination)
+        val projected = forward.map { match ->
+            match.target.copy(
+                read = match.read,
+                bookmark = match.bookmark,
+                lastPageRead = maxOf(match.target.lastPageRead, pagePositionSource(match, sameSource)?.lastPageRead ?: 0L),
+            )
+        }
+        val reverse = resolve(projected, source).associateBy { it.target.id }
+        return source.filter { chapter ->
+            val evidence = reverse[chapter.id]
+            val logicalRead = !chapter.read || evidence?.evidence?.allRead == true
+            val bookmark = !chapter.bookmark || evidence?.sourceChapters?.any { it.bookmark } == true
+            val physical = chapter.lastPageRead <= 0L ||
+                (chapter.read && logicalRead) ||
+                forward.any { match ->
+                    pagePositionSource(match, sameSource)?.id == chapter.id
+                }
+            !logicalRead || !bookmark || !physical
+        }.map { it.id }.toSet()
+    }
+
     // The same source and unchanged chapter URL are necessary for reusing page offsets.
     fun pagePositionSource(match: Match, sameSource: Boolean): Chapter? {
         if (!sameSource || match.evidence?.mode != ChapterCoverage.Mode.EXACT) return null
