@@ -776,12 +776,9 @@ object TakimiV21Coordinator {
                     match, dropManga.source == keepManga.source,
                 )?.lastPageRead ?: 0L)
             if (match.read != keepCh.read || match.bookmark != keepCh.bookmark || mergedLastPage != keepCh.lastPageRead) {
-                chapterUpdates += ChapterUpdate(
-                    id = keepCh.id,
-                    read = true.takeIf { match.read && !keepCh.read },
-                    bookmark = true.takeIf { match.bookmark && !keepCh.bookmark },
-                    lastPageRead = mergedLastPage.takeIf { it > keepCh.lastPageRead },
-                )
+                tachiyomi.domain.chapter.service.ChapterMigrationPlan.progressUpdate(
+                    keepCh, keepCh.copy(read = match.read, bookmark = match.bookmark, lastPageRead = mergedLastPage),
+                )?.let(chapterUpdates::add)
             }
             val exact = match.sourceChapters.singleOrNull()?.takeIf {
                 match.evidence?.mode == ChapterCoverage.Mode.EXACT && exactUsage[it.id] == 1
