@@ -144,3 +144,16 @@
 - [ ] e7faed0 / 07e7671 / 3fd319b: local duplicate merge uses shared journal checkpoints, bridge ownership preflight and shared-lock recovery on retry. Verify crashes at all boundaries and restoration of moved bridge ownership; recovery retains source/destination but is not transactional rollback.
 - [ ] Remaining P0: duration accounting (copied history may inflate global totals), bridge ownership recovery and concurrent reader changes, meaningful progress when chapter migration flag is disabled, user-visible failure/localization, automatic repair policy. Then Source Radar demand-driven scanning and update coordination.
 - [ ] Build and test deferred by user. No Android compilation or regression execution confirmed for this checkpoint.
+
+## Cross-fork and inherited architecture audit (required before stable release)
+
+- [ ] Identify exact Komikku baseline and trace relevant inherited implementation through Mihon, Tachiyomi and intermediate forks using Git history; do not assume old code is unchanged or defective solely because of age.
+- [ ] Compare relevant implementations in Komikku, Mihon, TachiyomiSY, Yokai and Kotatsu (independent architecture reference), verifying repository identity, revision, license and feature compatibility. Record upstream evidence, measured trade-offs and decisions to keep, adapt or reject; no blind cherry-picks.
+- [ ] Map app/domain/data/core/source boundaries, dependency direction, DI initialization and lifetimes, module cycles, duplicated services, global mutable state and ownership of shared resources.
+- [ ] Audit coroutine scopes, structured concurrency, dispatcher usage, cancellation propagation, lifecycle, locks and lock ordering, WorkManager scheduling, process death and recovery; verify reader, radar, library update, bridge, migration and downloads together.
+- [ ] Audit database transactions, SQLDelight queries/indexes, schema migrations, cache consistency, atomic preference/file writes, backup/restore compatibility and concurrent writes; identify N+1 queries and blocking I/O.
+- [ ] Audit networking boundaries, shared rate limits, retries, request deduplication, extension isolation, authentication and security, foreground/background priority and offline behavior.
+- [ ] Profile startup, large library (user scenario: 1813 titles, four sources), update duration, memory/GC, CPU, battery, reader FPS and download throughput; establish reproducible baseline and compare before/after. Do not claim performance improvements without measurement.
+- [ ] Check Android lifecycle and API compatibility, deprecated APIs and dependencies, error reporting, testability and architecture regressions. Separate proven defects from optional modernization.
+- [ ] Prioritize P0 data integrity and P1 stability/performance over broad refactors; preserve all TakimiSU features, old backups, existing settings, database migrations and extension compatibility. Work on fix/full-audit only, use incremental changes and regression tests.
+- [ ] Produce architecture findings with file references, severity, rationale, alternatives and acceptance tests. Include this cross-fork and architecture scope in overall audit progress; no completion claim without verification.
