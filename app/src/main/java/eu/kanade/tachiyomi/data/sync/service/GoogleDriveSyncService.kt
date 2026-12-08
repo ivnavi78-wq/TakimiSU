@@ -18,6 +18,11 @@ import com.google.api.services.drive.DriveScopes
 import com.google.api.services.drive.model.File
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import okio.source
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -78,7 +83,8 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         googleDriveService.refreshToken()
     }
 
-    private fun pullSyncData(): SyncData? {
+    private suspend fun pullSyncData(): SyncData? {
+        val caller = currentCoroutineContext()
         val drive = googleDriveService.driveService
             ?: throw Exception(context.stringResource(SYMR.strings.google_drive_not_signed_in))
 
@@ -94,12 +100,14 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         try {
             drive.files().get(gdriveFileId).executeMediaAsInputStream().use { inputStream ->
                 GZIPInputStream(inputStream).use { gzipInputStream ->
-                    val byteArray = gzipInputStream.readBytes()
+                    val byteArray = BoundedBackupPayload.read(gzipInputStream.source()) { caller.ensureActive() }
                     val backup = protoBuf.decodeFromByteArray(Backup.serializer(), byteArray)
                     val deviceId = fileList[0].appProperties?.get("deviceId").orEmpty()
                     return SyncData(deviceId = deviceId, backup = backup)
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             throw IOException("Failed to download sync data", e)
         }
@@ -114,9 +122,8 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         val backup = requireNotNull(syncData.backup)
 
         val byteArray = protoBuf.encodeToByteArray(Backup.serializer(), backup)
-        if (byteArray.isEmpty()) {
-            throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))
-        }
+        BoundedBackupPayload.checkEncodedSize(byteArray)
+        currentCoroutineContext().ensureActive()
 
         PipedOutputStream().use { pos ->
             PipedInputStream(pos).use { pis ->
@@ -199,7 +206,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
                         drive.files().delete(file.id).execute()
                         this@GoogleDriveSyncService.logcat(
                             LogPriority.DEBUG,
-                        ) { "Deleted sync data file in appData folder of Google Drive with file ID: ${file.id}" }
+                        ) { "Deleted sync data file in appData folder of Google Drive" }
                     }
                     DeleteSyncDataStatus.SUCCESS
                 }
