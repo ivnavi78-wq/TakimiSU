@@ -281,6 +281,10 @@ class MigrateMangaUseCase(
                     coverCache.getCustomCoverFile(current.id).inputStream().use { stream ->
                         coverCache.setCustomCoverToCache(target, stream)
                     }
+                    val copiedCover = coverCache.getCustomCoverFile(target.id)
+                    check(copiedCover.isFile && copiedCover.length() > 0L) {
+                        "Migration custom cover was not saved"
+                    }
                 }
             }
 
