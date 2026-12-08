@@ -319,8 +319,11 @@ class SourceRadar(
             manga.status.toInt() == SManga.COMPLETED ||
                 manga.status.toInt() == SManga.PUBLISHING_FINISHED
             ) && initialChapters.isNotEmpty() && initialChapters.all { it.read }
-        val hasGaps = countMissingChapters(initialChapters) > 0 &&
-            initialChapters.none { extractSeasonKey(it.name).isNotEmpty() }
+        val localKeys = initialChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }
+        val localWholeNumbers = ChapterCoverage.unscopedWholeNumbers(localKeys)
+        val verifiedGapRanges = localWholeNumbers.map { it.toDouble() }
+            .missingChapterRanges(includeLeading = false).filter { it.count <= 200 }
+        val hasGaps = verifiedGapRanges.isNotEmpty()
         if (!force && !effectiveReplacement &&
             ((isCompletedAndRead && !hasGaps) || (initialChapters.count { !it.read } > 1 && !hasGaps))
         ) {
@@ -336,10 +339,9 @@ class SourceRadar(
         // A one-off manual scan does not change the user's automatic-search exclusions.
 
         val currentMax = estimateMaxChapter(manga, initialChapters)
-        val localMissingCount = countMissingChapters(initialChapters)
-        val localGapRanges = if (!hasGaps) emptyList() else initialChapters.filter { it.isRecognizedNumber && it.chapterNumber in 0.0..<10_000.0 }
-            .map { it.chapterNumber }.missingChapterRanges(includeLeading = false).filter { it.count <= 200 }
-        val localHasSeasonMarkers = initialChapters.any { extractSeasonKey(it.name).isNotEmpty() }
+        val localMissingCount = verifiedGapRanges.sumOf { it.count }
+        val localGapRanges = verifiedGapRanges
+        val localHasSeasonMarkers = localKeys.any { it.season != null || it.volume != null }
         // Reuse a persisted bridge only while its source and URL agree with the donor row.
         val knownLink = if (!force && !effectiveReplacement) {
             TakimiChapterBridgeStore.getLinkForPrimary(manga.id)
