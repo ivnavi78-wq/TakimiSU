@@ -372,9 +372,17 @@ object TakimiV21Coordinator {
         for (plan in plans) {
             val snap = snapshotById[plan.mangaId] ?: continue
             if (TakimiChapterBridgeStore.getLinkForPrimary(plan.mangaId) != null) continue
+            val live = Injekt.get<GetManga>().await(plan.mangaId) ?: continue
+            if (!live.favorite || live.source != snap.sourceId || live.status.toInt() != SManga.ONGOING) continue
+            val currentCategories = Injekt.get<GetCategories>().await(plan.mangaId)
+                .filterNot(Category::isSystemCategory).map { it.id }.toSet()
+            if (currentCategories != snap.categoryIds.toSet()) continue
+            if (skipPinned && TakimiMetadataStore.isPinned(plan.mangaId)) continue
+            if (!TakimiLibraryAudit.commitFrozen(snap, frozenCatId)) continue
             setMangaCategories.await(plan.mangaId, plan.targetCategoryIds)
-            TakimiLibraryAudit.commitFrozen(snap, frozenCatId)
-            frozenCount++
+            val actualCategories = Injekt.get<GetCategories>().await(plan.mangaId)
+                .filterNot(Category::isSystemCategory).map { it.id }.toSet()
+            if (actualCategories == plan.targetCategoryIds.toSet()) frozenCount++
         }
         frozenCount to library.size
     }
