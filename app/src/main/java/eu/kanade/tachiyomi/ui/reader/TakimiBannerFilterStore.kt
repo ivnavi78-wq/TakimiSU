@@ -159,23 +159,32 @@ object TakimiBannerFilterStore {
     }
 
     fun clearRecentPageStreams() {
-        recentPageStreams.evictAll()
+        synchronized(lock) {
+            recentPageStreams.evictAll()
+            recentPageHashes.evictAll()
+        }
     }
 
     fun rememberPageStream(chapterId: Long, pageIndex: Int, streamFn: () -> InputStream) {
         if (chapterId <= 0L || pageIndex < 0) return
-        recentPageStreams.put("${chapterId}_${pageIndex}", streamFn)
+        synchronized(lock) {
+            val key = "${chapterId}_${pageIndex}"
+            if (recentPageStreams.get(key) !== streamFn) recentPageHashes.remove(key)
+            recentPageStreams.put(key, streamFn)
+        }
     }
 
     fun getOrComputePageHash(chapterId: Long, pageIndex: Int): Long? {
         if (chapterId <= 0L || pageIndex < 0) return null
         val key = "${chapterId}_${pageIndex}"
-        recentPageHashes.get(key)?.let { return it }
         val streamFn = recentPageStreams.get(key) ?: return null
         val computed = runCatching {
             streamFn().source().buffer().use { src -> computeDHash(src) }
         }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return null
-        recentPageHashes.put(key, computed)
+        synchronized(lock) {
+            if (recentPageStreams.get(key) !== streamFn) return null
+            recentPageHashes.put(key, computed)
+        }
         return computed
     }
 
@@ -188,7 +197,7 @@ object TakimiBannerFilterStore {
         totalPages: Int = -1,
     ): Boolean {
         val list = blockedEntries
-        if (list.isEmpty()) return false
+        if (!loaded || list.isEmpty()) return false
         val chScan = normScanlator(scanlator)
         val isEdgePage = pageIndex >= 0 && totalPages > 0 && pageIndex < totalPages &&
             (pageIndex <= 1 || pageIndex >= totalPages - 2)
@@ -232,8 +241,7 @@ object TakimiBannerFilterStore {
                 scanlator = cleanScan,
                 edgeOnly = edgeOnly,
             )
-            updateStateLocked(_entries.value + entry)
-            return true
+            return updateStateLocked(_entries.value + entry)
         }
     }
 
@@ -304,17 +312,18 @@ object TakimiBannerFilterStore {
         }
     }
 
-    private fun updateStateLocked(next: List<BannerHashEntry>) {
+    private fun updateStateLocked(next: List<BannerHashEntry>): Boolean {
+        if (!saveToDiskLocked(next)) return false
         _entries.value = next
         blockedEntries = next
         blockedHashes = next.map { it.hash }.toLongArray()
-        saveToDiskLocked(next)
+        return true
     }
 
     private fun loadFromDiskLocked() {
         val file = storageFile ?: return
         val atomic = AtomicFile(file)
-        if (!file.exists() && !File(file.path + ".bak").exists()) {
+        if (!file.exists() && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists()) {
             loaded = true
             return
         }
@@ -330,10 +339,10 @@ object TakimiBannerFilterStore {
         loaded = true
     }
 
-    private fun saveToDiskLocked(list: List<BannerHashEntry>) {
-        val file = storageFile ?: return
-        if (!loaded) return
-        runCatching {
+    private fun saveToDiskLocked(list: List<BannerHashEntry>): Boolean {
+        val file = storageFile ?: return false
+        if (!loaded) return false
+        return runCatching {
             val payload = json.encodeToString(BannerFilterStateFile(entries = list))
             val atomic = AtomicFile(file)
             val stream = atomic.startWrite()
@@ -347,6 +356,6 @@ object TakimiBannerFilterStore {
         }.onFailure {
             if (it is CancellationException) throw it
             Log.e("TakimiBannerFilter", "Cannot save banner hashes", it)
-        }
+        }.isSuccess
     }
 }
