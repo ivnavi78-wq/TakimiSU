@@ -182,6 +182,16 @@ SET favorite_modified_at = :favoriteModifiedAt
 WHERE _id = :mangaId;
 -- KMK <--
 
+resetIsSyncingForManga:
+UPDATE mangas
+SET is_syncing = 0
+WHERE _id = :mangaId AND is_syncing = 1;
+
+applySyncedFavoriteRemoval:
+UPDATE mangas
+SET favorite = 0, favorite_modified_at = :favoriteModifiedAt, is_syncing = 1
+WHERE _id = :mangaId AND favorite = 1;
+
 resetIsSyncing:
 UPDATE mangas
 SET is_syncing = 0
