@@ -102,6 +102,29 @@ class DownloadProvider(
         return sourceDir?.findFile(getMangaDirName(mangaTitle))
     }
 
+    internal data class RenameInventory(val directory: UniFile?, val files: List<UniFile>)
+
+    /** Null means inventory failed; an empty inventory means absence was observed. */
+    internal fun inventoryForRename(manga: Manga, source: Source): RenameInventory? {
+        val root = downloadsDir ?: return null
+        if (!root.isDirectory) return null
+        val sourceName = getSourceDirName(source)
+        val sourceMatches = root.listFiles()?.filter {
+            it.name?.let(MigrationDownloadCleanupPolicy::nameKey) == MigrationDownloadCleanupPolicy.nameKey(sourceName)
+        } ?: return null
+        if (sourceMatches.isEmpty()) return RenameInventory(null, emptyList())
+        val sourceDir = sourceMatches.singleOrNull()?.takeIf { it.isDirectory && it.name == sourceName } ?: return null
+        val mangaName = getMangaDirName(manga.ogTitle)
+        val mangaMatches = sourceDir.listFiles()?.filter {
+            it.name?.let(MigrationDownloadCleanupPolicy::nameKey) == MigrationDownloadCleanupPolicy.nameKey(mangaName)
+        } ?: return null
+        if (mangaMatches.isEmpty()) return RenameInventory(null, emptyList())
+        val directory = mangaMatches.singleOrNull()?.takeIf { it.isDirectory && it.name == mangaName } ?: return null
+        val files = directory.listFiles()?.toList() ?: return null
+        if (files.any { it.name == null }) return null
+        return RenameInventory(directory, files)
+    }
+
     /**
      * Returns the download directory for a chapter if it exists.
      *
