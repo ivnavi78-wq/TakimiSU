@@ -340,6 +340,7 @@ class DownloadManager(
         }
 
         fun idle() = !downloader.isRunning && queueState.value.isEmpty()
+
         fun sourceUnambiguous(): Boolean =
             sourceManager.isInitialized.value && sourceManager.get(source.id) === source &&
                 MigrationDownloadCleanupPolicy.hasExclusiveName(
@@ -349,29 +350,22 @@ class DownloadManager(
                         .map(provider::getSourceDirName),
                 )
 
-        suspend fun ownershipCurrent(): Boolean {
-            currentCoroutineContext().ensureActive()
-            if (!idle() || !sourceUnambiguous()) return false
-            if (repository.getMangaByIdOrNull(removedOriginal.id) != removedOriginal ||
-                repository.getMangaByIdOrNull(savedDestination.id) != savedDestination
-            ) {
-                return false
-            }
-            if (TakimiChapterBridgeStore.exportLinksStrict().any {
-                    it.primaryMangaId == removedOriginal.id || it.bridgeMangaId == removedOriginal.id
-                }
-            ) {
-                return false
-            }
-            return MigrationDownloadCleanupPolicy.hasExclusiveName(
-                mangaName,
-                repository.getMangaBySourceId(removedOriginal.source)
-                    .filter { it.id != removedOriginal.id }
-                    .map { provider.getMangaDirName(it.ogTitle) },
-            )
-        }
+        if (!idle() || !sourceUnambiguous()) return@withIOContext false
+        val otherNames = repository.getMangaBySourceId(removedOriginal.source)
+            .filter { it.id != removedOriginal.id }
+            .map { provider.getMangaDirName(it.ogTitle) }
+        if (!MigrationDownloadCleanupPolicy.hasExclusiveName(mangaName, otherNames)) return@withIOContext false
 
-        if (!ownershipCurrent()) return@withIOContext false
+        // Read ownership after the potentially large alias lookup.
+        if (repository.getMangaByIdOrNull(removedOriginal.id) != removedOriginal ||
+            repository.getMangaByIdOrNull(savedDestination.id) != savedDestination
+        ) {
+            return@withIOContext false
+        }
+        val bridgeOwned = TakimiChapterBridgeStore.exportLinksStrict().any {
+            it.primaryMangaId == removedOriginal.id || it.bridgeMangaId == removedOriginal.id
+        }
+        if (bridgeOwned) return@withIOContext false
         currentCoroutineContext().ensureActive()
         // Resolve again after suspending database reads; never delete a newly selected
         // directory or use cached ownership from the beginning of migration.

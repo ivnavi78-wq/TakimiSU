@@ -105,7 +105,10 @@ class MigrateMangaUseCase(
             val expectedDestination = destination.migrationLibraryStamp()
             fun ownershipUnchanged(from: Manga, to: Manga): Boolean =
                 MigrationRecoveryPolicy.matchesObservedOwnership(
-                    expectedOriginal, expectedDestination, from.migrationLibraryStamp(), to.migrationLibraryStamp(),
+                    expectedOriginal,
+                    expectedDestination,
+                    from.migrationLibraryStamp(),
+                    to.migrationLibraryStamp(),
                 )
             suspend fun ownershipStillCurrent(): Boolean {
                 currentCoroutineContext().ensureActive()
@@ -757,7 +760,9 @@ class MigrateMangaUseCase(
             // Optional cleanup is not part of journal recovery and must never replay.
             // A retained or partially deleted folder must not turn a committed migration
             // into a failed migration that the user is encouraged to repeat.
-            if (removedLibraryState != null && MigrationFlag.REMOVE_DOWNLOAD in flags && currentSource != null) {
+            if (removedLibraryState != null && MigrationFlag.REMOVE_DOWNLOAD in flags && currentSource != null &&
+                removedLibraryState.first.ogTitle == current.ogTitle
+            ) {
                 try {
                     if (!downloadManager.cleanupMigratedDownloads(removedLibraryState.first, removedLibraryState.second, currentSource)) {
                         android.util.Log.w("MigrateMangaUseCase", "Migration download cleanup skipped or incomplete")
