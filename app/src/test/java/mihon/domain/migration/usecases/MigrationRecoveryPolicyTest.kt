@@ -1,0 +1,73 @@
+package mihon.domain.migration.usecases
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import mihon.domain.migration.usecases.MigrationRecoveryPolicy.Action
+import mihon.domain.migration.usecases.TakimiMigrationJournal.Stage
+
+class MigrationRecoveryPolicyTest {
+    private fun entry(stage: Stage, replace: Boolean = true) = TakimiMigrationJournal.Entry(
+        original = TakimiMigrationJournal.Identity(1, 10, "/original"),
+        destination = TakimiMigrationJournal.Identity(2, 20, "/destination"),
+        replace = replace,
+        flags = 0,
+        originalDateAdded = 100,
+        originalFavorite = true,
+        stage = stage,
+        operationId = "fixture",
+        destinationFavoriteBefore = false,
+        destinationDateAddedBefore = 0,
+        destinationDateAddedAfter = 100,
+    )
+
+    @Test
+    fun `preparing can retain both before or after destination write`() {
+        val e = entry(Stage.PREPARING)
+        assertEquals(Action.RETAIN_BOTH, MigrationRecoveryPolicy.action(e, true, 100, false, 0))
+        assertEquals(Action.RETAIN_BOTH, MigrationRecoveryPolicy.action(e, true, 100, true, 100))
+        assertEquals(Action.KEEP_PENDING, MigrationRecoveryPolicy.action(e, true, 100, true, 400))
+    }
+
+    @Test
+    fun `early stages never restore removed original or roll back bridge`() {
+        for (stage in listOf(Stage.PREPARING, Stage.DESTINATION_SAVED, Stage.METADATA_SAVED)) {
+            assertEquals(Action.KEEP_PENDING, MigrationRecoveryPolicy.action(entry(stage), false, 0, true, 100))
+        }
+        check(!MigrationRecoveryPolicy.mayHaveMovedBridge(entry(Stage.PREPARING)))
+        check(!MigrationRecoveryPolicy.mayHaveMovedBridge(entry(Stage.DESTINATION_SAVED)))
+        check(MigrationRecoveryPolicy.mayHaveMovedBridge(entry(Stage.METADATA_SAVED)))
+        check(MigrationRecoveryPolicy.mayHaveMovedBridge(entry(Stage.BRIDGE_SAVED)))
+        check(!MigrationRecoveryPolicy.mayHaveMovedBridge(entry(Stage.BRIDGE_SAVED, replace = false)))
+    }
+
+    @Test
+    fun `only compatible bridge checkpoint can restore removed original`() {
+        val e = entry(Stage.BRIDGE_SAVED)
+        assertEquals(Action.RESTORE_ORIGINAL, MigrationRecoveryPolicy.action(e, false, 0, true, 100))
+        assertEquals(Action.RETAIN_BOTH, MigrationRecoveryPolicy.action(e, true, 100, true, 100))
+        assertEquals(Action.KEEP_PENDING, MigrationRecoveryPolicy.action(e, false, 50, true, 100))
+        assertEquals(Action.KEEP_PENDING, MigrationRecoveryPolicy.action(e, false, 0, true, 200))
+        assertEquals(Action.KEEP_PENDING, MigrationRecoveryPolicy.action(e, false, 0, false, 0))
+    }
+
+    @Test
+    fun `committed removal is cleanup only and later edits remain pending`() {
+        val e = entry(Stage.ORIGINAL_REMOVED)
+        assertEquals(Action.FINISH, MigrationRecoveryPolicy.action(e, false, 0, true, 100))
+        assertEquals(Action.KEEP_PENDING, MigrationRecoveryPolicy.action(e, true, 100, true, 100))
+        assertEquals(Action.KEEP_PENDING, MigrationRecoveryPolicy.action(e, false, 0, true, 300))
+        assertEquals(Action.KEEP_PENDING, MigrationRecoveryPolicy.action(e, false, 0, false, 0))
+    }
+
+    @Test
+    fun `copy operation never readds original and legacy entries remain readable`() {
+        val copy = entry(Stage.ORIGINAL_REMOVED, replace = false)
+        assertEquals(Action.FINISH, MigrationRecoveryPolicy.action(copy, true, 100, true, 100))
+        assertEquals(Action.KEEP_PENDING, MigrationRecoveryPolicy.action(copy, false, 0, true, 100))
+        val legacy = entry(Stage.BRIDGE_SAVED).copy(
+            operationId = "", destinationFavoriteBefore = null,
+            destinationDateAddedBefore = null, destinationDateAddedAfter = null,
+        )
+        assertEquals(Action.RESTORE_ORIGINAL, MigrationRecoveryPolicy.action(legacy, false, 0, true, 400))
+    }
+}
