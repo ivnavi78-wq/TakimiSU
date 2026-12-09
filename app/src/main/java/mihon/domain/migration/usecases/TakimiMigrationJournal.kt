@@ -101,6 +101,11 @@ object TakimiMigrationJournal {
         loaded && entries.none { entry -> mangaIds.any { it in entry.affectedIds() } }
     }
 
+    /** Keep journal admission and the short, non-suspending graph mutation ordered. */
+    fun commitBridgeChangeIfPermitted(vararg mangaIds: Long, commit: () -> Boolean): Boolean = synchronized(lock) {
+        permitsBridgeChange(*mangaIds) && commit()
+    }
+
     fun canStart(originalId: Long, destinationId: Long): Boolean = synchronized(lock) {
         originalId > 0 && destinationId > 0 && originalId != destinationId &&
             permitsBridgeChange(originalId, destinationId)
@@ -113,15 +118,24 @@ object TakimiMigrationJournal {
         persist(entries + entry)
     }
 
+    internal fun nextCheckpoint(current: List<Entry>, entry: Entry, stage: Stage): List<Entry>? {
+        if (entry !in current || stage.ordinal != entry.stage.ordinal + 1) return null
+        return current.map { if (it == entry) entry.copy(stage = stage) else it }
+    }
+
+    internal fun withoutCheckpoint(current: List<Entry>, entry: Entry): List<Entry>? =
+        if (entry in current) current - entry else null
+
     fun advance(entry: Entry, stage: Stage): Entry? = synchronized(lock) {
-        if (!loaded || entry !in entries || stage.ordinal != entry.stage.ordinal + 1) return@synchronized null
-        val next = entry.copy(stage = stage)
-        if (persist(entries.map { if (it == entry) next else it })) next else null
+        if (!loaded) return@synchronized null
+        val next = nextCheckpoint(entries, entry, stage) ?: return@synchronized null
+        if (persist(next)) entry.copy(stage = stage) else null
     }
 
     fun finish(entry: Entry): Boolean = synchronized(lock) {
-        if (!loaded || entry !in entries) return@synchronized false
-        persist(entries - entry)
+        if (!loaded) return@synchronized false
+        val next = withoutCheckpoint(entries, entry) ?: return@synchronized false
+        persist(next)
     }
 
     private fun persist(next: List<Entry>): Boolean {
