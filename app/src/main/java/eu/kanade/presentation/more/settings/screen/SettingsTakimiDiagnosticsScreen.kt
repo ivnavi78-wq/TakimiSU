@@ -291,17 +291,17 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         }
         var timings by remember { mutableStateOf<Map<TakimiTimings.Metric, TakimiTimings.Bucket>>(emptyMap()) }
         var history by remember { mutableStateOf<List<Pair<TakimiTimings.Metric, TakimiTimings.Bucket>>>(emptyList()) }
-        var refreshing by remember { mutableStateOf(false) }
-        var refreshError by remember { mutableStateOf(false) }
+        var refreshing by remember(consent) { mutableStateOf(false) }
+        var refreshError by remember(consent) { mutableStateOf(false) }
         var loaded by remember(consent) { mutableStateOf(false) }
         var showDetails by remember { mutableStateOf(false) }
-        var writingCheck by remember { mutableStateOf<Check?>(null) }
+        var writingCheck by remember(consent) { mutableStateOf<Check?>(null) }
         var writeError by remember(consent) { mutableStateOf<Check?>(null) }
         var probeMessage by remember(consent) { mutableStateOf("") }
-        var busy by remember { mutableStateOf(false) }
+        var busy by remember(consent) { mutableStateOf(false) }
 
         suspend fun refreshMeasurements() {
-            if (refreshing) return
+            if (refreshing || consent.isEmpty() || consentPreference.get() != consent) return
             refreshing = true
             refreshError = false
             try {
@@ -336,6 +336,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         ) { uri ->
             val payload = stagedExport
             stagedExport = null
+            if (uri == null && payload != null) message = "Сохранение JSON отменено"
             if (uri != null && payload != null && consentPreference.get() == payload.first) {
                 scope.launch {
                     try {
@@ -374,6 +375,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text("Локальная проверка", style = MaterialTheme.typography.titleLarge)
+                        Text(if (enabled) "Сбор включён · Build ${BuildConfig.VERSION_CODE}" else "Сбор выключен", style = MaterialTheme.typography.titleMedium)
                         Text("По умолчанию выключена. Автоматические замеры сохраняются между перезапусками: до 24 последних результатов каждого типа для текущей и до двух предыдущих версий каждого показателя. Ручные отметки и последние ручные замеры сохраняются для текущей версии между перезапусками. После обновления приложения они начинаются заново. Экспорт только вручную после просмотра; названия, ссылки, идентификаторы, история и сырые ошибки не собираются.")
                         Button(onClick = {
                             LibraryUpdateSummary.setEnabled(store, !enabled)
@@ -430,7 +432,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 if (loaded) "Записано типов замеров: $collected из ${activeMetrics.size}" else "Показания ещё не загружены",
                                 style = MaterialTheme.typography.titleMedium,
                             )
-                            Text("Ручные отметки не запускают сбор данных. Для проверки новых замеров обнови показания.")
+                            Text("Ручные отметки не запускают сбор данных. Показаны локально прочитанные замеры текущей версии, а не подтверждение записи файла отчёта. Для новых данных обнови показания.")
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(enabled = !refreshing, onClick = {
                                     scope.launch { refreshMeasurements() }
@@ -631,12 +633,13 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                             )
-                            for (metric in related) {
+                            if (loaded) for (metric in related) {
                                 val bucket = timings[metric]
                                 val last = bucket?.samples?.lastOrNull()
                                 Text(
                                     if (last == null) "${metric.label}: нет замера" else "${metric.label}: ${bucket?.count ?: 0} записей · ${outcomeLabel(last.outcome)} · ${last.elapsedMs} мс",
                                     style = MaterialTheme.typography.bodySmall,
+                                    color = if (last == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                                 )
                             }
                             if (check == Check.SCHEDULE) Text("Фоновый запуск не доказывает, что расписание и отмена работают правильно.", style = MaterialTheme.typography.bodySmall)
