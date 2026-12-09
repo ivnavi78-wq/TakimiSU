@@ -19,6 +19,19 @@ class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
 
     override fun get(mangaId: Long) = synchronized(lock) { customMangaMap[mangaId] }
 
+    override fun getStrict(mangaId: Long): CustomMangaInfo? = synchronized(lock) {
+        check(storageReadable) { "Custom manga metadata could not be read" }
+        customMangaMap[mangaId]
+    }
+
+    override fun compareAndSet(expected: CustomMangaInfo?, replacement: CustomMangaInfo): Boolean =
+        synchronized(lock) {
+            check(storageReadable) { "Custom manga metadata could not be read" }
+            if (customMangaMap[replacement.id] != expected) return@synchronized false
+            set(replacement)
+            true
+        }
+
     private fun fetchCustomData(): Map<Long, CustomMangaInfo> {
         // Let AtomicFile recover a legacy backup before deciding the file is absent.
         return try {
