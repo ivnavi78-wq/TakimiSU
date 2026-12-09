@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Post-170 portable identity and bookmark export/restore source through a88ba9d3283c57b7d03d78de7c0af7b8f05b9652; copied SQL 8/8, full repository tests pending. Separate test-only CI added; no APK build. Long-term target 80%, not an assertion of completion or mandatory APK gate.",
+  "snapshot": "Verification Only #1 run 48328002942: SQLite 30/30 and benchmark passed; Spotless/app compile failed; targeted retry pending; no score change; Build170 last APK. Target 80% long-term.",
   "phases": [
     "audit",
     "implementation",

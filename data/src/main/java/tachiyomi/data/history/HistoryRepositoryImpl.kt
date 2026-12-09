@@ -123,9 +123,10 @@ class HistoryRepositoryImpl(
         handler.await(inTransaction = true) {
             val existing = historyQueries.getReadingSessionById(id).executeAsOneOrNull()
             if (existing != null) {
-                check(existing.chapter_id == session.chapterId &&
-                    existing.ended_at_millis == session.readAt.time &&
-                    existing.duration_millis == session.sessionReadDuration
+                check(
+                    existing.chapter_id == session.chapterId &&
+                        existing.ended_at_millis == session.readAt.time &&
+                        existing.duration_millis == session.sessionReadDuration,
                 ) { "Conflicting reading session identity" }
                 return@await
             }

@@ -36,8 +36,24 @@ jobs:
         if: success() || failure()
         run: python3 scripts/benchmark_database_identity_queries.py
       - name: Formatting check
+        id: formatting
         if: success() || failure()
-        run: ./gradlew spotlessCheck --no-daemon
+        run: ./gradlew spotlessCheck --continue --no-daemon
+      - name: Collect formatting patch (diagnostic only)
+        if: always() && steps.formatting.outcome == 'failure'
+        run: |
+          trap 'git restore --worktree -- .' EXIT
+          ./gradlew spotlessApply --continue --no-daemon
+          git diff --binary > "$RUNNER_TEMP/spotless-fixes.patch"
+          git diff --stat
+          cat "$RUNNER_TEMP/spotless-fixes.patch"
+      - name: Upload formatting patch
+        if: always() && steps.formatting.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: TakimiSU-formatting-fixes
+          path: ${{ runner.temp }}/spotless-fixes.patch
+          if-no-files-found: warn
       - name: JVM regression tests (no APK)
         if: success() || failure()
         run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --no-daemon
