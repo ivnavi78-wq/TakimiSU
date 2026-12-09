@@ -110,6 +110,16 @@ class PortableSnapshotPolicyTest {
     }
 
     @Test
+    fun `only missing unambiguous shadow donors can be reconstructed`() {
+        assertTrue(PortableSnapshotPolicy.canRecoverShadowDonor(false, false, "/donor", 0))
+        assertTrue(PortableSnapshotPolicy.canRecoverShadowDonor(false, false, "/donor", 1))
+        assertFalse(PortableSnapshotPolicy.canRecoverShadowDonor(true, false, "/donor", 0))
+        assertFalse(PortableSnapshotPolicy.canRecoverShadowDonor(false, true, "/donor", 1))
+        assertFalse(PortableSnapshotPolicy.canRecoverShadowDonor(false, false, "", 0))
+        assertFalse(PortableSnapshotPolicy.canRecoverShadowDonor(false, false, "/donor", 2))
+    }
+
+    @Test
     fun `incomplete export reports counts only`() {
         PortableSnapshotPolicy.requireCompleteExport(0)
         val error = assertThrows(PortableSnapshotPolicy.IncompleteExport::class.java) {

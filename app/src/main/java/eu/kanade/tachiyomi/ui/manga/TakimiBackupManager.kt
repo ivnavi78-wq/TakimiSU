@@ -503,10 +503,7 @@ object TakimiBackupManager {
         referencedIds += freezeExemptIds
         referencedIds += categoryLockedIds
         allBookmarks.mapTo(referencedIds) { it.mangaId }
-        allBridges.forEach {
-            referencedIds += it.primaryMangaId
-            referencedIds += it.bridgeMangaId
-        }
+        allBridges.mapTo(referencedIds) { it.primaryMangaId }
         allFrozen.mapTo(referencedIds) { it.mangaId }
         referencedIds += marathonIds
         val parsedDismissedPairs = rawDismissedPairs.mapNotNull { key ->
@@ -521,6 +518,14 @@ object TakimiBackupManager {
             referencedIds += a
             referencedIds += b
         }
+
+        // Bridge donors have a persisted stable identity, unlike raw owner IDs.
+        // The restore path can recreate a missing shadow donor from that identity.
+        val requiredOwnerIds = referencedIds.toSet()
+        val donorLinksById = allBridges.groupBy { it.bridgeMangaId }
+        referencedIds += donorLinksById.keys
+        val recoveredDonorTitles = mutableMapOf<Long, String>()
+        val getManga = Injekt.get<GetManga>()
 
         // Every portable metadata owner is in referencedIds. Keep seed ordering
         // for compatibility, but never use a stale seed as evidence for a referenced ID.
@@ -548,6 +553,22 @@ object TakimiBackupManager {
             if (live == null) {
                 mangaById.remove(id)
                 val rejected = rejectedRows[id]
+                val donorIdentity = donorLinksById[id]?.map { it.bridgeSourceId to it.bridgeUrl }?.distinct()?.singleOrNull()
+                if (id > 0L && id !in requiredOwnerIds && rejected == null && donorIdentity != null &&
+                    donorIdentity.second.isNotBlank()
+                ) {
+                    val matches = getManga.awaitAllExact(donorIdentity.second, donorIdentity.first)
+                    if (PortableSnapshotPolicy.canRecoverShadowDonor(
+                            requiredOwner = false,
+                            localRowExists = false,
+                            url = donorIdentity.second,
+                            exactMatches = matches.size,
+                        )
+                    ) {
+                        recoveredDonorTitles[id] = matches.singleOrNull()?.ogTitle.orEmpty()
+                        continue
+                    }
+                }
                 count(
                     when {
                         rejected == null -> "manga_missing"
@@ -658,11 +679,15 @@ object TakimiBackupManager {
 
         val portableBridges = allBridges.mapNotNull { link ->
             val primary = mangaById[link.primaryMangaId] ?: return@mapNotNull null
-            val donor = mangaById[link.bridgeMangaId] ?: return@mapNotNull null
-            if (donor.source != link.bridgeSourceId || donor.url != link.bridgeUrl || link.bridgeUrl.isBlank()) {
-                return@mapNotNull null
+            val donor = mangaById[link.bridgeMangaId]
+            val donorTitle = if (donor != null) {
+                if (donor.source != link.bridgeSourceId || donor.url != link.bridgeUrl || link.bridgeUrl.isBlank()) {
+                    return@mapNotNull null
+                }
+                donor.ogTitle
+            } else {
+                recoveredDonorTitles[link.bridgeMangaId] ?: return@mapNotNull null
             }
-            val donorTitle = donor.ogTitle
             PortableBridgeLink(
                 primarySourceId = primary.source,
                 primaryUrl = primary.url,

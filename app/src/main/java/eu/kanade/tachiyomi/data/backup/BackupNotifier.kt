@@ -76,6 +76,9 @@ class BackupNotifier(private val context: Context) {
         with(completeNotificationBuilder) {
             setContentTitle(context.stringResource(MR.strings.creating_backup_error))
             setContentText(error)
+            setStyle(NotificationCompat.BigTextStyle().bigText(error))
+            clearActions()
+            setContentIntent(null)
 
             show(Notifications.ID_BACKUP_COMPLETE)
         }
@@ -87,6 +90,8 @@ class BackupNotifier(private val context: Context) {
         with(completeNotificationBuilder) {
             setContentTitle(context.stringResource(MR.strings.backup_created))
             setContentText(file.displayablePath)
+            setStyle(null)
+            setContentIntent(null)
 
             clearActions()
             addAction(

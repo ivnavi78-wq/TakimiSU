@@ -358,9 +358,9 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 scope.launch {
                                     diagnosticApp?.refreshDiagnosticFrames()
                                     val (latest, archived) = withIOContext {
-                TakimiTimings.flushPending()
-                TakimiTimings.snapshot(store, consent) to TakimiTimings.history(store, consent)
-            }
+                                        TakimiTimings.flushPending()
+                                        TakimiTimings.snapshot(store, consent) to TakimiTimings.history(store, consent)
+                                    }
                                     if (consentPreference.get() == consent) {
                                         timings = latest
                                         history = archived

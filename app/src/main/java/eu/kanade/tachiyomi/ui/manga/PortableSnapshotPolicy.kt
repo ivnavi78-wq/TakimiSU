@@ -54,6 +54,10 @@ internal object PortableSnapshotPolicy {
         else -> value !is Float || value.isFinite()
     }
 
+    /** Only a donor with a stored stable identity may be recreated, never a metadata owner. */
+    fun canRecoverShadowDonor(requiredOwner: Boolean, localRowExists: Boolean, url: String, exactMatches: Int): Boolean =
+        !requiredOwner && !localRowExists && url.isNotBlank() && exactMatches in 0..1
+
     /** Stable, count-only diagnostics; never put titles, URLs or local IDs in notifications. */
     class IncompleteExport(val reasons: Map<String, Int>) :
         IllegalStateException("Portable backup contains unresolved references") {
