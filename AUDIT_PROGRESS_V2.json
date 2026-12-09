@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #11 JVM 489 passed, Spotless only failure; exact patch applied; combined scheduler/queue verification pending.",
+  "snapshot": "Verify #12 Spotless/SQLite passed, old date fixture failed (corrected), three new interval tests passed; rename journal block through 70cbdb97a896004291423d183d506bbabb2fff03; four authored journal tests; grouped verification pending.",
   "phases": [
     "audit",
     "implementation",
@@ -3972,7 +3972,8 @@
           },
           {
             "task": "Verify this scheduler block, new resources, future date and disabled interval fixtures",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Verification Only #12 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48353368452, job 148479742640, checkout 8aa32e8da2f683c87f0e2ecb0dea80e0c581e632: ledger, SQLite 34/34, synthetic benchmark and Spotless succeeded; JVM stage failed at FetchIntervalTest.kt:55 (141 domain tests, one failure; 160 PASSED lines total), all three new future date/disabled tests passed. Old helper added an absolute timestamp to the base date twice, creating future fixtures; corrected relative offset in b356dc6, no change to production date filter. App regression suite not confirmed. No APK."
           }
         ],
         "integration": [
@@ -4089,7 +4090,8 @@
           },
           {
             "task": "Review durable renamed-file reconciliation, same-ID reuse, alias-safe delete and provider semantics",
-            "state": "open"
+            "state": "partial",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/8aa32e8da2f683c87f0e2ecb0dea80e0c581e632...70cbdb97a896004291423d183d506bbabb2fff03 Reviewed pre-commit name change, old artifact capture, alias/queue guards, journal and retry. Actual SAF and same-ID/path reuse unresolved."
           }
         ],
         "implementation": [
@@ -4109,7 +4111,7 @@
             "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/b26eab8cd046943a590de7a2c2d5f2f9065cf505...a602908af711faac62b37fceb36708c046cc6977 Source code authored; current CI and Android behavior pending."
           },
           {
-            "task": "Durable failed rename reconciliation, process-death fsync/commit guarantees, alias handling, unresolved records and provider races",
+            "task": "Complete ambiguous/abandoned rename intent resolution, reader availability during deferral, process-death fsync/commit guarantees, same-path reuse, cross-store/provider races and explicit delete handling",
             "state": "open"
           },
           {
@@ -4121,6 +4123,16 @@
             "task": "Fence retiring worker generations, await retiring jobs, protect pending persisted ownership and avoid repeated queued membership lookups",
             "state": "done",
             "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/5db86724ceefbc4405310e424d9269373602d036...c0989336747b17182e1acdf3a2fc8e5b28c275b8"
+          },
+          {
+            "task": "Persist verified write-ahead rename intent with exact DB owner and observed directory/artifact identity; retain prior metadata on failed or ambiguous admission",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/8aa32e8da2f683c87f0e2ecb0dea80e0c581e632...70cbdb97a896004291423d183d506bbabb2fff03"
+          },
+          {
+            "task": "Retry committed rename intent on source refresh, serialize replay, confirm target and preserve pending ownership in optional cleanup and smart-ahead",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/8aa32e8da2f683c87f0e2ecb0dea80e0c581e632...70cbdb97a896004291423d183d506bbabb2fff03"
           }
         ],
         "tests": [
@@ -4137,6 +4149,11 @@
             "task": "Author four saved queue regression fixtures for restore order, stale records, wrong owner and single editor reorder",
             "state": "done",
             "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/c0989336747b17182e1acdf3a2fc8e5b28c275b8; authored, not run."
+          },
+          {
+            "task": "Author four rename journal identity, alias/path rejection and serialization fixtures",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/ef04e4518f92974270f797e463ba07c1fa7396d2; authored, not run."
           }
         ],
         "ci": [
@@ -4149,6 +4166,10 @@
             "task": "Verify current queue restoration, mutation and worker generation changes and queue store tests",
             "state": "partial",
             "evidence": "Verification Only #11 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48351816585, job 148474150134, checkout 2217af541310b8be40977247eaf8e903f72f8f95: 489 JVM PASSED lines, all four DownloadStoreTest methods passed, SQLite/benchmark/ledger success; overall failure solely Spotless, exact one-line blank-line patch applied on unchanged Downloader.kt blob 6cd01113c8929301c1c124c9da101e946b7fba2a; current combined verification pending. No Android/device/crash acceptance."
+          },
+          {
+            "task": "Verify write-ahead rename code and targeted journal tests",
+            "state": "open"
           }
         ],
         "integration": [

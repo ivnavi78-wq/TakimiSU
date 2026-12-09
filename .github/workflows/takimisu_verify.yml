@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: scheduler, disabled schedule and queue formatter correction
+# Control checkpoint: write-ahead download rename recovery and date fixture correction
 
 on:
   push:
