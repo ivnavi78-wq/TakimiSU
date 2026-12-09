@@ -36,7 +36,9 @@ fun Call.asObservable(): Observable<Response> {
 
                 try {
                     val response = call.execute()
-                    if (!subscriber.isUnsubscribed) {
+                    if (subscriber.isUnsubscribed) {
+                        response.close()
+                    } else {
                         subscriber.onNext(response)
                         subscriber.onCompleted()
                     }
