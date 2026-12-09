@@ -60,4 +60,51 @@ class RepairEvidenceTest {
         check(AutomaticRepairPolicy.category(null, false, false) == null)
         check(AutomaticRepairPolicy.category(null, true, false) == RadarErrorCategory.DEAD_OR_MISSING_SOURCE)
     }
+    @Test
+    fun `active repair excludes later evidence until its owner finishes`() {
+        val evidence = RepairEvidence()
+        check(evidence.begin(1, 2, "/a", changed, 1000) == null)
+        val first = checkNotNull(evidence.begin(1, 2, "/a", changed, 61_000))
+        evidence.clear(1)
+        check(evidence.begin(1, 2, "/b", changed, 122_000) == null)
+        check(evidence.begin(1, 2, "/b", changed, 183_000) == null)
+        evidence.finish(first)
+        check(evidence.begin(1, 2, "/b", changed, 184_000) == null)
+        val second = checkNotNull(evidence.begin(1, 2, "/b", changed, 244_000))
+        evidence.finish(first)
+        check(evidence.begin(1, 2, "/b", changed, 305_000) == null)
+        evidence.finish(second)
+        check(evidence.begin(1, 2, "/b", changed, 306_000) == null)
+    }
+
+    @Test
+    fun `two concurrent callers cannot both own automatic repair`() {
+        val evidence = RepairEvidence()
+        check(evidence.begin(1, 2, "/a", changed, 1000) == null)
+        val barrier = java.util.concurrent.CyclicBarrier(2)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val attempts = (1..2).map {
+                pool.submit<RepairEvidence.Lease?> {
+                    barrier.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    evidence.begin(1, 2, "/a", changed, 61_000)
+                }
+            }
+            val results = attempts.map { it.get(5, java.util.concurrent.TimeUnit.SECONDS) }
+            check(results.count { it != null } == 1)
+            evidence.finish(checkNotNull(results.first { it != null }))
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `different manga repairs have independent ownership`() {
+        val evidence = RepairEvidence()
+        for (id in 1L..2L) check(evidence.begin(id, 3, "/a", changed, 1000) == null)
+        val first = checkNotNull(evidence.begin(1, 3, "/a", changed, 61_000))
+        val second = checkNotNull(evidence.begin(2, 3, "/a", changed, 61_000))
+        evidence.finish(first)
+        evidence.finish(second)
+    }
 }
