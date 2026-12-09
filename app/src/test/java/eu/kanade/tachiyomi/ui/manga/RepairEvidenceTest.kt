@@ -146,4 +146,42 @@ class RepairEvidenceTest {
         check(evidence.begin(1, 2, "/a", changed, 62_000) == null)
         checkNotNull(evidence.begin(1, 2, "/a", changed, 122_000))
     }
+    @Test
+    fun `long running overlapping requests cannot manufacture independent evidence`() {
+        val evidence = RepairEvidence()
+        val first = checkNotNull(evidence.startProbe(1, 2, "/a", 1000))
+        check(evidence.startProbe(1, 2, "/a", 61_000) == null)
+        check(evidence.completeProbe(first, changed, 70_000) == null)
+        val tooSoon = checkNotNull(evidence.startProbe(1, 2, "/a", 71_000))
+        check(evidence.completeProbe(tooSoon, changed, 135_000) == null)
+        val independent = checkNotNull(evidence.startProbe(1, 2, "/a", 136_000))
+        val lease = checkNotNull(evidence.completeProbe(independent, changed, 137_000))
+        evidence.finish(lease)
+    }
+
+    @Test
+    fun `cancelled and stale probes cannot count as completed observations`() {
+        val evidence = RepairEvidence()
+        val cancelled = checkNotNull(evidence.startProbe(1, 2, "/a", 1000))
+        evidence.abandonProbe(cancelled)
+        val next = checkNotNull(evidence.startProbe(1, 2, "/a", 62_000))
+        check(evidence.completeProbe(cancelled, changed, 63_000) == null)
+        evidence.abandonProbe(cancelled)
+        check(evidence.startProbe(1, 2, "/a", 64_000) == null)
+        check(evidence.completeProbe(next, changed, 65_000) == null)
+        val fresh = checkNotNull(evidence.startProbe(1, 2, "/a", 125_000))
+        evidence.finish(checkNotNull(evidence.completeProbe(fresh, changed, 126_000)))
+    }
+
+    @Test
+    fun `recovery during a probe invalidates its delayed failure`() {
+        val evidence = RepairEvidence()
+        val first = checkNotNull(evidence.startProbe(1, 2, "/a", 1000))
+        check(evidence.completeProbe(first, changed, 2000) == null)
+        val stale = checkNotNull(evidence.startProbe(1, 2, "/a", 62_000))
+        evidence.clear(1)
+        check(evidence.completeProbe(stale, changed, 63_000) == null)
+        val next = checkNotNull(evidence.startProbe(1, 2, "/a", 124_000))
+        check(evidence.completeProbe(next, changed, 125_000) == null)
+    }
 }
