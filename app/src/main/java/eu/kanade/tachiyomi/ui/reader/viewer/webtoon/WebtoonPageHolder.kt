@@ -401,6 +401,7 @@ class WebtoonPageHolder(
      * Called when the image is decoded and going to be displayed.
      */
     private fun onImageDecoded() {
+        viewer.activity.onDiagnosticImageDecoded()
         progressContainer.isVisible = false
         removeErrorLayout()
     }

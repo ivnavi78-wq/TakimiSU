@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import android.webkit.WebView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -48,6 +49,8 @@ import eu.kanade.tachiyomi.data.coil.PagePreviewFetcher
 import eu.kanade.tachiyomi.data.coil.PagePreviewKeyer
 import eu.kanade.tachiyomi.data.coil.TachiyomiImageDecoder
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
+import eu.kanade.tachiyomi.data.library.TakimiActivityTimings
+import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.di.AppModule
@@ -99,6 +102,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
     @SuppressLint("LaunchActivityFromNotification")
     override fun onCreate() {
+        val initializationStarted = SystemClock.elapsedRealtime()
         super<Application>.onCreate()
         patchInjekt()
         TelemetryConfig.init(
@@ -126,6 +130,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         // SY -->
         Injekt.importModule(SYPreferenceModule(this))
         Injekt.importModule(SYDomainModule())
+        val initialization = TakimiTimings.begin(TakimiTimings.Metric.APP_INITIALIZATION, initializationStarted)
+        if (process == packageName) registerActivityLifecycleCallbacks(TakimiActivityTimings())
 
         // Remove summaries written by older builds before explicit consent existed.
         runCatching {
@@ -263,6 +269,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 logcat(LogPriority.ERROR) { "Migration recovery requires local attention" }
             }
         }
+        TakimiTimings.finish(initialization)
     }
 
     private fun initializeMigrator() {
@@ -328,7 +335,12 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             .build()
     }
 
+    private var backgroundTiming: TakimiTimings.Token? = null
+
     override fun onStart(owner: LifecycleOwner) {
+        TakimiTimings.finish(backgroundTiming)
+        backgroundTiming = null
+        TakimiTimings.foreground = true
         SecureActivityDelegate.onApplicationStart()
 
         val syncPreferences: SyncPreferences = Injekt.get()
@@ -343,6 +355,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
     }
 
     override fun onStop(owner: LifecycleOwner) {
+        TakimiTimings.foreground = false
+        backgroundTiming = TakimiTimings.begin(TakimiTimings.Metric.PROCESS_BACKGROUND)
         SecureActivityDelegate.onApplicationStopped()
 
         // AM (DISCORD) -->

@@ -467,6 +467,7 @@ class PagerPageHolder(
 
     override fun onImageLoaded() {
         super.onImageLoaded()
+        viewer.activity.onDiagnosticImageDecoded()
         progressIndicator?.hide()
     }
 

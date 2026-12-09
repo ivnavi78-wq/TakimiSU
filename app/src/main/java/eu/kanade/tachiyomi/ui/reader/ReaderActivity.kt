@@ -226,7 +226,18 @@ class ReaderActivity : BaseActivity() {
     /**
      * Called when the activity is created. Initializes the presenter and configuration.
      */
+    private var firstImageTiming: eu.kanade.tachiyomi.data.library.TakimiTimings.Token? = null
+
+    internal fun onDiagnosticImageDecoded() {
+        val timing = firstImageTiming ?: return
+        firstImageTiming = null
+        eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        firstImageTiming = eu.kanade.tachiyomi.data.library.TakimiTimings.begin(
+            eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.READER_FIRST_IMAGE,
+        )
         registerSecureActivity(this)
         overrideActivityTransition(
             OVERRIDE_TRANSITION_OPEN,
@@ -648,6 +659,7 @@ class ReaderActivity : BaseActivity() {
      * Called when the activity is destroyed. Cleans up the viewer, configuration and any view.
      */
     override fun onDestroy() {
+        firstImageTiming = null
         super.onDestroy()
         viewModel.state.value.viewer?.destroy()
         config = null
@@ -656,6 +668,7 @@ class ReaderActivity : BaseActivity() {
     }
 
     override fun onPause() {
+        firstImageTiming = null
         TakimiReaderSession.onUserTouchUp()
         val session = viewModel.pauseReadTimer()
         if (session != null) {
