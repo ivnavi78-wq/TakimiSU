@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #22 attempt 1 Maven 429; same-SHA retry active. Exact Takimi search (69 items) authored; grouped current HEAD CI pending. Score unchanged.",
+  "snapshot": "Verify #22 both attempts Maven 429; grouped Verify #23 requested with writable branch Gradle cache and exact settings search; score unchanged.",
   "phases": [
     "audit",
     "implementation",

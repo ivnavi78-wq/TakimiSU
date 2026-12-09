@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: Verify 22 - settings compile repair and group navigation
+# Control checkpoint: Verify 23 - exact settings search and branch Gradle cache
 
 on:
   push:
@@ -29,6 +29,8 @@ jobs:
           java-version-file: .github/.java-version
           distribution: temurin
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - name: Audit ledger
         run: python3 scripts/report_audit_progress.py
       - name: SQLite restore integrity
