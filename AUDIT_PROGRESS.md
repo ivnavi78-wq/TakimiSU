@@ -257,3 +257,6 @@ Eight additional source commits [b449927](https://github.com/ivnavi78-wq/TakimiS
 
 ### Linked Radar/migration concurrency after Build 162 checkout
 [15 additional source/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/708b864c946ed9f953070e22673d2f77498a7ec2...637144c3c5901c209f41ee8f548f70553256e285), 3 JVM tests pending, not in CI #80. CI #80 observed SQLite/benchmark/regression success and APK building, final status unconfirmed. A/I/V/C 69/61/44/0 of 85 unchanged until final CI evidence reviewed. Continue same linked block, no new trigger or publication.
+
+### Build 162 / CI #80 confirmed
+[CI #80](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48242729905), SHA 708b864c946ed9f953070e22673d2f77498a7ec2, job 148093541121: all configured stages passed; SQLite 15/15 including exact duplicate lookup; explicit logs show 14 newly added JVM methods passed (PortableSnapshotPolicyTest 9, BoundedBackupPayloadTest 4 new, BackupPreferencePolicyTest 1 new). APK build/signature/upload success; publishing skipped. This does not cover subsequent Radar/migration commits, real device, Android SAF/AtomicFile/process-death, or old backup acceptance. A/I/V/C 69/61/44/0 of 85 retained (existing packages, no new fully accepted package).
