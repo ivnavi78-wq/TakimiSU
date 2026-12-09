@@ -7,6 +7,9 @@ import eu.kanade.tachiyomi.data.cache.PagePreviewCache
 import eu.kanade.tachiyomi.source.PagePreviewSource
 import eu.kanade.tachiyomi.source.Source
 import exh.source.getMainSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.manga.model.Manga
 
@@ -23,11 +26,15 @@ class GetPagePreviews(
         return try {
             val pagePreviews = try {
                 pagePreviewCache.getPageListFromCache(manga, chapterIds, page)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                currentCoroutineContext().ensureActive()
                 source.getPagePreviewList(manga.toSManga(), chapters.map { it.toSChapter() }, page).also {
+                    currentCoroutineContext().ensureActive()
                     pagePreviewCache.putPageListToCache(manga, chapterIds, it)
                 }
             }
+            currentCoroutineContext().ensureActive()
             Result.Success(
                 pagePreviews.pagePreviews.map {
                     PagePreview(it.index, it.imageUrl, source.id)
@@ -35,7 +42,10 @@ class GetPagePreviews(
                 pagePreviews.hasNextPage,
                 pagePreviews.pagePreviewPages,
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             Result.Error(e)
         }
     }
