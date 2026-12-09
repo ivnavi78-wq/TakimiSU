@@ -56,6 +56,13 @@ ON C._id = MC.category_id
 WHERE MC.manga_id = :mangaId;
 
 -- KMK -->
+getBackupCategoryOrdersByMangaIds:
+SELECT MC.manga_id, C.sort AS category_order
+FROM categories C
+JOIN mangas_categories MC ON C._id = MC.category_id
+WHERE MC.manga_id IN :mangaIds AND C._id != 0
+ORDER BY MC.manga_id, C._id;
+
 getSyncCategoryIdsByMangaIds:
 SELECT MC.manga_id, C._id AS category_id
 FROM categories C

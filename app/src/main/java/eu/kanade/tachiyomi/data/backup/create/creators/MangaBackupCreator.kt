@@ -70,6 +70,12 @@ class MangaBackupCreator(
                 } else {
                     emptyMap()
                 }
+                val categories = if (options.categories) {
+                    categoriesQueries.getBackupCategoryOrdersByMangaIds(ids).executeAsList()
+                        .groupBy({ it.manga_id }, { it.category_order })
+                } else {
+                    emptyMap()
+                }
                 val history = if (options.history) {
                     val sessions = historyQueries.getSyncSessionsByMangaIds(ids).executeAsList().groupBy { it.chapter_id }
                     historyQueries.getSyncHistoryByMangaIds(ids).executeAsList()
@@ -98,6 +104,7 @@ class MangaBackupCreator(
                         this.history = history[manga.id].orEmpty()
                         this.chapters = chapters[manga.id].orEmpty()
                         this.tracking = tracks[manga.id].orEmpty()
+                        this.categories = categories[manga.id].orEmpty()
                     }
                 }
             }
@@ -128,14 +135,6 @@ class MangaBackupCreator(
 
         mangaObject.excludedScanlators = handler.awaitList {
             excluded_scanlatorsQueries.getExcludedScanlatorsByMangaId(manga.id)
-        }
-
-        if (options.categories) {
-            // Backup categories for this manga
-            val categoriesForManga = getCategories.await(manga.id)
-            if (categoriesForManga.isNotEmpty()) {
-                mangaObject.categories = categoriesForManga.filterNot { it.isSystemCategory }.map { it.order }
-            }
         }
 
         currentCoroutineContext().ensureActive()
