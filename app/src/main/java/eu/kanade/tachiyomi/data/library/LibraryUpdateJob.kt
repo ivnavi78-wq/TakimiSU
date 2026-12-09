@@ -435,6 +435,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 .distinctBy { it.manga.id }
                 .filter {
                     it.manga.status.toInt() == SManga.ONGOING &&
+                        it.manga.fetchInterval >= 0 &&
                         eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.isDueSoon(
                             mangaId = it.manga.id,
                             nowMs = nowForSmartWindowMs,
@@ -476,6 +477,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         false
                     }
 
+                    tags.contains(WORK_NAME_AUTO) &&
+                        (inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS) == Target.CHAPTERS &&
+                        it.manga.fetchInterval == -FetchInterval.MANUAL_DISABLE -> {
+                        skippedUpdates.add(it.manga to context.stringResource(MR.strings.skipped_reason_not_in_release_period))
+                        false
+                    }
+
                     MANGA_OUTSIDE_RELEASE_PERIOD in restrictions && it.manga.nextUpdate > fetchWindowUpperBound -> {
                         skippedUpdates.add(
                             it.manga to
@@ -484,7 +492,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         false
                     }
 
-                    smartWindowActive && it.manga.id !in failedMangaIds &&
+                    smartWindowActive && it.manga.fetchInterval >= 0 && it.manga.id !in failedMangaIds &&
                         it.manga.id.toString() !in deferredIds &&
                         eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.shouldDeferInSmartWindow(
                             mangaId = it.manga.id,
