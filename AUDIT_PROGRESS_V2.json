@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "After verified Build170/CI88 and post-170 batched dependent guard code 4341a2f6509c7ff186c0aa3f61a948cd554ef4ad; batch CI pending",
+  "snapshot": "After verified Build170/CI88; post-170 dependent preflight, bounded identity/filter/history reads, scheduler fixes through 79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; isolated SQLite/Kotlin smoke, full CI pending; 10 legacy packages decomposed with earlier evidence",
   "phases": [
     "audit",
     "implementation",
@@ -371,33 +371,50 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
+            "task": "Review restore flags and subsequent progress version trigger",
+            "state": "done",
             "evidence": "AUDIT_PROGRESS.md: DB-01, v1 A=1; [FIX_QUEUE:9](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L9); Implemented, CI #61 passed; device pending"
+          },
+          {
+            "task": "Review Android restore cancellation and subsequent edit/sync",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-01, v1 I=1; [FIX_QUEUE:9](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L9); Implemented, CI #61 passed; device pending"
+            "task": "Clear per-title sync flags and preserve transaction rollback",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: DB-01, v1 I=1; [FIX_QUEUE:9](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L9); Implemented, CI #61 passed; device pending; CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Complete Android restore cancellation and subsequent edit/sync",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
+            "task": "Author SQLite affected-flags, subsequent progress increment and rollback fixtures",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Add remaining scenarios: Android restore cancellation and subsequent edit/sync",
             "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-01, historical V=1; [FIX_QUEUE:9](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L9); Implemented, CI #61 passed; device pending"
+            "task": "Verify SQLite affected-flags, subsequent progress increment and rollback fixtures",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Verify remaining targeted scenarios: Android restore cancellation and subsequent edit/sync",
+            "state": "open"
           }
         ],
         "integration": [
@@ -432,33 +449,50 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
+            "task": "Review portable identity lookup and duplicate handling",
+            "state": "done",
             "evidence": "AUDIT_PROGRESS.md: DB-02, v1 A=1; [FIX_QUEUE:10](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L10); Implemented, CI #61 passed; device pending"
+          },
+          {
+            "task": "Review legacy identity round trip and ambiguous full restore paths",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-02, v1 I=1; [FIX_QUEUE:10](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L10); Implemented, CI #61 passed; device pending"
+            "task": "Legacy source migration before restore lookup and fail-closed duplicate resolution",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: DB-02, v1 I=1; [FIX_QUEUE:10](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L10); Implemented, CI #61 passed; device pending; CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Complete legacy identity round trip and ambiguous full restore paths",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
+            "task": "Author SQLite duplicate and exact identity fixture",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Add remaining scenarios: legacy identity round trip and ambiguous full restore paths",
             "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-02, historical V=1; [FIX_QUEUE:10](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L10); Implemented, CI #61 passed; device pending"
+            "task": "Verify SQLite duplicate and exact identity fixture",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Verify remaining targeted scenarios: legacy identity round trip and ambiguous full restore paths",
+            "state": "open"
           }
         ],
         "integration": [
@@ -493,33 +527,50 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
+            "task": "Review non-favorite timestamp and removal scope",
+            "state": "done",
             "evidence": "AUDIT_PROGRESS.md: DB-03, v1 A=1; [FIX_QUEUE:11](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L11); Implemented, CI #61 passed; device pending"
+          },
+          {
+            "task": "Review two-device races and readEntries/tombstone distinctions",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-03, v1 I=1; [FIX_QUEUE:11](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L11); Implemented, CI #61 passed; device pending"
+            "task": "Preserve explicit favorite events and restrict removal to library state",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: DB-03, v1 I=1; [FIX_QUEUE:11](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L11); Implemented, CI #61 passed; device pending; CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Complete two-device races and readEntries/tombstone distinctions",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
+            "task": "Author SQLite first favorite/removal plus SyncRemovalPolicyTest",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Add remaining scenarios: two-device races and readEntries/tombstone distinctions",
             "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-03, historical V=1; [FIX_QUEUE:11](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L11); Implemented, CI #61 passed; device pending"
+            "task": "Verify SQLite first favorite/removal plus SyncRemovalPolicyTest",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Verify remaining targeted scenarios: two-device races and readEntries/tombstone distinctions",
+            "state": "open"
           }
         ],
         "integration": [
@@ -616,34 +667,50 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
+            "task": "Review composite nonunique lookup indexes and migration cost",
+            "state": "done",
             "evidence": "AUDIT_PROGRESS.md: DB-05, v1 A=1; [FIX_QUEUE:13](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L13); Migration/trigger tests passed CI #66; device pending"
+          },
+          {
+            "task": "Review Android SQLite and SQLCipher upgrade and real device performance",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-05, v1 I=1; [FIX_QUEUE:13](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L13); Migration/trigger tests passed CI #66; device pending"
+            "task": "Migration 50 and fresh schema parity",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: DB-05, v1 I=1; [FIX_QUEUE:13](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L13); Migration/trigger tests passed CI #66; device pending; CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Complete Android SQLite and SQLCipher upgrade and real device performance",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-05; [FIX_QUEUE:13](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L13); Migration/trigger tests passed CI #66; device pending"
+            "task": "Author SQLite migration 50 parity/integrity fixture and query plan/used-page benchmark",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Add remaining scenarios: Android SQLite and SQLCipher upgrade and real device performance",
+            "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-05, historical V=1; [FIX_QUEUE:13](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L13); Migration/trigger tests passed CI #66; device pending"
+            "task": "Verify SQLite migration 50 parity/integrity fixture and query plan/used-page benchmark",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Verify remaining targeted scenarios: Android SQLite and SQLCipher upgrade and real device performance",
+            "state": "open"
           }
         ],
         "integration": [
@@ -678,33 +745,50 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
+            "task": "Review history reset and idempotent history/session restore",
+            "state": "done",
             "evidence": "AUDIT_PROGRESS.md: DB-06, v1 A=1; [FIX_QUEUE:14](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L14); Partial fixes; CI #67 passed; tombstones open"
+          },
+          {
+            "task": "Review history tombstones and concurrent reading/reset/migration",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-06, v1 I=1; [FIX_QUEUE:14](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L14); Partial fixes; CI #67 passed; tombstones open"
+            "task": "Existing max-duration history snapshot and session reset/delete policy",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: DB-06, v1 I=1; [FIX_QUEUE:14](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L14); Partial fixes; CI #67 passed; tombstones open; CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Complete history tombstones and concurrent reading/reset/migration",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
+            "task": "Author SQLite history export identity, repeat restore, session reset and history changes fixtures",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Add remaining scenarios: history tombstones and concurrent reading/reset/migration",
             "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-06, historical V=1; [FIX_QUEUE:14](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L14); Partial fixes; CI #67 passed; tombstones open"
+            "task": "Verify SQLite history export identity, repeat restore, session reset and history changes fixtures",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Verify remaining targeted scenarios: history tombstones and concurrent reading/reset/migration",
+            "state": "open"
           }
         ],
         "integration": [
@@ -739,33 +823,50 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
+            "task": "Review manual merge of reading state and newer local version",
+            "state": "done",
             "evidence": "AUDIT_PROGRESS.md: DB-07, v1 A=1; [FIX_QUEUE:15](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L15); Implemented, CI #62 passed; device pending"
+          },
+          {
+            "task": "Review Android chapter restore, memo/legacy variants and interrupted restore",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-07, v1 I=1; [FIX_QUEUE:15](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L15); Implemented, CI #62 passed; device pending"
+            "task": "Manual progress/bookmark/version merge with local memo protection",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: DB-07, v1 I=1; [FIX_QUEUE:15](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L15); Implemented, CI #62 passed; device pending; CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Complete Android chapter restore, memo/legacy variants and interrupted restore",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
+            "task": "Author RestoreConflictPolicyTest manual restore progress/version cases",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Add remaining scenarios: Android chapter restore, memo/legacy variants and interrupted restore",
             "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-07, historical V=1; [FIX_QUEUE:15](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L15); Implemented, CI #62 passed; device pending"
+            "task": "Verify RestoreConflictPolicyTest manual restore progress/version cases",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Verify remaining targeted scenarios: Android chapter restore, memo/legacy variants and interrupted restore",
+            "state": "open"
           }
         ],
         "integration": [
@@ -800,33 +901,50 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
+            "task": "Review favorite timestamp conflict guard",
+            "state": "done",
             "evidence": "AUDIT_PROGRESS.md: DB-08, v1 A=1; [FIX_QUEUE:16](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L16); Timestamp guard implemented, CI #62 passed; device pending"
+          },
+          {
+            "task": "Review real concurrent two-device re-add/remove race",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-08, v1 I=1; [FIX_QUEUE:16](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L16); Timestamp guard implemented, CI #62 passed; device pending"
+            "task": "Reject older/tied favorite after recorded removal",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: DB-08, v1 I=1; [FIX_QUEUE:16](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L16); Timestamp guard implemented, CI #62 passed; device pending; CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Complete real concurrent two-device re-add/remove race",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
+            "task": "Author RestoreConflictPolicyTest local removal, newer readd and timestamp cases",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Add remaining scenarios: real concurrent two-device re-add/remove race",
             "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-08, historical V=1; [FIX_QUEUE:16](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L16); Timestamp guard implemented, CI #62 passed; device pending"
+            "task": "Verify RestoreConflictPolicyTest local removal, newer readd and timestamp cases",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Verify remaining targeted scenarios: real concurrent two-device re-add/remove race",
+            "state": "open"
           }
         ],
         "integration": [
@@ -861,34 +979,50 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
+            "task": "Review null-safe version trigger and recursive termination",
+            "state": "done",
             "evidence": "AUDIT_PROGRESS.md: DB-09, v1 A=1; [FIX_QUEUE:17](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L17); Migration/trigger tests passed CI #66; device pending"
+          },
+          {
+            "task": "Review both Android DB drivers, mixed-version sync",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-09, v1 I=1; [FIX_QUEUE:17](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L17); Migration/trigger tests passed CI #66; device pending"
+            "task": "Migration 50 null-safe/recursive trigger fixes",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: DB-09, v1 I=1; [FIX_QUEUE:17](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L17); Migration/trigger tests passed CI #66; device pending; CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Complete both Android DB drivers, mixed-version sync",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-09; [FIX_QUEUE:17](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L17); Migration/trigger tests passed CI #66; device pending"
+            "task": "Author SQLite null description, recursive triggers and migration parity",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Add remaining scenarios: both Android DB drivers, mixed-version sync",
+            "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-09, historical V=1; [FIX_QUEUE:17](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L17); Migration/trigger tests passed CI #66; device pending"
+            "task": "Verify SQLite null description, recursive triggers and migration parity",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Verify remaining targeted scenarios: both Android DB drivers, mixed-version sync",
+            "state": "open"
           }
         ],
         "integration": [
@@ -1097,33 +1231,50 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
+            "task": "Review scoped merged child identity, nullable reference and relink",
+            "state": "done",
             "evidence": "AUDIT_PROGRESS.md: DB-12, v1 A=1; [FIX_QUEUE:38](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L38); Scoped link restore implemented; CI #67 passed; device pending"
+          },
+          {
+            "task": "Review legacy merged backup round trip, missing history and UI",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-12, v1 I=1; [FIX_QUEUE:38](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L38); Scoped link restore implemented; CI #67 passed; device pending"
+            "task": "Scoped reference restore preserves unresolved bindings and only relinks orphans",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: DB-12, v1 I=1; [FIX_QUEUE:38](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L38); Scoped link restore implemented; CI #67 passed; device pending; CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Complete legacy merged backup round trip, missing history and UI",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
+            "task": "Author SQLite relink_missing_merged_child fixture",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Add remaining scenarios: legacy merged backup round trip, missing history and UI",
             "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-12, historical V=1; [FIX_QUEUE:38](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L38); Scoped link restore implemented; CI #67 passed; device pending"
+            "task": "Verify SQLite relink_missing_merged_child fixture",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Verify remaining targeted scenarios: legacy merged backup round trip, missing history and UI",
+            "state": "open"
           }
         ],
         "integration": [
@@ -1995,7 +2146,8 @@
           },
           {
             "task": "Complete readEntries and disabled-section option matrix",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/compare/e0c14702da2bf6d97d50d9f76a94b8e6d40c2a8b...79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; full CI pending; inspected sync vs manual selection and disabled restore paths; sync ignores readEntries for nonlibrary progress, no new default data upload; remaining matrix open"
           }
         ],
         "implementation": [
@@ -2016,7 +2168,8 @@
           },
           {
             "task": "Avoid reapplying identical history and tracking",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/compare/e0c14702da2bf6d97d50d9f76a94b8e6d40c2a8b...79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; full CI pending; conservative fresh batched DB no-op implemented, chapter-disabled and zero/reset history retains restore; no Android verification"
           },
           {
             "task": "Complete readEntries/category option semantics",
@@ -2036,7 +2189,8 @@
           },
           {
             "task": "All option toggle matrix including identical history/tracker no-op",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/compare/e0c14702da2bf6d97d50d9f76a94b8e6d40c2a8b...79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; full CI pending; four no-op JVM methods authored; option matrix still open"
           }
         ],
         "ci": [
@@ -2087,33 +2241,55 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: SYNC-04, v1 A=1; [FIX_QUEUE:22](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L22); Async stop passed CI #70; device lifecycle pending"
+            "task": "Review completion listeners, trigger names, chained tags and reader-write ordering",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: SYNC-04, v1 A=1; [FIX_QUEUE:22](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L22); Async stop passed CI #70; device lifecycle pending; Post-170: https://github.com/ivnavi78-wq/TakimiSU/compare/e0c14702da2bf6d97d50d9f76a94b8e6d40c2a8b...79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; full CI pending"
+          },
+          {
+            "task": "Review process death, cancel-after-query and periodic re-enqueue races",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
+            "task": "Asynchronous stop, worker-owned cleanup",
+            "state": "done",
             "evidence": "AUDIT_PROGRESS.md: SYNC-04, v1 I=1; [FIX_QUEUE:22](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L22); Async stop passed CI #70; device lifecycle pending"
+          },
+          {
+            "task": "Separate immediate and periodic work, common tags, guarded trigger callbacks and reader trigger ordering",
+            "state": "done",
+            "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/compare/e0c14702da2bf6d97d50d9f76a94b8e6d40c2a8b...79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; full CI pending"
+          },
+          {
+            "task": "Complete device-safe cancellation/restart and persisted selection epochs",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
+            "task": "Author SyncWorkPolicy name/tag and stale-callback tests",
+            "state": "done",
+            "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/compare/e0c14702da2bf6d97d50d9f76a94b8e6d40c2a8b...79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; full CI pending; isolated copied Kotlin policy 9/9; Gradle methods not run"
+          },
+          {
+            "task": "WorkManager actual chained/manual/periodic and cancellation race fixtures",
             "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
+            "task": "Verify prior asynchronous stop pipeline",
+            "state": "done",
             "evidence": "AUDIT_PROGRESS.md: SYNC-04, historical V=1; [FIX_QUEUE:22](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L22); Async stop passed CI #70; device lifecycle pending"
+          },
+          {
+            "task": "Verify new scheduling policy and lifecycle tests",
+            "state": "open"
           }
         ],
         "integration": [
@@ -5012,7 +5188,7 @@
           {
             "task": "Measure whole snapshots and dependent-row N+1",
             "state": "partial",
-            "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/commit/4341a2f6509c7ff186c0aa3f61a948cd554ef4ad; pending CI; batch dependent preflight reads into groups of 400, preserves per-title guard; full snapshot and device cost open"
+            "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/compare/e0c14702da2bf6d97d50d9f76a94b8e6d40c2a8b...79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; full CI pending; sequential comparison and bounded batch preflight/filter/history/identity reads, SQL count model and benchmarks authored; complete heap/latency measurements pending"
           },
           {
             "task": "Measure Android startup, RAM, throughput, battery and jank; optimize by evidence",
@@ -5038,6 +5214,11 @@
             "task": "Author batch dependent-row equivalence and query-count benchmark",
             "state": "done",
             "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/commit/4341a2f6509c7ff186c0aa3f61a948cd554ef4ad; pending CI"
+          },
+          {
+            "task": "Author incoming identity and history chapter lookup benchmarks and equivalence cases",
+            "state": "done",
+            "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/compare/e0c14702da2bf6d97d50d9f76a94b8e6d40c2a8b...79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; full CI pending; isolated SQLite 9/9 checks using copied queries and minimal synthetic schema, not full suite"
           }
         ],
         "ci": [
