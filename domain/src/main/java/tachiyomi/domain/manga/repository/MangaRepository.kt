@@ -16,6 +16,10 @@ interface MangaRepository {
 
     suspend fun getMangaByUrlAndSourceId(url: String, sourceId: Long): Manga?
 
+    /** Unlike the legacy single-row lookup, retain duplicates for identity-sensitive operations. */
+    suspend fun getAllByUrlAndSourceId(url: String, sourceId: Long): List<Manga> =
+        getMangaBySourceId(sourceId).filter { it.url == url }
+
     fun getMangaByUrlAndSourceIdAsFlow(url: String, sourceId: Long): Flow<Manga?>
 
     suspend fun getFavorites(): List<Manga>
