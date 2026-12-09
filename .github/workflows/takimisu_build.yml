@@ -145,14 +145,7 @@ jobs:
             cp "$apk" "release-apks/TakimiSU-dev-$abi.apk"
           done
           test -s release-apks/TakimiSU-dev-universal.apk
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "::error::Release $TAG already exists; start a new build rather than replacing published APKs."
-            exit 1
-          fi
-          gh release create "$TAG" release-apks/*.apk \
-            --target "$GITHUB_SHA" --prerelease \
-            --title "TakimiSU test build $EXPECTED_CODE" \
-            --notes "Test channel fix/full-audit. Commit: $GITHUB_SHA. Android versionCode: $EXPECTED_CODE. Not a final stable release."
+          python3 scripts/publish_verified_test_update.py "$TAG"
 
 # Audit checkpoint: unmarked workflow pushes validate without publishing a release.
 # Audit checkpoint retry: corrected SyncYomi header block after CI 58.
