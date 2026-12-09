@@ -38,6 +38,9 @@ class GetManga(
         return mangaRepository.getMangaByUrlAndSourceId(url, sourceId)
     }
 
+    suspend fun awaitAllExact(url: String, sourceId: Long): List<Manga> =
+        mangaRepository.getAllByUrlAndSourceId(url, sourceId)
+
     override suspend fun awaitId(url: String, sourceId: Long): Long? {
         return await(url, sourceId)?.id
     }
