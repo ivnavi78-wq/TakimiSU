@@ -83,6 +83,25 @@ class RestoreSqlTest(unittest.TestCase):
         self.assertEqual(len(self.db.execute(sql, args).fetchall()), 1)
         self.assertEqual(self.db.execute(sql, {"url": "/absent", "source": 1}).fetchall(), [])
 
+    def test_sync_chapter_projection_matches_unfiltered_identity_and_progress(self):
+        self.db.execute("CREATE TABLE excluded_scanlators(manga_id INTEGER, scanlator TEXT)")
+        self.db.execute("UPDATE chapters SET scanlator='fixture', read=1, bookmark=1, last_page_read=9 WHERE _id=1")
+        self.db.execute("INSERT INTO excluded_scanlators VALUES(1,'fixture')")
+        self.db.execute("""INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,
+                        chapter_number,source_order,date_fetch,date_upload,version)
+                        VALUES(3,1,'/chapter','duplicate',0,0,2,1,2,0,0,8)""")
+        old = query("chapters", "getChaptersByMangaId")
+        new = query("chapters", "getSyncChapterComparisonByMangaId")
+        for manga_id in (1, 2, 99):
+            cursor = self.db.execute(old, {"mangaId": manga_id, "applyFilter": 0,
+                                           "bookmarkUnmask": 0, "bookmarkMask": 0})
+            names = [column[0] for column in cursor.description]
+            columns = [names.index(name) for name in ("url", "version", "read", "bookmark", "last_page_read")]
+            expected = sorted(tuple(row[i] for i in columns) for row in cursor.fetchall())
+            actual = sorted(self.db.execute(new, {"mangaId": manga_id}).fetchall())
+            self.assertEqual(actual, expected)
+        self.assertEqual(len(self.db.execute(new, {"mangaId": 1}).fetchall()), 2)
+
     def test_chapter_filter_does_not_multiply_unfiltered_rows(self):
         self.db.executescript(schema("excluded_scanlators", "insert"))
         self.db.execute("UPDATE chapters SET scanlator = 'fixture-team' WHERE _id = 1")
