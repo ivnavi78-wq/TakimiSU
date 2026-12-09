@@ -1,0 +1,11 @@
+// Optional diagnostic; no dependencies or tasks are added.
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.pluginManager.withPlugin('com.android.application') {
+            def plugin = project.plugins.getPlugin('com.android.application')
+            def versionClass = Class.forName('com.android.tools.r8.Version', false, plugin.class.classLoader)
+            def version = versionClass.getMethod('getVersionString').invoke(null)
+            project.logger.lifecycle("TakimiSU AGP-loaded R8: ${version}")
+        }
+    }
+}
