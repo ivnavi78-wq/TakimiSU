@@ -214,17 +214,17 @@ object TakimiBootstrap {
         )
 
         TakimiBackupManager.adapters = TakimiBackupAdapters(
-            exportNotes = { MangaNotesStore.exportMap(it) },
+            exportNotes = { MangaNotesStore.exportMapStrict(it) },
             importNotes = { map, store -> MangaNotesStore.importMapChecked(map, store) },
-            exportPinnedIds = { TakimiMetadataStore.exportPinned(it) },
+            exportPinnedIds = { TakimiMetadataStore.exportPinnedStrict(it) },
             importPinnedIds = { ids, store -> TakimiMetadataStore.importPinnedChecked(ids, store) },
-            exportRatings = { TakimiMetadataStore.exportRatings(it) },
+            exportRatings = { TakimiMetadataStore.exportRatingsStrict(it) },
             importRatings = { map, store -> TakimiMetadataStore.importRatingsChecked(map, store) },
-            exportRadarQueries = { TakimiMetadataStore.exportRadarQueries(it) },
+            exportRadarQueries = { TakimiMetadataStore.exportRadarQueriesStrict(it) },
             importRadarQueries = { map, store -> TakimiMetadataStore.importRadarQueriesChecked(map, store) },
-            exportScanPresets = { TakimiScanEnhancer.exportPresets(it) },
+            exportScanPresets = { TakimiScanEnhancer.exportPresetsStrict(it) },
             importScanPresets = { map, store -> TakimiScanEnhancer.importPresetsChecked(map, store) },
-            exportAutoScrollSpeeds = { TakimiScanEnhancer.exportSpeeds(it) },
+            exportAutoScrollSpeeds = { TakimiScanEnhancer.exportSpeedsStrict(it) },
             importAutoScrollSpeeds = { map, store -> TakimiScanEnhancer.importSpeedsChecked(map, store) },
             importLegacyV1 = { raw, store -> SourceRadar.importTakimiSuConfig(raw, store) },
         )
