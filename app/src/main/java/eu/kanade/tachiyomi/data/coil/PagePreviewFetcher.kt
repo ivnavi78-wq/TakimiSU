@@ -227,6 +227,7 @@ class PagePreviewFetcher(
                 response.body.source().readAll(this)
             }
             return editor.commitAndOpenSnapshot()
+                ?: throw IOException("Preview disk cache commit failed")
         } catch (e: Exception) {
             try {
                 editor.abort()
