@@ -334,6 +334,7 @@ dependencies {
 
     // Tests
     testImplementation(libs.bundles.test)
+    testImplementation("com.squareup.okhttp3:mockwebserver3:${libs.versions.okhttp.version.get()}")
     testRuntimeOnly(libs.junit.platform.launcher)
 
     // For detecting memory leaks; see https://square.github.io/leakcanary/
