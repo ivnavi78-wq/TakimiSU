@@ -51,6 +51,7 @@ class MangaRestorer(
     private val getFlatMetadataById: GetFlatMetadataById = Injekt.get(),
     // SY <--
     private val beforeRestore: suspend (BackupManga, Manga?) -> Unit = { _, _ -> },
+    private val expectedCustomInfo: ((Long) -> CustomMangaInfo?)? = null,
 ) {
     private var now = ZonedDateTime.now()
     private var currentFetchWindow = fetchInterval.getWindow(now)
@@ -120,7 +121,7 @@ class MangaRestorer(
                 // SY -->
                 mergedMangaReferences = backupManga.mergedMangaReferences,
                 flatMetadata = backupManga.flatMetadata,
-                customManga = backupManga.getCustomMangaInfo(),
+                customManga = CustomMetadataPolicy.fromBackup(backupManga, restoredManga.id),
                 // SY <--
             )
 
@@ -395,7 +396,7 @@ class MangaRestorer(
         // SY -->
         restoreMergedMangaReferencesForManga(manga.id, mergedMangaReferences)
         flatMetadata?.let { restoreFlatMetadata(manga.id, it) }
-        restoreEditedInfo(customManga?.copy(id = manga.id))
+        restoreEditedInfo(customManga)
         // SY <--
 
         return manga
@@ -574,30 +575,14 @@ class MangaRestorer(
 
     private fun restoreEditedInfo(mangaJson: CustomMangaInfo?) {
         mangaJson ?: return
-        setCustomMangaInfo.set(mangaJson)
-    }
-
-    private fun BackupManga.getCustomMangaInfo(): CustomMangaInfo? {
-        if (customTitle != null ||
-            customArtist != null ||
-            customAuthor != null ||
-            customThumbnailUrl != null ||
-            customDescription != null ||
-            customGenre != null ||
-            customStatus != 0
-        ) {
-            return CustomMangaInfo(
-                id = 0L,
-                title = customTitle,
-                author = customAuthor,
-                artist = customArtist,
-                thumbnailUrl = customThumbnailUrl,
-                description = customDescription,
-                genre = customGenre,
-                status = customStatus.takeUnless { it == 0 }?.toLong(),
-            )
+        if (isSync) {
+            val expected = checkNotNull(expectedCustomInfo) { "Missing sync custom metadata guard" }(mangaJson.id)
+            check(setCustomMangaInfo.compareAndSet(expected, expected ?: mangaJson)) {
+                "Custom metadata changed during sync apply; retry required"
+            }
+        } else {
+            setCustomMangaInfo.set(mangaJson)
         }
-        return null
     }
     // SY <--
 
