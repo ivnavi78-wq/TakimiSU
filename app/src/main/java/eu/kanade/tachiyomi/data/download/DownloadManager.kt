@@ -5,7 +5,11 @@ import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.source.online.all.MergedSource
+import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import exh.log.xLogE
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
@@ -20,12 +24,14 @@ import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.extension
 import tachiyomi.core.common.util.lang.launchIO
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.source.local.isLocal
@@ -305,6 +311,88 @@ class DownloadManager(
             }
         }
     }
+
+    // KMK -->
+    /**
+     * Optional cleanup after committed migration. Never enqueue a delayed title-based
+     * deletion: if ownership or the folder is uncertain, retain the downloads.
+     * The migration caller holds the mutation gate; other writers are not all gated.
+     */
+    internal suspend fun cleanupMigratedDownloads(
+        removedOriginal: Manga,
+        savedDestination: Manga,
+        source: Source,
+    ): Boolean = withIOContext {
+        if (source !is HttpSource || source is MergedSource || source.isLocal() ||
+            source.id != removedOriginal.source || removedOriginal.favorite ||
+            !savedDestination.favorite || removedOriginal.id == savedDestination.id
+        ) {
+            return@withIOContext false
+        }
+
+        val repository = Injekt.get<MangaRepository>()
+        val sourceName = provider.getSourceDirName(source)
+        val mangaName = provider.getMangaDirName(removedOriginal.ogTitle)
+        val sourceDir = provider.findSourceDir(source) ?: return@withIOContext false
+        val folder = sourceDir.findFile(mangaName) ?: return@withIOContext false
+        if (!sourceDir.isDirectory || !folder.isDirectory || sourceDir.name != sourceName || folder.name != mangaName) {
+            return@withIOContext false
+        }
+
+        fun idle() = !downloader.isRunning && queueState.value.isEmpty()
+        fun sourceUnambiguous(): Boolean =
+            sourceManager.isInitialized.value && sourceManager.get(source.id) === source &&
+                MigrationDownloadCleanupPolicy.hasExclusiveName(
+                    sourceName,
+                    (sourceManager.getAll() + sourceManager.getStubSources())
+                        .filter { it.id != source.id && !it.isLocal() }
+                        .map(provider::getSourceDirName),
+                )
+
+        suspend fun ownershipCurrent(): Boolean {
+            currentCoroutineContext().ensureActive()
+            if (!idle() || !sourceUnambiguous()) return false
+            if (repository.getMangaByIdOrNull(removedOriginal.id) != removedOriginal ||
+                repository.getMangaByIdOrNull(savedDestination.id) != savedDestination
+            ) {
+                return false
+            }
+            if (TakimiChapterBridgeStore.exportLinksStrict().any {
+                    it.primaryMangaId == removedOriginal.id || it.bridgeMangaId == removedOriginal.id
+                }
+            ) {
+                return false
+            }
+            return MigrationDownloadCleanupPolicy.hasExclusiveName(
+                mangaName,
+                repository.getMangaBySourceId(removedOriginal.source)
+                    .filter { it.id != removedOriginal.id }
+                    .map { provider.getMangaDirName(it.ogTitle) },
+            )
+        }
+
+        if (!ownershipCurrent()) return@withIOContext false
+        currentCoroutineContext().ensureActive()
+        // Resolve again after suspending database reads; never delete a newly selected
+        // directory or use cached ownership from the beginning of migration.
+        if (!idle() || !sourceUnambiguous() ||
+            provider.getSourceDirName(source) != sourceName ||
+            provider.getMangaDirName(removedOriginal.ogTitle) != mangaName ||
+            provider.findSourceDir(source)?.uri != sourceDir.uri ||
+            provider.findMangaDir(removedOriginal.ogTitle, source)?.uri != folder.uri
+        ) {
+            return@withIOContext false
+        }
+        currentCoroutineContext().ensureActive()
+        if (!folder.delete()) {
+            cache.invalidateCache()
+            return@withIOContext false
+        }
+        SmartAheadDownloadPlanner.revokeMangaOwnership(removedOriginal.id)
+        cache.removeManga(removedOriginal)
+        true
+    }
+    // KMK <--
 
     private fun removeFromDownloadQueue(chapters: List<Chapter>) {
         val wasRunning = downloader.isRunning

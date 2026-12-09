@@ -664,7 +664,9 @@ class MigrateMangaUseCase(
                 }
             }.getOrThrow()
             currentCoroutineContext().ensureActive()
-            if (currentMangaUpdate != null) {
+            // KMK -->
+            val removedLibraryState = if (currentMangaUpdate != null) {
+                // KMK <--
                 // The last read and removal must share a DB transaction. Do not let
                 // a failed query masquerade as an empty chapter list.
                 Injekt.get<DatabaseHandler>().await(inTransaction = true) {
@@ -738,17 +740,35 @@ class MigrateMangaUseCase(
                     }
                     currentCoroutineContext().ensureActive()
                     check(updateManga.await(currentMangaUpdate)) { "Unable to remove original library entry" }
-                    check(mangasQueries.getMangaById(current.id, MangaMapper::mapManga).executeAsOneOrNull()?.favorite == false) {
+                    // KMK -->
+                    val removed = checkNotNull(mangasQueries.getMangaById(current.id, MangaMapper::mapManga).executeAsOneOrNull())
+                    check(!removed.favorite && removed.dateAdded == 0L && originalIdentity.matches(removed)) {
                         "Original library entry was not removed"
                     }
+                    removed to destination
+                    // KMK <--
                 }
+            } else {
+                null
             }
             advance(TakimiMigrationJournal.Stage.ORIGINAL_REMOVED)
-            // Delete only after the new library entry and metadata operations succeeded.
-            if (replace && MigrationFlag.REMOVE_DOWNLOAD in flags && currentSource != null) {
-                downloadManager.deleteManga(current, currentSource)
-            }
             check(TakimiMigrationJournal.finish(checkpoint)) { "Unable to clear migration checkpoint" }
+            // KMK -->
+            // Optional cleanup is not part of journal recovery and must never replay.
+            // A retained or partially deleted folder must not turn a committed migration
+            // into a failed migration that the user is encouraged to repeat.
+            if (removedLibraryState != null && MigrationFlag.REMOVE_DOWNLOAD in flags && currentSource != null) {
+                try {
+                    if (!downloadManager.cleanupMigratedDownloads(removedLibraryState.first, removedLibraryState.second, currentSource)) {
+                        android.util.Log.w("MigrateMangaUseCase", "Migration download cleanup skipped or incomplete")
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    android.util.Log.w("MigrateMangaUseCase", "Migration download cleanup failed")
+                }
+            }
+            // KMK <--
             // Reconciliation may retire a bridge, so run it only after recovery no longer
             // needs the moved graph. A post-commit reconciliation failure is not a failed migration.
             try {
