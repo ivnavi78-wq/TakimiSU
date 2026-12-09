@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
+import androidx.preference.PreferenceManager
 import com.google.api.client.auth.oauth2.TokenResponseException
 import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeFlow
 import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeTokenRequest
@@ -71,7 +72,8 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
     private val googleDriveService = GoogleDriveService(context)
 
     override fun requireCurrentConnection() {
-        check(syncPreferences.googleDriveRefreshToken().get() == expectedRefreshToken) {
+        check(syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
+            syncPreferences.googleDriveRefreshToken().get() == expectedRefreshToken) {
             "Google Drive authorization changed; retry required"
         }
     }
@@ -206,7 +208,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
     }
 
     suspend fun deleteSyncDataFromGoogleDrive(): DeleteSyncDataStatus {
-        if (googleDriveService.driveService == null) return DeleteSyncDataStatus.NOT_INITIALIZED
+        if (expectedRefreshToken.isBlank()) return DeleteSyncDataStatus.NOT_INITIALIZED
         // Do not race a local sync with explicit deletion of its remote data.
         if (!RestoreMutationGate.mutex.tryLock()) return DeleteSyncDataStatus.ERROR
         try {
@@ -240,51 +242,47 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
 class GoogleDriveService(private val context: Context) {
     @Volatile
     var driveService: Drive? = null
+        private set
+
     companion object {
         const val REDIRECT_URI = "eu.kanade.google.oauth:/oauth2redirect"
         private val authorizationAttempts = DriveAuthorizationAttempts(SystemClock::elapsedRealtime)
+
+        internal fun selectSyncService(preferences: SyncPreferences, value: Int) {
+            synchronized(authorizationAttempts) {
+                if (preferences.syncService().get() != value) {
+                    authorizationAttempts.invalidate()
+                    preferences.syncService().set(value)
+                }
+            }
+        }
     }
     private val syncPreferences = Injekt.get<SyncPreferences>()
 
-    init {
-        initGoogleDriveService()
-    }
-
-    /**
-     * Initializes the Google Drive service by obtaining the access token and refresh token from the SyncPreferences
-     * and setting up the service using the obtained tokens.
-     */
-    private fun initGoogleDriveService() {
-        synchronized(authorizationAttempts) {
-            val accessToken = syncPreferences.googleDriveAccessToken().get()
-            val refreshToken = syncPreferences.googleDriveRefreshToken().get()
-            driveService = if (accessToken.isBlank() || refreshToken.isBlank()) null else buildGoogleDriveService(accessToken)
-        }
-    }
+    // A client is created only after a successful explicit refresh or login.
 
     /**
      * Launches an Intent to open the user's default browser for Google Drive sign-in.
      * The Intent carries the authorization URL, which prompts the user to sign in
      * and grant the application permission to access their Google Drive account.
-     * @return An Intent configured to launch a browser for Google Drive OAuth sign-in.
+     * If the browser cannot be opened, discard only the attempt created by this call.
      */
-    fun getSignInIntent(): Intent {
+    fun launchSignIn(launch: (Intent) -> Unit) {
         val attempt = synchronized(authorizationAttempts) {
             check(syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value) {
                 "Google Drive is not the selected sync service"
             }
             authorizationAttempts.begin(syncPreferences.googleDriveRefreshToken().get())
         }
-        val authorizationUrl = try {
-            generateAuthorizationUrl(attempt)
+        try {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                data = Uri.parse(generateAuthorizationUrl(attempt))
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            launch(intent)
         } catch (e: Exception) {
             authorizationAttempts.discard(attempt)
             throw e
-        }
-
-        return Intent(Intent.ACTION_VIEW).apply {
-            data = Uri.parse(authorizationUrl)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     }
 
@@ -320,7 +318,8 @@ class GoogleDriveService(private val context: Context) {
     }
     internal suspend fun refreshToken(expectedRefreshToken: String = syncPreferences.googleDriveRefreshToken().get()) = withIOContext {
         val refreshToken = expectedRefreshToken
-        check(syncPreferences.googleDriveRefreshToken().get() == refreshToken) {
+        check(syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
+            syncPreferences.googleDriveRefreshToken().get() == refreshToken) {
             "Google Drive authorization changed before refresh"
         }
 
@@ -345,6 +344,7 @@ class GoogleDriveService(private val context: Context) {
             if (!credential.refreshToken()) throw IOException("Google Drive token refresh failed")
             val newAccessToken = credential.accessToken?.takeIf { it.isNotBlank() }
                 ?: throw IOException("Google Drive token refresh returned no access token")
+            val updatedRefreshToken = credential.refreshToken?.takeIf { it.isNotBlank() } ?: refreshToken
             val updatedDrive = buildGoogleDriveService(newAccessToken)
             val caller = currentCoroutineContext()
             caller.ensureActive()
@@ -352,10 +352,12 @@ class GoogleDriveService(private val context: Context) {
             // No network request is performed under this monitor.
             synchronized(authorizationAttempts) {
                 caller.ensureActive()
-                check(syncPreferences.googleDriveRefreshToken().get() == refreshToken) {
+                check(syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
+                    syncPreferences.googleDriveRefreshToken().get() == refreshToken) {
                     "Google Drive authorization changed during refresh"
                 }
-                syncPreferences.googleDriveAccessToken().set(newAccessToken)
+                persistTokens(newAccessToken, updatedRefreshToken)
+                if (updatedRefreshToken != refreshToken) authorizationAttempts.invalidate()
                 driveService = updatedDrive
             }
         } catch (e: TokenResponseException) {
@@ -375,6 +377,15 @@ class GoogleDriveService(private val context: Context) {
      * Creates an access-token-only Drive client; refresh is explicitly coordinated.
      * @param accessToken The access token obtained from the SyncPreferences.
      */
+    private fun persistTokens(accessToken: String, refreshToken: String) {
+        // PreferenceModule uses AndroidPreferenceStore with the default preferences.
+        // Keep the existing keys and publish both values in one editor commit.
+        check(PreferenceManager.getDefaultSharedPreferences(context.applicationContext).edit()
+            .putString(syncPreferences.googleDriveAccessToken().key(), accessToken)
+            .putString(syncPreferences.googleDriveRefreshToken().key(), refreshToken)
+            .commit()) { "Unable to persist Google Drive authorization" }
+    }
+
     private fun buildGoogleDriveService(accessToken: String): Drive {
         val jsonFactory: GsonFactory = GsonFactory.getDefaultInstance()
         val secrets = context.assets.open("client_secrets.json").reader().use {
@@ -461,8 +472,7 @@ class GoogleDriveService(private val context: Context) {
                     syncPreferences.googleDriveRefreshToken().get() == attempt.previousRefreshToken) {
                     "Authorization configuration changed"
                 }
-                syncPreferences.googleDriveAccessToken().set(accessToken)
-                syncPreferences.googleDriveRefreshToken().set(refreshToken)
+                persistTokens(accessToken, refreshToken)
                 driveService = updatedDrive
             }) { "Authorization attempt superseded" }
 
