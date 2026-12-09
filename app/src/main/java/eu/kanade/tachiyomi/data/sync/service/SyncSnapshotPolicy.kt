@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.sync.service
 
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.restore.restorers.TrackerRestorePolicy
 
 internal object SyncSnapshotPolicy {
     /** Never silently select one row when several share an identity. */
@@ -15,6 +16,7 @@ internal object SyncSnapshotPolicy {
             "Duplicate manga identity in sync snapshot"
         }
         for (manga in backup.backupManga) {
+            TrackerRestorePolicy.validate(manga.tracking)
             check(manga.chapters.distinctBy { it.url }.size == manga.chapters.size) {
                 "Duplicate chapter identity in sync snapshot"
             }
