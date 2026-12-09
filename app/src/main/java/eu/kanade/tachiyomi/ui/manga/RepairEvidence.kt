@@ -42,11 +42,17 @@ internal class RepairEvidence(private val maxEntries: Int = 1000) {
         if (probes[probe.mangaId] !== probe) return null
         probes.remove(probe.mangaId)
         if (!probe.valid || now < probe.startedAt) return null
-        val previous = failures[Triple(probe.mangaId, probe.sourceId, probe.url)]
-        // The second request must START after the minimum interval from the first result.
-        if (category != null && previous?.category == category &&
-            probe.startedAt - previous.firstElapsed in 0 until 60_000L
-        ) return null
+        val key = Triple(probe.mangaId, probe.sourceId, probe.url)
+        val previous = failures[key]
+        // A reversed clock or expired evidence cannot authorize a repair even if
+        // the next response arrives much later.
+        if (previous != null && !RadarHealthPolicy.isRecent(previous.firstElapsed, probe.startedAt)) {
+            failures.remove(key)
+        } else if (category != null && previous?.category == category &&
+            probe.startedAt - previous.firstElapsed in 0L until 60_000L
+        ) {
+            return null
+        }
         return begin(probe.mangaId, probe.sourceId, probe.url, category, now)
     }
 
