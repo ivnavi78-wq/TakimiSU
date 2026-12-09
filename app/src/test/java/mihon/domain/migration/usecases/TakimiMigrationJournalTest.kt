@@ -110,4 +110,18 @@ class TakimiMigrationJournalTest {
         check(TakimiMigrationJournal.nextCheckpoint(stored, old, TakimiMigrationJournal.Stage.DESTINATION_SAVED) == null)
         check(TakimiMigrationJournal.withoutCheckpoint(stored, current) == emptyList<TakimiMigrationJournal.Entry>())
     }
+    @Test
+    fun `pending donor is reserved even when not original or destination`() {
+        val bridge = eu.kanade.tachiyomi.ui.manga.ChapterBridgeLink(
+            primaryMangaId = 1, bridgeMangaId = 3, bridgeSourceId = 7,
+            bridgeSourceName = "fixture", bridgeUrl = "/donor", maxBridgedChapter = 10.0,
+        )
+        val pending = listOf(entry(1, 2).copy(originalBridge = bridge))
+        assertFalse(TakimiMigrationJournal.permitsChange(true, pending, longArrayOf(3, 4)))
+        assertFalse(TakimiMigrationJournal.permitsChange(false, emptyList(), longArrayOf(4, 5)))
+        assertTrue(TakimiMigrationJournal.permitsChange(true, pending, longArrayOf(4, 5)))
+        assertFalse(TakimiMigrationJournal.validEntries(pending + entry(3, 4)))
+        // Donor promotion is one operation, not an overlap between entries.
+        assertTrue(TakimiMigrationJournal.validEntries(listOf(entry(1, 3).copy(originalBridge = bridge))))
+    }
 }
