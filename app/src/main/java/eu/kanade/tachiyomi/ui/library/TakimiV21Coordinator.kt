@@ -1147,6 +1147,13 @@ object TakimiV21Coordinator {
     ): Boolean {
         if (bridgeUrl.isBlank() || !afterChapterNumber.isFinite()) return false
         if (beforeChapterNumber != null && (!beforeChapterNumber.isFinite() || beforeChapterNumber <= afterChapterNumber)) return false
+        val expectedBridge = if (primaryMangaId > 0L) {
+            TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId)
+        } else null
+        val primary = if (primaryMangaId > 0L) {
+            withIOContext { runBridgeCatching { Injekt.get<GetManga>().awaitStrict(primaryMangaId) }.getOrNull() }
+                ?: return false
+        } else null
         val donorManga = withIOContext {
             runBridgeCatching {
                 Injekt.get<NetworkToLocalManga>().invoke(
@@ -1161,6 +1168,23 @@ object TakimiV21Coordinator {
             }.getOrNull()
         } ?: return false
 
+        if (donorManga.source != bridgeSourceId || donorManga.url != bridgeUrl) return false
+        val liveIdentityMatches = withIOContext {
+            val getManga = Injekt.get<GetManga>()
+            val liveDonor = runBridgeCatching { getManga.awaitStrict(donorManga.id) }.getOrNull()
+                ?: return@withIOContext false
+            if (liveDonor.source != bridgeSourceId || liveDonor.url != bridgeUrl) return@withIOContext false
+            if (primary != null) {
+                val livePrimary = runBridgeCatching { getManga.awaitStrict(primaryMangaId) }.getOrNull()
+                    ?: return@withIOContext false
+                if (livePrimary.source != primary.source || livePrimary.url != primary.url ||
+                    livePrimary.favorite != primary.favorite
+                ) return@withIOContext false
+            }
+            true
+        }
+        if (!liveIdentityMatches) return false
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         if (primaryMangaId > 0L) {
             if (!TakimiChapterBridgeStore.registerBridge(
                 primaryMangaId = primaryMangaId,
@@ -1169,6 +1193,8 @@ object TakimiV21Coordinator {
                 bridgeSourceName = bridgeSourceName,
                 bridgeUrl = bridgeUrl,
                 initialReadChapter = if (beforeChapterNumber == null) afterChapterNumber else -1.0,
+                expectedExisting = expectedBridge,
+                requireExpectedExisting = true,
             )) return false
         }
 
@@ -1182,7 +1208,9 @@ object TakimiV21Coordinator {
         )
         val effectiveLink = if (primaryMangaId > 0L) {
             TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId)
-                ?.takeIf { it.bridgeMangaId == donorManga.id }
+                ?.takeIf {
+                    it.bridgeMangaId == donorManga.id && it.bridgeSourceId == bridgeSourceId && it.bridgeUrl == bridgeUrl
+                }
                 ?: return false
         } else {
             link
