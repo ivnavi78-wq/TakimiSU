@@ -75,7 +75,18 @@ object TakimiPageBookmarkStore {
         pageIndex: Int,
         label: String,
     ) {
-        if (mangaId <= 0L || chapterId <= 0L || pageIndex < 0) return
+        addOrUpdateChecked(mangaId, chapterId, chapterNumber, chapterName, pageIndex, label)
+    }
+
+    fun addOrUpdateChecked(
+        mangaId: Long,
+        chapterId: Long,
+        chapterNumber: Double,
+        chapterName: String,
+        pageIndex: Int,
+        label: String,
+    ): Boolean {
+        if (mangaId <= 0L || chapterId <= 0L || pageIndex < 0) return false
         val id = makeId(mangaId, chapterId, pageIndex)
         val entry = PageBookmarkEntry(
             id = id,
@@ -87,19 +98,22 @@ object TakimiPageBookmarkStore {
             label = label.trim().take(80),
             createdAtMillis = System.currentTimeMillis(),
         )
-        synchronized(lock) {
+        return synchronized(lock) {
             val next = _bookmarks.value.filterNot { it.id == id } + entry
             updateStateLocked(next)
         }
     }
 
     fun remove(bookmarkId: String) {
-        synchronized(lock) {
-            val next = _bookmarks.value.filterNot { it.id == bookmarkId }
-            if (next.size != _bookmarks.value.size) {
-                updateStateLocked(next)
-            }
-        }
+        removeChecked(bookmarkId)
+    }
+
+    fun removeChecked(bookmarkId: String): Boolean = synchronized(lock) {
+        if (!loaded) return@synchronized false
+        val current = _bookmarks.value
+        val next = current.filterNot { it.id == bookmarkId }
+        if (next.size == current.size) return@synchronized true
+        updateStateLocked(next)
     }
 
     fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean) {
@@ -246,9 +260,10 @@ object TakimiPageBookmarkStore {
         return "${mangaId}_${chapterId}_$pageIndex"
     }
 
-    private fun updateStateLocked(next: List<PageBookmarkEntry>) {
-        if (!saveToDiskLocked(next)) return
+    private fun updateStateLocked(next: List<PageBookmarkEntry>): Boolean {
+        if (!saveToDiskLocked(next)) return false
         _bookmarks.value = next.toList()
+        return true
     }
 
     private fun loadFromDiskLocked() {
