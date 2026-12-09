@@ -53,6 +53,7 @@ internal data class LibraryUpdateSummary(
 
         fun setEnabled(store: PreferenceStore, enabled: Boolean) = synchronized(lock) {
             preference(store).delete()
+            TakimiTimings.clear(store)
             if (enabled) {
                 consentPreference(store).set(UUID.randomUUID().toString())
             } else {
@@ -62,6 +63,7 @@ internal data class LibraryUpdateSummary(
 
         fun clear(store: PreferenceStore) = synchronized(lock) {
             preference(store).delete()
+            TakimiTimings.clear(store)
             if (consentPreference(store).get().isNotEmpty()) {
                 consentPreference(store).set(UUID.randomUUID().toString())
             }
@@ -71,6 +73,10 @@ internal data class LibraryUpdateSummary(
             consentPreference(store).get().takeIf { it.isNotEmpty() }.also {
                 if (it == null) preference(store).delete()
             }
+        }
+
+        internal fun withConsent(store: PreferenceStore, token: String, action: () -> Unit) = synchronized(lock) {
+            if (token.isNotEmpty() && consentPreference(store).get() == token) action()
         }
 
         fun save(store: PreferenceStore, token: String, summary: LibraryUpdateSummary) = synchronized(lock) {
