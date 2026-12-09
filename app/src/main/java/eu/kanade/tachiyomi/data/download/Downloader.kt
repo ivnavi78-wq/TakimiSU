@@ -345,30 +345,27 @@ class Downloader(
      */
     @Synchronized
     fun queueChapters(manga: Manga, chapters: List<Chapter>, autoStart: Boolean, smartAhead: Boolean = false) {
-        if (chapters.isEmpty()) return
-        val requestedIds = chapters.map { it.id }.toSet()
+        val requested = chapters.filter { it.mangaId == manga.id }.distinctBy { it.id }
+        if (requested.isEmpty()) return
+        val source = sourceManager.get(manga.source) as? HttpSource ?: return
+        if (source.id != manga.source || source.id == MERGED_SOURCE_ID) return
+
+        val current = queueState.value
+        val requestedIds = requested.map { it.id }.toSet()
         if (!smartAhead) {
-            queueState.value.filter { it.chapter.id in requestedIds }.forEach { it.smartAheadOrigin = false }
+            current.filter { it.manga.id == manga.id && it.chapter.id in requestedIds }
+                .forEach { it.smartAheadOrigin = false }
             SmartAheadDownloadPlanner.unmarkAutoDownloaded(requestedIds)
         }
 
-        val source = sourceManager.get(manga.source) as? HttpSource ?: return
-
-        // KMK -->
-        if (source.id == MERGED_SOURCE_ID) return
-        // KMK <--
-
-        val wasEmpty = queueState.value.isEmpty()
-        val chaptersToQueue = chapters.asSequence().distinctBy { it.id }
-            // Filter out those already downloaded.
+        val wasEmpty = current.isEmpty()
+        val queuedIds = current.map { it.chapter.id }.toSet()
+        val chaptersToQueue = requested.asSequence()
+            .filter { it.id !in queuedIds }
             .filter {
-                provider.findChapterDir(it.name, it.scanlator, it.url, /* SY --> */ manga.ogTitle /* SY <-- */, source) == null
+                provider.findChapterDir(it.name, it.scanlator, it.url, manga.ogTitle, source) == null
             }
-            // Add chapters to queue from the start.
             .sortedByDescending { it.sourceOrder }
-            // Filter out those already enqueued.
-            .filter { chapter -> queueState.value.none { it.chapter.id == chapter.id } }
-            // Create a download for each one.
             .map { Download(source, manga, it).apply { smartAheadOrigin = smartAhead } }
             .toList()
 
