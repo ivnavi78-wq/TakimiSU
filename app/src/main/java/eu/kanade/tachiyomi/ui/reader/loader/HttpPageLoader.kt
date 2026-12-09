@@ -281,13 +281,14 @@ internal class HttpPageLoader(
                 currentCoroutineContext().ensureActive()
                 try {
                     if (page.imageUrl.isNullOrEmpty()) {
-                        requestedSource = true
                         page.status = Page.State.LoadPage
                         page.imageUrl = if (useLimiter) {
                             SourceRateLimiter.withPermitOrDefer(source.id, priority) {
+                                requestedSource = true
                                 source.getImageUrl(page)
                             }
                         } else {
+                            requestedSource = true
                             source.getImageUrl(page)
                         }
                     }
@@ -296,16 +297,17 @@ internal class HttpPageLoader(
                     var fetchedImage = false
                     val cachedFile = chapterCache.getImageFile(imageUrl)
                     if (forceRefresh || !chapterCache.isImageInCache(imageUrl) || !cachedFile.exists() || cachedFile.length() == 0L) {
-                        requestedSource = true
                         page.status = Page.State.DownloadImage
                         val loadContext = currentCoroutineContext()
                         fetchedImage = if (useLimiter) {
                             SourceRateLimiter.withPermitOrDefer(source.id, priority) {
+                                requestedSource = true
                                 chapterCache.putImageToCache(imageUrl, source.getImage(page, dataSaver)) {
                                     loadContext.ensureActive()
                                 }
                             }
                         } else {
+                            requestedSource = true
                             chapterCache.putImageToCache(imageUrl, source.getImage(page, dataSaver)) {
                                 loadContext.ensureActive()
                             }
@@ -383,7 +385,11 @@ internal class HttpPageLoader(
             TakimiTimings.finish(
                 timing,
                 outcome,
-                dataPath = if (requestedSource) "source_fetch" else "image_cache_path",
+                dataPath = when {
+                    requestedSource -> "source_fetch"
+                    completed -> "image_cache"
+                    else -> null
+                },
                 metric = metric,
             )
         }

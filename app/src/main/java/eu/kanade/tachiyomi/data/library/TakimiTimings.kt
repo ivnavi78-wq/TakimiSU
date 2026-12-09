@@ -118,6 +118,7 @@ internal object TakimiTimings {
         val consent: String,
         val sampledAt: Long,
         val foreground: Boolean,
+        val foregroundEpoch: Long,
         val charging: Boolean?,
         val chargeUah: Long?,
         val energyNwh: Long?,
@@ -177,6 +178,9 @@ internal object TakimiTimings {
 
     data class StorageCost(val writes: Long = 0, val totalNs: Long = 0, val maxNs: Long = 0, val mainWrites: Long = 0, val mainTotalNs: Long = 0)
     private var storageCost = StorageCost()
+    private data class DecodedBucket(val raw: String, val bucket: Bucket?)
+    private var cachedStore: PreferenceStore? = null
+    private val decodedBuckets = mutableMapOf<Metric, DecodedBucket>()
 
     fun storageCost(store: PreferenceStore, consent: String): StorageCost {
         var cost = StorageCost()
@@ -185,7 +189,16 @@ internal object TakimiTimings {
     }
 
     @Volatile
+    private var foregroundEpoch = 0L
+
+    @Volatile
     var foreground = false
+        set(value) {
+            if (field != value) {
+                field = value
+                foregroundEpoch++
+            }
+        }
 
     private fun preference(store: PreferenceStore, metric: Metric) =
         store.getString(Preference.appStateKey("takimisu_timing_v1_${metric.name.lowercase()}"), "")
@@ -200,15 +213,26 @@ internal object TakimiTimings {
         conditionsSnapshot = null
         previousCounters = null
         storageCost = StorageCost()
+        cachedStore = null
+        decodedBuckets.clear()
         Metric.entries.forEach {
             preference(store, it).delete()
             historyPreference(store, it).delete()
         }
     }
 
-    private fun read(store: PreferenceStore, metric: Metric): Bucket? =
-        runCatching { Json.decodeFromString(Bucket.serializer(), preference(store, metric).get()) }
-            .getOrNull()
+    // Called under the existing consent lock. The raw preference remains authoritative.
+    private fun read(store: PreferenceStore, metric: Metric): Bucket? {
+        if (cachedStore !== store) {
+            cachedStore = store
+            decodedBuckets.clear()
+        }
+        val raw = preference(store, metric).get()
+        decodedBuckets[metric]?.takeIf { it.raw == raw }?.let { return it.bucket }
+        val bucket = runCatching { Json.decodeFromString(Bucket.serializer(), raw) }.getOrNull()
+        decodedBuckets[metric] = DecodedBucket(raw, bucket)
+        return bucket
+    }
 
     fun begin(metric: Metric, started: Long = SystemClock.elapsedRealtime(), units: Int? = null): Token? {
         return try {
@@ -261,7 +285,9 @@ internal object TakimiTimings {
                 maxSampledHeapBytes = listOfNotNull(previous.maxSampledHeapBytes, sample.javaUsedBytes?.let { it + (sample.nativeAllocatedBytes ?: 0L) }).maxOrNull(),
                 maxSampledPssKb = listOfNotNull(previous.maxSampledPssKb, sample.pssKb).maxOrNull(),
             )
-            preference(store, metric).set(Json.encodeToString(Bucket.serializer(), updated))
+            val encoded = Json.encodeToString(Bucket.serializer(), updated)
+            preference(store, metric).set(encoded)
+            decodedBuckets[metric] = DecodedBucket(encoded, updated)
             val elapsed = (System.nanoTime() - started).coerceAtLeast(0L)
             val onMain = runCatching { android.os.Looper.getMainLooper()?.thread === Thread.currentThread() }.getOrDefault(false)
             val cost = storageCost
@@ -270,6 +296,7 @@ internal object TakimiTimings {
     }
 
     fun recordMemory(context: android.content.Context) {
+        val epoch = foregroundEpoch
         val metric = if (foreground) Metric.FOREGROUND_MEMORY else Metric.BACKGROUND_MEMORY
         val token = begin(metric) ?: return
         try {
@@ -284,6 +311,7 @@ internal object TakimiTimings {
                 consent = token.consent,
                 sampledAt = SystemClock.elapsedRealtime(),
                 foreground = token.foregroundAtStart,
+                foregroundEpoch = epoch,
                 charging = token.conditions?.charging,
                 chargeUah = batteryProperty(android.os.BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)?.takeIf { it >= 0 },
                 energyNwh = batteryProperty(android.os.BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER)?.takeIf { it >= 0 },
@@ -293,9 +321,10 @@ internal object TakimiTimings {
             )
             val previous = previousCounters?.takeIf {
                 it.consent == now.consent && it.foreground == now.foreground &&
+                    it.foregroundEpoch == epoch && foregroundEpoch == epoch &&
                     now.sampledAt - it.sampledAt in 1L..60_000L
             }
-            previousCounters = now
+            previousCounters = now.takeIf { foregroundEpoch == epoch }
             fun delta(before: Long?, after: Long?): Long? =
                 if (before != null && after != null && after >= before) after - before else null
             val sameCharging = previous?.charging != null && previous.charging == now.charging
