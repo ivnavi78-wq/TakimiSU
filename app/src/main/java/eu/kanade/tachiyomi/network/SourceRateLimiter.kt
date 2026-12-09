@@ -135,11 +135,14 @@ object SourceRateLimiter {
                     cause.cause?.takeUnless { it === cause }
                 }.take(8).filterIsInstance<HostCooldownException>().firstOrNull()
                 if (hostCooldown != null) {
-                    synchronized(bucket.stateLock) {
-                        bucket.extendCooldown(hostCooldown.untilElapsedMillis, "host_cooldown")
-                    }
+                    // HostCooldownInterceptor already blocks the affected host before network I/O.
+                    // An image CDN or secondary host is not proof that the whole extension is blocked.
                     currentCoroutineContext().ensureActive()
-                    throw SourceCooldownException(sourceId, remainingCooldownMillis(sourceId), activeCooldownReason(sourceId) ?: "host_cooldown")
+                    throw SourceCooldownException(
+                        sourceId,
+                        (hostCooldown.untilElapsedMillis - SystemClock.elapsedRealtime()).coerceAtLeast(0L),
+                        "host_cooldown",
+                    )
                 }
                 throw e
             }

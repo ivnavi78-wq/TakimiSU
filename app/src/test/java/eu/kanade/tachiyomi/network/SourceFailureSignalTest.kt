@@ -58,6 +58,22 @@ class SourceFailureSignalTest {
     }
 
     @Test
+    fun `urls and parser messages are not proof of source wide protection`() {
+        for (message in listOf(
+            "Failed to parse https://example.invalid/cloudflare/captcha",
+            "Missing manga captcha chapter",
+            "Failed to parse rate limit settings",
+        )) {
+            val signal = SourceFailureSignal.from(IllegalStateException(message))
+            assertFalse(signal.challenge)
+            assertFalse(signal.rateLimited)
+            assertNull(signal.protectionCode)
+        }
+        assertTrue(SourceFailureSignal.from(IllegalStateException("Captcha required")).challenge)
+        assertTrue(SourceFailureSignal.from(IllegalStateException("Rate limit exceeded")).rateLimited)
+    }
+
+    @Test
     fun `restricted content is not a source wide restriction`() {
         val signal = SourceFailureSignal.from(IllegalStateException("HTTP error 451"))
         assertTrue(signal.stopImmediateRetry)

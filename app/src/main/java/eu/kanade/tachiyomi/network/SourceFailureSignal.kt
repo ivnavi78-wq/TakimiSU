@@ -28,10 +28,13 @@ internal data class SourceFailureSignal(
     companion object {
         private val explicitStatus = Regex("""\bhttp(?:\s+error|\s+status(?:\s+code)?)?\s*[:=]?\s*(\d{3})\b""")
         private val bareStatus = Regex("""^[1-5]\d{2}$""")
+        private val urlText = Regex("""https?://\S+""")
+        private val explicitChallenge = Regex("""\b(?:cloudflare\s+(?:challenge|protection|blocked|bypass|error)|captcha\s+(?:required|failed|challenge)|(?:solve|complete|verify|blocked by)\s+(?:a\s+)?captcha|ddos\s+protection|just a moment)\b""")
+        private val explicitRateLimit = Regex("""\b(?:too many requests|rate limit(?:ed| exceeded| reached)|rate-limit(?:ed| exceeded| reached))\b""")
 
         fun from(error: Throwable): SourceFailureSignal {
             val causes = generateSequence(error) { it.cause?.takeUnless { cause -> cause === it } }.take(8).toList()
-            val messages = causes.map { it.message.orEmpty().trim().lowercase() }
+            val messages = causes.map { urlText.replace(it.message.orEmpty().trim().lowercase(), "") }
             val code = causes.filterIsInstance<HostCooldownException>().firstOrNull()?.httpCode
                 ?: messages.firstNotNullOfOrNull { msg ->
                     (explicitStatus.find(msg)?.groupValues?.get(1) ?: bareStatus.matchEntire(msg)?.value)
@@ -44,11 +47,11 @@ internal data class SourceFailureSignal(
             }
             val challenge = causes.any { it.javaClass.simpleName == "CloudflareBypassException" } ||
                 messages.any {
-                    "cloudflare" in it || "captcha" in it || "just a moment" in it ||
-                        "ddos" in it
+                    it.trim() in setOf("cloudflare", "captcha", "ddos", "just a moment") ||
+                        explicitChallenge.containsMatchIn(it)
                 }
             val deferred = causes.any { it is HostCooldownException || it is SourceRateLimiter.SourceCooldownException }
-            val rateLimited = code == 429 || messages.any { "too many requests" in it || "rate limit" in it }
+            val rateLimited = code == 429 || messages.any { it.trim() == "rate limit" || explicitRateLimit.containsMatchIn(it) }
             return SourceFailureSignal(code, auth, challenge, rateLimited, deferred)
         }
     }

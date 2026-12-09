@@ -53,7 +53,12 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
     }
 
     private suspend fun runMeasuredWork(): Result {
-        if (!Injekt.get<SyncPreferences>().isSyncEnabled()) return Result.success()
+        fun enabledForRequest(): Boolean {
+            val preferences = Injekt.get<SyncPreferences>()
+            val periodic = TAG_AUTO in tags && TAG_AUTO_NOW !in tags
+            return preferences.isSyncEnabled() && (!periodic || preferences.syncInterval().get() > 0)
+        }
+        if (!enabledForRequest()) return Result.success()
         if (tags.contains(TAG_AUTO)) {
             if (!context.isOnline()) {
                 return Result.retry()
@@ -68,7 +73,7 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
         try {
             // KMK -->
             currentCoroutineContext().ensureActive()
-            if (!Injekt.get<SyncPreferences>().isSyncEnabled()) return Result.success()
+            if (!enabledForRequest()) return Result.success()
             syncStatus.updateProgress(0f)
             // KMK <--
             if (!RestoreMutationGate.canRestore(mihon.domain.migration.usecases.TakimiMigrationJournal.recoveryStatus())) {
@@ -79,7 +84,7 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             return try {
                 setForegroundSafely()
                 currentCoroutineContext().ensureActive()
-                if (!Injekt.get<SyncPreferences>().isSyncEnabled()) return Result.success()
+                if (!enabledForRequest()) return Result.success()
                 SyncManager(context).syncData()
                 Result.success()
             } catch (e: CancellationException) {
@@ -136,6 +141,7 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
                     10,
                     TimeUnit.MINUTES,
                 )
+                    .setInitialDelay(interval.toLong(), TimeUnit.MINUTES)
                     .addTag(TAG_JOB)
                     .addTag(TAG_AUTO)
                     .build()
