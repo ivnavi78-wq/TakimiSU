@@ -1,30 +1,26 @@
 package eu.kanade.tachiyomi.data.library
 
-import io.mockk.every
-import io.mockk.mockk
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 
 class LibraryUpdateSummaryConsentTest {
-    private val values = mutableMapOf<String, String>()
-    private val store = mockk<PreferenceStore>().also { store ->
-        every { store.getString(any(), any()) } answers {
-            val key = firstArg<String>()
-            val defaultValue = secondArg<String>()
-            mockk<Preference<String>>().also { preference ->
-                every { preference.get() } answers { values[key] ?: defaultValue }
-                every { preference.set(any()) } answers { values[key] = firstArg<String>() }
-                every { preference.delete() } answers {
-                    values.remove(key)
-                    Unit
-                }
-            }
-        }
+    private val store = object : PreferenceStore by InMemoryPreferenceStore() {
+        private val strings = mutableMapOf<String, InMemoryPreferenceStore.InMemoryPreference<String>>()
+
+        override fun getString(key: String, defaultValue: String): Preference<String> =
+            strings.getOrPut(key) { InMemoryPreferenceStore.InMemoryPreference(key, null, defaultValue) }
+    }
+
+    @AfterEach
+    fun clearDiagnostics() {
+        LibraryUpdateSummary.setEnabled(store, false)
     }
 
     private val report = LibraryUpdateSummary(1000, 1, 1, 0, 0, 0, 0, 0, "completed")
