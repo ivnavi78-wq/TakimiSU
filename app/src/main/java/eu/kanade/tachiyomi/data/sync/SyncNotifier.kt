@@ -63,7 +63,7 @@ class SyncNotifier(private val context: Context) {
             setProgress(maxAmount, progress, true)
             setOnlyAlertOnce(true)
             // KMK -->
-            syncStatus.updateProgress(progress.toFloat() / maxAmount)
+            syncStatus.updateProgress(if (maxAmount > 0) (progress.toFloat() / maxAmount).coerceIn(0f, 1f) else 0f)
             // KMK <--
 
             clearActions()

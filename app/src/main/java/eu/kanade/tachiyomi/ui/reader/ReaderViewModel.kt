@@ -905,12 +905,6 @@ class ReaderViewModel @JvmOverloads constructor(
             if (completed) {
                 updateChapterProgressOnComplete(readerChapter)
 
-                // SY -->
-                // Check if syncing is enabled for chapter read:
-                if (isSyncEnabled && syncTriggerOpt.syncOnChapterRead) {
-                    SyncDataJob.startNow(Injekt.get<Application>())
-                }
-                // SY <--
             }
 
             updateChapter.await(
@@ -944,10 +938,17 @@ class ReaderViewModel @JvmOverloads constructor(
             }
 
             // SY -->
-            // Check if syncing is enabled for chapter open:
-            if (isSyncEnabled && syncTriggerOpt.syncOnChapterOpen && readerChapter.chapter.last_page_read == 0) {
+            // KMK -->
+            // Enqueue only after the chapter progress write has returned; coalesce
+            // simultaneous read/open triggers. The legacy updater can report errors
+            // internally, so this is not proof of successful durable persistence.
+            if (isSyncEnabled &&
+                ((completed && syncTriggerOpt.syncOnChapterRead) ||
+                    (syncTriggerOpt.syncOnChapterOpen && readerChapter.chapter.last_page_read == 0))
+            ) {
                 SyncDataJob.startNow(Injekt.get<Application>())
             }
+            // KMK <--
             // SY <--
         }
     }

@@ -1317,6 +1317,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
                 // Define the SyncDataJob
                 val syncDataJob = OneTimeWorkRequestBuilder<SyncDataJob>()
+                    // KMK -->
+                    .addTag(SyncDataJob.TAG_JOB)
+                    // KMK <--
                     .addTag(SyncDataJob.TAG_MANUAL)
                     .build()
 

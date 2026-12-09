@@ -12,6 +12,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
 import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.domain.sync.SyncConnectionGeneration
 import eu.kanade.tachiyomi.data.SyncStatus
 import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
 import eu.kanade.tachiyomi.util.crashCategory
@@ -22,6 +23,9 @@ import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
@@ -29,6 +33,7 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicLong
 
 class SyncDataJob(private val context: Context, workerParams: WorkerParameters) :
     CoroutineWorker(context, workerParams) {
@@ -46,13 +51,18 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
                 return Result.retry()
             }
             // Find a running manual worker. If exists, try again later
-            if (context.workManager.isRunning(TAG_MANUAL)) {
+            if (context.workManager.getWorkInfosByTag(TAG_MANUAL).await().any { it.state == WorkInfo.State.RUNNING }) {
                 return Result.retry()
             }
         }
 
         if (!RestoreMutationGate.mutex.tryLock()) return Result.retry()
         try {
+            // KMK -->
+            currentCoroutineContext().ensureActive()
+            if (!Injekt.get<SyncPreferences>().isSyncEnabled()) return Result.success()
+            syncStatus.updateProgress(0f)
+            // KMK <--
             if (!RestoreMutationGate.canRestore(mihon.domain.migration.usecases.TakimiMigrationJournal.recoveryStatus())) {
                 notifier.showSyncError("Синхронизация отложена: завершите восстановление миграции в настройках TakimiSU")
                 return Result.failure()
@@ -60,6 +70,8 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             syncStatus.start()
             return try {
                 setForegroundSafely()
+                currentCoroutineContext().ensureActive()
+                if (!Injekt.get<SyncPreferences>().isSyncEnabled()) return Result.success()
                 SyncManager(context).syncData()
                 Result.success()
             } catch (e: CancellationException) {
@@ -86,10 +98,13 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
     }
 
     companion object {
-        private const val TAG_JOB = "SyncDataJob"
-        private const val TAG_AUTO = "$TAG_JOB:auto"
-        private const val TAG_AUTO_NOW = "$TAG_JOB:auto:now"
-        const val TAG_MANUAL = "$TAG_JOB:manual"
+        // KMK -->
+        internal const val TAG_JOB = SyncWorkPolicy.TAG_JOB
+        private const val TAG_AUTO = SyncWorkPolicy.TAG_AUTO
+        private const val TAG_AUTO_NOW = SyncWorkPolicy.TAG_AUTO_NOW
+        const val TAG_MANUAL = SyncWorkPolicy.TAG_MANUAL
+        private val requestEpoch = AtomicLong()
+        // KMK <--
 
         fun isRunning(context: Context): Boolean {
             return context.workManager.isRunning(TAG_JOB)
@@ -114,27 +129,51 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             } else {
                 context.workManager.cancelUniqueWork(TAG_AUTO)
             }
+            // Turning off the periodic interval is independent of reader/app triggers.
+            // Turning off the service invalidates pending immediate trigger callbacks.
+            if (!syncPreferences.isSyncEnabled()) {
+                requestEpoch.incrementAndGet()
+                context.workManager.cancelUniqueWork(TAG_AUTO_NOW)
+            }
         }
 
         fun startNow(context: Context, manual: Boolean = false) {
+            // KMK -->
             if (!Injekt.get<SyncPreferences>().isSyncEnabled()) return
-            val wm = context.workManager
-            if (wm.isRunning(TAG_JOB)) {
-                // Already running either as a scheduled or manual job
-                return
-            }
-            val tag = if (manual) TAG_MANUAL else TAG_AUTO
-            val request = OneTimeWorkRequestBuilder<SyncDataJob>()
-                .addTag(TAG_JOB)
-                .addTag(tag)
+            val wm = context.applicationContext.workManager
+            val epoch = requestEpoch.get()
+            val generation = SyncConnectionGeneration.current()
+            val query = WorkQuery.Builder.fromTags(listOf(TAG_JOB, TAG_MANUAL))
+                .addStates(listOf(WorkInfo.State.RUNNING))
                 .build()
-            context.workManager.enqueueUniqueWork(tag, ExistingWorkPolicy.KEEP, request)
+            val running = wm.getWorkInfos(query)
+            val direct = Executor { it.run() }
+            running.addListener({
+                try {
+                    if (SyncWorkPolicy.canEnqueue(
+                            epoch, requestEpoch.get(), generation, SyncConnectionGeneration.current(),
+                            Injekt.get<SyncPreferences>().isSyncEnabled(), running.get().isNotEmpty(),
+                        )
+                    ) {
+                        val work = SyncWorkPolicy.immediate(manual)
+                        val request = OneTimeWorkRequestBuilder<SyncDataJob>().apply {
+                            work.tags.forEach { addTag(it) }
+                        }.build()
+                        wm.enqueueUniqueWork(work.name, ExistingWorkPolicy.KEEP, request)
+                    }
+                } catch (_: Exception) {
+                    logcat(LogPriority.WARN) { "Unable to enqueue sync trigger" }
+                }
+            }, direct)
+            // KMK <--
         }
 
         fun stop(context: Context) {
+            // Suppress callbacks from triggers requested before this stop.
+            requestEpoch.incrementAndGet()
             val appContext = context.applicationContext
             val wm = appContext.workManager
-            val query = WorkQuery.Builder.fromTags(listOf(TAG_JOB))
+            val query = WorkQuery.Builder.fromTags(listOf(TAG_JOB, TAG_MANUAL))
                 .addStates(listOf(WorkInfo.State.RUNNING))
                 .build()
             val running = wm.getWorkInfos(query)
