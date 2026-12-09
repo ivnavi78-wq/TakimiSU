@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: R7A API36 legacy cleanup and installer session sizing
+# Control checkpoint: SIMPLE-07 settings discovery and shared title engine
 
 on:
   push:
