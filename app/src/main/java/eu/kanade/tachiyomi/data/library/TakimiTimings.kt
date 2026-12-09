@@ -77,6 +77,13 @@ internal object TakimiTimings {
         val conditions: Conditions? = null,
         val conditionsAgeMs: Long? = null,
         val dataPath: String? = null,
+        val batteryCurrentUa: Long? = null,
+        val deviceChargeDeltaUah: Long? = null,
+        val deviceEnergyDeltaNwh: Long? = null,
+        val processCpuDeltaMs: Long? = null,
+        val uidRxDeltaBytes: Long? = null,
+        val uidTxDeltaBytes: Long? = null,
+        val intervalMs: Long? = null,
     )
 
     @Serializable
@@ -103,6 +110,21 @@ internal object TakimiTimings {
 
     @Volatile
     private var conditionsSnapshot: ConditionsSnapshot? = null
+
+    private data class ResourceCounters(
+        val consent: String,
+        val sampledAt: Long,
+        val foreground: Boolean,
+        val charging: Boolean?,
+        val chargeUah: Long?,
+        val energyNwh: Long?,
+        val cpuMs: Long,
+        val rxBytes: Long?,
+        val txBytes: Long?,
+    )
+
+    @Volatile
+    private var previousCounters: ResourceCounters? = null
 
     // Reuse the existing memory sampling loop; no per-operation system service queries.
     fun sampleConditions(context: android.content.Context, consent: String) {
@@ -173,6 +195,7 @@ internal object TakimiTimings {
 
     internal fun clear(store: PreferenceStore) {
         conditionsSnapshot = null
+        previousCounters = null
         storageCost = StorageCost()
         Metric.entries.forEach {
             preference(store, it).delete()
@@ -243,13 +266,36 @@ internal object TakimiTimings {
         }
     }
 
-    fun recordMemory() {
+    fun recordMemory(context: android.content.Context) {
         val metric = if (foreground) Metric.FOREGROUND_MEMORY else Metric.BACKGROUND_MEMORY
         val token = begin(metric) ?: return
         try {
             val runtime = Runtime.getRuntime()
             val info = android.os.Debug.MemoryInfo()
             android.os.Debug.getMemoryInfo(info)
+            val battery = context.getSystemService(android.os.BatteryManager::class.java)
+            fun batteryProperty(property: Int): Long? = runCatching {
+                battery?.getLongProperty(property)?.takeUnless { it == Long.MIN_VALUE }
+            }.getOrNull()
+            val now = ResourceCounters(
+                consent = token.consent,
+                sampledAt = SystemClock.elapsedRealtime(),
+                foreground = token.foregroundAtStart,
+                charging = token.conditions?.charging,
+                chargeUah = batteryProperty(android.os.BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)?.takeIf { it >= 0 },
+                energyNwh = batteryProperty(android.os.BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER)?.takeIf { it >= 0 },
+                cpuMs = android.os.Process.getElapsedCpuTime(),
+                rxBytes = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid()).takeIf { it >= 0 },
+                txBytes = android.net.TrafficStats.getUidTxBytes(android.os.Process.myUid()).takeIf { it >= 0 },
+            )
+            val previous = previousCounters?.takeIf {
+                it.consent == now.consent && it.foreground == now.foreground &&
+                    now.sampledAt - it.sampledAt in 1L..60_000L
+            }
+            previousCounters = now
+            fun delta(before: Long?, after: Long?): Long? =
+                if (before != null && after != null && after >= before) after - before else null
+            val sameCharging = previous?.charging != null && previous.charging == now.charging
             record(token.store, token.consent, metric, Sample(
                 elapsedMs = 0L,
                 outcome = "snapshot",
@@ -257,6 +303,13 @@ internal object TakimiTimings {
                 javaUsedBytes = runtime.totalMemory() - runtime.freeMemory(),
                 nativeAllocatedBytes = android.os.Debug.getNativeHeapAllocatedSize(),
                 pssKb = info.totalPss.toLong(),
+                batteryCurrentUa = batteryProperty(android.os.BatteryManager.BATTERY_PROPERTY_CURRENT_NOW),
+                deviceChargeDeltaUah = if (sameCharging) previous?.chargeUah?.let { before -> now.chargeUah?.minus(before) } else null,
+                deviceEnergyDeltaNwh = if (sameCharging) previous?.energyNwh?.let { before -> now.energyNwh?.minus(before) } else null,
+                processCpuDeltaMs = delta(previous?.cpuMs, now.cpuMs),
+                uidRxDeltaBytes = delta(previous?.rxBytes, now.rxBytes),
+                uidTxDeltaBytes = delta(previous?.txBytes, now.txBytes),
+                intervalMs = previous?.let { now.sampledAt - it.sampledAt },
                 conditions = token.conditions,
                 conditionsAgeMs = token.conditionsAgeMs,
             ))

@@ -235,7 +235,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                         if (consent.isNotEmpty()) {
                             while (true) {
                                 TakimiTimings.sampleConditions(applicationContext, consent)
-                                TakimiTimings.recordMemory()
+                                TakimiTimings.recordMemory(applicationContext)
                                 kotlinx.coroutines.delay(if (TakimiTimings.foreground) 15_000L else 30_000L)
                             }
                         }

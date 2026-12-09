@@ -174,6 +174,13 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         .put("frame_total_ns", sample.frameTotalNs ?: JSONObject.NULL)
                         .put("frame_max_ns", sample.frameMaxNs ?: JSONObject.NULL)
                         .put("data_path", sample.dataPath ?: JSONObject.NULL)
+                        .put("battery_current_ua", sample.batteryCurrentUa ?: JSONObject.NULL)
+                        .put("device_charge_delta_uah", sample.deviceChargeDeltaUah ?: JSONObject.NULL)
+                        .put("device_energy_delta_nwh", sample.deviceEnergyDeltaNwh ?: JSONObject.NULL)
+                        .put("process_cpu_delta_ms", sample.processCpuDeltaMs ?: JSONObject.NULL)
+                        .put("uid_rx_delta_bytes", sample.uidRxDeltaBytes ?: JSONObject.NULL)
+                        .put("uid_tx_delta_bytes", sample.uidTxDeltaBytes ?: JSONObject.NULL)
+                        .put("interval_ms", sample.intervalMs ?: JSONObject.NULL)
                         .put("conditions_age_ms", sample.conditionsAgeMs ?: JSONObject.NULL)
                         .put("conditions", sample.conditions?.let { conditions ->
                             JSONObject()
@@ -378,6 +385,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 Text(missing.joinToString("\n") { it.label }, style = MaterialTheme.typography.bodySmall)
                             }
                             Text("Условия: тип сети, зарядка, энергосбережение, температура батареи и системный тепловой статус. Это периодический снимок, а не точное состояние в течение всей операции. Отчёт включает стоимость записи диагностики в текущем процессе.")
+                            Text("Ток и изменение заряда/энергии относятся ко всему устройству, не только TakimiSU. CPU — время процесса, трафик — счётчики UID. Недоступные значения не заменяются нулями.")
                             Text("Java/native и PSS измеряются периодически; максимумы — только среди снимков, не абсолютный пик. Кадры: последние окна наблюдения, не FPS дисплея. Первый кадр новой разметки исключён.")
                         }
                     }
