@@ -72,6 +72,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
     private data class RemoteSnapshot(val data: SyncData, val revision: DriveRevision, val etag: String?)
 
     override suspend fun doSync(syncData: SyncData): Backup? {
+        requireUnchangedSyncSettings()
         googleDriveService.refreshToken()
         return withIOContext {
             val drive = googleDriveService.driveService
@@ -137,6 +138,8 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
             mimeType = "application/octet-stream"
             appProperties = mapOf("deviceId" to syncData.deviceId)
         }
+        requireUnchangedSyncSettings()
+        caller.ensureActive()
         val uploaded = if (remote != null) {
             val request = drive.files().update(remote.revision.id, metadata, mediaContent)
                 .setFields("id,version")
