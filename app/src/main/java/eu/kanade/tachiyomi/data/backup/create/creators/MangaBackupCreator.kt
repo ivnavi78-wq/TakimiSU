@@ -99,7 +99,7 @@ class MangaBackupCreator(
                 // Backup categories for this manga
                 val categoriesForManga = getCategories.await(manga.id)
                 if (categoriesForManga.isNotEmpty()) {
-                    mangaObject.categories = categoriesForManga.map { it.order }
+                    mangaObject.categories = categoriesForManga.filterNot { it.isSystemCategory }.map { it.order }
                 }
             }
 
