@@ -26,6 +26,7 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.ExtensionStoreRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.FeedRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.PreferenceRestorer
+import eu.kanade.tachiyomi.data.backup.restore.restorers.ReadingSessionRestorePolicy
 import eu.kanade.tachiyomi.data.backup.restore.restorers.SavedSearchRestorer
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
@@ -80,6 +81,8 @@ class BackupRestorer(
         restoreAmount = 0
         restoreProgress = 0
         errors.clear()
+        currentCoroutineContext().ensureActive()
+        if (options.libraryEntries) ReadingSessionRestorePolicy.validateSnapshot(backup.backupManga)
         val snapshot = if (options.appSettings && !isSync) {
             portablePayload(backup.backupPreferences)?.let(TakimiBackupManager::decodePortableSnapshot)
         } else {
