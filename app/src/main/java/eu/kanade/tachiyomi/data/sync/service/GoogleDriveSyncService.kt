@@ -125,7 +125,9 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
     private suspend fun pushSyncData(drive: Drive, syncData: SyncData, remote: RemoteSnapshot?, beforeUpload: suspend () -> Unit) {
         val caller = currentCoroutineContext()
         val writeValidator = remote?.let { DriveRevisionPolicy.requireWriteValidator(it.etag) }
-        val bytes = protoBuf.encodeToByteArray(Backup.serializer(), requireNotNull(syncData.backup))
+        val backup = requireNotNull(syncData.backup)
+        validateOutgoingBackup(backup)
+        val bytes = protoBuf.encodeToByteArray(Backup.serializer(), backup)
         BoundedBackupPayload.checkEncodedSize(bytes)
         // No producer coroutine or pipe: a failed upload cannot strand a writer.
         // Compressed payload stays in process memory, not in a plaintext cache file.
