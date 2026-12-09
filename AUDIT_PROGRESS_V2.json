@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #4 failed five mocked refresh fixtures (actual XML verified); 463 PASSED, SQLite/Spotless/benchmarks passed; fix test spy recording and exact exceptions, retry includes ad7aeba recovery; score unchanged; no APK",
+  "snapshot": "Verify #5 470 PASSED/SQLite/benchmarks, Spotless single hunk fixed; optional migration download cleanup 4de24eb7617d69b7cbbd40c7b6a5ae1220bf911a, three new tests authored, copied name policy 8/8; current verification pending; no APK",
   "phases": [
     "audit",
     "implementation",
@@ -3414,7 +3414,8 @@
           },
           {
             "task": "Verify new recovery policy and real crash/storage tests",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Verification Only #5 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48339125954, job 148428345824, checkout 385ae69c1ebfc471e2209ac4e0d5def1630b82b2: 470 JVM PASSED lines, all JVM tasks success, SQLite 30/30 and synthetic benchmarks success, Spotless failed one multiline argument formatting hunk, overall run failure; diagnostic formatting patch applied in 4de24eb. MigrationLibraryStampTest 3/3, UpdateMangaFromRemoteTest 8/8 (5 new), MigrationRecoveryPolicyTest 7/7 (2 new). Not device tests.; real DB/storage/crash or integration cases pending"
           }
         ],
         "integration": [
@@ -3547,6 +3548,15 @@
           {
             "task": "Prove network-only preparation and shorten global gate safely including merged and tracker paths",
             "state": "open"
+          },
+          {
+            "task": "Replace migration delayed folder deletion with guarded optional synchronous cleanup",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/a8e303aafffa3c32e5b3cef2bd5adf503bff47cc and https://github.com/ivnavi78-wq/TakimiSU/commit/4de24eb7617d69b7cbbd40c7b6a5ae1220bf911a: capture post-removal original/destination DB rows, finish journal before optional migration-only suspend cleanup, reject changed original title, local/merged/non-Http source, changed Manga snapshot, active bridge, known source-directory alias, same-source sanitized name alias, non-idle queue, changed directory URI/name. Failure/skip logged without treating it as failed migration; cancellation rethrown. General deleteManga unchanged. Three JVM methods authored and 8/8 copied pure Kotlin normalized-name checks passed in container, not actual Gradle/device tests."
+          },
+          {
+            "task": "Complete physical folder ownership proof across providers and concurrent writers; surface skipped cleanup to UI",
+            "state": "open"
           }
         ],
         "tests": [
@@ -3572,6 +3582,15 @@
           {
             "task": "Cancellation, merged-source and concurrent real DB refresh/apply fixtures",
             "state": "open"
+          },
+          {
+            "task": "Author sanitized path and Unicode alias regression cases",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/a8e303aafffa3c32e5b3cef2bd5adf503bff47cc and https://github.com/ivnavi78-wq/TakimiSU/commit/4de24eb7617d69b7cbbd40c7b6a5ae1220bf911a: capture post-removal original/destination DB rows, finish journal before optional migration-only suspend cleanup, reject changed original title, local/merged/non-Http source, changed Manga snapshot, active bridge, known source-directory alias, same-source sanitized name alias, non-idle queue, changed directory URI/name. Failure/skip logged without treating it as failed migration; cancellation rethrown. General deleteManga unchanged. Three JVM methods authored and 8/8 copied pure Kotlin normalized-name checks passed in container, not actual Gradle/device tests."
+          },
+          {
+            "task": "Actual SAF/file deletion, queue restoration and concurrent alias/re-add/failure scenarios",
+            "state": "open"
           }
         ],
         "ci": [
@@ -3582,7 +3601,8 @@
           },
           {
             "task": "Verify new stamp tests and complete metadata transaction scenarios",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Verification Only #5 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48339125954, job 148428345824, checkout 385ae69c1ebfc471e2209ac4e0d5def1630b82b2: 470 JVM PASSED lines, all JVM tasks success, SQLite 30/30 and synthetic benchmarks success, Spotless failed one multiline argument formatting hunk, overall run failure; diagnostic formatting patch applied in 4de24eb. MigrationLibraryStampTest 3/3, UpdateMangaFromRemoteTest 8/8 (5 new), MigrationRecoveryPolicyTest 7/7 (2 new). Not device tests.; real DB/storage/crash or integration cases pending"
           }
         ],
         "integration": [
