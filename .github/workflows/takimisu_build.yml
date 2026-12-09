@@ -186,3 +186,4 @@ jobs:
 # Audit checkpoint: kitsune branding, statistics, local diagnostics and device acceptance (user-requested test update).
 # Audit retry: approved brand artwork and Runtime heap benchmark compile repair after CI 89.
 # Audit retry: align renamed badge search assertion and index diagnostics after CI 90.
+# Device acceptance checkpoint: automatic diagnostics schema 2, library and reader improvements, splash background.
