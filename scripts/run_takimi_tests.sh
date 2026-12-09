@@ -26,7 +26,7 @@ case "$scope" in
     full)
         if (( $# != 0 )); then usage >&2; exit 2; fi
         python3 scripts/test_database_restore_sql.py -v
-        exec ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --continue --daemon "${network[@]}"
+        exec ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --continue --daemon -PtakimisuStableTestBuildTime=true "${network[@]}"
         ;;
     app) task=:app:testDebugUnitTest ;;
     domain) task=:domain:testDebugUnitTest ;;
@@ -39,4 +39,4 @@ for pattern in "$@"; do
     if [[ -z "$pattern" || "$pattern" == -* ]]; then usage >&2; exit 2; fi
     filters+=(--tests "$pattern")
 done
-exec ./gradlew "$task" --daemon "${network[@]}" "${filters[@]}"
+exec ./gradlew "$task" --daemon -PtakimisuStableTestBuildTime=true "${network[@]}" "${filters[@]}"

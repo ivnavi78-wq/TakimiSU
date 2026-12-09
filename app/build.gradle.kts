@@ -50,6 +50,11 @@ android {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-${getCommitCount()}"
             isPseudoLocalesEnabled = true
+            // Repeated test runs on the same commit should not recompile BuildConfig
+            // solely because the wall clock advanced. Ordinary APK builds keep their metadata.
+            if (providers.gradleProperty("takimisuStableTestBuildTime").orNull == "true") {
+                buildConfigField("String", "BUILD_TIME", "\"${getBuildTime(useLastCommitTime = true)}\"")
+            }
         }
         val release by getting {
             isMinifyEnabled = Config.enableCodeShrink
