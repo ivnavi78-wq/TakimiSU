@@ -1134,6 +1134,14 @@ object TakimiV21Coordinator {
     private inline fun <T> runBridgeCatching(block: () -> T): Result<T> =
         runCatching(block).onFailure { if (it is CancellationException || it !is Exception) throw it }
 
+    // Only local validation and persistence may run under the migration lock.
+    private suspend fun uniqueLiveManga(expected: Manga): Manga? {
+        val getManga = Injekt.get<GetManga>()
+        val live = getManga.awaitStrict(expected.id) ?: return null
+        if (live.source != expected.source || live.url != expected.url || live.favorite != expected.favorite) return null
+        return live.takeIf { getManga.awaitAllExact(it.url, it.source).singleOrNull()?.id == it.id }
+    }
+
     suspend fun openBridgeNextChapter(
         context: Context,
         primaryMangaId: Long,
@@ -1156,6 +1164,7 @@ object TakimiV21Coordinator {
         } else null
         val donorManga = withIOContext {
             runBridgeCatching {
+                if (Injekt.get<GetManga>().awaitAllExact(bridgeUrl, bridgeSourceId).size > 1) return@runBridgeCatching null
                 Injekt.get<NetworkToLocalManga>().invoke(
                     manga = Manga.create().copy(
                         source = bridgeSourceId,
@@ -1169,34 +1178,25 @@ object TakimiV21Coordinator {
         } ?: return false
 
         if (donorManga.source != bridgeSourceId || donorManga.url != bridgeUrl) return false
-        val liveIdentityMatches = withIOContext {
-            val getManga = Injekt.get<GetManga>()
-            val liveDonor = runBridgeCatching { getManga.awaitStrict(donorManga.id) }.getOrNull()
-                ?: return@withIOContext false
-            if (liveDonor.source != bridgeSourceId || liveDonor.url != bridgeUrl) return@withIOContext false
-            if (primary != null) {
-                val livePrimary = runBridgeCatching { getManga.awaitStrict(primaryMangaId) }.getOrNull()
-                    ?: return@withIOContext false
-                if (livePrimary.source != primary.source || livePrimary.url != primary.url ||
-                    livePrimary.favorite != primary.favorite
-                ) return@withIOContext false
+        val registered = withIOContext {
+            mihon.domain.migration.usecases.MigrateMangaUseCase.migrationLock.withLock {
+                if (runBridgeCatching { uniqueLiveManga(donorManga) }.getOrNull() == null) return@withLock false
+                if (primary != null && runBridgeCatching { uniqueLiveManga(primary) }.getOrNull() == null) return@withLock false
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (primaryMangaId <= 0L) return@withLock true
+                TakimiChapterBridgeStore.registerBridge(
+                    primaryMangaId = primaryMangaId,
+                    bridgeMangaId = donorManga.id,
+                    bridgeSourceId = bridgeSourceId,
+                    bridgeSourceName = bridgeSourceName,
+                    bridgeUrl = bridgeUrl,
+                    initialReadChapter = if (beforeChapterNumber == null) afterChapterNumber else -1.0,
+                    expectedExisting = expectedBridge,
+                    requireExpectedExisting = true,
+                )
             }
-            true
         }
-        if (!liveIdentityMatches) return false
-        kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        if (primaryMangaId > 0L) {
-            if (!TakimiChapterBridgeStore.registerBridge(
-                primaryMangaId = primaryMangaId,
-                bridgeMangaId = donorManga.id,
-                bridgeSourceId = bridgeSourceId,
-                bridgeSourceName = bridgeSourceName,
-                bridgeUrl = bridgeUrl,
-                initialReadChapter = if (beforeChapterNumber == null) afterChapterNumber else -1.0,
-                expectedExisting = expectedBridge,
-                requireExpectedExisting = true,
-            )) return false
-        }
+        if (!registered) return false
 
         val link = ChapterBridgeLink(
             primaryMangaId = primaryMangaId,
@@ -1368,6 +1368,7 @@ object TakimiV21Coordinator {
 
                         if (validReplacement && candidate != null) {
                             val repairedDonor = runBridgeCatching {
+                                if (getManga.awaitAllExact(candidate.remoteUrl, candidate.sourceId).size > 1) return@runBridgeCatching null
                                 Injekt.get<NetworkToLocalManga>().invoke(
                                     manga = Manga.create().copy(
                                         source = candidate.sourceId,
@@ -1422,38 +1423,39 @@ object TakimiV21Coordinator {
                                     if (repairedDonor.source != candidate.sourceId || repairedDonor.url != candidate.remoteUrl) {
                                         return@withIOContext null
                                     }
-                                    val liveDonor = runBridgeCatching { getManga.awaitStrict(repairedDonor.id) }.getOrNull()
-                                        ?: return@withIOContext null
-                                    val liveOriginalDonor = runBridgeCatching { getManga.awaitStrict(donor.id) }.getOrNull()
-                                        ?: return@withIOContext null
-                                    if (liveDonor.source != candidate.sourceId || liveDonor.url != candidate.remoteUrl ||
-                                        liveOriginalDonor.source != link.bridgeSourceId || liveOriginalDonor.url != link.bridgeUrl
-                                    ) return@withIOContext null
-                                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                                    val liveIgnored = repairPreferences.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).get()
-                                    if (!SourceRadar.isAutomaticRepairCurrent(repairLease) ||
-                                        !repairPreferences.getBoolean(SourceRadar.AUTO_SCAN_PREF_KEY, true).get() ||
-                                        link.primaryMangaId.toString() in liveIgnored || link.bridgeMangaId.toString() in liveIgnored
-                                    ) return@withIOContext null
-                                    if (link.primaryMangaId > 0L) {
-                                        val livePrimary = runBridgeCatching { getManga.awaitStrict(link.primaryMangaId) }.getOrNull()
-                                            ?: return@withIOContext null
-                                        if (primaryManga == null || livePrimary.source != primaryManga.source ||
-                                            livePrimary.url != primaryManga.url || livePrimary.favorite != primaryManga.favorite
-                                        ) return@withIOContext null
-                                        if (TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId) != link) {
-                                            return@withIOContext null
+                                    val committed = mihon.domain.migration.usecases.MigrateMangaUseCase.migrationLock.withLock {
+                                        if (primaryManga == null || !primaryManga.favorite ||
+                                            runBridgeCatching { uniqueLiveManga(primaryManga) }.getOrNull() == null ||
+                                            runBridgeCatching { uniqueLiveManga(donor) }.getOrNull() == null ||
+                                            runBridgeCatching { uniqueLiveManga(repairedDonor) }.getOrNull() == null
+                                        ) return@withLock false
+                                        if (getChapters.awaitStrict(repairedDonor.id, applyFilter = false) != repairedChapters ||
+                                            getChapters.awaitStrict(donor.id, applyFilter = false) != chapters ||
+                                            (chapters.isEmpty() && getChapters.awaitStrict(primaryManga.id, applyFilter = false) != refChapters)
+                                        ) return@withLock false
+                                        val liveIgnored = repairPreferences.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).get()
+                                        if (!repairPreferences.getBoolean(SourceRadar.AUTO_SCAN_PREF_KEY, true).get() ||
+                                            link.primaryMangaId.toString() in liveIgnored || link.bridgeMangaId.toString() in liveIgnored ||
+                                            candidate.sourceId.toString() in repairPreferences.getStringSet(SourceRadar.IGNORED_SOURCES_PREF_KEY, emptySet()).get() ||
+                                            candidate.sourceId.toString() in Injekt.get<SourcePreferences>().disabledSources().get() ||
+                                            sourceManager.get(candidate.sourceId) == null ||
+                                            SourceRateLimiter.remainingCooldownMillis(candidate.sourceId) > 0L
+                                        ) return@withLock false
+                                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                        SourceRadar.commitAutomaticRepair(repairLease) {
+                                            TakimiChapterBridgeStore.registerBridge(
+                                                primaryMangaId = link.primaryMangaId,
+                                                bridgeMangaId = repairedDonor.id,
+                                                bridgeSourceId = candidate.sourceId,
+                                                bridgeSourceName = candidate.sourceName,
+                                                bridgeUrl = candidate.remoteUrl,
+                                                initialReadChapter = link.maxBridgedChapter,
+                                                expectedExisting = link,
+                                                requireExpectedExisting = true,
+                                            )
                                         }
-                                        if (!TakimiChapterBridgeStore.registerBridge(
-                                            primaryMangaId = link.primaryMangaId,
-                                            bridgeMangaId = repairedDonor.id,
-                                            bridgeSourceId = candidate.sourceId,
-                                            bridgeSourceName = candidate.sourceName,
-                                            bridgeUrl = candidate.remoteUrl,
-                                            initialReadChapter = link.maxBridgedChapter,
-                                            expectedExisting = link,
-                                        )) return@withIOContext null
                                     }
+                                    if (!committed) return@withIOContext null
                                     val registered = TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId)
                                     if (registered?.bridgeMangaId != repairedDonor.id ||
                                         registered.bridgeSourceId != candidate.sourceId ||
@@ -1567,6 +1569,7 @@ object TakimiV21Coordinator {
                 if (candidate.sourceId == currentManga.source && candidate.remoteUrl == currentManga.url) continue
 
                 val donorManga = runBridgeCatching {
+                    if (getManga.awaitAllExact(candidate.remoteUrl, candidate.sourceId).size > 1) return@runBridgeCatching null
                     Injekt.get<NetworkToLocalManga>().invoke(
                         manga = Manga.create().copy(
                             source = candidate.sourceId,
@@ -1648,24 +1651,20 @@ object TakimiV21Coordinator {
                 } ?: continue
 
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                val liveCurrent = runBridgeCatching { getManga.awaitStrict(currentManga.id) }.getOrNull()
-                    ?: return@withIOContext null
-                val livePrimary = runBridgeCatching { getManga.awaitStrict(effectivePrimaryId) }.getOrNull()
-                    ?: return@withIOContext null
-                val liveDonor = runBridgeCatching { getManga.awaitStrict(donorManga.id) }.getOrNull()
-                    ?: continue
-                if (liveCurrent.source != currentManga.source || liveCurrent.url != currentManga.url ||
-                    livePrimary.source != primaryManga.source || livePrimary.url != primaryManga.url ||
-                    livePrimary.favorite != primaryManga.favorite ||
-                    TakimiChapterBridgeStore.getLinkForBridge(mangaId) != existingBridgeAsDonor ||
-                    TakimiChapterBridgeStore.getLinkForPrimary(effectivePrimaryId) != expectedBridge
-                ) return@withIOContext null
-                if (liveDonor.source != candidate.sourceId || liveDonor.url != candidate.remoteUrl) continue
-                kotlinx.coroutines.currentCoroutineContext().ensureActive()
-
-                if (effectivePrimaryId > 0L && effectivePrimaryId != donorManga.id) {
+                val committed = mihon.domain.migration.usecases.MigrateMangaUseCase.migrationLock.withLock {
+                    if (runBridgeCatching { uniqueLiveManga(currentManga) }.getOrNull() == null ||
+                        runBridgeCatching { uniqueLiveManga(primaryManga) }.getOrNull() == null ||
+                        runBridgeCatching { uniqueLiveManga(donorManga) }.getOrNull() == null ||
+                        TakimiChapterBridgeStore.getLinkForBridge(mangaId) != existingBridgeAsDonor ||
+                        TakimiChapterBridgeStore.getLinkForPrimary(effectivePrimaryId) != expectedBridge
+                    ) return@withLock false
+                    if (getChapters.awaitStrict(currentManga.id, applyFilter = false) != currentChapters ||
+                        getChapters.awaitStrict(donorManga.id, applyFilter = false) != donorChapters
+                    ) return@withLock false
+                    if (effectivePrimaryId <= 0L || effectivePrimaryId == donorManga.id) return@withLock false
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     val cursorPos = if (targetChNum > 0.0) (targetChNum - 1.0).coerceAtLeast(0.0) else 0.0
-                    if (!TakimiChapterBridgeStore.registerBridge(
+                    TakimiChapterBridgeStore.registerBridge(
                         primaryMangaId = effectivePrimaryId,
                         bridgeMangaId = donorManga.id,
                         bridgeSourceId = candidate.sourceId,
@@ -1674,13 +1673,9 @@ object TakimiV21Coordinator {
                         initialReadChapter = cursorPos,
                         expectedExisting = expectedBridge,
                         requireExpectedExisting = true,
-                    )) return@withIOContext null
-                    val registered = TakimiChapterBridgeStore.getLinkForPrimary(effectivePrimaryId)
-                    if (registered?.bridgeMangaId != donorManga.id ||
-                        registered.bridgeSourceId != candidate.sourceId ||
-                        registered.bridgeUrl != candidate.remoteUrl
-                    ) continue
+                    )
                 }
+                if (!committed) return@withIOContext null
                 return@withIOContext Triple(donorManga.id, targetDonorChapter.id, candidate.sourceName)
             }
             null
