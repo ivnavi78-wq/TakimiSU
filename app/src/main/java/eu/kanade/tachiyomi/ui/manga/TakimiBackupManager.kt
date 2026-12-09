@@ -414,19 +414,19 @@ object TakimiBackupManager {
         val queries = currentAdapters.exportRadarQueries(preferenceStore)
         val presets = currentAdapters.exportScanPresets(preferenceStore)
         val speeds = currentAdapters.exportAutoScrollSpeeds(preferenceStore)
-        val scanlators = TakimiScanlatorPinStore.exportPins().associateBy { it.mangaId }
+        val scanlators = TakimiScanlatorPinStore.exportPinsStrict().associateBy { it.mangaId }
 
         val radarIgnoredIds = preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).get()
             .mapNotNull { it.toLongOrNull() }
             .toSet()
-        val freezeExemptIds = TakimiLibraryAudit.exportExemptIds()
-        val categoryLockedIds = TakimiCategoryRuleEngine.exportManualLockedIds()
+        val freezeExemptIds = TakimiLibraryAudit.exportExemptIdsStrict()
+        val categoryLockedIds = TakimiCategoryRuleEngine.exportManualLockedIdsStrict()
 
         val allBookmarks = TakimiPageBookmarkStore.exportAllStrict()
         val allBridges = TakimiChapterBridgeStore.exportLinksStrict()
-        val allFrozen = TakimiLibraryAudit.exportFrozenRecords()
-        val marathonIds = TakimiMarathonStore.exportQueue()
-        val rawDismissedPairs = TakimiLibraryAudit.exportDismissedDuplicatePairs()
+        val allFrozen = TakimiLibraryAudit.exportFrozenRecordsStrict()
+        val marathonIds = TakimiMarathonStore.exportQueueStrict()
+        val rawDismissedPairs = TakimiLibraryAudit.exportDismissedDuplicatePairsStrict()
 
         // Собираем все ID тайтлов, у которых есть любые данные в сторах TakimiSU
         val referencedIds = LinkedHashSet<Long>()
@@ -516,7 +516,7 @@ object TakimiBackupManager {
             .filterNot(Category::isSystemCategory)
         val catNameById = categories.associate { it.id to it.name }
 
-        val portableRules = TakimiCategoryRuleEngine.exportRules().mapNotNull { rule ->
+        val portableRules = TakimiCategoryRuleEngine.exportRulesStrict().mapNotNull { rule ->
             val name = catNameById[rule.categoryId] ?: return@mapNotNull null
             PortableCategoryRule(categoryName = name, rule = rule)
         }
@@ -601,7 +601,7 @@ object TakimiBackupManager {
             val m = mangaById[id] ?: return@mapNotNull null
             PortableMangaRef(sourceId = m.source, url = m.url)
         }
-        val bannerEntries = TakimiBannerFilterStore.exportEntries()
+        val bannerEntries = TakimiBannerFilterStore.exportEntriesStrict()
 
         TakimiPortableTachibkSnapshot(
             schemaVersion = CURRENT_SCHEMA_VERSION,
