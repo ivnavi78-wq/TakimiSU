@@ -64,7 +64,18 @@ jobs:
         run: python3 scripts/benchmark_database_identity_queries.py
 
       - name: Run regression tests
-        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --no-daemon
+        id: regression
+        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --daemon --profile -PtakimisuStableTestBuildTime=true
+
+      - name: Summarize JVM regression timings
+        if: (success() || failure()) && (steps.regression.outcome == 'success' || steps.regression.outcome == 'failure')
+        env:
+          REGRESSION_OUTCOME: ${{ steps.regression.outcome }}
+        run: |
+          mkdir -p build/reports/takimisu-ci
+          args=()
+          if [[ "$REGRESSION_OUTCOME" == success ]]; then args+=(--require-all); fi
+          python3 scripts/summarize_test_results.py "${args[@]}" > build/reports/takimisu-ci/test-summary.json
 
       - name: Upload regression test reports
         if: always()
@@ -78,13 +89,22 @@ jobs:
             core/common/build/reports/tests/testDebugUnitTest/
             app/build/test-results/testDebugUnitTest/
             app/build/reports/tests/testDebugUnitTest/
+            build/reports/takimisu-ci/test-summary.json
           if-no-files-found: warn
 
       - name: Build Optimized DevRelease APK
         env:
           TAKIMISU_BUILD_NUMBER: ${{ github.run_number }}
           TAKIMISU_KEYSTORE_PATH: ${{ runner.temp }}/takimisu-debug.keystore
-        run: ./gradlew assembleDevRelease -Penable-updater --no-daemon
+        run: ./gradlew assembleDevRelease -Penable-updater --daemon --profile
+
+      - name: Upload Gradle profiles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TakimiSU-gradle-profiles
+          path: build/reports/profile/
+          if-no-files-found: warn
 
       - name: Verify APK signature
         run: |
@@ -180,3 +200,4 @@ jobs:
 # Audit retry: approved brand artwork and Runtime heap benchmark compile repair after CI 89.
 # Audit retry: align renamed badge search assertion and index diagnostics after CI 90.
 # Device acceptance checkpoint: automatic diagnostics schema 2, library and reader improvements, splash background.
+# Device acceptance checkpoint: diagnostic UX, source cooldowns, scheduling, backup identity and notification fixes; CI timing profiles.
