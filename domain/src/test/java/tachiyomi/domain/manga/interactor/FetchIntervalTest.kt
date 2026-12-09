@@ -47,7 +47,7 @@ class FetchIntervalTest {
             chapterWithTime(chapter, (it * 7).days) // Would have interval of 7 days
         }
         val newChapters = (1..10).map {
-            chapterWithTime(chapter, oldChapters.lastUploadDate() + it.days)
+            chapterWithTime(chapter, oldChapters.lastUploadOffset() + it.days)
         }
 
         val chapters = oldChapters + newChapters
@@ -189,5 +189,5 @@ class FetchIntervalTest {
     }
 
     private fun List<Chapter>.lastUploadDate() =
-        last().dateUpload.toDuration(DurationUnit.MILLISECONDS)
+        (last().dateUpload - testTime.toInstant().toEpochMilli()).toDuration(DurationUnit.MILLISECONDS)
 }
