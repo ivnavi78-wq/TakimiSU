@@ -92,7 +92,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         }
     }
 
-    private fun currentRevision(drive: Drive): DriveRevision? =
+    private suspend fun currentRevision(drive: Drive): DriveRevision? =
         DriveRevisionPolicy.single(getAppDataFileList(drive).map {
             DriveRevision(requireNotNull(it.id), requireNotNull(it.version))
         })
@@ -101,6 +101,8 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         val caller = currentCoroutineContext()
         val revision = currentRevision(drive) ?: return null
         try {
+            requireUnchangedSyncSettings()
+            caller.ensureActive()
             val request = drive.files().get(revision.id)
             val backup = request.executeMediaAsInputStream().use { input ->
                 GZIPInputStream(input).use { gzip ->
@@ -172,12 +174,15 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         logcat(LogPriority.DEBUG) { "Google Drive upload completed" }
     }
 
-    private fun getAppDataFileList(drive: Drive): MutableList<File> {
+    private suspend fun getAppDataFileList(drive: Drive): MutableList<File> {
         // Include files written by both the old and current uploader MIME types.
         val query = "name = '$remoteFileName' and trashed = false"
         val files = mutableListOf<File>()
         var pageToken: String? = null
+        val seenPageTokens = mutableSetOf<String>()
         do {
+            currentCoroutineContext().ensureActive()
+            requireCurrentConnection()
             val result = drive.files().list()
                 .setSpaces("appDataFolder")
                 .setQ(query)
@@ -186,7 +191,10 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
                 .execute()
             files.addAll(result.files.orEmpty())
             pageToken = result.nextPageToken
+            DriveRevisionPolicy.recordNextPageToken(seenPageTokens, pageToken)
         } while (!pageToken.isNullOrEmpty())
+        currentCoroutineContext().ensureActive()
+        requireCurrentConnection()
         return files
     }
 
@@ -207,6 +215,8 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
                     requireCurrentConnection()
                     drive.files().delete(file.id).execute()
                 }
+                currentCoroutineContext().ensureActive()
+                requireCurrentConnection()
                 DeleteSyncDataStatus.SUCCESS
             }
         } catch (e: CancellationException) {
