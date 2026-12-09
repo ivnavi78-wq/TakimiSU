@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #16 green; SIMPLE-05 first grouped production pass awaiting Verify #17.",
+  "snapshot": "Verify #17 in progress at last observation; SIMPLE-06 first block authored, grouped verification pending prior CI completion.",
   "phases": [
     "audit",
     "implementation",
@@ -1503,6 +1503,11 @@
           {
             "task": "Complete interrupted rotation and external writer/provider handling",
             "state": "open"
+          },
+          {
+            "task": "Read retention sort metadata once per candidate instead of provider access per comparator call",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/4e81a0f8b8afa9f92a97883ddd06c63052451267...e9e21950cacd36f5b71a4615e27a21807f25c028 Source authored; current Gradle and Android pending."
           }
         ],
         "tests": [
@@ -1648,6 +1653,11 @@
             "task": "Batch portable metadata owner lookups and project only bookmarked chapter identities; index unique chapter URLs on restore",
             "state": "done",
             "evidence": "Source commits https://github.com/ivnavi78-wq/TakimiSU/commit/16504083db8559bb03e62103537a00b8bde629a6 and https://github.com/ivnavi78-wq/TakimiSU/commit/a88ba9d3283c57b7d03d78de7c0af7b8f05b9652; copied SQL on minimal synthetic SQLite 3.46.1 schema passed 8/8; full repository SQL and Gradle pending"
+          },
+          {
+            "task": "Validate duplicate category definitions in a single insertion-ordered index without intermediate groups",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/4e81a0f8b8afa9f92a97883ddd06c63052451267...e9e21950cacd36f5b71a4615e27a21807f25c028 Source authored; current Gradle and Android pending."
           }
         ],
         "tests": [
@@ -2224,6 +2234,11 @@
           {
             "task": "Independent per-field clocks/tombstones and deterministic convergence",
             "state": "open"
+          },
+          {
+            "task": "Combine session ownership validation and deduplication; avoid redundant chapter merge and result collections",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/4e81a0f8b8afa9f92a97883ddd06c63052451267...e9e21950cacd36f5b71a4615e27a21807f25c028 Source authored; current Gradle and Android pending."
           }
         ],
         "tests": [
@@ -2240,6 +2255,11 @@
           {
             "task": "Independent deletion/clock mixed-version cases",
             "state": "open"
+          },
+          {
+            "task": "Author ordered session merge and cross-chapter conflicting ID regression",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/e9e21950cacd36f5b71a4615e27a21807f25c028; authored, not executed."
           }
         ],
         "ci": [
@@ -2250,6 +2270,10 @@
           },
           {
             "task": "Verify all remaining convergence fixtures",
+            "state": "open"
+          },
+          {
+            "task": "Verify SIMPLE-06 backup and sync simplification block, both added fixtures",
             "state": "open"
           }
         ],
@@ -2327,6 +2351,11 @@
           {
             "task": "Complete readEntries/category option semantics",
             "state": "open"
+          },
+          {
+            "task": "Reuse local history index and reject incoming duplicates during no-op comparison",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/4e81a0f8b8afa9f92a97883ddd06c63052451267...e9e21950cacd36f5b71a4615e27a21807f25c028 Source authored; current Gradle and Android pending."
           }
         ],
         "tests": [
@@ -2344,6 +2373,11 @@
             "task": "All option toggle matrix including identical history/tracker no-op",
             "state": "partial",
             "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/compare/e0c14702da2bf6d97d50d9f76a94b8e6d40c2a8b...79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; full CI pending; four no-op JVM methods authored; option matrix still open"
+          },
+          {
+            "task": "Author incoming duplicate history no-op regression",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/e9e21950cacd36f5b71a4615e27a21807f25c028; authored, not executed."
           }
         ],
         "ci": [
