@@ -550,6 +550,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
      * @return an observable delivering the progress of each update.
      */
     private suspend fun updateChapterList() {
+        val automatic = WORK_NAME_AUTO in tags
         val startedElapsed = SystemClock.elapsedRealtime()
         val prefStore = Injekt.get<PreferenceStore>()
         val diagnosticConsent = LibraryUpdateSummary.begin(prefStore)
@@ -669,7 +670,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     // Re-read after waiting; never fetch a stale queue identity.
                                                     val liveManga = getManga.await(manga.id)
                                                     if (liveManga?.favorite != true ||
-                                                        liveManga.source != manga.source || liveManga.url != manga.url
+                                                        liveManga.source != manga.source || liveManga.url != manga.url ||
+                                                        (automatic && liveManga.fetchInterval == -FetchInterval.MANUAL_DISABLE)
                                                     ) {
                                                         clearDeferred(manga.id)
                                                         skippedCount.incrementAndGet()
