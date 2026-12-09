@@ -10,20 +10,27 @@ private fun String.normalizedSettingsSearch(): String = lowercase()
     .trim()
 
 /** Prefer direct setting names to incidental mentions in descriptions. */
-internal fun settingsSearchRank(query: String, title: String, description: String): Int? {
-    val key = query.normalizedSettingsSearch()
-    if (key.isEmpty()) return null
+internal fun settingsSearchRank(query: String, title: String, description: String): Int? =
+    SettingsSearchQuery(query).rank(title, description)
 
-    val name = title.normalizedSettingsSearch()
-    if (name == key) return 0
-    if (name.startsWith(key)) return 1
-    if (name.contains(key)) return 2
+/** Normalize the query once per search, not once per indexed preference. */
+internal class SettingsSearchQuery(query: String) {
+    private val key = query.normalizedSettingsSearch()
+    private val terms = key.split(' ')
 
-    val terms = key.split(' ')
-    if (terms.size > 1 && terms.all { name.contains(it) }) return 2
+    fun rank(title: String, description: String): Int? {
+        if (key.isEmpty()) return null
 
-    val details = description.normalizedSettingsSearch()
-    if (details.contains(key)) return 3
-    if (terms.size > 1 && terms.all { name.contains(it) || details.contains(it) }) return 4
-    return null
+        val name = title.normalizedSettingsSearch()
+        if (name == key) return 0
+        if (name.startsWith(key)) return 1
+        if (name.contains(key)) return 2
+
+        if (terms.size > 1 && terms.all { name.contains(it) }) return 2
+
+        val details = description.normalizedSettingsSearch()
+        if (details.contains(key)) return 3
+        if (terms.size > 1 && terms.all { name.contains(it) || details.contains(it) }) return 4
+        return null
+    }
 }

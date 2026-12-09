@@ -162,6 +162,7 @@ private fun SearchResult(
 
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val index = getIndex()
+    val query = remember(searchKey) { SettingsSearchQuery(searchKey) }
     val result = index.asSequence()
         .flatMap { settingsData ->
             settingsData.contents.asSequence()
@@ -188,7 +189,7 @@ private fun SearchResult(
         .plus(takimiSearchSections)
         .plus(takimiSearchResults(isLtr))
         .mapNotNull { item ->
-            settingsSearchRank(searchKey, item.title, "${item.breadcrumbs} ${item.searchDescription}")?.let { it to item }
+            query.rank(item.title, "${item.breadcrumbs} ${item.searchDescription}")?.let { it to item }
         }
         .sortedBy { it.first }
         .map { it.second }
