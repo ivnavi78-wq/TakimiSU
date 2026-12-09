@@ -4,7 +4,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -69,25 +68,13 @@ internal class PermissionStep : OnboardingStep {
         DisposableEffect(lifecycleOwner.lifecycle) {
             val observer = object : DefaultLifecycleObserver {
                 override fun onResume(owner: LifecycleOwner) {
-                    notificationGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
-                            PackageManager.PERMISSION_GRANTED
-                    } else {
-                        true
-                    }
+                    notificationGranted = context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                        PackageManager.PERMISSION_GRANTED
                     batteryGranted = context.getSystemService<PowerManager>()!!
                         .isIgnoringBatteryOptimizations(context.packageName)
                     // KMK -->
-                    externalStoragePermissionGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        context.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) ==
-                            PackageManager.PERMISSION_GRANTED
-                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) ==
-                            PackageManager.PERMISSION_GRANTED
-                    } else {
-                        context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-                            PackageManager.PERMISSION_GRANTED
-                    }
+                    externalStoragePermissionGranted = context.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) ==
+                        PackageManager.PERMISSION_GRANTED
                     // KMK <--
                 }
             }
@@ -107,20 +94,18 @@ internal class PermissionStep : OnboardingStep {
                 },
             )
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val permissionRequester = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.RequestPermission(),
-                    onResult = {
-                        // no-op. resulting checks is being done on resume
-                    },
-                )
-                PermissionCheckbox(
-                    title = stringResource(MR.strings.onboarding_permission_notifications),
-                    subtitle = stringResource(MR.strings.onboarding_permission_notifications_description),
-                    granted = notificationGranted,
-                    onButtonClick = { permissionRequester.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                )
-            }
+            val notificationPermissionRequester = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+                onResult = {
+                    // no-op. resulting checks is being done on resume
+                },
+            )
+            PermissionCheckbox(
+                title = stringResource(MR.strings.onboarding_permission_notifications),
+                subtitle = stringResource(MR.strings.onboarding_permission_notifications_description),
+                granted = notificationGranted,
+                onButtonClick = { notificationPermissionRequester.launch(Manifest.permission.POST_NOTIFICATIONS) },
+            )
 
             PermissionCheckbox(
                 title = stringResource(MR.strings.onboarding_permission_ignore_battery_opts),
@@ -136,46 +121,18 @@ internal class PermissionStep : OnboardingStep {
             )
 
             // KMK -->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val permissionRequester = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.RequestPermission(),
-                    onResult = {
-                        // no-op. resulting checks is being done on resume
-                    },
-                )
-                PermissionCheckbox(
-                    title = stringResource(KMR.strings.onboarding_permission_external_storage),
-                    subtitle = stringResource(KMR.strings.onboarding_permission_external_storage_description),
-                    granted = externalStoragePermissionGranted,
-                    onButtonClick = { permissionRequester.launch(Manifest.permission.READ_MEDIA_IMAGES) },
-                )
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val permissionRequester = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.RequestPermission(),
-                    onResult = {
-                        // no-op. resulting checks is being done on resume
-                    },
-                )
-                PermissionCheckbox(
-                    title = stringResource(KMR.strings.onboarding_permission_external_storage),
-                    subtitle = stringResource(KMR.strings.onboarding_permission_external_storage_description),
-                    granted = externalStoragePermissionGranted,
-                    onButtonClick = { permissionRequester.launch(Manifest.permission.READ_EXTERNAL_STORAGE) },
-                )
-            } else {
-                val permissionRequester = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.RequestPermission(),
-                    onResult = {
-                        // no-op. resulting checks is being done on resume
-                    },
-                )
-                PermissionCheckbox(
-                    title = stringResource(KMR.strings.onboarding_permission_external_storage),
-                    subtitle = stringResource(KMR.strings.onboarding_permission_writing_external_storage_description),
-                    granted = externalStoragePermissionGranted,
-                    onButtonClick = { permissionRequester.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) },
-                )
-            }
+            val mediaPermissionRequester = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+                onResult = {
+                    // no-op. resulting checks is being done on resume
+                },
+            )
+            PermissionCheckbox(
+                title = stringResource(KMR.strings.onboarding_permission_external_storage),
+                subtitle = stringResource(KMR.strings.onboarding_permission_external_storage_description),
+                granted = externalStoragePermissionGranted,
+                onButtonClick = { mediaPermissionRequester.launch(Manifest.permission.READ_MEDIA_IMAGES) },
+            )
             // KMK <--
 
             if (!telemetryIncluded) return@Column
