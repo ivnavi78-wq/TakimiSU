@@ -265,8 +265,12 @@ object TakimiBannerFilterStore {
     fun exportEntries(): List<BannerHashEntry> = _entries.value
 
     fun importEntries(entries: List<BannerHashEntry>) {
-        if (entries.isEmpty()) return
-        synchronized(lock) {
+        importEntriesChecked(entries)
+    }
+
+    fun importEntriesChecked(entries: List<BannerHashEntry>): Boolean {
+        return synchronized(lock) {
+            if (!loaded) return@synchronized false
             val existing = _entries.value.toMutableList()
             var changed = false
             for (entry in entries) {
@@ -287,17 +291,19 @@ object TakimiBannerFilterStore {
                     changed = true
                 }
             }
-            if (changed) {
-                updateStateLocked(existing)
-            }
+            if (changed) updateStateLocked(existing) else true
         }
     }
 
     fun exportHashes(): List<Long> = _entries.value.map { it.hash }
 
     fun importHashes(hashes: List<Long>) {
-        if (hashes.isEmpty()) return
-        synchronized(lock) {
+        importHashesChecked(hashes)
+    }
+
+    fun importHashesChecked(hashes: List<Long>): Boolean {
+        return synchronized(lock) {
+            if (!loaded) return@synchronized false
             val existing = _entries.value.toMutableList()
             var changed = false
             for (h in hashes) {
@@ -306,9 +312,7 @@ object TakimiBannerFilterStore {
                     changed = true
                 }
             }
-            if (changed) {
-                updateStateLocked(existing)
-            }
+            if (changed) updateStateLocked(existing) else true
         }
     }
 
@@ -323,16 +327,25 @@ object TakimiBannerFilterStore {
     private fun loadFromDiskLocked() {
         val file = storageFile ?: return
         val atomic = AtomicFile(file)
-        if (!file.exists() && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists()) {
-            loaded = true
+        val parsed = try {
+            json.decodeFromString<BannerFilterStateFile>(atomic.readFully().toString(Charsets.UTF_8))
+        } catch (e: java.io.FileNotFoundException) {
+            val names = file.parentFile?.list()
+            if (names != null && names.none { it == file.name || it == file.name + ".bak" || it == file.name + ".new" }) {
+                _entries.value = emptyList()
+                blockedEntries = emptyList()
+                blockedHashes = LongArray(0)
+                loaded = true
+            } else {
+                Log.e("TakimiBannerFilter", "Cannot load banner hashes")
+            }
+            return
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("TakimiBannerFilter", "Cannot load banner hashes")
             return
         }
-        val parsed = runCatching {
-            json.decodeFromString<BannerFilterStateFile>(atomic.readFully().toString(Charsets.UTF_8))
-        }.onFailure {
-            if (it is CancellationException) throw it
-            Log.e("TakimiBannerFilter", "Cannot load banner hashes", it)
-        }.getOrNull() ?: return
         _entries.value = parsed.entries
         blockedEntries = parsed.entries
         blockedHashes = parsed.entries.map { it.hash }.toLongArray()
@@ -342,20 +355,21 @@ object TakimiBannerFilterStore {
     private fun saveToDiskLocked(list: List<BannerHashEntry>): Boolean {
         val file = storageFile ?: return false
         if (!loaded) return false
-        return runCatching {
-            val payload = json.encodeToString(BannerFilterStateFile(entries = list))
+        return try {
+            val payload = json.encodeToString(BannerFilterStateFile(entries = list)).toByteArray(Charsets.UTF_8)
             val atomic = AtomicFile(file)
-            val stream = atomic.startWrite()
-            try {
-                stream.write(payload.toByteArray(Charsets.UTF_8))
-                atomic.finishWrite(stream)
-            } catch (e: Throwable) {
-                atomic.failWrite(stream)
-                throw e
-            }
-        }.onFailure {
-            if (it is CancellationException) throw it
-            Log.e("TakimiBannerFilter", "Cannot save banner hashes", it)
-        }.isSuccess
+            val verified = eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter.write(
+                payload, atomic::startWrite, atomic::finishWrite, atomic::failWrite, atomic::readFully,
+            )
+            if (!verified) loaded = false
+            verified
+        } catch (e: CancellationException) {
+            loaded = false
+            throw e
+        } catch (e: Exception) {
+            loaded = false
+            Log.e("TakimiBannerFilter", "Cannot save banner hashes")
+            false
+        }
     }
 }
