@@ -11,6 +11,7 @@ import tachiyomi.domain.history.interactor.GetTotalReadDuration
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.ui.manga.RadarErrorCategory
 import tachiyomi.domain.chapter.service.ChapterIdentity
+import tachiyomi.domain.chapter.service.ChapterMigrationPlan
 import tachiyomi.domain.chapter.service.ChapterCoverage
 import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
 import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
@@ -499,9 +500,6 @@ object TakimiV21Coordinator {
             val getChapters = Injekt.get<GetChaptersByMangaId>()
             val primary = getChapters.awaitStrict(primaryMangaId, applyFilter = false)
             if (primary.isEmpty()) return emptySet()
-            fun item(ch: tachiyomi.domain.chapter.model.Chapter, read: Boolean) =
-                ChapterCoverage.Item(ch.id, ChapterIdentity.identify(ch.name, ch.chapterNumber), read)
-            val destination = primary.map { item(it, it.read) }
             val requested = mutableSetOf<Long>()
             val donorSnapshots = mutableMapOf<Manga, List<tachiyomi.domain.chapter.model.Chapter>>()
             // Never combine parts belonging to different donor editions.
@@ -518,13 +516,13 @@ object TakimiV21Coordinator {
                         it.chapterUrl == ch.url && it.chapterName == ch.name &&
                             it.chapterNumber == ch.chapterNumber
                     }
-                    item(ch, ch.read && tracked)
+                    ch.copy(read = ch.read && tracked)
                 }
                 if (source.isEmpty()) continue
-                for (target in destination) {
-                    if (target.read || target.id in requested) continue
-                    val evidence = ChapterCoverage.resolve(target, source, destination)
-                    if (evidence?.allRead == true) requested += target.id
+                // Reuse the migration planner: complete parts must come from one
+                // translation, not an accidental union of multiple scanlators.
+                for (match in ChapterMigrationPlan.resolve(source, primary)) {
+                    if (!match.target.read && match.evidence?.allRead == true) requested += match.target.id
                 }
             }
             if (TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) != link) return emptySet()
@@ -537,8 +535,7 @@ object TakimiV21Coordinator {
                     uniqueLiveManga(donor) == null
                 ) return emptySet()
                 val donorChapters = getChapters.awaitStrict(donor.id, applyFilter = false)
-                val donorItems = donorChapters.map { item(it, it.read) }
-                if (donorItems.isEmpty()) return emptySet()
+                if (donorChapters.isEmpty()) return emptySet()
                 if (link.readRecords.any { it.donorMangaId != donor.id ||
                         it.donorSourceId != donor.source || it.donorUrl != donor.url }) return emptySet()
                 val donorById = donorChapters.associateBy { it.id }
@@ -552,9 +549,9 @@ object TakimiV21Coordinator {
                         link.readRecords.none { it.chapterNumber == number }
                     }) return emptySet()
                 if (donorChapters.none { it.chapterNumber >= link.maxBridgedChapter }) return emptySet()
-                val covered = donorItems.all { target ->
-                    val evidence = ChapterCoverage.resolve(target, destination, donorItems)
-                    evidence != null && (target.id !in trackedIds || evidence.allRead)
+                val covered = ChapterMigrationPlan.resolve(primary, donorChapters).all { match ->
+                    val evidence = match.evidence
+                    evidence != null && (match.target.id !in trackedIds || evidence.allRead)
                 }
                 if (covered &&
                     uniqueLiveManga(primaryManga) != null && uniqueLiveManga(donor) != null &&
