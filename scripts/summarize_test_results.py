@@ -3,6 +3,7 @@
 import argparse
 import collections
 import json
+import math
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -19,8 +20,8 @@ def summarize(root):
             suite = ET.parse(path).getroot()
             for case in suite.iter("testcase"):
                 elapsed = float(case.get("time", "0"))
-                if elapsed < 0:
-                    raise ValueError(f"Negative case duration: {path}")
+                if not math.isfinite(elapsed) or elapsed < 0:
+                    raise ValueError(f"Invalid case duration: {path}")
                 totals["cases"] += 1
                 totals["case_seconds"] += elapsed
                 outcome = next((key for tag, key in (("error", "errors"), ("failure", "failed"), ("skipped", "skipped")) if case.find(tag) is not None), "passed")
@@ -30,13 +31,13 @@ def summarize(root):
                 group["seconds"] += elapsed
         modules[module] = totals
     ranked = sorted((dict(module=m, class_name=c, **v) for (m, c), v in classes.items()), key=lambda x: (-x["seconds"], x["module"], x["class_name"]))
-    return {"modules": modules, "classes_by_case_seconds": ranked, "complete_modules": all(v["cases"] > 0 for v in modules.values())}
+    return {"modules": modules, "classes_by_case_seconds": ranked, "complete_modules": all(v["passed"] > 0 for v in modules.values())}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
-    parser.add_argument("--require-all", action="store_true", help="Fail if any module has no test cases or any case failed")
+    parser.add_argument("--require-all", action="store_true", help="Fail if any module has no passing cases or any case failed")
     args = parser.parse_args()
     result = summarize(args.root)
     print(json.dumps(result, indent=2))

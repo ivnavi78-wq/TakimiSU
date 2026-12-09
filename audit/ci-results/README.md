@@ -1,0 +1,5 @@
+# CI test infrastructure measurements
+
+Separate from device benchmarks in audit/device-results. Use immutable reports from the same run, not stale local XML. Baseline [CI #93 / Build 175](build-175-ci-93.json) uses actual JUnit XML from artifact 16341160769 and GitHub job step timestamps. 519 passed, 2 skipped, no failures, 90 XML reports. Sum of case durations 13.040 s, suite durations 18.015 s, full regression step 220 s. These are different measurement scopes: do not infer precise compiler-only time by subtraction. Avoid deleting fast independent checks to optimize slow builds.
+
+Next authorized workflow change: reuse Gradle daemon in test and assemble steps; use explicit -PtakimisuStableTestBuildTime=true for JVM tests only; preserve test failure gate, signing and APK publication checks; capture summarize_test_results.py output alongside original XML. Benchmark repeated identical test commands on same checkout/cache, then compare with historical runner timings; do not claim speedup until measured. Configuration cache and parallel test forks require compatibility and global-state audit. No workflow edit or new run in this block.

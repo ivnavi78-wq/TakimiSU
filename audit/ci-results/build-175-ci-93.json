@@ -1,0 +1,72 @@
+{
+  "build": 175,
+  "ci_run": 93,
+  "run_id": 48415688227,
+  "commit": "98fe88273d68b9892ad87c3044b9aced12e41a4d",
+  "artifact_id": 16341160769,
+  "xml_files": 90,
+  "regression_wall_seconds": 220,
+  "apk_wall_seconds": 461,
+  "gradle_setup_seconds": 15,
+  "publish_seconds": 56,
+  "modules": {
+    "domain": {
+      "cases": 142,
+      "passed": 142,
+      "skipped": 0,
+      "case_seconds": 4.163
+    },
+    "core/common": {
+      "cases": 20,
+      "passed": 20,
+      "skipped": 0,
+      "case_seconds": 1.187
+    },
+    "app": {
+      "cases": 359,
+      "passed": 357,
+      "skipped": 2,
+      "case_seconds": 7.69
+    }
+  },
+  "totals": {
+    "cases": 521,
+    "passed": 519,
+    "skipped": 2,
+    "failed": 0,
+    "errors": 0,
+    "case_seconds": 13.04,
+    "suite_seconds": 18.015
+  },
+  "slowest_classes": [
+    [
+      "Tester",
+      2.527
+    ],
+    [
+      "GetNextChaptersTest",
+      1.293
+    ],
+    [
+      "LibraryUpdateSummaryConsentTest",
+      1.155
+    ],
+    [
+      "SyncHttpIntegrationTest",
+      0.893
+    ],
+    [
+      "MangaDexUserAgentInterceptorTest",
+      0.703
+    ],
+    [
+      "SetMangaCategoriesStrictTest",
+      0.699
+    ]
+  ],
+  "limitations": [
+    "Sum of testcase duration is not elapsed test-task wall time; suite totals include some setup but not JVM startup or Gradle tasks",
+    "One uncontrolled runner sample; compare like-for-like CI modes/cache conditions",
+    "Post-175 test refactors not included"
+  ]
+}
