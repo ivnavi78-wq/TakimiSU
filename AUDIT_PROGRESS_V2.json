@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "After verified Build170/CI88; post-170 dependent preflight, bounded identity/filter/history reads, scheduler fixes through 79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; isolated SQLite/Kotlin smoke, full CI pending; 10 legacy packages decomposed with earlier evidence",
+  "snapshot": "After Build170 CI88; post-170 sync/restore and backup code through 629b93e53f4772392014b14b13cacc1e020cc357; isolated retention/category policies 14/14 with copied classes and model stubs; Gradle/Android pending; 6 backup seed packages decomposed; larger build target 25.5-26.5%",
   "phases": [
     "audit",
     "implementation",
@@ -187,34 +187,60 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: BK-01, v1 A=1; [FIX_QUEUE:26](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L26); Payload tests passed CI #69; device sizing pending"
+            "task": "Review decoded byte ceiling, gzip/raw header, cancellation and exact readback",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974, checkout 494c146e13c19d99124005642dcd05cebade003e; source reviewed Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending"
+          },
+          {
+            "task": "Review heap expansion and stalled provider input",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: BK-01, v1 I=1; [FIX_QUEUE:26](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L26); Payload tests passed CI #69; device sizing pending"
+            "task": "Bound encoded and decoded payloads and verify exact closed destination",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974, checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Use bounded write chunks and compare readback before parsing original bytes",
+            "state": "done",
+            "evidence": "Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending"
+          },
+          {
+            "task": "Bound object heap and provider read time without breaking format",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: BK-01; [FIX_QUEUE:26](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L26); Payload tests passed CI #69; device sizing pending"
+            "task": "Author boundary, malformed payload, cancellation and exact readback fixtures",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974, checkout 494c146e13c19d99124005642dcd05cebade003e; 9 methods passed"
+          },
+          {
+            "task": "Author chunked write and corrupt gzip trailer fixtures",
+            "state": "done",
+            "evidence": "Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending"
+          },
+          {
+            "task": "Large library object heap and stalled provider tests",
+            "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: BK-01, historical V=1; [FIX_QUEUE:26](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L26); Payload tests passed CI #69; device sizing pending"
+            "task": "Verify historical bounded payload cases",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974, checkout 494c146e13c19d99124005642dcd05cebade003e; BoundedBackupPayloadTest 9/9"
+          },
+          {
+            "task": "Verify new readback/write tests and device-size workload",
+            "state": "open"
           }
         ],
         "integration": [
@@ -249,33 +275,60 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: BK-02, v1 A=1; [FIX_QUEUE:27](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L27); Destination guard passed CI #70; SAF verification pending"
+            "task": "Review shared mutation gate and nonempty destination rejection",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: BK-02, v1 A=1; [FIX_QUEUE:27](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L27); Destination guard passed CI #70; SAF verification pending; Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending"
+          },
+          {
+            "task": "Review provider crash/restart and backup while migration recovery pending",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
+            "task": "Worker mutex, fresh empty output and validate before rotate",
+            "state": "done",
             "evidence": "AUDIT_PROGRESS.md: BK-02, v1 I=1; [FIX_QUEUE:27](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L27); Destination guard passed CI #70; SAF verification pending"
+          },
+          {
+            "task": "Cancellation-aware output and await active restore query",
+            "state": "done",
+            "evidence": "Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending"
+          },
+          {
+            "task": "Provider-level atomicity, failure cleanup and process-death recovery",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
+            "task": "Shared gate and cancellation fixture",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974, checkout 494c146e13c19d99124005642dcd05cebade003e; RestoreMutationGateTest 3/3"
+          },
+          {
+            "task": "Author bounded write cancellation and retention policy tests",
+            "state": "done",
+            "evidence": "Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending"
+          },
+          {
+            "task": "Actual SAF short-write, close failure, denied URI, cancellation and cleanup tests",
             "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: BK-02, historical V=1; [FIX_QUEUE:27](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L27); Destination guard passed CI #70; SAF verification pending"
+            "task": "Verify prior gate tests and destination guard",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974, checkout 494c146e13c19d99124005642dcd05cebade003e; gate tests and historical CI70 evidence"
+          },
+          {
+            "task": "Verify new SAF and worker lifecycle fixtures",
+            "state": "open"
           }
         ],
         "integration": [
@@ -310,33 +363,55 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: BK-03, v1 A=1; [FIX_QUEUE:28](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L28); Worker status passed CI #69; device round trip open"
+            "task": "Review selected sections, input lengths and partial restore error reporting",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: BK-03, v1 A=1; [FIX_QUEUE:28](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L28); Worker status passed CI #69; device round trip open; Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending"
+          },
+          {
+            "task": "Review all legacy input variants and actual worker process-death scenarios",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
+            "task": "Preserve option array format and return failure on incomplete restore",
+            "state": "done",
             "evidence": "AUDIT_PROGRESS.md: BK-03, v1 I=1; [FIX_QUEUE:28](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L28); Worker status passed CI #69; device round trip open"
+          },
+          {
+            "task": "Reject missing manual destination/options and automatic private export; correct restore progress and notification failure state",
+            "state": "done",
+            "evidence": "Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending"
+          },
+          {
+            "task": "Complete cross-section restore failure and retry semantics",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
+            "task": "Author manual input validation and option round-trip cases",
+            "state": "done",
+            "evidence": "Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending; 4 methods authored, not run"
+          },
+          {
+            "task": "Verify selected sections and real WorkManager failures/cancellation",
             "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
+            "task": "Historical worker pipeline compilation/verification",
+            "state": "done",
             "evidence": "AUDIT_PROGRESS.md: BK-03, historical V=1; [FIX_QUEUE:28](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L28); Worker status passed CI #69; device round trip open"
+          },
+          {
+            "task": "Verify new input and notification cases",
+            "state": "open"
           }
         ],
         "integration": [
@@ -1309,34 +1384,60 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-003, v1 A=1; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PortablePayloadTest; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "Review native portable payload, legacy format and strict identity mapping",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-003, v1 A=1; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PortablePayloadTest; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79); CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974, checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Review all portable stores and option matrix",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-003, v1 I=1; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PortablePayloadTest; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "Keep native portable key, decode payload directly and validate identity before application",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-003, v1 I=1; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PortablePayloadTest; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79); CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974, checkout 494c146e13c19d99124005642dcd05cebade003e"
+          },
+          {
+            "task": "Guard native category definitions/links before restore and transact category inserts",
+            "state": "done",
+            "evidence": "Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending"
+          },
+          {
+            "task": "Complete portable cross-store rollback and legacy/category-disabled behavior",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-003; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PortablePayloadTest; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "PortablePayloadTest and PortableSnapshotPolicyTest fixtures",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974, checkout 494c146e13c19d99124005642dcd05cebade003e; 4+9 passed"
+          },
+          {
+            "task": "Author category snapshot and link ambiguity fixtures",
+            "state": "done",
+            "evidence": "Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending; copied category/retention policy smoke 14/14, model stubs"
+          },
+          {
+            "task": "Full native/portable round trip and all sections",
+            "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-003, historical V=1; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PortablePayloadTest; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "Verify historical portable payload and snapshot policies",
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974, checkout 494c146e13c19d99124005642dcd05cebade003e; 13 methods passed"
+          },
+          {
+            "task": "Verify new category and full round-trip fixtures",
+            "state": "open"
           }
         ],
         "integration": [
@@ -1371,31 +1472,49 @@
         "V": 0,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-004, v1 A=1; [TODO:432](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L432)"
+            "task": "Review naming, retained-copy ordering and corrupt newer candidates",
+            "state": "done",
+            "evidence": "Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending"
+          },
+          {
+            "task": "Review provider aliases, timestamp anomalies and process death",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-004, v1 I=1; [TODO:432](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L432)"
+            "task": "Use unique automatic names, never prune before validating new output",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-004, v1 I=1; [TODO:432](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L432); source reviewed Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending"
+          },
+          {
+            "task": "Require three decoded newer previous copies, bound inspection to 12 and retain unknown when evidence insufficient",
+            "state": "done",
+            "evidence": "Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending"
+          },
+          {
+            "task": "Complete interrupted rotation and external writer/provider handling",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
+            "task": "Author normal, corrupt newest, insufficient evidence, bounded and cancel rotation cases",
+            "state": "done",
+            "evidence": "Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending; isolated retention/category policies 14/14 with stubs"
+          },
+          {
+            "task": "SAF/provider and interrupted rotation scenarios",
             "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
+            "task": "Verify retention tests in Gradle and provider fixtures",
             "state": "open"
           }
         ],
@@ -1493,30 +1612,48 @@
         "V": 0,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-006, v1 A=1; [TODO:541](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L541)"
+            "task": "Identify duplicate decoded readback allocation and cross-section category ordering risk",
+            "state": "done",
+            "evidence": "Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending"
+          },
+          {
+            "task": "Profile object heap for 1813+ synthetic titles, all stores and backup encoder/decoder",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
+            "task": "Separate preparation from output; exact streamed readback and bounded writes; skip unused library read; guard category definition stamp",
+            "state": "done",
+            "evidence": "Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending"
+          },
+          {
+            "task": "True streaming protobuf object/byte encoding and decoding",
+            "state": "open"
+          },
+          {
+            "task": "Cross-store snapshot consistency and object heap limits",
             "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
+            "task": "Author streamed readback and category snapshot regressions",
+            "state": "done",
+            "evidence": "Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending; copied category policy smoke passed with stubs"
+          },
+          {
+            "task": "Synthetic large-library memory measurements and format compatibility across versions",
             "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
+            "task": "Verify current JVM/Gradle and benchmark results",
             "state": "open"
           }
         ],
@@ -2268,6 +2405,11 @@
           {
             "task": "Complete device-safe cancellation/restart and persisted selection epochs",
             "state": "open"
+          },
+          {
+            "task": "Route direct sync restore progress and cancel to owning worker, preserve manual restore notification IDs",
+            "state": "done",
+            "evidence": "Post-170 backup block: https://github.com/ivnavi78-wq/TakimiSU/compare/c0637ae4b4ed44646c5080d5a1f62c6c17f2ab8f...629b93e53f4772392014b14b13cacc1e020cc357; full CI pending"
           }
         ],
         "tests": [
