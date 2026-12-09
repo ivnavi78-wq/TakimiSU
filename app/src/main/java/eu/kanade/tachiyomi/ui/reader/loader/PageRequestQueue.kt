@@ -34,12 +34,18 @@ internal class PageRequestQueue<K, V>(private val keyOf: (V) -> K) {
         val key = keyOf(value)
         if (closed || key in active) return@synchronized null
         if (prepare != null && !prepare()) return@synchronized null
-        val entry = pending[key] ?: Entry(key, value, sequence++).also { pending[key] = it }
-        ordered.remove(entry)
+        val existing = pending[key]
+        val entry = existing ?: Entry(key, value, sequence++).also { pending[key] = it }
         val ticket = Ticket(key)
         entry.demands[ticket] = Demand(priority, forceRefresh)
-        entry.priority = entry.demands.values.maxOfOrNull { it.priority } ?: priority
-        ordered.add(entry)
+        if (existing == null) {
+            entry.priority = priority
+            ordered.add(entry)
+        } else if (priority > entry.priority) {
+            ordered.remove(entry)
+            entry.priority = priority
+            ordered.add(entry)
+        }
         signal.trySend(Unit)
         ticket
     }
@@ -47,12 +53,16 @@ internal class PageRequestQueue<K, V>(private val keyOf: (V) -> K) {
     fun cancel(ticket: Ticket<K>): Unit = synchronized(lock) {
         val entry = pending[ticket.key] ?: return@synchronized
         if (entry.demands.remove(ticket) == null) return@synchronized
-        ordered.remove(entry)
         if (entry.demands.isEmpty()) {
+            ordered.remove(entry)
             pending.remove(ticket.key)
         } else {
-            entry.priority = entry.demands.values.maxOfOrNull { it.priority } ?: 0
-            ordered.add(entry)
+            val priority = entry.demands.values.maxOf { it.priority }
+            if (priority != entry.priority) {
+                ordered.remove(entry)
+                entry.priority = priority
+                ordered.add(entry)
+            }
         }
     }
 
