@@ -16,6 +16,9 @@ internal object DriveRevisionPolicy {
         check(expected == actual) { "Remote sync file changed; retry after reconciliation" }
     }
 
+    fun singleStrongEtag(values: List<String>): String? =
+        values.singleOrNull()?.takeIf(::isStrongEtag)
+
     fun isStrongEtag(value: String): Boolean =
         value.length >= 2 && value.first() == '"' && value.last() == '"' &&
             value.substring(1, value.lastIndex).all { it == '!' || it in '#'..'~' || it.code in 128..255 }
