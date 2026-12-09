@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: write-ahead download rename recovery and date fixture correction
+# Control checkpoint: deferred download reader resolution and verified prior failure corrections
 
 on:
   push:

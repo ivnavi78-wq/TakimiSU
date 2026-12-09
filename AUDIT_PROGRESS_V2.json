@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #12 Spotless/SQLite passed, old date fixture failed (corrected), three new interval tests passed; rename journal block through 70cbdb97a896004291423d183d506bbabb2fff03; four authored journal tests; grouped verification pending.",
+  "snapshot": "Verify #13 format and test compile failure, exact fixes applied; reader fallback/refresh gate through d205cff3edb06ae1bdd2ae44557c368ebb3452fd; two new tests authored; grouped verification pending.",
   "phases": [
     "audit",
     "implementation",
@@ -4111,7 +4111,7 @@
             "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/b26eab8cd046943a590de7a2c2d5f2f9065cf505...a602908af711faac62b37fceb36708c046cc6977 Source code authored; current CI and Android behavior pending."
           },
           {
-            "task": "Complete ambiguous/abandoned rename intent resolution, reader availability during deferral, process-death fsync/commit guarantees, same-path reuse, cross-store/provider races and explicit delete handling",
+            "task": "Complete ambiguous/abandoned rename resolution, confirmed reader availability during deferral, process-death fsync/commit, same-path reuse, cross-store/provider races, explicit delete and manual redownload",
             "state": "open"
           },
           {
@@ -4133,6 +4133,16 @@
             "task": "Retry committed rename intent on source refresh, serialize replay, confirm target and preserve pending ownership in optional cleanup and smart-ahead",
             "state": "done",
             "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/8aa32e8da2f683c87f0e2ecb0dea80e0c581e632...70cbdb97a896004291423d183d506bbabb2fff03"
+          },
+          {
+            "task": "Resolve downloaded file for reader without trusting stale cache; allow read-only fallback to exact committed rename artifact after owner and alias checks; pass resolved file to archive/directory loader",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/0c779dc62219d537a964d7cad6b4c98e40af681a...d205cff3edb06ae1bdd2ae44557c368ebb3452fd"
+          },
+          {
+            "task": "Serialize same-title refresh intent and chapter DB commit using bounded striped mutexes; retire demonstrably uncommitted intents when old DB metadata and artifact survive; share exact artifact matching policy",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/0c779dc62219d537a964d7cad6b4c98e40af681a...d205cff3edb06ae1bdd2ae44557c368ebb3452fd"
           }
         ],
         "tests": [
@@ -4154,6 +4164,11 @@
             "task": "Author four rename journal identity, alias/path rejection and serialization fixtures",
             "state": "done",
             "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/ef04e4518f92974270f797e463ba07c1fa7396d2; authored, not run."
+          },
+          {
+            "task": "Author two artifact identity/type mismatch tests",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/806d113b7eb379b38c0e5635d9d978b95f6c5b3e; not run."
           }
         ],
         "ci": [
@@ -4169,6 +4184,11 @@
           },
           {
             "task": "Verify write-ahead rename code and targeted journal tests",
+            "state": "open",
+            "evidence": "Verification Only #13 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48355507636, job 148487481246, checkout 0c779dc62219d537a964d7cad6b4c98e40af681a: ledger, SQLite 34/34 and benchmark succeeded; Spotless failed on DownloadProvider.kt expression layout (exact hunk applied d205cff); JVM failed to compile FetchIntervalTest.kt:50 because the preceding test-only fix renamed only one call and not declaration/second call; both remaining names corrected ab43dc4. No app tests or new rename tests confirmed, 20 PASSED lines before failure. No APK."
+          },
+          {
+            "task": "Verify deferred reader resolution, refresh gate and artifact identity tests",
             "state": "open"
           }
         ],
