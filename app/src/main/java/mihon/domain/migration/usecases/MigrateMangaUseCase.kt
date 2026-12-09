@@ -92,26 +92,24 @@ class MigrateMangaUseCase(
             val original = getManga.awaitStrict(entry.original.id) ?: continue
             val destination = getManga.awaitStrict(entry.destination.id) ?: continue
             if (!entry.original.matches(original) || !entry.destination.matches(destination)) continue
-            if (entry.stage == TakimiMigrationJournal.Stage.ORIGINAL_REMOVED &&
-                destination.favorite && (!entry.replace || !original.favorite)
-            ) {
+            fun recoveryAction(from: Manga, to: Manga) = MigrationRecoveryPolicy.action(
+                entry, from.favorite, from.dateAdded, to.favorite, to.dateAdded,
+            )
+            val action = recoveryAction(original, destination)
+            if (action == MigrationRecoveryPolicy.Action.KEEP_PENDING) continue
+            if (action == MigrationRecoveryPolicy.Action.FINISH) {
                 // Cleanup is optional; leave any surviving downloads alone.
                 check(TakimiMigrationJournal.finish(entry)) { "Unable to clear recovered migration checkpoint" }
                 continue
             }
-            if (entry.stage == TakimiMigrationJournal.Stage.ORIGINAL_REMOVED) {
-                // A completed operation followed by a library edit is not an interrupted removal.
-                continue
-            }
-            if (entry.originalFavorite && !original.favorite) {
-                // Only this stage can precede a committed original removal.
-                if (!entry.replace || entry.stage != TakimiMigrationJournal.Stage.BRIDGE_SAVED || !destination.favorite) continue
+            if (action == MigrationRecoveryPolicy.Action.RESTORE_ORIGINAL) {
                 val restored = Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                     val liveOriginal = getManga.awaitStrict(original.id) ?: return@await false
                     val liveDestination = getManga.awaitStrict(destination.id) ?: return@await false
                     if (!entry.original.matches(liveOriginal) || !entry.destination.matches(liveDestination) ||
-                        !liveDestination.favorite || liveOriginal.favorite || liveOriginal.dateAdded != 0L
+                        recoveryAction(liveOriginal, liveDestination) != MigrationRecoveryPolicy.Action.RESTORE_ORIGINAL
                     ) return@await false
+                    currentCoroutineContext().ensureActive()
                     check(updateManga.await(MangaUpdate(id = original.id, favorite = true, dateAdded = entry.originalDateAdded)))
                     val saved = getManga.awaitStrict(original.id)
                     check(saved != null && entry.original.matches(saved) && saved.favorite && saved.dateAdded == entry.originalDateAdded)
@@ -120,7 +118,12 @@ class MigrateMangaUseCase(
                 if (!restored) continue
             }
             val originalBridge = entry.originalBridge
-            if (entry.replace && originalBridge != null) {
+            if (entry.replace && originalBridge != null && !MigrationRecoveryPolicy.mayHaveMovedBridge(entry)) {
+                // Before the metadata checkpoint this operation cannot have moved the bridge.
+                // Never roll back an unrelated later bridge edit.
+                if (TakimiChapterBridgeStore.getLinkForPrimary(original.id) != originalBridge) continue
+            }
+            if (originalBridge != null && MigrationRecoveryPolicy.mayHaveMovedBridge(entry)) {
                 val donor = getManga.awaitStrict(originalBridge.bridgeMangaId)
                 val verifiedRetirement = donor != null && destination.id == donor.id && destination.favorite &&
                     entry.stage.ordinal >= TakimiMigrationJournal.Stage.METADATA_SAVED.ordinal &&
@@ -207,10 +210,21 @@ class MigrateMangaUseCase(
         val originalIdentity = TakimiMigrationJournal.Identity(current.id, current.source, current.url)
         val destinationIdentity = TakimiMigrationJournal.Identity(target.id, target.source, target.url)
         check(originalIdentity.matches(freshOriginal) && destinationIdentity.matches(freshDestination)) { "Migration identity changed" }
+        val stagedDateAdded = when {
+            freshDestination.favorite && freshDestination.dateAdded > 0L && replace && freshOriginal.dateAdded > 0L ->
+                minOf(freshDestination.dateAdded, freshOriginal.dateAdded)
+            freshDestination.favorite && freshDestination.dateAdded > 0L -> freshDestination.dateAdded
+            replace -> freshOriginal.dateAdded
+            else -> Instant.now().toEpochMilli()
+        }
         var checkpoint = TakimiMigrationJournal.Entry(
             originalIdentity, destinationIdentity, replace, MigrationFlag.toBit(flags),
             freshOriginal.dateAdded, freshOriginal.favorite,
             originalBridge = TakimiChapterBridgeStore.getLinkForPrimary(current.id),
+            operationId = java.util.UUID.randomUUID().toString(),
+            destinationFavoriteBefore = freshDestination.favorite,
+            destinationDateAddedBefore = freshDestination.dateAdded,
+            destinationDateAddedAfter = stagedDateAdded,
         )
         if (!TakimiMigrationJournal.begin(checkpoint)) {
             android.util.Log.e("MigrateMangaUseCase", "Migration journal unavailable or overlapping unfinished migration")
@@ -446,12 +460,7 @@ class MigrateMangaUseCase(
                     // KMK -->
                     .takeIf { MigrationFlag.EXTRA in flags },
                 // KMK <--
-                dateAdded = when {
-                    target.favorite && target.dateAdded > 0L && replace && current.dateAdded > 0L -> minOf(target.dateAdded, current.dateAdded)
-                    target.favorite && target.dateAdded > 0L -> target.dateAdded
-                    replace -> current.dateAdded
-                    else -> Instant.now().toEpochMilli()
-                },
+                dateAdded = stagedDateAdded,
                 notes = if (MigrationFlag.NOTES in flags) {
                     when {
                         current.notes.isBlank() -> target.notes
