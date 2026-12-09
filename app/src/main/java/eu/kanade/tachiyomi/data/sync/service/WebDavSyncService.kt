@@ -43,6 +43,15 @@ class WebDavSyncService(
     private val password: String = syncPreferences.webDavPassword().get()
     private val credentials: String = Credentials.basic(username, password)
 
+    override fun requireCurrentConnection() {
+        check(syncPreferences.webDavUrl().get().trim() == url &&
+            syncPreferences.webDavFolder().get().trim('/') == folder &&
+            syncPreferences.webDavUsername().get().trim() == username &&
+            syncPreferences.webDavPassword().get() == password) {
+            "WebDAV connection changed; retry required"
+        }
+    }
+
     private fun buildWebDavFileUrl(fileName: String = "backup.proto"): String {
         val cleanBase = url.trimEnd('/')
         return if (folder.isNotEmpty()) "$cleanBase/$folder/$fileName" else "$cleanBase/$fileName"
@@ -95,6 +104,8 @@ class WebDavSyncService(
             .header("Content-Length", "0")
             .build()
 
+        requireUnchangedSyncSettings()
+        currentCoroutineContext().ensureActive()
         val response = client.newCall(request).await()
         val success = response.isSuccessful || response.code == 405 || response.code == 409
         response.close()
@@ -112,6 +123,8 @@ class WebDavSyncService(
     }
 
     private suspend fun pullSyncData(): Pair<SyncData?, String> {
+        requireUnchangedSyncSettings()
+        currentCoroutineContext().ensureActive()
         // Always read the remote snapshot: an earlier upload may not have been applied locally.
         val headers = Headers.Builder().add("Authorization", credentials).build()
         val request = GET(buildWebDavFileUrl(), headers = headers)
