@@ -48,43 +48,23 @@ class FetchInterval(
     ): Int {
         val chapterWindow = if (chapters.size <= 8) 3 else 10
 
-        val uploadDates = chapters.asSequence()
-            .filter { it.dateUpload in 1L..nowMillis }
-            .sortedByDescending { it.dateUpload }
-            .map {
-                ZonedDateTime.ofInstant(Instant.ofEpochMilli(it.dateUpload), zone)
-                    .toLocalDate()
-                    .atStartOfDay()
-            }
+        fun recentDates(timestamp: (Chapter) -> Long) = chapters.asSequence()
+            .map(timestamp)
+            .filter { it in 1L..nowMillis }
+            .sortedDescending()
+            .map { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
             .distinct()
             .take(chapterWindow)
             .toList()
 
-        val fetchDates = chapters.asSequence()
-            .filter { it.dateFetch in 1L..nowMillis }
-            .sortedByDescending { it.dateFetch }
-            .map {
-                ZonedDateTime.ofInstant(Instant.ofEpochMilli(it.dateFetch), zone)
-                    .toLocalDate()
-                    .atStartOfDay()
-            }
-            .distinct()
-            .take(chapterWindow)
-            .toList()
-
-        val interval = when {
-            // Enough upload date from source
-            uploadDates.size >= 3 -> {
-                val ranges = uploadDates.windowed(2).map { x -> x[1].until(x[0], ChronoUnit.DAYS) }.sorted()
-                ranges[(ranges.size - 1) / 2].toInt()
-            }
-            // Enough fetch date from client
-            fetchDates.size >= 3 -> {
-                val ranges = fetchDates.windowed(2).map { x -> x[1].until(x[0], ChronoUnit.DAYS) }.sorted()
-                ranges[(ranges.size - 1) / 2].toInt()
-            }
-            // Default to 7 days
-            else -> 7
+        // Client fetch dates are only a fallback when source dates are insufficient.
+        val dates = recentDates { it.dateUpload }.takeIf { it.size >= 3 }
+            ?: recentDates { it.dateFetch }
+        val interval = if (dates.size >= 3) {
+            val ranges = dates.windowed(2).map { (newer, older) -> ChronoUnit.DAYS.between(older, newer) }.sorted()
+            ranges[(ranges.size - 1) / 2].toInt()
+        } else {
+            7
         }
 
         return interval.coerceIn(1, MAX_INTERVAL)
