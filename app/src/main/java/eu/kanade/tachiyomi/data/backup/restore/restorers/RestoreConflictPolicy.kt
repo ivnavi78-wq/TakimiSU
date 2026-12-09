@@ -19,6 +19,31 @@ internal object RestoreConflictPolicy {
     fun favoriteTimestamp(localTime: Long?, incomingTime: Long?): Long? =
         listOfNotNull(localTime, incomingTime).maxOrNull()
 
+    /** A newer version can explicitly remove a bookmark; equal versions preserve it. */
+    fun syncedBookmark(local: Boolean, localVersion: Long, incoming: Boolean, incomingVersion: Long): Boolean =
+        when {
+            localVersion > incomingVersion -> local
+            incomingVersion > localVersion -> incoming
+            else -> local || incoming
+        }
+
+    /** Keep the local library date unless an incoming favorite is a newer library event. */
+    fun restoredDateAdded(
+        localFavorite: Boolean,
+        localDate: Long,
+        localTime: Long?,
+        incomingFavorite: Boolean,
+        incomingDate: Long,
+        incomingTime: Long?,
+        isSync: Boolean,
+    ): Long =
+        if (incomingFavorite && incomingDate > 0L &&
+            (!localFavorite || (isSync && (incomingTime ?: 0L) > (localTime ?: 0L)))) {
+            incomingDate
+        } else {
+            localDate
+        }
+
     /** A manual import is additive, not an instruction to reset current reading progress. */
     fun mergeManualProgress(incoming: Chapter, local: Chapter): Chapter =
         incoming.copy(
