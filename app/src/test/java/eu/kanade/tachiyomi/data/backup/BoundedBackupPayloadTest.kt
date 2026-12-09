@@ -83,4 +83,12 @@ class BoundedBackupPayloadTest {
             }
         }
     }
+    @Test
+    fun `decoded native readback must equal prepared bytes`() {
+        val expected = byteArrayOf(8, 1, 16, 2)
+        BoundedBackupPayload.requireExactDecodedPayload(expected.copyOf(), expected)
+        assertThrows(IOException::class.java) {
+            BoundedBackupPayload.requireExactDecodedPayload(byteArrayOf(8, 1, 16, 3), expected)
+        }
+    }
 }
