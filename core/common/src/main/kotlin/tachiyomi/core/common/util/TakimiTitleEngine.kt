@@ -27,9 +27,9 @@ object TakimiTitleEngine {
         NORMALIZED,
     }
 
-    fun compare(first: String, second: String): Match {
-        val a = normalize(first)
-        val b = normalize(second)
+    fun compare(first: String, second: String): Match = compareNormalized(normalize(first), normalize(second))
+
+    private fun compareNormalized(a: String, b: String): Match {
         if (a.isEmpty() || b.isEmpty()) return Match.NONE
         if (a == b) return Match.NORMALIZED
         val ac = a.replace(" ", "")
@@ -61,8 +61,8 @@ object TakimiTitleEngine {
         val numbersA = numberRegex.findAll(a).map { it.value }.toList()
         val numbersB = numberRegex.findAll(b).map { it.value }.toList()
         val conflicting = numbersA != numbersB
-        val match = compare(a, b)
         if (conflicting) return Similarity(Match.NONE, 0.0, true)
+        val match = compareNormalized(a, b)
         if (match == Match.NORMALIZED) return Similarity(match, 1.0, false)
         if (match == Match.COMPACT) return Similarity(match, 0.98, false)
         // Limit quadratic work and avoid fuzzy matching very short names.
