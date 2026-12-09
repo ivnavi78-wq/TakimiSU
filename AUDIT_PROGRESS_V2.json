@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #15 green; SIMPLE-04 grouped verification requested after #15 completion.",
+  "snapshot": "Verify #16 green; SIMPLE-05 first grouped production pass awaiting Verify #17.",
   "phases": [
     "audit",
     "implementation",
@@ -3273,7 +3273,8 @@
           },
           {
             "task": "Verify SIMPLE-04 local Radar cache publication and retained stale result checks",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Verification Only #16 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48362831853, job 148513742135, checkout a8d4f28aa5446e41f1fe8fd3c45e822f229e390b: 500 JVM PASSED, SQLite 34/34, Spotless, synthetic benchmark and ledger successful; RadarCachePolicyTest 2/2 and UpdateMangaFromRemoteTest 9/9 including cancellation-before-apply. No Android/SAF or actual concurrent migration integration. Compiled local publication path; dedicated concurrent publication integration remains open."
           }
         ],
         "integration": [
@@ -3688,7 +3689,8 @@
           },
           {
             "task": "Verify SIMPLE-04 ordinary HTTP migration preparation outside global gate and cancellation regression",
-            "state": "open"
+            "state": "done",
+            "evidence": "Verification Only #16 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48362831853, job 148513742135, checkout a8d4f28aa5446e41f1fe8fd3c45e822f229e390b: 500 JVM PASSED, SQLite 34/34, Spotless, synthetic benchmark and ledger successful; RadarCachePolicyTest 2/2 and UpdateMangaFromRemoteTest 9/9 including cancellation-before-apply. No Android/SAF or actual concurrent migration integration."
           }
         ],
         "integration": [
@@ -3955,6 +3957,11 @@
             "task": "Guard disabled periodic worker, await manual chain query, stop pending manual work, exclude future dates and recalculate disabled sentinel schedule",
             "state": "done",
             "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/2217af541310b8be40977247eaf8e903f72f8f95...d9efffb3b235a169687175baa849cf9f4680bdf2"
+          },
+          {
+            "task": "Simplify date estimation, release-day deduplication and queue construction; recheck disabled interval at automatic execution and avoid duplicate WorkManager reconciliation query",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/a8d4f28aa5446e41f1fe8fd3c45e822f229e390b...e23f47cd624427f6ff41cc9aae455ea761f95f5a Source authored; actual CI and device pending."
           }
         ],
         "tests": [
@@ -3976,6 +3983,11 @@
             "task": "Author three future upload/fetch timestamp and disabled restored interval regressions",
             "state": "done",
             "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/d9efffb3b235a169687175baa849cf9f4680bdf2; authored, not run."
+          },
+          {
+            "task": "Author release day latest-timestamp and upload-date precedence regressions",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/e23f47cd624427f6ff41cc9aae455ea761f95f5a; two JVM methods authored, not executed."
           }
         ],
         "ci": [
@@ -3993,6 +4005,10 @@
             "task": "Verify this scheduler block, new resources, future date and disabled interval fixtures",
             "state": "done",
             "evidence": "Verification Only #14 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48356903518, job 148492514527, checkout 954b1582bdaa16fbf0634001ee23cfad8e3ad674: all steps successful, Spotless, audit ledger, SQLite 34/34, synthetic benchmark, 498 JVM PASSED lines including FetchIntervalTest 16/16, DownloadStoreTest 4/4, DownloadRenameJournalTest 6/6; no APK/device/SAF/integration acceptance. Compiled source and targeted JVM fixtures; actual crash, reader/worker and provider scenarios remain open under integration."
+          },
+          {
+            "task": "Verify SIMPLE-05 scheduler simplification and both regression fixtures",
+            "state": "open"
           }
         ],
         "integration": [

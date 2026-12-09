@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: ordinary migration preparation and local Radar publication
+# Control checkpoint: SIMPLE-05 scheduler simplification and release date regressions
 
 on:
   push:
