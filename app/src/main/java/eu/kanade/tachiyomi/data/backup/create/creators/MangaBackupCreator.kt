@@ -48,7 +48,7 @@ class MangaBackupCreator(
         options: BackupOptions,
         consume: suspend (List<BackupManga>) -> Unit,
     ) {
-        for (batch in mangas.distinctBy { it.id }.chunked(32)) {
+        for (batch in mangas.asSequence().distinctBy { it.id }.chunked(32)) {
             currentCoroutineContext().ensureActive()
             // Custom edits live outside SQLite; do not claim atomicity across the two stores.
             val customInfo = if (options.customInfo) {
