@@ -110,10 +110,10 @@ class SyncYomiSyncService(
         currentCoroutineContext().ensureActive()
         val headers = Headers.Builder().add("X-API-Token", apiKey).build()
         // A successful upload does not prove local restoration completed.
-        return client.newCall(GET(endpoint("content"), headers = headers)).await().use { response ->
+        return client.newCall(GET(endpoint("content"), headers = headers, cache = SyncHttpPolicy.freshSnapshot)).await().use { response ->
             when {
                 response.code == HttpStatus.SC_NOT_FOUND -> Pair(null, "")
-                response.isSuccessful -> {
+                SyncHttpPolicy.isCompleteDownload(response) -> {
                     val etag = DriveRevisionPolicy.singleStrongEtag(response.headers.values("ETag"))
                         ?: throw SyncYomiException("Missing strong ETag")
                     val caller = currentCoroutineContext()
@@ -134,13 +134,7 @@ class SyncYomiSyncService(
 
         val uploadUrl = endpoint("content")
 
-        val headersBuilder = Headers.Builder().add("X-API-Token", apiKey)
-        if (eTag.isNotEmpty()) {
-            headersBuilder.add("If-Match", eTag)
-        } else {
-            headersBuilder.add("If-None-Match", "*")
-        }
-        val headers = headersBuilder.build()
+        val headers = SyncHttpPolicy.conditionalWrite(Headers.Builder().add("X-API-Token", apiKey), eTag)
 
         val byteArray = protoBuf.encodeToByteArray(Backup.serializer(), backup)
         if (byteArray.isEmpty()) {
@@ -154,6 +148,7 @@ class SyncYomiSyncService(
             url = uploadUrl,
             headers = headers,
             body = body,
+            cache = SyncHttpPolicy.freshSnapshot,
         )
 
         beforeUpload()
@@ -163,7 +158,7 @@ class SyncYomiSyncService(
             // KMK -->
             .use { response ->
                 // KMK <--
-                if (response.isSuccessful) {
+                if (SyncHttpPolicy.isCompletedWrite(response.code)) {
                     logcat(LogPriority.DEBUG) { "SyncYomi sync completed" }
                     return true
                 } else if (response.code == HttpStatus.SC_PRECONDITION_FAILED) {
@@ -198,6 +193,7 @@ class SyncYomiSyncService(
                     url = url,
                     headers = headers,
                     body = requestBody,
+                    cache = SyncHttpPolicy.freshSnapshot,
                 )
 
                 requireUnchangedSyncSettings()
