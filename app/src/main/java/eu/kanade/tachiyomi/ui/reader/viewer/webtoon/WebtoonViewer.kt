@@ -269,6 +269,7 @@ class WebtoonViewer(
      */
     override fun destroy() {
         super.destroy()
+        currentPage = null
         scope.cancel()
     }
 
@@ -350,8 +351,8 @@ class WebtoonViewer(
     fun onScrolled(pos: Int? = null) {
         val position = pos ?: layoutManager.findLastEndVisibleItemPosition()
         val item = adapter.items.getOrNull(position)
-        val allowPreload = checkAllowPreload(item as? ReaderPage)
         if (item != null && currentPage != item) {
+            val allowPreload = checkAllowPreload(item as? ReaderPage)
             currentPage = item
             when (item) {
                 is ReaderPage -> {
