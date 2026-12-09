@@ -144,6 +144,7 @@ class WebDavSyncService(
 
     private suspend fun pushSyncData(syncData: SyncData, eTag: String, beforeUpload: suspend () -> Unit) {
         val backup = requireNotNull(syncData.backup)
+        validateOutgoingBackup(backup)
 
         check(validateSettings()) { "Invalid WebDAV settings" }
 
