@@ -438,8 +438,7 @@ class MangaRestorer(
                 val duration = copies.maxOf { it.readDuration }.coerceAtLeast(0L)
                 historyQueries.restoreHistorySnapshot(chapter._id, Date(readAt), duration)
                 for (session in copies.flatMap { it.readingSessions }.distinct()) {
-                    require(session.id.isNotBlank() && session.endedAtMillis > 0L &&
-                        session.durationMillis in 1L..session.endedAtMillis) { "Invalid reading session" }
+                    ReadingSessionRestorePolicy.validateSession(session)
                     val existing = historyQueries.getReadingSessionById(session.id).executeAsOneOrNull()
                     if (existing != null) {
                         check(existing.chapter_id == chapter._id &&
