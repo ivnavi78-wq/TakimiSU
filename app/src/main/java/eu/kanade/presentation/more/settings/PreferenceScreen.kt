@@ -83,15 +83,23 @@ fun PreferenceScreen(
 }
 
 private fun List<Preference>.findHighlightedIndex(highlightKey: String): Int {
-    return flatMap {
-        if (it is Preference.PreferenceGroup) {
-            buildList<String?> {
-                add(null) // Header
-                addAll(it.preferenceItems.map { groupItem -> groupItem.title })
-                add(null) // Spacer
+    var index = 0
+    for (preference in this) {
+        when (preference) {
+            is Preference.PreferenceGroup -> {
+                if (!preference.enabled) continue
+                index++ // Header
+                for (item in preference.preferenceItems) {
+                    if (item.enabled && item.title == highlightKey) return index
+                    index++
+                }
+                index++ // Spacer item, including the final empty spacer
             }
-        } else {
-            listOf(it.title)
+            is Preference.PreferenceItem<*, *> -> {
+                if (preference.enabled && preference.title == highlightKey) return index
+                index++
+            }
         }
-    }.indexOfFirst { it == highlightKey }
+    }
+    return -1
 }
