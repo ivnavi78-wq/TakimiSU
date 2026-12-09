@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: SIMPLE-05 scheduler simplification and release date regressions
+# Control checkpoint: SIMPLE-06 sync simplification and UP-002 batched backup export
 
 on:
   push:

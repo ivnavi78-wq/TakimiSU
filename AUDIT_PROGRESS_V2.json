@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #17 in progress at last observation; SIMPLE-06 first block authored, grouped verification pending prior CI completion.",
+  "snapshot": "Verify #17 green; SIMPLE-06 first simplification and UP-002 bounded export authored, grouped Verify #18 requested.",
   "phases": [
     "audit",
     "implementation",
@@ -1658,6 +1658,11 @@
             "task": "Validate duplicate category definitions in a single insertion-ordered index without intermediate groups",
             "state": "done",
             "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/4e81a0f8b8afa9f92a97883ddd06c63052451267...e9e21950cacd36f5b71a4615e27a21807f25c028 Source authored; current Gradle and Android pending."
+          },
+          {
+            "task": "Batch native backup manga, chapters, history, sessions, tracks, categories and excluded scanlators in bounded transactions using existing serialization mappers",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/8023a7040ae3cb60f5a7c9182d1b51d76545b5cc...8b79a952c6a0c21cce6a964b14752dd46937ea45 Source authored; SQLDelight generation, Gradle and device not yet verified."
           }
         ],
         "tests": [
@@ -1674,6 +1679,11 @@
             "task": "Author portable owner and bookmark duplicate/missing identity SQL cases and reusable index JVM fixture",
             "state": "done",
             "evidence": "Source commits https://github.com/ivnavi78-wq/TakimiSU/commit/16504083db8559bb03e62103537a00b8bde629a6 and https://github.com/ivnavi78-wq/TakimiSU/commit/a88ba9d3283c57b7d03d78de7c0af7b8f05b9652; copied SQL on minimal synthetic SQLite 3.46.1 schema passed 8/8; full repository SQL and Gradle pending"
+          },
+          {
+            "task": "Author batched export SQL comparisons against single owner and unfiltered chapter reads, category default and duplicate scanlator fixtures",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/8b79a952c6a0c21cce6a964b14752dd46937ea45; authored, not executed."
           }
         ],
         "ci": [
@@ -1681,6 +1691,10 @@
             "task": "Verify current JVM/Gradle and benchmark results",
             "state": "done",
             "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; code through 45fe388 compiled and JVM tests passed, portable owner/chapter SQL and bookmark index fixtures passed. Formatting gate not passed; actual heap tests remain open"
+          },
+          {
+            "task": "Verify grouped native export batch queries and source, including SQLDelight compilation",
+            "state": "open"
           }
         ],
         "integration": [
@@ -4042,7 +4056,8 @@
           },
           {
             "task": "Verify SIMPLE-05 scheduler simplification and both regression fixtures",
-            "state": "open"
+            "state": "done",
+            "evidence": "Verification Only #17 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48364959597, job 148521326500, checkout 4e81a0f8b8afa9f92a97883ddd06c63052451267: 502 JVM PASSED, SQLite 34/34, Spotless, ledger and synthetic benchmark successful. Both new FetchIntervalTest and TakimiReleasePredictorTest passed; no APK/device/WorkManager integration. Does not include subsequent SIMPLE-06."
           }
         ],
         "integration": [

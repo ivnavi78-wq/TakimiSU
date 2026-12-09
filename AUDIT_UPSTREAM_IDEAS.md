@@ -15,10 +15,11 @@
 - Условия: совместимость native .tachibk и portable snapshot, полный набор настроек/истории/сессий, cancellation, предел размера, эквивалентная проверка записанного файла до ротации, старые версии и реальные SAF. Сравнить синтетические 100/2000/10000 тайтлов по памяти, времени и результату восстановления. Лицензия/атрибуция и конкретный способ переноса ещё не проверены.
 
 ### UP-002 — Пакетное получение данных при экспорте
-- Статус: CANDIDATE; приоритет высокий; P-006 / ARCH-01 / SIMPLE-06.
+- Статус: IMPLEMENTED_UNVERIFIED (первый проход); приоритет высокий; P-006 / ARCH-01 / SIMPLE-06.
 - Источники: [Mihon MangaBackupCreator.kt](https://github.com/mihonapp/mihon/blob/f7f294511bd6ffaf67cd9bd4dec5f643888c8346/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/creators/MangaBackupCreator.kt), [TachiyomiSY MangaBackupCreator.kt](https://github.com/jobobby04/TachiyomiSY/blob/c66aa229944b015a28a0a8b92579be8c36178fe1/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/creators/MangaBackupCreator.kt). Наблюдалась порционная обработка; в SY явно читаются главы и треки по набору ID.
 - Отличие: TakimiSU экспортирует по тайтлу внутри транзакции; потенциально много отдельных запросов. Рассмотреть ограниченные батчи глав/истории/трекеров и остальных секций, но не утверждать, что все секции уже пакетные в upstream.
 - Условия: точная идентичность source/url/ID, прежние опции экспорта, порядок и содержимое записей, сессии, custom metadata вне БД, предел SQL параметров, отмена и согласованность снимка; сравнить число запросов и peak heap. Лицензия/атрибуция ещё не проверены.
+- Реализация: https://github.com/ivnavi78-wq/TakimiSU/compare/8023a7040ae3cb60f5a7c9182d1b51d76545b5cc...8b79a952c6a0c21cce6a964b14752dd46937ea45. Пачки по 32, семь основных секций; старые мапперы и форматы сохранены. SQL fixtures добавлены, CI ещё не выполнен. Merged/flat metadata, heap/transaction tradeoff, реальная совместимость остаются открыты. Не считать UP-001 реализованным.
 
 ### UP-003 — ReleaseSchedule нового поколения
 - Статус: DEFERRED; приоритет средний; P-025 / SIMPLE-05.
