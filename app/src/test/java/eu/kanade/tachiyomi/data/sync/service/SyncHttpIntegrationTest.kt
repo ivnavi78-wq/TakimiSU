@@ -1,0 +1,275 @@
+package eu.kanade.tachiyomi.data.sync.service
+
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
+import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.domain.sync.models.SyncSettings
+import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.protobuf.ProtoBuf
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
+import java.net.InetSocketAddress
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** Real OkHttp requests over loopback; never contacts a provider or reads user data. */
+class SyncHttpIntegrationTest {
+    private enum class Backend(val id: Int, val contentPath: String) {
+        SYNCYOMI(1, "/api/sync/content"),
+        WEBDAV(3, "/backup.proto"),
+    }
+
+    private val proto = ProtoBuf
+    private val snapshot = Backup(listOf(BackupManga(source = 7, url = "/fixture", title = "Fixture")))
+    private val payload = proto.encodeToByteArray(Backup.serializer(), snapshot)
+    private val tag = "\"fixture-revision\""
+
+    private data class Seen(
+        val method: String,
+        val path: String,
+        val ifMatch: String?,
+        val ifNoneMatch: String?,
+        val cacheControl: String?,
+        val authenticated: Boolean,
+        val body: ByteArray,
+    )
+
+    private class Server(
+        private val respond: (HttpExchange) -> Unit,
+    ) : AutoCloseable {
+        val seen = CopyOnWriteArrayList<Seen>()
+        private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { exchange ->
+                try {
+                    val headers = exchange.requestHeaders
+                    seen += Seen(
+                        exchange.requestMethod,
+                        exchange.requestURI.path,
+                        headers.getFirst("If-Match"),
+                        headers.getFirst("If-None-Match"),
+                        headers.getFirst("Cache-Control"),
+                        headers.getFirst("X-API-Token") == "fixture-token" ||
+                            headers.getFirst("Authorization") == "Basic Zml4dHVyZTpwYXNz",
+                        exchange.requestBody.use { it.readBytes() },
+                    )
+                    respond(exchange)
+                } finally {
+                    exchange.close()
+                }
+            }
+            start()
+        }
+        val url: String get() = "http://127.0.0.1:${server.address.port}"
+
+        override fun close() = server.stop(0)
+    }
+
+    private fun HttpExchange.reply(code: Int, body: ByteArray = byteArrayOf()) {
+        sendResponseHeaders(code, if (body.isEmpty()) -1L else body.size.toLong())
+        if (body.isNotEmpty()) responseBody.use { it.write(body) }
+    }
+
+    private fun service(backend: Backend, url: String, folder: String = ""): Pair<SyncService, InMemoryPreference<Int>> {
+        val selected = InMemoryPreference("sync_service", backend.id, 0)
+        val prefs = mockk<SyncPreferences> {
+            every { getSyncSettings() } returns SyncSettings()
+            every { syncService() } returns selected
+            every { connectionIdentity(backend.id) } returns emptyList()
+            every { uniqueDeviceID() } returns "fixture-device"
+            every { clientHost() } returns InMemoryPreference("host", url, "")
+            every { clientAPIKey() } returns InMemoryPreference("key", "fixture-token", "")
+            every { webDavUrl() } returns InMemoryPreference("url", url, "")
+            every { webDavFolder() } returns InMemoryPreference("folder", folder, "")
+            every { webDavUsername() } returns InMemoryPreference("user", "fixture", "")
+            every { webDavPassword() } returns InMemoryPreference("password", "pass", "")
+        }
+        val service = when (backend) {
+            Backend.SYNCYOMI -> SyncYomiSyncService(mockk(), Json, prefs, mockk(relaxed = true), proto)
+            Backend.WEBDAV -> WebDavSyncService(mockk(), Json, prefs, mockk(relaxed = true), proto)
+        }
+        return service to selected
+    }
+
+    private fun sync(service: SyncService, backup: Backup = snapshot, beforeUpload: suspend () -> Unit = {}): Backup? =
+        runBlocking { withTimeout(10_000) { service.doSync(SyncData(backup = backup), beforeUpload) } }
+
+    private fun Server.content(backend: Backend) = seen.filter { it.path == backend.contentPath }
+
+    @Test
+    fun `first upload uses create-only precondition and fresh authenticated requests`() {
+        for (backend in Backend.entries) {
+            Server { exchange ->
+                when (exchange.requestMethod) {
+                    "GET" -> exchange.reply(404)
+                    "PUT" -> exchange.reply(201)
+                    else -> exchange.reply(204)
+                }
+            }.use { server ->
+                val (service) = service(backend, server.url)
+                assertNotNull(sync(service))
+                val requests = server.content(backend)
+                assertEquals(listOf("GET", "PUT"), requests.map { it.method })
+                assertTrue(requests.all { it.authenticated && it.cacheControl.orEmpty().contains("no-cache") })
+                assertEquals("*", requests.last().ifNoneMatch)
+                assertEquals(null, requests.last().ifMatch)
+                assertEquals("/fixture", proto.decodeFromByteArray(Backup.serializer(), requests.last().body).backupManga.single().url)
+            }
+        }
+    }
+
+    @Test
+    fun `existing snapshot uses exact strong validator and rejects write conflict`() {
+        for (backend in Backend.entries) {
+            Server { exchange ->
+                when (exchange.requestMethod) {
+                    "GET" -> {
+                        exchange.responseHeaders.add("ETag", tag)
+                        exchange.reply(200, payload)
+                    }
+                    "PUT" -> exchange.reply(412)
+                    else -> exchange.reply(204)
+                }
+            }.use { server ->
+                val (service) = service(backend, server.url)
+                assertThrows(Exception::class.java) { sync(service) }
+                val requests = server.content(backend)
+                assertEquals(listOf("GET", "PUT"), requests.map { it.method })
+                assertEquals(tag, requests.last().ifMatch)
+                assertEquals(null, requests.last().ifNoneMatch)
+                assertFalse(server.seen.any { it.body.toString(Charsets.UTF_8).contains("SYNC_SUCCESS") })
+            }
+        }
+    }
+
+    @Test
+    fun `partial or ambiguous remote snapshots never trigger upload`() {
+        for (backend in Backend.entries) {
+            for (scenario in listOf("partial", "range", "missing", "weak", "duplicate")) {
+                Server { exchange ->
+                    if (exchange.requestMethod == "GET") {
+                        when (scenario) {
+                            "partial" -> exchange.responseHeaders.add("ETag", tag)
+                            "range" -> {
+                                exchange.responseHeaders.add("ETag", tag)
+                                exchange.responseHeaders.add("Content-Range", "bytes 0-0/1")
+                            }
+                            "weak" -> exchange.responseHeaders.add("ETag", "W/$tag")
+                            "duplicate" -> {
+                                exchange.responseHeaders.add("ETag", tag)
+                                exchange.responseHeaders.add("ETag", tag)
+                            }
+                        }
+                        exchange.reply(if (scenario == "partial") 206 else 200, payload)
+                    } else {
+                        exchange.reply(204)
+                    }
+                }.use { server ->
+                    val (service) = service(backend, server.url)
+                    assertThrows(Exception::class.java, "$backend/$scenario") { sync(service) }
+                    assertEquals(listOf("GET"), server.content(backend).map { it.method }, "$backend/$scenario")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `accepted and multi-status uploads do not report success`() {
+        for (backend in Backend.entries) {
+            for (status in listOf(202, 207)) {
+                Server { exchange ->
+                    exchange.reply(when (exchange.requestMethod) {
+                        "GET" -> 404
+                        "PUT" -> status
+                        else -> 204
+                    })
+                }.use { server ->
+                    val (service) = service(backend, server.url)
+                    assertThrows(Exception::class.java) { sync(service) }
+                    assertEquals(listOf("GET", "PUT"), server.content(backend).map { it.method })
+                    assertFalse(server.seen.any { it.body.toString(Charsets.UTF_8).contains("SYNC_SUCCESS") })
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `redirects cannot forward credentials to another origin`() {
+        for (backend in Backend.entries) {
+            for (redirectMethod in listOf("GET", "PUT")) {
+                Server { it.reply(200, payload) }.use { target ->
+                    Server { exchange ->
+                        if (exchange.requestMethod == redirectMethod) {
+                            exchange.responseHeaders.add("Location", target.url + "/redirect")
+                            exchange.reply(307)
+                        } else {
+                            exchange.reply(if (exchange.requestMethod == "GET") 404 else 204)
+                        }
+                    }.use { server ->
+                        val (service) = service(backend, server.url)
+                        assertThrows(Exception::class.java) { sync(service) }
+                        assertTrue(target.seen.isEmpty())
+                        assertEquals(if (redirectMethod == "GET") listOf("GET") else listOf("GET", "PUT"),
+                            server.content(backend).map { it.method })
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `cancellation and changed selection at upload boundary prevent write`() {
+        for (backend in Backend.entries) {
+            for (cancel in listOf(true, false)) {
+                Server { exchange -> exchange.reply(if (exchange.requestMethod == "GET") 404 else 204) }.use { server ->
+                    val (service, selected) = service(backend, server.url)
+                    if (cancel) {
+                        assertThrows(CancellationException::class.java) {
+                            sync(service) { throw CancellationException("fixture cancellation") }
+                        }
+                    } else {
+                        assertThrows(IllegalStateException::class.java) { sync(service) { selected.set(0) } }
+                    }
+                    assertEquals(listOf("GET"), server.content(backend).map { it.method })
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `excluded private keys are rejected before first upload`() {
+        for (backend in Backend.entries) {
+            Server { exchange -> exchange.reply(if (exchange.requestMethod == "GET") 404 else 204) }.use { server ->
+                val (service) = service(backend, server.url)
+                val excluded = snapshot.copy(backupPreferences = listOf(
+                    BackupPreference("connection_sync_client_api_key", StringPreferenceValue("synthetic-secret")),
+                ))
+                assertThrows(IllegalStateException::class.java) { sync(service, excluded) }
+                assertEquals(listOf("GET"), server.content(backend).map { it.method })
+                assertFalse(server.seen.any { it.body.toString(Charsets.UTF_8).contains("synthetic-secret") })
+            }
+        }
+    }
+
+    @Test
+    fun `WebDAV folder conflict does not masquerade as successful creation`() {
+        Server { exchange -> exchange.reply(409) }.use { server ->
+            val (service) = service(Backend.WEBDAV, server.url, "fixture")
+            assertThrows(Exception::class.java) { sync(service) }
+            assertEquals(listOf("MKCOL"), server.seen.map { it.method })
+            assertEquals("/fixture", server.seen.single().path)
+        }
+    }
+}
