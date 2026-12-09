@@ -187,8 +187,8 @@ class UpdateMangaFromRemote(
     }
 
     /**
-     * Separate fetching from host-side writes. The caller still owns the migration gate:
-     * extension implementations and merged-source child refreshes are not assumed read-only.
+     * Separate fetching from host-side writes. Ordinary HTTP preparation may run
+     * before the migration gate; special sources retain gated preparation.
      */
     internal suspend fun prepareMigrationRefresh(
         source: Source,
@@ -207,14 +207,18 @@ class UpdateMangaFromRemote(
     }
 
     /** Reject stale inputs before host-side effects; this is not a DB-wide compare-and-swap. */
-    internal suspend fun applyMigrationRefresh(prepared: PreparedMigrationRefresh): RemoteMangaUpdate {
+    internal suspend fun validateMigrationRefresh(prepared: PreparedMigrationRefresh) {
         currentCoroutineContext().ensureActive()
         val (source, manga) = prepared.source to prepared.manga
         check(sourceManager.get(manga.source) === source) { "Migration source changed during fetch" }
         check(mangaRepository.getMangaByIdOrNull(manga.id) == manga) { "Migration target changed during fetch" }
         check(readChapterSnapshot(manga.id) == prepared.chapters) { "Migration target chapters changed during fetch" }
         currentCoroutineContext().ensureActive()
-        return applyRemote(source, manga, prepared.update, true, false, Pair(0, 0), requireSavedDetails = true)
+    }
+
+    internal suspend fun applyMigrationRefresh(prepared: PreparedMigrationRefresh): RemoteMangaUpdate {
+        validateMigrationRefresh(prepared)
+        return applyRemote(prepared.source, prepared.manga, prepared.update, true, false, Pair(0, 0), requireSavedDetails = true)
     }
 
     private suspend fun applyRemote(
