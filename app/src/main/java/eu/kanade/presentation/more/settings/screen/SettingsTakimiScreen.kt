@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.more.rememberRadarHealthNow
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.PreferenceScreen
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
@@ -254,17 +255,9 @@ private fun TakimiPrefScaffold(
     }
 }
 
-// Refresh only while this settings screen is visible and a pause is active.
 @Composable
 private fun activeRadarCooldowns(entries: Map<Long, SourceHealthEntry>): List<SourceHealthEntry> {
-    var now by remember(entries) { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(entries) {
-        while (true) {
-            now = System.currentTimeMillis()
-            val deadline = entries.values.filter { it.isInCooldown(now) }.minOfOrNull { it.cooldownUntilMillis } ?: break
-            delay((deadline - now).coerceIn(1L, 60_000L))
-        }
-    }
+    val now = rememberRadarHealthNow(entries)
     return remember(entries, now) {
         entries.values.filter { it.isInCooldown(now) }.sortedByDescending { it.cooldownUntilMillis }
     }

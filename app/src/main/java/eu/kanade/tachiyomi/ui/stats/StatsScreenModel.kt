@@ -403,13 +403,6 @@ class StatsScreenModel(
             if (list.first().manga.isLocal() || sourceId == 6969L) continue
 
             val aheadCnt = list.count { (radarMatches[it.manga.id]?.aheadBy ?: 0) > 0 }
-            val health = healthMap[sourceId]
-            val inCooldown = health?.isInCooldown(now) == true
-            val failures = (health?.consecutiveFailures ?: 0).coerceAtLeast(0)
-            val aheadRatio = aheadCnt.toDouble() / list.size.coerceAtLeast(1).toDouble()
-            val score = (100 - (if (inCooldown) 45 else 0) - failures.coerceAtMost(3) * 12 - (aheadRatio * 35.0).toInt())
-                .coerceIn(0, 100)
-
             sourceHealthList.add(
                 StatsData.SourceHealthItem(
                     sourceId = sourceId,
@@ -417,11 +410,7 @@ class StatsScreenModel(
                     mangaCount = list.size,
                     readChapters = readSum,
                     radarAheadCount = aheadCnt,
-                    inCooldown = inCooldown,
-                    consecutiveFailures = failures,
-                    lastReason = health?.lastReason.orEmpty(),
-                    healthScore = score,
-                ),
+                ).withHealth(healthMap[sourceId], now),
             )
         }
 
@@ -429,14 +418,6 @@ class StatsScreenModel(
             .sortedByDescending { it.value }
             .take(5)
             .map { it.key to it.value }
-
-        val sortedSourceHealth = sourceHealthList
-            .sortedWith(
-                compareByDescending<StatsData.SourceHealthItem> { it.inCooldown }
-                    .thenByDescending { it.mangaCount }
-                    .thenBy { it.healthScore },
-            )
-            .take(8)
 
         StatsData.TakimiAnalytics(
             currentStreakDays = currentStreak,
@@ -453,7 +434,7 @@ class StatsScreenModel(
             topRatedGenres = topRatedGenres,
             topScanlators = topScanlators,
             scanlatorsFromPins = scanlatorsFromPins,
-            sourceHealth = sortedSourceHealth,
+            sourceHealth = sourceHealthList,
         )
     }
     // TakimiSU <--

@@ -1,5 +1,7 @@
 package eu.kanade.presentation.more.stats.data
 
+import eu.kanade.tachiyomi.ui.manga.SourceHealthEntry
+
 sealed interface StatsData {
 
     data class Overview(
@@ -39,11 +41,25 @@ sealed interface StatsData {
         val mangaCount: Int,
         val readChapters: Int,
         val radarAheadCount: Int,
-        val inCooldown: Boolean,
-        val consecutiveFailures: Int,
-        val lastReason: String,
-        val healthScore: Int,
-    )
+        val inCooldown: Boolean = false,
+        val consecutiveFailures: Int = 0,
+        val lastReason: String = "",
+        val healthScore: Int = 100,
+    ) {
+        fun withHealth(health: SourceHealthEntry?, now: Long): SourceHealthItem {
+            val paused = health?.isInCooldown(now) == true
+            val failures = (health?.consecutiveFailures ?: 0).coerceAtLeast(0)
+            val aheadRatio = radarAheadCount.toDouble() / mangaCount.coerceAtLeast(1).toDouble()
+            val score = (100 - (if (paused) 45 else 0) - failures.coerceAtMost(3) * 12 - (aheadRatio * 35.0).toInt())
+                .coerceIn(0, 100)
+            return copy(
+                inCooldown = paused,
+                consecutiveFailures = failures,
+                lastReason = health?.lastReason.orEmpty(),
+                healthScore = score,
+            )
+        }
+    }
 
     data class TakimiAnalytics(
         val currentStreakDays: Int,

@@ -21,6 +21,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -31,8 +33,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
+import eu.kanade.presentation.more.rememberRadarHealthNow
+import eu.kanade.presentation.more.stats.data.StatsData
 import eu.kanade.presentation.util.toDurationString
 import eu.kanade.tachiyomi.ui.library.TakimiReleaseCalendarScreen
+import eu.kanade.tachiyomi.ui.manga.RadarSourceHealth
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import java.text.NumberFormat
@@ -50,6 +55,21 @@ fun StatsScreenContent(
     val readingScroll = rememberLazyListState()
     val sourcesScroll = rememberLazyListState()
     val analytics = state.takimiAnalytics
+    val sourceHealth = if (section == 2 && analytics != null) {
+        val healthEntries by RadarSourceHealth.entries.collectAsState()
+        val now = rememberRadarHealthNow(healthEntries)
+        remember(analytics.sourceHealth, healthEntries, now) {
+            analytics.sourceHealth.map { it.withHealth(healthEntries[it.sourceId], now) }
+                .sortedWith(
+                    compareByDescending<StatsData.SourceHealthItem> { it.inCooldown }
+                        .thenByDescending { it.mangaCount }
+                        .thenBy { it.healthScore },
+                )
+                .take(8)
+        }
+    } else {
+        emptyList()
+    }
     val navigator = LocalNavigator.current
     val numberFormat = remember { NumberFormat.getIntegerInstance() }
     fun number(value: Int): String = numberFormat.format(value)
@@ -167,7 +187,7 @@ fun StatsScreenContent(
                     }
                 }
                 else -> {
-                    if (analytics == null || (analytics.topSources.isEmpty() && analytics.topScanlators.isEmpty() && analytics.sourceHealth.isEmpty())) {
+                    if (analytics == null || (analytics.topSources.isEmpty() && analytics.topScanlators.isEmpty() && sourceHealth.isEmpty())) {
                         item { Text("Нет данных об источниках", style = MaterialTheme.typography.bodyLarge) }
                     }
                     if (analytics != null) {
@@ -183,15 +203,15 @@ fun StatsScreenContent(
                                 )
                             }
                         }
-                        if (analytics.sourceHealth.isNotEmpty()) {
+                        if (sourceHealth.isNotEmpty()) {
                             item(key = "health_header") {
                                 Text("Состояние источников", style = MaterialTheme.typography.titleLarge)
                                 Text("Условный индекс, не измеренная доступность в процентах", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                             }
-                            items(analytics.sourceHealth.size, key = { index -> analytics.sourceHealth[index].sourceId }) { index ->
-                                val source = analytics.sourceHealth[index]
+                            items(sourceHealth.size, key = { index -> sourceHealth[index].sourceId }) { index ->
+                                val source = sourceHealth[index]
                                 val status = when {
-                                    source.inCooldown -> "Пауза источника"
+                                    source.inCooldown -> "Локальная пауза Радара"
                                     source.consecutiveFailures > 0 -> "Сбои: ${source.consecutiveFailures}"
                                     source.radarAheadCount > 0 -> "Опережение Радара: ${source.radarAheadCount}"
                                     else -> "Нет зарегистрированных проблем"
@@ -199,6 +219,9 @@ fun StatsScreenContent(
                                 StatsPanel(source.sourceName) {
                                     BarRow("${number(source.mangaCount)} тайтлов", "${source.healthScore}/100", source.healthScore / 100f)
                                     Text("${number(source.readChapters)} прочитанных глав • $status", style = MaterialTheme.typography.bodyMedium, color = if (source.inCooldown) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (source.lastReason.isNotBlank() && (source.inCooldown || source.consecutiveFailures > 0)) {
+                                        Text(source.lastReason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
                         }
