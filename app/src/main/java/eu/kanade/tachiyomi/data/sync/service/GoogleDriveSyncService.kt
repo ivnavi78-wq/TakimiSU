@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import com.google.api.client.auth.oauth2.TokenResponseException
 import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeFlow
 import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeTokenRequest
@@ -17,6 +18,7 @@ import com.google.api.services.drive.Drive
 import com.google.api.services.drive.DriveScopes
 import com.google.api.services.drive.model.File
 import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
 import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
@@ -239,6 +241,7 @@ class GoogleDriveService(private val context: Context) {
     var driveService: Drive? = null
     companion object {
         const val REDIRECT_URI = "eu.kanade.google.oauth:/oauth2redirect"
+        private val authorizationAttempts = DriveAuthorizationAttempts(SystemClock::elapsedRealtime)
     }
     private val syncPreferences = Injekt.get<SyncPreferences>()
 
@@ -269,7 +272,13 @@ class GoogleDriveService(private val context: Context) {
      * @return An Intent configured to launch a browser for Google Drive OAuth sign-in.
      */
     fun getSignInIntent(): Intent {
-        val authorizationUrl = generateAuthorizationUrl()
+        val attempt = authorizationAttempts.begin(syncPreferences.googleDriveRefreshToken().get())
+        val authorizationUrl = try {
+            generateAuthorizationUrl(attempt)
+        } catch (e: Exception) {
+            authorizationAttempts.discard(attempt)
+            throw e
+        }
 
         return Intent(Intent.ACTION_VIEW).apply {
             data = Uri.parse(authorizationUrl)
@@ -284,7 +293,7 @@ class GoogleDriveService(private val context: Context) {
      * even if they have previously granted access.
      * @return The authorization URL.
      */
-    private fun generateAuthorizationUrl(): String {
+    private fun generateAuthorizationUrl(attempt: DriveAuthorizationAttempts.Attempt): String {
         val jsonFactory: GsonFactory = GsonFactory.getDefaultInstance()
         val secrets = context.assets.open("client_secrets.json").reader().use {
             GoogleClientSecrets.load(jsonFactory, it)
@@ -300,6 +309,9 @@ class GoogleDriveService(private val context: Context) {
         return flow.newAuthorizationUrl()
             .setRedirectUri(REDIRECT_URI)
             .setApprovalPrompt("force")
+            .setState(attempt.state)
+            .set("code_challenge", attempt.challenge)
+            .set("code_challenge_method", "S256")
             .build()
     }
     internal suspend fun refreshToken(expectedRefreshToken: String = syncPreferences.googleDriveRefreshToken().get()) = withIOContext {
@@ -387,13 +399,28 @@ class GoogleDriveService(private val context: Context) {
      * @param onSuccess A callback function to be called on successful authorization.
      * @param onFailure A callback function to be called on authorization failure.
      */
-    fun handleAuthorizationCode(
-        authorizationCode: String,
+    suspend fun handleAuthorizationCode(
+        callback: Uri,
         activity: Activity,
         onSuccess: () -> Unit,
         onFailure: (String) -> Unit,
     ) {
+        var claimedAttempt: DriveAuthorizationAttempts.Attempt? = null
         try {
+            require(callback.isHierarchical && callback.scheme == "eu.kanade.google.oauth" &&
+                callback.authority == null && callback.encodedPath == "/oauth2redirect" && callback.fragment == null) {
+                "Invalid OAuth callback"
+            }
+            val state = callback.getQueryParameters("state").singleOrNull()
+            val attempt = checkNotNull(authorizationAttempts.consume(state)) { "Unrecognized or expired authorization attempt" }
+            claimedAttempt = attempt
+            require(callback.getQueryParameters("error").isEmpty()) { "Authorization declined" }
+            val authorizationCode = requireNotNull(callback.getQueryParameters("code").singleOrNull())
+            require(authorizationCode.isNotBlank()) { "Missing authorization code" }
+            check(syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
+                syncPreferences.googleDriveRefreshToken().get() == attempt.previousRefreshToken) {
+                "Authorization configuration changed"
+            }
             val jsonFactory: GsonFactory = GsonFactory.getDefaultInstance()
             val secrets = context.assets.open("client_secrets.json").reader().use {
                 GoogleClientSecrets.load(jsonFactory, it)
@@ -406,27 +433,35 @@ class GoogleDriveService(private val context: Context) {
                 secrets.installed.clientSecret,
                 authorizationCode,
                 REDIRECT_URI,
-            ).setGrantType("authorization_code").execute()
+            ).setGrantType("authorization_code").set("code_verifier", attempt.verifier).execute()
 
             // Save the access token and refresh token
             val accessToken = requireNotNull(tokenResponse.accessToken).also { require(it.isNotBlank()) }
             val refreshToken = requireNotNull(tokenResponse.refreshToken).also { require(it.isNotBlank()) }
 
-            // Save the tokens to SyncPreferences
-            syncPreferences.googleDriveAccessToken().set(accessToken)
-            syncPreferences.googleDriveRefreshToken().set(refreshToken)
-
-            setupGoogleDriveService(accessToken, refreshToken)
-            initGoogleDriveService()
+            currentCoroutineContext().ensureActive()
+            check(authorizationAttempts.complete(attempt) {
+                check(syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
+                    syncPreferences.googleDriveRefreshToken().get() == attempt.previousRefreshToken) {
+                    "Authorization configuration changed"
+                }
+                syncPreferences.googleDriveAccessToken().set(accessToken)
+                syncPreferences.googleDriveRefreshToken().set(refreshToken)
+                setupGoogleDriveService(accessToken, refreshToken)
+            }) { "Authorization attempt superseded" }
 
             activity.runOnUiThread {
                 onSuccess()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR) { "Failed to handle authorization code" }
             activity.runOnUiThread {
                 onFailure("Google Drive authorization failed")
             }
+        } finally {
+            claimedAttempt?.let(authorizationAttempts::discard)
         }
     }
 }
