@@ -36,7 +36,10 @@ object TakimiMigrationJournal {
         val destinationDateAddedAfter: Long? = null,
     )
 
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
     private val lock = Any()
     private var file: AtomicFile? = null
     private var loaded = false
@@ -68,14 +71,20 @@ object TakimiMigrationJournal {
             entry.original.id != entry.destination.id &&
             entry.original.url.isNotBlank() && entry.destination.url.isNotBlank() &&
             entry.originalDateAdded >= 0L &&
-            (entry.operationId.isEmpty() || (entry.operationId.length <= 64 &&
-                entry.destinationFavoriteBefore != null && entry.destinationDateAddedBefore != null &&
-                entry.destinationDateAddedBefore >= 0L && entry.destinationDateAddedAfter != null &&
-                entry.destinationDateAddedAfter >= 0L)) &&
-            (entry.originalBridge?.let {
-                it.primaryMangaId == entry.original.id && it.bridgeMangaId > 0L &&
-                    it.bridgeMangaId != it.primaryMangaId && it.bridgeUrl.isNotBlank()
-            } != false)
+            (
+                entry.operationId.isEmpty() || (
+                    entry.operationId.length <= 64 &&
+                        entry.destinationFavoriteBefore != null && entry.destinationDateAddedBefore != null &&
+                        entry.destinationDateAddedBefore >= 0L && entry.destinationDateAddedAfter != null &&
+                        entry.destinationDateAddedAfter >= 0L
+                    )
+                ) &&
+            (
+                entry.originalBridge?.let {
+                    it.primaryMangaId == entry.original.id && it.bridgeMangaId > 0L &&
+                        it.bridgeMangaId != it.primaryMangaId && it.bridgeUrl.isNotBlank()
+                } != false
+                )
 
     internal fun validEntries(candidate: List<Entry>): Boolean =
         candidate.all(::validEntry) &&
@@ -122,7 +131,9 @@ object TakimiMigrationJournal {
         // Refuse a snapshot captured before another ownership mutation.
         if (!eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.isStorageAvailable() ||
             eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.getLinkForPrimary(entry.original.id) != entry.originalBridge
-        ) return@synchronized false
+        ) {
+            return@synchronized false
+        }
         persist(entries + entry)
     }
 
@@ -152,7 +163,11 @@ object TakimiMigrationJournal {
         return try {
             val payload = json.encodeToString(next).toByteArray(Charsets.UTF_8)
             if (!eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter.write(
-                    payload, atomic::startWrite, atomic::finishWrite, atomic::failWrite, atomic::readFully,
+                    payload,
+                    atomic::startWrite,
+                    atomic::finishWrite,
+                    atomic::failWrite,
+                    atomic::readFully,
                 )
             ) {
                 loaded = false

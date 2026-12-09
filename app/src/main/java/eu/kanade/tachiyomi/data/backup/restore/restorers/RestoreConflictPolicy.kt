@@ -40,7 +40,8 @@ internal object RestoreConflictPolicy {
         isSync: Boolean,
     ): Long =
         if (incomingFavorite && incomingDate > 0L &&
-            (!localFavorite || (isSync && (incomingTime ?: 0L) > (localTime ?: 0L)))) {
+            (!localFavorite || (isSync && (incomingTime ?: 0L) > (localTime ?: 0L)))
+        ) {
             incomingDate
         } else {
             localDate

@@ -6,9 +6,13 @@ import tachiyomi.domain.manga.model.Manga
 
 class BridgeRecoveryPolicyTest {
     private val snapshot = ChapterBridgeLink(
-        primaryMangaId = 1, bridgeMangaId = 3, bridgeSourceId = 7,
-        bridgeSourceName = "fixture", bridgeUrl = "/donor",
-        maxBridgedChapter = 10.0, updatedAtMillis = 1,
+        primaryMangaId = 1,
+        bridgeMangaId = 3,
+        bridgeSourceId = 7,
+        bridgeSourceName = "fixture",
+        bridgeUrl = "/donor",
+        maxBridgedChapter = 10.0,
+        updatedAtMillis = 1,
     )
 
     @Test
@@ -20,8 +24,13 @@ class BridgeRecoveryPolicyTest {
 
     @Test
     fun `interrupted move retains newer reads and can be repeated safely`() {
-        val moved = snapshot.copy(primaryMangaId = 2, maxBridgedChapter = 12.0,
-            maxReadBridgedChapter = 12.0, readChapterNumbers = listOf(12.0), updatedAtMillis = 2)
+        val moved = snapshot.copy(
+            primaryMangaId = 2,
+            maxBridgedChapter = 12.0,
+            maxReadBridgedChapter = 12.0,
+            readChapterNumbers = listOf(12.0),
+            updatedAtMillis = 2,
+        )
         val restored = checkNotNull(BridgeRecoveryPolicy.restore(mapOf(2L to moved), snapshot, 2))
         check(restored == mapOf(1L to moved.copy(primaryMangaId = 1)))
         check(BridgeRecoveryPolicy.restore(restored, snapshot, 2) === restored)
@@ -45,8 +54,14 @@ class BridgeRecoveryPolicyTest {
     @Test
     fun `retirement requires current exact read records rather than cursor`() {
         val donor = Manga.create().copy(id = 3, source = 7, url = "/donor")
-        val chapter = Chapter.create().copy(id = 4, mangaId = 3, url = "/chapter", name = "Chapter 10",
-            chapterNumber = 10.0, read = true)
+        val chapter = Chapter.create().copy(
+            id = 4,
+            mangaId = 3,
+            url = "/chapter",
+            name = "Chapter 10",
+            chapterNumber = 10.0,
+            read = true,
+        )
         val record = BridgeReadRecord(3, 7, "/donor", 4, "/chapter", "Chapter 10", 10.0)
         val read = snapshot.copy(maxReadBridgedChapter = 10.0, readChapterNumbers = listOf(10.0), readRecords = listOf(record))
         check(BridgeRecoveryPolicy.hasVerifiedDonorReads(read, donor, listOf(chapter)))

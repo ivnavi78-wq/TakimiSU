@@ -11,7 +11,9 @@ internal object SyncNoOpPolicy {
         if (incoming.isEmpty()) return true
         if (local == null || local.distinctBy { it.url }.size != local.size ||
             incoming.distinctBy { it.url }.size != incoming.size
-        ) return false
+        ) {
+            return false
+        }
         val byUrl = local.associateBy { it.url }
         return incoming.all { remote ->
             val saved = byUrl[remote.url] ?: return@all false

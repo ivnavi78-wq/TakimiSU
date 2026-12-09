@@ -1,29 +1,5 @@
 package eu.kanade.presentation.more.settings.screen
 
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material.icons.outlined.PlayArrow
-import eu.kanade.tachiyomi.ui.library.TakimiMarathonDialog
-import eu.kanade.tachiyomi.ui.library.TakimiReleaseCalendarScreen
-import eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor
-import eu.kanade.tachiyomi.ui.library.TakimiMarathonStore
-import tachiyomi.core.common.util.lang.withIOContext
-import eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl
-import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
-import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner
-import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
-import eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit
-import eu.kanade.tachiyomi.ui.library.TakimiLibraryDuplicatesDialog
-import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
-import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
-import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,12 +8,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
 import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
@@ -54,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +51,18 @@ import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.PreferenceScreen
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
+import eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner
 import eu.kanade.tachiyomi.data.download.TakimiDownloadCleaner
+import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
+import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
+import eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit
+import eu.kanade.tachiyomi.ui.library.TakimiLibraryDuplicatesDialog
+import eu.kanade.tachiyomi.ui.library.TakimiMarathonDialog
+import eu.kanade.tachiyomi.ui.library.TakimiMarathonStore
+import eu.kanade.tachiyomi.ui.library.TakimiReleaseCalendarScreen
+import eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor
+import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
 import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
 import eu.kanade.tachiyomi.ui.manga.RadarSourceHealth
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
@@ -79,25 +72,32 @@ import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
 import eu.kanade.tachiyomi.ui.reader.ScanGpuPreset
+import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
+import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
 import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
 import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
+import eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toPersistentMap
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import okio.source
-import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
-import java.io.IOException
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.model.Category
 import tachiyomi.presentation.core.components.material.Scaffold
-import tachiyomi.presentation.core.util.collectAsState as collectPrefAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.IOException
+import tachiyomi.presentation.core.util.collectAsState as collectPrefAsState
 
 object TakimiBootstrap {
     @Volatile
@@ -400,8 +400,10 @@ private fun MigrationRecoveryDialog(onDismiss: () -> Unit) {
                 Text("Повторная проверка использует только локальные данные. Не удаляет журнал, загрузки или повреждённые файлы.")
                 if (busy) Text("Проверка…")
                 if (failure || !journal.available || !bridgeAvailable || !bookmarksAvailable || (journal.pendingCount ?: 0) > 0) {
-                    Text("Если проблема остаётся, сохраните текущие данные. Не очищайте хранилище приложения.",
-                        color = MaterialTheme.colorScheme.error)
+                    Text(
+                        "Если проблема остаётся, сохраните текущие данные. Не очищайте хранилище приложения.",
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
         },
@@ -1010,8 +1012,11 @@ object SettingsTakimiNetworkScreen : Screen() {
         suspend fun refreshScheduler(repair: Boolean = false) {
             try {
                 val scheduled = withIOContext {
-                    if (repair) eu.kanade.tachiyomi.data.library.LibraryUpdateJob.reconcilePeriodicTask(context.applicationContext)
-                    else eu.kanade.tachiyomi.data.library.LibraryUpdateJob.isPeriodicUpdateScheduled(context.applicationContext)
+                    if (repair) {
+                        eu.kanade.tachiyomi.data.library.LibraryUpdateJob.reconcilePeriodicTask(context.applicationContext)
+                    } else {
+                        eu.kanade.tachiyomi.data.library.LibraryUpdateJob.isPeriodicUpdateScheduled(context.applicationContext)
+                    }
                 }
                 schedulerStatus = when {
                     interval <= 0 && scheduled -> "Выключено в настройках, но задача ещё существует"

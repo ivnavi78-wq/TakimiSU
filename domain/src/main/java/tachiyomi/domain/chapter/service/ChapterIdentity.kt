@@ -51,8 +51,10 @@ object ChapterIdentity {
         val base = if (part != null && explicitNumber != null) explicitNumber else explicitNumber ?: parsed
         val conflicting = seasons.size > 1 || volumes.size > 1 || chapterNumbers.size > 1 ||
             partMatches.map { it.groupValues.drop(1) }.distinct().size > 1 ||
-            (part == null && parsed != null && explicitNumber != null &&
-                parsed.compareTo(explicitNumber) != 0)
+            (
+                part == null && parsed != null && explicitNumber != null &&
+                    parsed.compareTo(explicitNumber) != 0
+                )
         val kind = when {
             conflicting -> Kind.UNKNOWN
             extraPattern.containsMatchIn(text) || asianExtra.containsMatchIn(text) -> Kind.EXTRA
@@ -87,7 +89,10 @@ object ChapterIdentity {
                 it.kind != Kind.PART || it.number != whole.number ||
                     it.season != whole.season || it.volume != whole.volume ||
                     it.totalParts != total || it.part == null || it.part !in 1..total
-            }) return false
+            }
+        ) {
+            return false
+        }
         return parts.mapNotNull { it.part }.toSet().size == total
     }
 }

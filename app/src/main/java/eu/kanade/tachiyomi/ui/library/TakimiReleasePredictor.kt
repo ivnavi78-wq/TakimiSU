@@ -1,18 +1,17 @@
 package eu.kanade.tachiyomi.ui.library
 
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
-import tachiyomi.source.local.isLocal
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
 import eu.kanade.tachiyomi.source.model.SManga
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -21,6 +20,7 @@ import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
@@ -368,7 +368,9 @@ object TakimiReleasePredictor {
         if (!entry.stableEnoughToDefer || !entry.medianCycleDays.isFinite() || entry.medianCycleDays < 2.0) return false
         if (entry.predictedNextMs <= entry.computedAtMs ||
             entry.predictedNextMs - entry.computedAtMs > 120L * DAY_MS
-        ) return false
+        ) {
+            return false
+        }
         // Адаптивная страховка: пропорционально циклу (14..45 дн.), чтобы не ломать ежемесячные тайтлы
         val staleCheckLimitMs = ((entry.medianCycleDays * 1.15).coerceIn(14.0, 45.0) * DAY_MS.toDouble()).toLong()
         if (lastUpdateMs <= 0L || (nowMs - lastUpdateMs) !in 0 until staleCheckLimitMs) return false

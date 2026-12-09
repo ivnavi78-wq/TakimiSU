@@ -1,7 +1,5 @@
 package eu.kanade.tachiyomi.ui.library
 
-import tachiyomi.core.common.util.TakimiTitleEngine
-
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
@@ -11,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import tachiyomi.core.common.util.TakimiTitleEngine
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -164,7 +163,9 @@ object TakimiLibraryAudit {
             if (!loaded || snapshot.mangaId <= 0L || frozenCategoryId <= 0L ||
                 snapshot.mangaUrl.isNullOrBlank() || snapshot.latestChapterTimestamp !in 1L..nowMillis ||
                 snapshot.mangaId in _frozenByMangaId.value || snapshot.mangaId in _exemptIds.value
-            ) return false
+            ) {
+                return false
+            }
             val cleanOriginal = snapshot.categoryIds.filter { it != frozenCategoryId && it > 0L }.distinct()
             val record = FrozenMangaRecord(
                 mangaId = snapshot.mangaId,
@@ -387,8 +388,10 @@ object TakimiLibraryAudit {
                     val isMultiWord = ' ' in alt && alt.length >= 7
                     val isEastAsianTitle = alt.length >= 4 && alt.all { ch ->
                         ch == ' ' || Character.UnicodeScript.of(ch.code) in setOf(
-                            Character.UnicodeScript.HAN, Character.UnicodeScript.HANGUL,
-                            Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA,
+                            Character.UnicodeScript.HAN,
+                            Character.UnicodeScript.HANGUL,
+                            Character.UnicodeScript.HIRAGANA,
+                            Character.UnicodeScript.KATAKANA,
                         )
                     }
                     isMultiWord || isEastAsianTitle || allMatchedAlts.size >= 2 || coverDist <= 12 || authorsOverlap
@@ -407,8 +410,10 @@ object TakimiLibraryAudit {
                     coverDist <= 5 && authorsOverlap && !creatorConflict -> "Похожие обложки и авторы (проверить вручную)"
                     coverDist <= 12 && !creatorConflict && (
                         a.tokens.intersect(b.tokens).size >= 2 ||
-                            (a.mainCompact.length >= 8 && b.mainCompact.length >= 8 &&
-                                (a.mainCompact.contains(b.mainCompact.take(8)) || b.mainCompact.contains(a.mainCompact.take(8))))
+                            (
+                                a.mainCompact.length >= 8 && b.mainCompact.length >= 8 &&
+                                    (a.mainCompact.contains(b.mainCompact.take(8)) || b.mainCompact.contains(a.mainCompact.take(8)))
+                                )
                         ) -> "Похожее название и обложка"
                     else -> null
                 } ?: continue
@@ -451,7 +456,9 @@ object TakimiLibraryAudit {
                     rec.sourceId != from.source || rec.mangaUrl != from.url ||
                     targetCategories.filter { it > 0L }.toSet() != setOf(rec.frozenCategoryId) ||
                     toId in nextExempt
-                ) return false
+                ) {
+                    return false
+                }
                 val transferred = rec.copy(mangaId = toId, sourceId = to.source, mangaUrl = to.url)
                 val previous = nextFrozen[toId]
                 if (previous != null && previous != transferred) return false
@@ -507,7 +514,9 @@ object TakimiLibraryAudit {
                 if (record.mangaId <= 0L || record.frozenCategoryId <= 0L ||
                     record.sourceId == null || record.mangaUrl.isNullOrBlank() ||
                     record.originalCategoryIds.any { it <= 0L || it == record.frozenCategoryId }
-                ) return false
+                ) {
+                    return false
+                }
                 val previous = merged[record.mangaId]
                 if (previous != null && previous != record) return false
                 if (record.mangaId in _exemptIds.value) return false

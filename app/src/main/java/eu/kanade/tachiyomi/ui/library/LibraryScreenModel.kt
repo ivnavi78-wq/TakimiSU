@@ -1,15 +1,5 @@
 package eu.kanade.tachiyomi.ui.library
 
-import tachiyomi.core.common.util.TakimiTitleEngine
-
-import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
-import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
-
-import eu.kanade.tachiyomi.ui.manga.SourceRadar
-import tachiyomi.core.common.preference.PreferenceStore
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.Immutable
@@ -43,6 +33,9 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.all.MergedSource
+import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import eu.kanade.tachiyomi.util.chapter.getNextUnread
 import eu.kanade.tachiyomi.util.removeCovers
 import exh.favorites.FavoritesSyncHelper
@@ -95,7 +88,9 @@ import kotlinx.coroutines.runBlocking
 import mihon.core.common.utils.mutate
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
+import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.TriState
+import tachiyomi.core.common.util.TakimiTitleEngine
 import tachiyomi.core.common.util.lang.compareToWithCollator
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
@@ -134,6 +129,8 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.source.local.LocalSource
 import tachiyomi.source.local.isLocal
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import kotlin.random.Random
 import tachiyomi.domain.source.model.Source as DomainSource
 
@@ -1482,9 +1479,13 @@ class LibraryScreenModel(
                 totalScore += tokScore
             }
             if (allMatched) {
-                if (titleNorm == qNorm || ogTitleNorm == qNorm) totalScore += 100
-                else if (titleNorm.startsWith(qNorm) || ogTitleNorm.startsWith(qNorm)) totalScore += 50
-                else if (titleNorm.contains(qNorm) || ogTitleNorm.contains(qNorm)) totalScore += 25
+                if (titleNorm == qNorm || ogTitleNorm == qNorm) {
+                    totalScore += 100
+                } else if (titleNorm.startsWith(qNorm) || ogTitleNorm.startsWith(qNorm)) {
+                    totalScore += 50
+                } else if (titleNorm.contains(qNorm) || ogTitleNorm.contains(qNorm)) {
+                    totalScore += 25
+                }
                 scored.add(item to totalScore)
             } else {
                 // Whole-title fallback only: never apply fuzzy matching to notes or metadata.

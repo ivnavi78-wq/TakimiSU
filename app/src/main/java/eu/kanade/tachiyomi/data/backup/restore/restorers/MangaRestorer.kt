@@ -104,9 +104,14 @@ class MangaRestorer(
             val dbManga = getMangaByUrlAndSourceId.await(manga.url, manga.source)
             if (isSync) beforeRestore(backupManga, dbManga)
             if (isSync && dbManga != null) {
-                check(!RestoreConflictPolicy.conflictsWithLocalRemoval(
-                    dbManga.favorite, dbManga.favoriteModifiedAt, manga.favorite, manga.favoriteModifiedAt,
-                )) { "Incoming favorite conflicts with local removal" }
+                check(
+                    !RestoreConflictPolicy.conflictsWithLocalRemoval(
+                        dbManga.favorite,
+                        dbManga.favoriteModifiedAt,
+                        manga.favorite,
+                        manga.favoriteModifiedAt,
+                    ),
+                ) { "Incoming favorite conflicts with local removal" }
             }
             val restoredManga = if (dbManga == null) {
                 restoreNewManga(manga)
@@ -153,8 +158,13 @@ class MangaRestorer(
             favorite = dbManga.favorite || manga.favorite,
             initialized = dbManga.initialized || manga.initialized,
             dateAdded = RestoreConflictPolicy.restoredDateAdded(
-                dbManga.favorite, dbManga.dateAdded, dbManga.favoriteModifiedAt,
-                manga.favorite, manga.dateAdded, manga.favoriteModifiedAt, isSync,
+                dbManga.favorite,
+                dbManga.dateAdded,
+                dbManga.favoriteModifiedAt,
+                manga.favorite,
+                manga.dateAdded,
+                manga.favoriteModifiedAt,
+                isSync,
             ),
         )
         return updateManga(merged)
@@ -429,7 +439,9 @@ class MangaRestorer(
     ) {
         if (categories.isEmpty() || backupCategories.isEmpty()) return
         val mangaCategoriesToUpdate = RestoreConflictPolicy.resolveCategoryIds(
-            categories, backupCategories, getCategories.await(),
+            categories,
+            backupCategories,
+            getCategories.await(),
         )
 
         if (mangaCategoriesToUpdate.isNotEmpty()) {
@@ -472,9 +484,10 @@ class MangaRestorer(
                     ReadingSessionRestorePolicy.validateSession(session)
                     val existing = historyQueries.getReadingSessionById(session.id).executeAsOneOrNull()
                     if (existing != null) {
-                        check(existing.chapter_id == chapterId &&
-                            existing.ended_at_millis == session.endedAtMillis &&
-                            existing.duration_millis == session.durationMillis
+                        check(
+                            existing.chapter_id == chapterId &&
+                                existing.ended_at_millis == session.endedAtMillis &&
+                                existing.duration_millis == session.durationMillis,
                         ) { "Conflicting imported reading session" }
                     } else {
                         historyQueries.insertReadingSession(chapterId, session.id, session.endedAtMillis, session.durationMillis)
@@ -564,10 +577,14 @@ class MangaRestorer(
                 val reference = copies.first()
                 val localCopies = existing[identity].orEmpty()
                 check(localCopies.size <= 1) { "Ambiguous local merged references" }
-                check(mangasQueries.countMangaByUrlAndSource(reference.mangaUrl, reference.mangaSourceId)
-                    .executeAsOne() <= 1L) { "Ambiguous merged child identity" }
+                check(
+                    mangasQueries.countMangaByUrlAndSource(reference.mangaUrl, reference.mangaSourceId)
+                        .executeAsOne() <= 1L,
+                ) { "Ambiguous merged child identity" }
                 val child = mangasQueries.getMangaByUrlAndSource(
-                    reference.mangaUrl, reference.mangaSourceId, MangaMapper::mapManga,
+                    reference.mangaUrl,
+                    reference.mangaSourceId,
+                    MangaMapper::mapManga,
                 ).executeAsOneOrNull()
 
                 val local = localCopies.singleOrNull()

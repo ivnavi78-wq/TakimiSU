@@ -150,13 +150,18 @@ class GetApplicationReleaseTest {
         coVerify(exactly = 0) { releaseService.releaseNotes(any()) }
         result shouldBe GetApplicationRelease.Result.NoNewUpdate
     }
+
     @Test
     fun `Dev channel selects highest newer version code and ignores other channels`() = runTest {
         every { preference.get() } returns 0
         every { preference.set(any()) }.answers { }
         fun release(tag: String, draft: Boolean = false) = Release(
-            tag, "info", "https://example.com/release", "https://example.com/update.apk",
-            preRelease = true, draft = draft,
+            tag,
+            "info",
+            "https://example.com/release",
+            "https://example.com/update.apk",
+            preRelease = true,
+            draft = draft,
         )
         coEvery { releaseService.releaseNotes(any()) } returns listOf(
             release("takimi-dev-102"),
@@ -168,8 +173,12 @@ class GetApplicationReleaseTest {
         )
         val result = getApplicationRelease.await(
             GetApplicationRelease.Arguments(
-                isFoss = false, isPreview = false, commitCount = 0,
-                versionName = "1.14.2", repository = "test", devVersionCode = 100,
+                isFoss = false,
+                isPreview = false,
+                commitCount = 0,
+                versionName = "1.14.2",
+                repository = "test",
+                devVersionCode = 100,
             ),
         )
         (result as GetApplicationRelease.Result.NewUpdate).release.version shouldBe "takimi-dev-105"
@@ -186,8 +195,12 @@ class GetApplicationReleaseTest {
         )
         getApplicationRelease.await(
             GetApplicationRelease.Arguments(
-                isFoss = false, isPreview = false, commitCount = 0,
-                versionName = "1.14.2", repository = "test", devVersionCode = 100,
+                isFoss = false,
+                isPreview = false,
+                commitCount = 0,
+                versionName = "1.14.2",
+                repository = "test",
+                devVersionCode = 100,
             ),
         ) shouldBe GetApplicationRelease.Result.NoNewUpdate
     }

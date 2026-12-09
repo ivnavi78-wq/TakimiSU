@@ -1,16 +1,15 @@
 package eu.kanade.tachiyomi.ui.library
 
 import eu.kanade.tachiyomi.data.download.DownloadManager
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
-
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import tachiyomi.domain.category.model.Category
 import tachiyomi.source.local.isLocal
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 const val SMART_SHELF_ID_START = -10_000L
 
@@ -165,8 +164,18 @@ private fun matchesSmartShelf(
     aheadMangaIds: Set<Long> = emptySet(),
     downloadedCount: (LibraryItem) -> Long,
 ): Boolean {
-    if (listOfNotNull(rule.minUnread, rule.maxUnread, rule.minTotalChapters, rule.maxTotalChapters,
-            rule.minDaysSinceLastRead, rule.maxDaysSinceLastRead, rule.maxDaysSinceUpdated).any { it < 0 }) return false
+    if (listOfNotNull(
+            rule.minUnread,
+            rule.maxUnread,
+            rule.minTotalChapters,
+            rule.maxTotalChapters,
+            rule.minDaysSinceLastRead,
+            rule.maxDaysSinceLastRead,
+            rule.maxDaysSinceUpdated,
+        ).any { it < 0 }
+    ) {
+        return false
+    }
     val lm = item.libraryManga
     val manga = lm.manga
     val unread = lm.unreadCount
@@ -313,8 +322,11 @@ fun buildSmartShelvesMap(
     val uniqueItems = items.distinctBy { it.id }
     val downloadCounts = mutableMapOf<Long, Long>()
     fun downloadedCount(item: LibraryItem): Long = downloadCounts.getOrPut(item.id) {
-        if (item.downloadCount >= 0L) item.downloadCount
-        else Injekt.get<DownloadManager>().getDownloadCount(item.libraryManga.manga).toLong()
+        if (item.downloadCount >= 0L) {
+            item.downloadCount
+        } else {
+            Injekt.get<DownloadManager>().getDownloadCount(item.libraryManga.manga).toLong()
+        }
     }
 
     shelves.forEachIndexed { index, rule ->

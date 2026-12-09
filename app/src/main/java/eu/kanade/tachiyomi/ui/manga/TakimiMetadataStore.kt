@@ -63,7 +63,7 @@ object TakimiMetadataStore {
                 val trimmed = v.trim()
                 if (trimmed.isEmpty()) null else id to trimmed
             }.toMap()
-    
+
             loaded = true
         }
     }

@@ -7,8 +7,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 internal object SyncEndpointPolicy {
     fun parseBase(value: String): HttpUrl {
         val base = requireNotNull(value.trim().toHttpUrlOrNull()) { "Invalid sync server URL" }
-        require(base.username.isEmpty() && base.password.isEmpty() &&
-            base.query == null && base.fragment == null) { "Sync server URL contains unsupported components" }
+        require(
+            base.username.isEmpty() && base.password.isEmpty() &&
+                base.query == null && base.fragment == null,
+        ) { "Sync server URL contains unsupported components" }
         return base
     }
 

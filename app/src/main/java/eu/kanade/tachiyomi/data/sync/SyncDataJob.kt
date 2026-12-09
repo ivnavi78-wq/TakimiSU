@@ -11,14 +11,14 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
-import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.SyncConnectionGeneration
+import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.SyncStatus
 import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
-import eu.kanade.tachiyomi.util.crashCategory
 import eu.kanade.tachiyomi.data.notification.Notifications
-import eu.kanade.tachiyomi.util.system.isOnline
+import eu.kanade.tachiyomi.util.crashCategory
 import eu.kanade.tachiyomi.util.system.cancelNotification
+import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
@@ -32,8 +32,8 @@ import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 class SyncDataJob(private val context: Context, workerParams: WorkerParameters) :
@@ -163,8 +163,12 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
                     val hasRunning = running.get().isNotEmpty()
                     synchronized(requestLock) {
                         if (SyncWorkPolicy.canEnqueue(
-                                epoch, requestEpoch.get(), generation, SyncConnectionGeneration.current(),
-                                Injekt.get<SyncPreferences>().isSyncEnabled(), hasRunning,
+                                epoch,
+                                requestEpoch.get(),
+                                generation,
+                                SyncConnectionGeneration.current(),
+                                Injekt.get<SyncPreferences>().isSyncEnabled(),
+                                hasRunning,
                             )
                         ) {
                             val work = SyncWorkPolicy.immediate(manual)

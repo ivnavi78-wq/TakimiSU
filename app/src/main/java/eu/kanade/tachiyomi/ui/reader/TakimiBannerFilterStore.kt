@@ -1,15 +1,12 @@
 package eu.kanade.tachiyomi.ui.reader
 
-import android.util.LruCache
-import android.util.AtomicFile
-import android.util.Log
-import kotlinx.coroutines.CancellationException
-import okio.buffer
-import okio.source
-import java.io.InputStream
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.AtomicFile
+import android.util.Log
+import android.util.LruCache
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,7 +15,10 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okio.BufferedSource
+import okio.buffer
+import okio.source
 import java.io.File
+import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
@@ -150,12 +150,12 @@ object TakimiBannerFilterStore {
 
     fun rememberPageHash(chapterId: Long, pageIndex: Int, hash: Long) {
         if (chapterId <= 0L || pageIndex < 0) return
-        recentPageHashes.put("${chapterId}_${pageIndex}", hash)
+        recentPageHashes.put("${chapterId}_$pageIndex", hash)
     }
 
     fun getRememberedHash(chapterId: Long, pageIndex: Int): Long? {
         if (chapterId <= 0L || pageIndex < 0) return null
-        return recentPageHashes.get("${chapterId}_${pageIndex}")
+        return recentPageHashes.get("${chapterId}_$pageIndex")
     }
 
     fun clearRecentPageStreams() {
@@ -168,7 +168,7 @@ object TakimiBannerFilterStore {
     fun rememberPageStream(chapterId: Long, pageIndex: Int, streamFn: () -> InputStream) {
         if (chapterId <= 0L || pageIndex < 0) return
         synchronized(lock) {
-            val key = "${chapterId}_${pageIndex}"
+            val key = "${chapterId}_$pageIndex"
             if (recentPageStreams.get(key) !== streamFn) recentPageHashes.remove(key)
             recentPageStreams.put(key, streamFn)
         }
@@ -176,7 +176,7 @@ object TakimiBannerFilterStore {
 
     fun getOrComputePageHash(chapterId: Long, pageIndex: Int): Long? {
         if (chapterId <= 0L || pageIndex < 0) return null
-        val key = "${chapterId}_${pageIndex}"
+        val key = "${chapterId}_$pageIndex"
         val streamFn = recentPageStreams.get(key) ?: return null
         val computed = runCatching {
             streamFn().source().buffer().use { src -> computeDHash(src) }
@@ -364,7 +364,11 @@ object TakimiBannerFilterStore {
             val payload = json.encodeToString(BannerFilterStateFile(entries = list)).toByteArray(Charsets.UTF_8)
             val atomic = AtomicFile(file)
             val verified = eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter.write(
-                payload, atomic::startWrite, atomic::finishWrite, atomic::failWrite, atomic::readFully,
+                payload,
+                atomic::startWrite,
+                atomic::finishWrite,
+                atomic::failWrite,
+                atomic::readFully,
             )
             if (!verified) loaded = false
             verified

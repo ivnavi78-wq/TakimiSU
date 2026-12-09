@@ -35,18 +35,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.domain.source.service.SourcePreferences
-import eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy
-import eu.kanade.tachiyomi.ui.manga.RadarErrorCategory
 import eu.kanade.tachiyomi.network.SourceRateLimiter
+import eu.kanade.tachiyomi.ui.manga.RadarErrorCategory
+import eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy
 import eu.kanade.tachiyomi.ui.manga.RadarRepairCandidate
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import mihon.domain.migration.models.MigrationFlag
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.migration.usecases.MigrateMangaUseCase
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
@@ -224,7 +224,9 @@ fun TakimiErrorRepairDialog(
                         val current = getManga.awaitStrict(row.manga.id) ?: return@runCatching false
                         if (!current.favorite || current.source != row.manga.source || current.url != row.manga.url ||
                             getManga.awaitAllExact(current.url, current.source).singleOrNull()?.id != current.id
-                        ) return@runCatching false
+                        ) {
+                            return@runCatching false
+                        }
                         if (getManga.awaitAllExact(cand.remoteUrl, cand.sourceId).size > 1) return@runCatching false
                         if (SourceRateLimiter.remainingCooldownMillis(cand.sourceId) > 0L) return@runCatching false
                         if (!radar.verifyReplacementIdentity(current, cand.sourceId, cand.remoteUrl, cand.remoteTitle)) return@runCatching false
@@ -239,7 +241,9 @@ fun TakimiErrorRepairDialog(
                         )
                         if (target.id == current.id || target.source != cand.sourceId || target.url != cand.remoteUrl ||
                             getManga.awaitAllExact(cand.remoteUrl, cand.sourceId).singleOrNull()?.id != target.id
-                        ) return@runCatching false
+                        ) {
+                            return@runCatching false
+                        }
                         migrateUseCase.migrateVerifiedRadar(
                             current = current,
                             target = target,

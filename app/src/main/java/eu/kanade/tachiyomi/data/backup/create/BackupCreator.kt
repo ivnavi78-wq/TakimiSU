@@ -5,7 +5,6 @@ import android.net.Uri
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.backup.BackupCategorySnapshotPolicy
-import eu.kanade.tachiyomi.data.backup.restore.restorers.ReadingSessionRestorePolicy
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
 import eu.kanade.tachiyomi.data.backup.create.creators.CategoriesBackupCreator
@@ -25,11 +24,12 @@ import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
+import eu.kanade.tachiyomi.data.backup.restore.restorers.ReadingSessionRestorePolicy
 import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
-import kotlinx.serialization.protobuf.ProtoBuf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
 import okio.buffer
 import okio.gzip
@@ -130,7 +130,8 @@ class BackupCreator(
                         .sortedWith(compareByDescending<UniFile> { it.lastModified() }.thenByDescending { it.name })
                     val decoder = BackupDecoder(context, parser)
                     val removable = BackupRetentionPolicy.removable(
-                        candidates, MAX_AUTO_BACKUPS - 1,
+                        candidates,
+                        MAX_AUTO_BACKUPS - 1,
                         checkCancelled = { caller.ensureActive() },
                         isValid = { previous ->
                             try {
@@ -186,12 +187,16 @@ class BackupCreator(
 
         // Preserve the native .tachibk key and format without publishing the payload to preferences.
         val backupAppPrefs = backupAppPreferences(options).let { preferences ->
-            if (!options.appSettings) preferences else preferences.filterNot {
-                TakimiBackupManager.isRegisteredPortablePreference(it.key)
-            } + BackupPreference(
-                TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY,
-                StringPreferenceValue(TakimiBackupManager.encodePortableSnapshotForTachibk(allMangasForBackup)),
-            )
+            if (!options.appSettings) {
+                preferences
+            } else {
+                preferences.filterNot {
+                    TakimiBackupManager.isRegisteredPortablePreference(it.key)
+                } + BackupPreference(
+                    TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY,
+                    StringPreferenceValue(TakimiBackupManager.encodePortableSnapshotForTachibk(allMangasForBackup)),
+                )
+            }
         }
 
         val backup = Backup(

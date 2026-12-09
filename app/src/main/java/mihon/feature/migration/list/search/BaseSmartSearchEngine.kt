@@ -1,10 +1,10 @@
 package mihon.feature.migration.list.search
 
-import tachiyomi.core.common.util.TakimiTitleEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
 import tachiyomi.core.common.util.QuerySanitizer.sanitize
+import tachiyomi.core.common.util.TakimiTitleEngine
 import java.util.Locale
 
 typealias SearchAction<T> = suspend (String) -> List<T>

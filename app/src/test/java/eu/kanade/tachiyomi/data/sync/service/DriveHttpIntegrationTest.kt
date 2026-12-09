@@ -58,8 +58,10 @@ class DriveHttpIntegrationTest {
     @Test
     fun `Drive transport does not forward credentials on redirect`() {
         Server(MockResponse.Builder().code(200).body("{}").build()).use { target ->
-            Server(MockResponse.Builder().code(307)
-                .addHeader("Location", target.root + "redirect").addHeader("Content-Length", "0").build()).use { origin ->
+            Server(
+                MockResponse.Builder().code(307)
+                    .addHeader("Location", target.root + "redirect").addHeader("Content-Length", "0").build(),
+            ).use { origin ->
                 assertThrows(Exception::class.java) { drive(origin).files().get("fixture-id").execute() }
                 assertEquals(1, origin.requests.size)
                 assertEquals(0, target.requests.size)

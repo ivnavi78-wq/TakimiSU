@@ -12,7 +12,12 @@ internal object RadarIdentityPolicy {
         actualArtist: String?,
     ): Boolean {
         val evidence = TakimiTitleEngine.identityEvidence(
-            expectedTitles, actualTitles, expectedAuthor, actualAuthor, expectedArtist, actualArtist,
+            expectedTitles,
+            actualTitles,
+            expectedAuthor,
+            actualAuthor,
+            expectedArtist,
+            actualArtist,
         )
         if (evidence.hasCreatorConflict || evidence.title.conflictingNumbers) return false
         return when (evidence.title.match) {

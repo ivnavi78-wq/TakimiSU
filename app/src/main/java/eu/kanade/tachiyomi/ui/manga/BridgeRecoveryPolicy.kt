@@ -8,12 +8,16 @@ internal object BridgeRecoveryPolicy {
     fun hasVerifiedDonorReads(snapshot: ChapterBridgeLink, donor: Manga, chapters: List<Chapter>): Boolean {
         if (donor.id != snapshot.bridgeMangaId || donor.source != snapshot.bridgeSourceId ||
             donor.url != snapshot.bridgeUrl || snapshot.pendingPortableReads.isNotEmpty() || chapters.isEmpty()
-        ) return false
+        ) {
+            return false
+        }
         val byId = chapters.associateBy { it.id }
         if (snapshot.readChapterNumbers.any { number -> snapshot.readRecords.none { it.chapterNumber == number } }) return false
         if (snapshot.maxReadBridgedChapter >= 0.0 &&
             snapshot.readRecords.none { it.chapterNumber >= snapshot.maxReadBridgedChapter }
-        ) return false
+        ) {
+            return false
+        }
         return snapshot.readRecords.all { record ->
             val chapter = byId[record.chapterId]
             record.donorMangaId == donor.id && record.donorSourceId == donor.source &&
@@ -32,7 +36,9 @@ internal object BridgeRecoveryPolicy {
         val originalId = snapshot.primaryMangaId
         if (originalId <= 0L || destinationId <= 0L || originalId == destinationId ||
             snapshot.bridgeMangaId <= 0L || originalId == snapshot.bridgeMangaId || snapshot.bridgeUrl.isBlank()
-        ) return null
+        ) {
+            return null
+        }
         val original = links[originalId]
         val destination = links[destinationId]
         fun sameDonor(link: ChapterBridgeLink) =
@@ -43,7 +49,10 @@ internal object BridgeRecoveryPolicy {
         if (links.values.any {
                 it.bridgeMangaId == snapshot.bridgeMangaId &&
                     it.primaryMangaId != originalId && it.primaryMangaId != destinationId
-            }) return null
+            }
+        ) {
+            return null
+        }
         val moved = destination?.takeIf(::sameDonor)
         if (original != null) {
             // Already recovered or never moved. Do not reintroduce resolved portable records.
@@ -58,7 +67,9 @@ internal object BridgeRecoveryPolicy {
         // Only an independently verified donor retirement can reconstruct a missing link.
         if (!allowVerifiedRetirement || destinationId != snapshot.bridgeMangaId ||
             destination != null || originalId in links.values.map { it.bridgeMangaId }
-        ) return null
+        ) {
+            return null
+        }
         return links + (originalId to snapshot)
     }
 }

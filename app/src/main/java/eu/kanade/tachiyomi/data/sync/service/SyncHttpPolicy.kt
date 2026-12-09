@@ -2,8 +2,8 @@ package eu.kanade.tachiyomi.data.sync.service
 
 import okhttp3.CacheControl
 import okhttp3.Headers
-import okhttp3.Response
 import okhttp3.RequestBody
+import okhttp3.Response
 import okio.BufferedSink
 
 internal object SyncHttpPolicy {

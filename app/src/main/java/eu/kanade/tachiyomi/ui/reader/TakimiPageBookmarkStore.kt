@@ -1,7 +1,5 @@
 package eu.kanade.tachiyomi.ui.reader
 
-import kotlin.math.abs
-import tachiyomi.domain.chapter.model.Chapter
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
@@ -11,7 +9,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import tachiyomi.domain.chapter.model.Chapter
 import java.io.File
+import kotlin.math.abs
 
 @Serializable
 data class PageBookmarkEntry(
@@ -293,7 +293,11 @@ object TakimiPageBookmarkStore {
         return try {
             val payload = json.encodeToString(list).toByteArray(Charsets.UTF_8)
             val verified = eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter.write(
-                payload, atomic::startWrite, atomic::finishWrite, atomic::failWrite, atomic::readFully,
+                payload,
+                atomic::startWrite,
+                atomic::finishWrite,
+                atomic::failWrite,
+                atomic::readFully,
             )
             if (!verified) loaded = false
             verified

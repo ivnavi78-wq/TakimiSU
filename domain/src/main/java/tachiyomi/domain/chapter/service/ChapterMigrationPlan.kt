@@ -44,10 +44,14 @@ object ChapterMigrationPlan {
                                     ChapterCoverage.resolve(target, group, new)
                                         ?.takeIf { it.mode == ChapterCoverage.Mode.COMPLETE_PARTS }
                                 }
-                            if (complete.isEmpty()) null else result.copy(
-                                sourceIds = complete.flatMap { it.sourceIds }.toSet(),
-                                allRead = complete.any { it.allRead },
-                            )
+                            if (complete.isEmpty()) {
+                                null
+                            } else {
+                                result.copy(
+                                    sourceIds = complete.flatMap { it.sourceIds }.toSet(),
+                                    allRead = complete.any { it.allRead },
+                                )
+                            }
                         }
                         ChapterCoverage.Mode.WHOLE_COVERS_PART -> {
                             val sameTranslation = new.filter {

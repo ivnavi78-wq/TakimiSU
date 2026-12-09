@@ -1,13 +1,7 @@
 package eu.kanade.tachiyomi.data.sync.service
 
-import mockwebserver3.Dispatcher
-import mockwebserver3.MockResponse
-import mockwebserver3.MockWebServer
-import mockwebserver3.RecordedRequest
-import okhttp3.Headers
-import okio.Buffer
-import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.SyncConnectionGeneration
+import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
@@ -20,6 +14,12 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.Headers
+import okio.Buffer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -64,8 +64,11 @@ class SyncHttpIntegrationTest {
                 .code(code)
                 .headers(responseHeaders.build())
                 .apply {
-                    if (body.isNotEmpty()) body(Buffer().write(body))
-                    else if (code != 204) addHeader("Content-Length", "0")
+                    if (body.isNotEmpty()) {
+                        body(Buffer().write(body))
+                    } else if (code != 204) {
+                        addHeader("Content-Length", "0")
+                    }
                 }
                 .build()
         }
@@ -207,11 +210,13 @@ class SyncHttpIntegrationTest {
         for (backend in Backend.entries) {
             for (status in listOf(202, 207)) {
                 Server { exchange ->
-                    exchange.reply(when (exchange.requestMethod) {
-                        "GET" -> 404
-                        "PUT" -> status
-                        else -> 204
-                    })
+                    exchange.reply(
+                        when (exchange.requestMethod) {
+                            "GET" -> 404
+                            "PUT" -> status
+                            else -> 204
+                        },
+                    )
                 }.use { server ->
                     val (service) = service(backend, server.url)
                     assertThrows(Exception::class.java) { sync(service) }
@@ -238,8 +243,10 @@ class SyncHttpIntegrationTest {
                         val (service) = service(backend, server.url)
                         assertThrows(Exception::class.java) { sync(service) }
                         assertTrue(target.seen.isEmpty())
-                        assertEquals(if (redirectMethod == "GET") listOf("GET") else listOf("GET", "PUT"),
-                            server.content(backend).map { it.method })
+                        assertEquals(
+                            if (redirectMethod == "GET") listOf("GET") else listOf("GET", "PUT"),
+                            server.content(backend).map { it.method },
+                        )
                     }
                 }
             }
@@ -270,9 +277,11 @@ class SyncHttpIntegrationTest {
         for (backend in Backend.entries) {
             Server { exchange -> exchange.reply(if (exchange.requestMethod == "GET") 404 else 204) }.use { server ->
                 val (service) = service(backend, server.url)
-                val excluded = snapshot.copy(backupPreferences = listOf(
-                    BackupPreference("connection_sync_client_api_key", StringPreferenceValue("synthetic-secret")),
-                ))
+                val excluded = snapshot.copy(
+                    backupPreferences = listOf(
+                        BackupPreference("connection_sync_client_api_key", StringPreferenceValue("synthetic-secret")),
+                    ),
+                )
                 assertThrows(IllegalStateException::class.java) { sync(service, excluded) }
                 assertEquals(listOf("GET"), server.content(backend).map { it.method })
                 assertFalse(server.seen.any { it.body.toString(Charsets.UTF_8).contains("synthetic-secret") })

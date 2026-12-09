@@ -2,18 +2,18 @@ package eu.kanade.tachiyomi.data.sync.service
 
 import android.content.Context
 import eu.kanade.domain.sync.SyncPreferences
-import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.sync.SyncNotifier
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.PUT
 import eu.kanade.tachiyomi.network.await
-import logcat.LogPriority
-import logcat.logcat
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
+import logcat.LogPriority
+import logcat.logcat
 import okhttp3.ConnectionPool
 import okhttp3.Credentials
 import okhttp3.Headers
@@ -45,10 +45,12 @@ class WebDavSyncService(
     private val credentials: String = Credentials.basic(username, password)
 
     override fun requireCurrentConnection() {
-        check(syncPreferences.webDavUrl().get().trim() == url &&
-            syncPreferences.webDavFolder().get().trim('/') == folder &&
-            syncPreferences.webDavUsername().get().trim() == username &&
-            syncPreferences.webDavPassword().get() == password) {
+        check(
+            syncPreferences.webDavUrl().get().trim() == url &&
+                syncPreferences.webDavFolder().get().trim('/') == folder &&
+                syncPreferences.webDavUsername().get().trim() == username &&
+                syncPreferences.webDavPassword().get() == password,
+        ) {
             "WebDAV connection changed; retry required"
         }
     }
@@ -72,7 +74,11 @@ class WebDavSyncService(
     }
 
     private fun validateSettings(): Boolean {
-        if (runCatching { baseUrl; folderSegments }.isFailure) {
+        if (runCatching {
+                baseUrl
+                folderSegments
+            }.isFailure
+        ) {
             notifier.showSyncError("Invalid WebDAV URL. Please check your settings.")
             return false
         }

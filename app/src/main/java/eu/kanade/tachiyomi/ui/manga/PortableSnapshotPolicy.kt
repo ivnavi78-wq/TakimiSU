@@ -44,7 +44,8 @@ internal object PortableSnapshotPolicy {
         "takimisu_audit_stale_days_v1" -> value is Int && value in 14..730
         "takimisu_download_cleanup_keep_last_v1" -> value is Int && value in 0..20
         "takimisu_reader_autoscroll_speed_v1", "takimisu_autoscroll_slot_1_v1",
-        "takimisu_autoscroll_slot_2_v1", "takimisu_autoscroll_slot_3_v1" ->
+        "takimisu_autoscroll_slot_2_v1", "takimisu_autoscroll_slot_3_v1",
+        ->
             value is Float && value in 0.4f..6.0f
         "takimisu_reader_night_alpha_v1" -> value is Float && value in 0.05f..0.65f
         "takimisu_scan_manual_contrast_v1" -> value is Float && value in 0.70f..1.50f
@@ -77,10 +78,12 @@ internal object PortableSnapshotPolicy {
         val primaries = snapshot.bridges.map { it.primarySourceId to it.primaryUrl }.toSet()
         val donors = snapshot.bridges.map { it.bridgeSourceId to it.bridgeUrl }.toSet()
         require(primaries.intersect(donors).isEmpty()) { "Overlapping portable bridge ownership" }
-        require(snapshot.bridges.all { bridge ->
-            bridge.primaryUrl.isNotBlank() && bridge.bridgeUrl.isNotBlank() &&
-                bridge.maxBridgedChapter.isFinite() && bridge.maxReadBridgedChapter.isFinite() &&
-                bridge.readChapterNumbers.all { it.isFinite() && it >= 0.0 }
-        }) { "Invalid portable bridge data" }
+        require(
+            snapshot.bridges.all { bridge ->
+                bridge.primaryUrl.isNotBlank() && bridge.bridgeUrl.isNotBlank() &&
+                    bridge.maxBridgedChapter.isFinite() && bridge.maxReadBridgedChapter.isFinite() &&
+                    bridge.readChapterNumbers.all { it.isFinite() && it >= 0.0 }
+            },
+        ) { "Invalid portable bridge data" }
     }
 }

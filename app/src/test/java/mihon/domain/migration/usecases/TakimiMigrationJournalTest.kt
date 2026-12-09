@@ -54,15 +54,24 @@ class TakimiMigrationJournalTest {
     fun `journal bridge must belong to original and have valid donor identity`() {
         val entry = entry(1, 2)
         val bridge = eu.kanade.tachiyomi.ui.manga.ChapterBridgeLink(
-            primaryMangaId = 1, bridgeMangaId = 3, bridgeSourceId = 7,
-            bridgeSourceName = "fixture", bridgeUrl = "/donor", maxBridgedChapter = 10.0,
+            primaryMangaId = 1,
+            bridgeMangaId = 3,
+            bridgeSourceId = 7,
+            bridgeSourceName = "fixture",
+            bridgeUrl = "/donor",
+            maxBridgedChapter = 10.0,
         )
         assertTrue(TakimiMigrationJournal.validEntries(listOf(entry.copy(originalBridge = bridge))))
-        for (invalid in listOf(bridge.copy(primaryMangaId = 2), bridge.copy(bridgeMangaId = 1),
-            bridge.copy(bridgeMangaId = 0), bridge.copy(bridgeUrl = " "))) {
+        for (invalid in listOf(
+            bridge.copy(primaryMangaId = 2),
+            bridge.copy(bridgeMangaId = 1),
+            bridge.copy(bridgeMangaId = 0),
+            bridge.copy(bridgeUrl = " "),
+        )) {
             assertFalse(TakimiMigrationJournal.validEntries(listOf(entry.copy(originalBridge = invalid))))
         }
     }
+
     @Test
     fun `new operation requires complete snapshots and unique operation identifier`() {
         val first = entry(1, 2).copy(
@@ -74,10 +83,19 @@ class TakimiMigrationJournalTest {
         assertTrue(TakimiMigrationJournal.validEntries(listOf(first)))
         assertFalse(TakimiMigrationJournal.validEntries(listOf(first.copy(destinationDateAddedAfter = null))))
         assertFalse(TakimiMigrationJournal.validEntries(listOf(first.copy(destinationDateAddedBefore = -1))))
-        assertFalse(TakimiMigrationJournal.validEntries(listOf(first, entry(3, 4).copy(
-            operationId = first.operationId, destinationFavoriteBefore = true,
-            destinationDateAddedBefore = 1, destinationDateAddedAfter = 1,
-        ))))
+        assertFalse(
+            TakimiMigrationJournal.validEntries(
+                listOf(
+                    first,
+                    entry(3, 4).copy(
+                        operationId = first.operationId,
+                        destinationFavoriteBefore = true,
+                        destinationDateAddedBefore = 1,
+                        destinationDateAddedAfter = 1,
+                    ),
+                ),
+            ),
+        )
     }
 
     @Test
@@ -88,6 +106,7 @@ class TakimiMigrationJournalTest {
         assertTrue(entries.single().operationId.isEmpty())
         assertTrue(entries.single().destinationDateAddedAfter == null)
     }
+
     @Test
     fun `checkpoint cannot skip stages or advance after an uncommitted transition`() {
         val preparing = entry(1, 2).copy(operationId = "first")
@@ -110,11 +129,16 @@ class TakimiMigrationJournalTest {
         check(TakimiMigrationJournal.nextCheckpoint(stored, old, TakimiMigrationJournal.Stage.DESTINATION_SAVED) == null)
         check(TakimiMigrationJournal.withoutCheckpoint(stored, current) == emptyList<TakimiMigrationJournal.Entry>())
     }
+
     @Test
     fun `pending donor is reserved even when not original or destination`() {
         val bridge = eu.kanade.tachiyomi.ui.manga.ChapterBridgeLink(
-            primaryMangaId = 1, bridgeMangaId = 3, bridgeSourceId = 7,
-            bridgeSourceName = "fixture", bridgeUrl = "/donor", maxBridgedChapter = 10.0,
+            primaryMangaId = 1,
+            bridgeMangaId = 3,
+            bridgeSourceId = 7,
+            bridgeSourceName = "fixture",
+            bridgeUrl = "/donor",
+            maxBridgedChapter = 10.0,
         )
         val pending = listOf(entry(1, 2).copy(originalBridge = bridge))
         assertFalse(TakimiMigrationJournal.permitsChange(true, pending, longArrayOf(3, 4)))

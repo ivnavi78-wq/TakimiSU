@@ -130,8 +130,10 @@ class WebtoonViewer(
                         activity.showMenu()
                     }
                     if (dy > 0 &&
-                        (recyclerView.scrollState == RecyclerView.SCROLL_STATE_SETTLING ||
-                            eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.autoScrollActive.value) &&
+                        (
+                            recyclerView.scrollState == RecyclerView.SCROLL_STATE_SETTLING ||
+                                eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.autoScrollActive.value
+                            ) &&
                         lastItem is ChapterTransition.Next &&
                         lastItem.to != null &&
                         lastItem != lastSoftStoppedTransition

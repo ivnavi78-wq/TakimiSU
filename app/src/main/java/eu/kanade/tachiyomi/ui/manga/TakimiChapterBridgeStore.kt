@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.manga
 
-import kotlin.math.abs
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
@@ -10,8 +9,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.io.File
 import mihon.domain.migration.usecases.TakimiMigrationJournal
+import java.io.File
+import kotlin.math.abs
 
 /** Raw donor metadata is retained so future matching rules can re-evaluate it. */
 @Serializable
@@ -145,7 +145,9 @@ object TakimiChapterBridgeStore {
                 if ((requireExpectedExisting || expectedExisting != null) && existing != expectedExisting) return@synchronized false
                 if (existing?.bridgeMangaId == bridgeMangaId &&
                     (existing.bridgeSourceId != bridgeSourceId || existing.bridgeUrl != bridgeUrl)
-                ) return@synchronized false
+                ) {
+                    return@synchronized false
+                }
                 val mergedNumbers = buildList {
                     existing?.readChapterNumbers?.forEach { add(it) }
                     initialReadNumbers.filter { it.isFinite() && it >= 0.0 }.forEach { num ->
@@ -197,10 +199,14 @@ object TakimiChapterBridgeStore {
             val link = _linksByPrimary.value[primaryId] ?: return
             if (link.bridgeMangaId != bridgeMangaId || !loaded) return
             // Concurrent progress on the same bridge is fine; reassignment is not.
-            if (expectedOwner != null && (link.primaryMangaId != expectedOwner.primaryMangaId ||
-                    link.bridgeMangaId != expectedOwner.bridgeMangaId ||
-                    link.bridgeSourceId != expectedOwner.bridgeSourceId || link.bridgeUrl != expectedOwner.bridgeUrl)
-            ) return
+            if (expectedOwner != null && (
+                    link.primaryMangaId != expectedOwner.primaryMangaId ||
+                        link.bridgeMangaId != expectedOwner.bridgeMangaId ||
+                        link.bridgeSourceId != expectedOwner.bridgeSourceId || link.bridgeUrl != expectedOwner.bridgeUrl
+                    )
+            ) {
+                return
+            }
             val record = chapter?.let {
                 BridgeReadRecord(
                     donorMangaId = bridgeMangaId,
@@ -283,16 +289,23 @@ object TakimiChapterBridgeStore {
         val current = _linksByPrimary.value[expected.primaryMangaId] ?: return@synchronized expected
         if (current != expected || donor.id != current.bridgeMangaId ||
             donor.source != current.bridgeSourceId || donor.url != current.bridgeUrl
-        ) return@synchronized current
+        ) {
+            return@synchronized current
+        }
         // Existing records from another donor make the origin of old numeric entries uncertain.
         if (current.readRecords.any {
                 it.donorMangaId != donor.id || it.donorSourceId != donor.source || it.donorUrl != donor.url
-            }) return@synchronized current
+            }
+        ) {
+            return@synchronized current
+        }
         val recovered = current.readChapterNumbers.mapNotNull { number ->
             if (current.pendingPortableReads.any { it.chapterNumber == number }) return@mapNotNull null
             if (!number.isFinite() || number < 0.0 ||
                 current.readRecords.any { it.chapterNumber == number }
-            ) return@mapNotNull null
+            ) {
+                return@mapNotNull null
+            }
             val ch = chapters.filter {
                 it.mangaId == donor.id && it.chapterNumber.isFinite() &&
                     abs(it.chapterNumber - number) < EPS
@@ -302,12 +315,16 @@ object TakimiChapterBridgeStore {
             // Old records lack season/volume/part provenance; do not infer it.
             if (key.kind != tachiyomi.domain.chapter.service.ChapterIdentity.Kind.WHOLE ||
                 key.season != null || key.volume != null
-            ) return@mapNotNull null
+            ) {
+                return@mapNotNull null
+            }
             BridgeReadRecord(donor.id, donor.source, donor.url, ch.id, ch.url, ch.name, ch.chapterNumber)
         }
         if (recovered.isEmpty()) return@synchronized current
-        val updated = current.copy(readRecords = (current.readRecords + recovered).distinct(),
-            updatedAtMillis = System.currentTimeMillis())
+        val updated = current.copy(
+            readRecords = (current.readRecords + recovered).distinct(),
+            updatedAtMillis = System.currentTimeMillis(),
+        )
         if (updateStateLocked(_linksByPrimary.value + (current.primaryMangaId to updated))) updated else current
     }
 
@@ -367,7 +384,9 @@ object TakimiChapterBridgeStore {
             donor.url != expected.bridgeUrl || _linksByPrimary.value.containsKey(donor.id) ||
             _linksByPrimary.value.values.count { it.bridgeMangaId == donor.id } != 1 ||
             expected.pendingPortableReads.isNotEmpty() || chapters.isEmpty()
-        ) return@synchronized false
+        ) {
+            return@synchronized false
+        }
         BridgeRecoveryPolicy.hasVerifiedDonorReads(expected, donor, chapters)
     }
 
@@ -448,11 +467,17 @@ object TakimiChapterBridgeStore {
                 for (link in links) {
                     if (link.primaryMangaId <= 0L || link.bridgeMangaId <= 0L ||
                         link.primaryMangaId == link.bridgeMangaId || link.bridgeUrl.isBlank()
-                    ) return@synchronized false
+                    ) {
+                        return@synchronized false
+                    }
                     val prev = merged[link.primaryMangaId]
-                    if (prev != null && (prev.bridgeMangaId != link.bridgeMangaId ||
-                            prev.bridgeSourceId != link.bridgeSourceId || prev.bridgeUrl != link.bridgeUrl)
-                    ) return@synchronized false
+                    if (prev != null && (
+                            prev.bridgeMangaId != link.bridgeMangaId ||
+                                prev.bridgeSourceId != link.bridgeSourceId || prev.bridgeUrl != link.bridgeUrl
+                            )
+                    ) {
+                        return@synchronized false
+                    }
                     if (prev == null) {
                         merged[link.primaryMangaId] = link
                     } else {
@@ -528,7 +553,11 @@ object TakimiChapterBridgeStore {
         try {
             val payload = json.encodeToString(map.values.toList()).toByteArray(Charsets.UTF_8)
             if (!eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter.write(
-                    payload, atomicFile::startWrite, atomicFile::finishWrite, atomicFile::failWrite, atomicFile::readFully,
+                    payload,
+                    atomicFile::startWrite,
+                    atomicFile::finishWrite,
+                    atomicFile::failWrite,
+                    atomicFile::readFully,
                 )
             ) {
                 loaded = false

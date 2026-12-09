@@ -43,9 +43,14 @@ object ChapterSplitHints {
         if ((splitList + wholeList).any {
                 val n = it.key.number?.setScale(0, RoundingMode.FLOOR)
                 n != null && neighbors.plus(base).any { b -> b.compareTo(n) == 0 } &&
-                    ((it.key.season != key.season && (it.key.season == null || key.season == null)) ||
-                        (it.key.volume != key.volume && (it.key.volume == null || key.volume == null)))
-            }) return null
+                    (
+                        (it.key.season != key.season && (it.key.season == null || key.season == null)) ||
+                            (it.key.volume != key.volume && (it.key.volume == null || key.volume == null))
+                        )
+            }
+        ) {
+            return null
+        }
         return Hint(whole.id, target.map { it.id }.toSet(), neighbors.size)
     }
 }

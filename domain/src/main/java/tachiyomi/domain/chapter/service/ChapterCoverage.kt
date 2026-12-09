@@ -35,7 +35,9 @@ object ChapterCoverage {
         val key = target.key
         if (key.number == null || key.kind == ChapterIdentity.Kind.UNKNOWN ||
             key.kind == ChapterIdentity.Kind.EXTRA
-        ) return null
+        ) {
+            return null
+        }
         fun sameNumber(item: Item): Boolean = item.key.number?.compareTo(key.number) == 0
         fun compatibleScope(item: Item): Boolean =
             item.key.season == key.season && item.key.volume == key.volume
@@ -43,8 +45,10 @@ object ChapterCoverage {
         val targetGroup = destination.filter { sameNumber(it) && compatibleScope(it) }
         // Missing scope markers alongside explicit markers may hide a numbering reset.
         fun uncertainScope(item: Item): Boolean = sameNumber(item) &&
-            ((item.key.season != key.season && (item.key.season == null || key.season == null)) ||
-                (item.key.volume != key.volume && (item.key.volume == null || key.volume == null)))
+            (
+                (item.key.season != key.season && (item.key.season == null || key.season == null)) ||
+                    (item.key.volume != key.volume && (item.key.volume == null || key.volume == null))
+                )
         if (source.any(::uncertainScope) || destination.any(::uncertainScope)) return null
         if (targetGroup.none { it.id == target.id }) return null
         val exact = candidates.filter { ChapterIdentity.compare(it.key, key) == ChapterIdentity.Match.EXACT }

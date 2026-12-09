@@ -27,10 +27,13 @@ class BackupRetentionPolicyTest {
     @Test
     fun `validation is bounded and insufficient evidence leaves files untouched`() {
         var inspected = 0
-        assertEquals(emptyList<Int>(), BackupRetentionPolicy.removable((1..100).toList(), 3, maxInspections = 12) {
-            inspected++
-            false
-        })
+        assertEquals(
+            emptyList<Int>(),
+            BackupRetentionPolicy.removable((1..100).toList(), 3, maxInspections = 12) {
+                inspected++
+                false
+            },
+        )
         assertEquals(12, inspected)
     }
 

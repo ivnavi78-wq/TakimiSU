@@ -33,7 +33,9 @@ class SyncSecretStore(context: Context) {
         if (preferences.contains(protected)) {
             val value = checkNotNull(preferences.getString(protected, null))
             SyncCredentialCipher.open(
-                SyncAndroidKeyStore.key(alias(key), allowCreate = false), value, key,
+                SyncAndroidKeyStore.key(alias(key), allowCreate = false),
+                value,
+                key,
             ).toString(Charsets.UTF_8)
         } else {
             preferences.getString(key, "").orEmpty()
@@ -53,7 +55,9 @@ class SyncSecretStore(context: Context) {
             }
             // Explicit new input may replace a missing key; reads never create a key.
             val encrypted = SyncCredentialCipher.seal(
-                SyncAndroidKeyStore.key(alias(key), allowCreate = true), value.toByteArray(Charsets.UTF_8), key,
+                SyncAndroidKeyStore.key(alias(key), allowCreate = true),
+                value.toByteArray(Charsets.UTF_8),
+                key,
             )
             check(preferences.edit().putString(protected, encrypted).remove(key).commit())
         } catch (_: Exception) {

@@ -1,28 +1,16 @@
 package eu.kanade.tachiyomi.ui.reader
 
-import tachiyomi.core.common.util.lang.withIOContext
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.launch
-import kotlin.math.exp
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import android.content.Intent
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.ui.platform.LocalContext
-import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
-import eu.kanade.tachiyomi.util.system.toast
 import android.os.Build
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.Window
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Remove
@@ -52,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -66,6 +56,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,24 +66,33 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.util.lang.withIOContext
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.Calendar
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -469,7 +469,7 @@ object TakimiReaderSession {
         return when (mode) {
             SleepTimerMode.OFF -> null
             SleepTimerMode.END_OF_CHAPTER -> "до конца гл."
-            SleepTimerMode.CHAPTER_LIMIT -> "${remainingCh} гл."
+            SleepTimerMode.CHAPTER_LIMIT -> "$remainingCh гл."
             SleepTimerMode.MINUTES -> {
                 val mins = remainingSec / 60
                 val secs = remainingSec % 60
@@ -811,7 +811,7 @@ fun BoxScope.TakimiReaderOverlay(
                 .padding(horizontal = 7.dp, vertical = 2.dp),
         ) {
             Text(
-                text = if (maxDisplayHz > displayHz) "${displayHz}/${maxDisplayHz}Hz • ${measuredFps}fps" else "${displayHz}Hz • ${measuredFps}fps",
+                text = if (maxDisplayHz > displayHz) "$displayHz/${maxDisplayHz}Hz • ${measuredFps}fps" else "${displayHz}Hz • ${measuredFps}fps",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFF8CFF98),
             )
@@ -1214,7 +1214,7 @@ fun TakimiControlsPage(
                         TakimiReaderSession.startChapters(chCount)
                         onDismissSheet()
                     },
-                    label = { Text("${chCount} гл.") },
+                    label = { Text("$chCount гл.") },
                 )
             }
         }
@@ -1520,7 +1520,6 @@ internal fun TakimiSheetSwitchRow(
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
-
 
 @Composable
 private fun TakimiAutoScrollPillLabel(

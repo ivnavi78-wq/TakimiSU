@@ -3,8 +3,8 @@ package eu.kanade.tachiyomi.data.sync.service
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
-import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
+import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -34,10 +34,14 @@ class SyncSnapshotPolicyTest {
 
     @Test
     fun `duplicate chapters rejected even without a counterpart to merge`() {
-        val manga = BackupManga(source = 1, url = "/fixture", chapters = listOf(
-            BackupChapter(url = "/chapter", name = "First"),
-            BackupChapter(url = "/chapter", name = "Second"),
-        ))
+        val manga = BackupManga(
+            source = 1,
+            url = "/fixture",
+            chapters = listOf(
+                BackupChapter(url = "/chapter", name = "First"),
+                BackupChapter(url = "/chapter", name = "Second"),
+            ),
+        )
         assertThrows(IllegalStateException::class.java) {
             SyncSnapshotPolicy.validate(Backup(listOf(manga)))
         }

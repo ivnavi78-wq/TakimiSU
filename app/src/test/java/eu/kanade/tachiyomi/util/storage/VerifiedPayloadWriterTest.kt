@@ -12,18 +12,22 @@ class VerifiedPayloadWriterTest {
     fun `successful finish must match persisted bytes`() {
         val stream = ByteArrayOutputStream()
         var finished = false
-        check(VerifiedPayloadWriter.write(payload, { stream }, { finished = true }, { error("unexpected rollback") }) {
-            check(finished)
-            stream.toByteArray()
-        })
+        check(
+            VerifiedPayloadWriter.write(payload, { stream }, { finished = true }, { error("unexpected rollback") }) {
+                check(finished)
+                stream.toByteArray()
+            },
+        )
     }
 
     @Test
     fun `silent failed replacement never verifies success`() {
         var rolledBack = false
-        check(!VerifiedPayloadWriter.write(payload, { ByteArrayOutputStream() }, {}, { rolledBack = true }) {
-            byteArrayOf(9)
-        })
+        check(
+            !VerifiedPayloadWriter.write(payload, { ByteArrayOutputStream() }, {}, { rolledBack = true }) {
+                byteArrayOf(9)
+            },
+        )
         check(!rolledBack)
     }
 
@@ -31,7 +35,9 @@ class VerifiedPayloadWriterTest {
     fun `write failure invokes rollback and skips readback`() {
         val failure = IOException("fixture write failure")
         val stream = object : OutputStream() {
-            override fun write(value: Int) { throw failure }
+            override fun write(value: Int) {
+                throw failure
+            }
         }
         var rolledBack = false
         val thrown = runCatching {

@@ -51,6 +51,7 @@ class RadarChapterPolicyTest {
         }
         check(RadarChapterPolicy.wholeNumbers(remote + key("Chapter 9", 3.0)).isEmpty())
     }
+
     @Test
     fun `manual numeric range allows exact fractional chapters but not scoped or split identities`() {
         val fraction = key("Chapter 2.5", 2.5)

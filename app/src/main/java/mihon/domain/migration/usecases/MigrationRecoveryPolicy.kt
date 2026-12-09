@@ -16,14 +16,17 @@ internal object MigrationRecoveryPolicy {
         val destinationStaged = destinationFavorite &&
             (entry.destinationDateAddedAfter == null || destinationDateAdded == entry.destinationDateAddedAfter)
         val destinationUnchanged = entry.destinationFavoriteBefore == null ||
-            (destinationFavorite == entry.destinationFavoriteBefore &&
-                destinationDateAdded == entry.destinationDateAddedBefore)
+            (
+                destinationFavorite == entry.destinationFavoriteBefore &&
+                    destinationDateAdded == entry.destinationDateAddedBefore
+                )
 
         return when (entry.stage) {
             TakimiMigrationJournal.Stage.PREPARING ->
                 if (unchangedOriginal && (destinationUnchanged || destinationStaged)) Action.RETAIN_BOTH else Action.KEEP_PENDING
             TakimiMigrationJournal.Stage.DESTINATION_SAVED,
-            TakimiMigrationJournal.Stage.METADATA_SAVED ->
+            TakimiMigrationJournal.Stage.METADATA_SAVED,
+            ->
                 if (unchangedOriginal && destinationStaged) Action.RETAIN_BOTH else Action.KEEP_PENDING
             TakimiMigrationJournal.Stage.BRIDGE_SAVED -> when {
                 !destinationStaged -> Action.KEEP_PENDING
@@ -34,7 +37,9 @@ internal object MigrationRecoveryPolicy {
             TakimiMigrationJournal.Stage.ORIGINAL_REMOVED ->
                 if (destinationStaged && (if (entry.replace) removedOriginal else unchangedOriginal)) {
                     Action.FINISH
-                } else Action.KEEP_PENDING
+                } else {
+                    Action.KEEP_PENDING
+                }
         }
     }
 

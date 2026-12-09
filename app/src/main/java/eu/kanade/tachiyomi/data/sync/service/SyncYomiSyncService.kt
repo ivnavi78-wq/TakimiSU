@@ -2,16 +2,16 @@ package eu.kanade.tachiyomi.data.sync.service
 
 import android.content.Context
 import eu.kanade.domain.sync.SyncPreferences
-import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.sync.SyncNotifier
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.PUT
 import eu.kanade.tachiyomi.network.await
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -58,8 +58,10 @@ class SyncYomiSyncService(
         SyncEndpointPolicy.append(baseUrl, listOf("api", "sync", name)).toString()
 
     override fun requireCurrentConnection() {
-        check(syncPreferences.clientHost().get().trimEnd('/') == host &&
-            syncPreferences.clientAPIKey().get() == apiKey) {
+        check(
+            syncPreferences.clientHost().get().trimEnd('/') == host &&
+                syncPreferences.clientAPIKey().get() == apiKey,
+        ) {
             "SyncYomi connection changed; retry required"
         }
     }

@@ -15,8 +15,10 @@ class SyncEndpointPolicyTest {
     @Test
     fun `invalid base components are rejected before credentials are sent`() {
         for (value in listOf(
-            "file:///tmp/fixture", "https://user:pass@example.invalid/",
-            "https://example.invalid/?token=fixture", "https://example.invalid/#fragment",
+            "file:///tmp/fixture",
+            "https://user:pass@example.invalid/",
+            "https://example.invalid/?token=fixture",
+            "https://example.invalid/#fragment",
         )) {
             assertThrows(IllegalArgumentException::class.java) { SyncEndpointPolicy.parseBase(value) }
         }

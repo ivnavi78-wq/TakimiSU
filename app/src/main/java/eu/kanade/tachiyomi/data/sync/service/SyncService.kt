@@ -1,10 +1,10 @@
 package eu.kanade.tachiyomi.data.sync.service
 
 import android.content.Context
-import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.SyncConnectionGeneration
-import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.BackupPreferencePolicy
+import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
@@ -36,10 +36,12 @@ abstract class SyncService(
     private val exchangeConnection = syncPreferences.connectionIdentity(exchangeService)
 
     protected fun requireUnchangedSyncSettings() {
-        check(SyncConnectionGeneration.current() == exchangeGeneration &&
-            syncPreferences.getSyncSettings() == exchangeSettings &&
-            syncPreferences.syncService().get() == exchangeService &&
-            syncPreferences.connectionIdentity(exchangeService) == exchangeConnection) {
+        check(
+            SyncConnectionGeneration.current() == exchangeGeneration &&
+                syncPreferences.getSyncSettings() == exchangeSettings &&
+                syncPreferences.syncService().get() == exchangeService &&
+                syncPreferences.connectionIdentity(exchangeService) == exchangeConnection,
+        ) {
             "Sync settings or connection changed during exchange; retry required"
         }
         requireCurrentConnection()
@@ -49,11 +51,13 @@ abstract class SyncService(
 
     protected fun validateOutgoingBackup(backup: Backup) {
         SyncSnapshotPolicy.validate(backup)
-        check(backup.backupPreferences.all {
-            BackupPreferencePolicy.allowApp(it.key, exchangeSettings.privateSettings, forSync = true)
-        } && backup.backupSourcePreferences.all { source ->
-            source.prefs.all { BackupPreferencePolicy.allowSource(it.key, exchangeSettings.privateSettings) }
-        }) { "Outgoing snapshot contains excluded preferences" }
+        check(
+            backup.backupPreferences.all {
+                BackupPreferencePolicy.allowApp(it.key, exchangeSettings.privateSettings, forSync = true)
+            } && backup.backupSourcePreferences.all { source ->
+                source.prefs.all { BackupPreferencePolicy.allowSource(it.key, exchangeSettings.privateSettings) }
+            },
+        ) { "Outgoing snapshot contains excluded preferences" }
     }
 
     abstract suspend fun doSync(syncData: SyncData, beforeUpload: suspend () -> Unit = {}): Backup?
@@ -98,8 +102,10 @@ abstract class SyncService(
         // SY <--
 
         // Create the merged Backup object
-        val stores = (remoteSyncData.backup?.backupExtensionStores.orEmpty() +
-            localSyncData.backup?.backupExtensionStores.orEmpty()).groupBy { it.indexUrl }
+        val stores = (
+            remoteSyncData.backup?.backupExtensionStores.orEmpty() +
+                localSyncData.backup?.backupExtensionStores.orEmpty()
+            ).groupBy { it.indexUrl }
         check(stores.values.all { copies -> copies.map { it.signingKey }.distinct().size == 1 }) {
             "Conflicting extension repository signing keys"
         }
@@ -113,8 +119,10 @@ abstract class SyncService(
                 source.copy(prefs = source.prefs.filter { BackupPreferencePolicy.allowSource(it.key, includePrivate) })
             }.filter { it.prefs.isNotEmpty() },
             backupExtensionStores = stores.values.map { it.last() },
-            backupFeeds = (remoteSyncData.backup?.backupFeeds.orEmpty() +
-                localSyncData.backup?.backupFeeds.orEmpty()).distinct(),
+            backupFeeds = (
+                remoteSyncData.backup?.backupFeeds.orEmpty() +
+                    localSyncData.backup?.backupFeeds.orEmpty()
+                ).distinct(),
 
             // SY -->
             backupSavedSearches = mergedSavedSearchesList,
@@ -204,8 +212,10 @@ abstract class SyncService(
                         categories = when {
                             !syncCategories -> remapCategories(remote, remoteCategoriesMapByOrder)
                             local.version == remote.version && localTime == remoteTime ->
-                                (remapCategories(local, localCategoriesMapByOrder) +
-                                    remapCategories(remote, remoteCategoriesMapByOrder)).distinct()
+                                (
+                                    remapCategories(local, localCategoriesMapByOrder) +
+                                        remapCategories(remote, remoteCategoriesMapByOrder)
+                                    ).distinct()
                             favoriteWinner === local -> remapCategories(local, localCategoriesMapByOrder)
                             else -> remapCategories(remote, remoteCategoriesMapByOrder)
                         }
@@ -264,7 +274,6 @@ abstract class SyncService(
         val mergedChapters = (localChapterMap.keys + remoteChapterMap.keys).distinct().mapNotNull { compositeKey ->
             val localChapter = localChapterMap[compositeKey]
             val remoteChapter = remoteChapterMap[compositeKey]
-
 
             when {
                 localChapter != null && remoteChapter != null ->

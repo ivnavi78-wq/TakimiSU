@@ -1,28 +1,5 @@
 package eu.kanade.tachiyomi.ui.stats
 
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
-import eu.kanade.tachiyomi.ui.manga.RadarSourceHealth
-import eu.kanade.tachiyomi.ui.manga.SourceRadar
-import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
-import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
-import tachiyomi.core.common.util.lang.withIOContext
-import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
-import kotlinx.coroutines.ensureActive
-import java.time.DayOfWeek
-import java.time.Instant
-import java.time.ZoneId
-import java.time.temporal.TemporalAdjusters
-import tachiyomi.domain.source.service.SourceManager
-import tachiyomi.domain.history.interactor.GetHistory
-import java.util.TimeZone
-import java.util.concurrent.TimeUnit
-
 import androidx.compose.ui.util.fastDistinctBy
 import androidx.compose.ui.util.fastFilter
 import cafe.adriel.voyager.core.model.StateScreenModel
@@ -33,11 +10,26 @@ import eu.kanade.presentation.more.stats.data.StatsData
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.ui.manga.RadarSourceHealth
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
+import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
+import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.GetTotalReadDuration
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -46,11 +38,18 @@ import tachiyomi.domain.library.service.LibraryPreferences.Companion.MANGA_NON_C
 import tachiyomi.domain.library.service.LibraryPreferences.Companion.MANGA_NON_READ
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.interactor.GetReadMangaNotInLibraryView
+import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.model.Track
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
+import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 
 class StatsScreenModel(
     private val downloadManager: DownloadManager = Injekt.get(),

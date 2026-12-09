@@ -16,8 +16,10 @@ internal object TrackerRestorePolicy {
             "Conflicting tracker binding"
         }
         // An unknown media ID is not sufficient proof of a shared binding.
-        check(local.remoteId != 0L ||
-            (local.remoteUrl.isNotBlank() && local.remoteUrl == incoming.remoteUrl)) {
+        check(
+            local.remoteId != 0L ||
+                (local.remoteUrl.isNotBlank() && local.remoteUrl == incoming.remoteUrl),
+        ) {
             "Unverified tracker binding"
         }
     }
@@ -25,8 +27,10 @@ internal object TrackerRestorePolicy {
     /** The local binding and its account-specific library ID must not be overwritten. */
     fun mergeExisting(local: Track, incoming: Track): Track {
         requireSameBinding(local, incoming)
-        check(local.lastChapterRead.isFinite() && local.lastChapterRead >= 0.0 &&
-            incoming.lastChapterRead.isFinite() && incoming.lastChapterRead >= 0.0) {
+        check(
+            local.lastChapterRead.isFinite() && local.lastChapterRead >= 0.0 &&
+                incoming.lastChapterRead.isFinite() && incoming.lastChapterRead >= 0.0,
+        ) {
             "Invalid tracker progress"
         }
         return local.copy(lastChapterRead = maxOf(local.lastChapterRead, incoming.lastChapterRead))

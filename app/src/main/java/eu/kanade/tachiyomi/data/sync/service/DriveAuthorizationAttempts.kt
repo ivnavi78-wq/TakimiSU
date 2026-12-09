@@ -39,9 +39,12 @@ internal class DriveAuthorizationAttempts(
             return null
         }
         if (consumed || state == null || !MessageDigest.isEqual(
-                attempt.state.toByteArray(Charsets.UTF_8), state.toByteArray(Charsets.UTF_8),
+                attempt.state.toByteArray(Charsets.UTF_8),
+                state.toByteArray(Charsets.UTF_8),
             )
-        ) return null
+        ) {
+            return null
+        }
         consumed = true
         return attempt
     }

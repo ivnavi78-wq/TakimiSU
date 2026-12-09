@@ -1,55 +1,43 @@
 package eu.kanade.tachiyomi.ui.library
 
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import tachiyomi.domain.history.interactor.GetTotalReadDuration
-import eu.kanade.domain.source.service.SourcePreferences
-import eu.kanade.tachiyomi.ui.manga.RadarErrorCategory
-import tachiyomi.domain.chapter.service.ChapterIdentity
-import tachiyomi.domain.chapter.service.ChapterMigrationPlan
-import tachiyomi.domain.chapter.service.ChapterCoverage
-import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
-import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
-import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
-import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
-import tachiyomi.domain.history.interactor.GetHistory
-import tachiyomi.domain.history.interactor.UpsertHistory
-import tachiyomi.domain.history.model.HistoryUpdate
-import tachiyomi.data.DatabaseHandler
-import tachiyomi.domain.manga.model.MangaUpdate
-import tachiyomi.domain.manga.repository.MangaRepository
-import kotlin.math.abs
-import eu.kanade.tachiyomi.data.cache.CoverCache
-import eu.kanade.tachiyomi.ui.manga.RadarChapterPolicy
-import eu.kanade.tachiyomi.ui.manga.SourceRadar
-import eu.kanade.tachiyomi.network.SourceRateLimiter
-import eu.kanade.tachiyomi.network.SourceRequestPriority
-import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
-import eu.kanade.tachiyomi.util.system.toast
-import okio.buffer
-import okio.source
-import mihon.domain.source.interactor.UpdateMangaFromRemote
-import eu.kanade.tachiyomi.ui.manga.ChapterBridgeLink
-import eu.kanade.tachiyomi.ui.reader.ReaderActivity
-import tachiyomi.core.common.util.lang.withIOContext
-import tachiyomi.core.common.util.lang.withUIContext
-import tachiyomi.domain.manga.interactor.GetManga
-import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import android.content.Context
 import android.os.BatteryManager
+import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.SmartAheadChapterItem
 import eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner
+import eu.kanade.tachiyomi.network.SourceRateLimiter
+import eu.kanade.tachiyomi.network.SourceRequestPriority
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.ui.manga.ChapterBridgeLink
+import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
+import eu.kanade.tachiyomi.ui.manga.RadarChapterPolicy
+import eu.kanade.tachiyomi.ui.manga.RadarErrorCategory
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
+import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
+import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
+import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
+import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
 import eu.kanade.tachiyomi.util.system.isConnectedToWifi
+import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import mihon.domain.source.interactor.UpdateMangaFromRemote
+import okio.buffer
+import okio.source
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.lang.withUIContext
+import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.category.interactor.CreateCategoryWithName
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
@@ -57,13 +45,25 @@ import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
+import tachiyomi.domain.chapter.service.ChapterCoverage
+import tachiyomi.domain.chapter.service.ChapterIdentity
+import tachiyomi.domain.chapter.service.ChapterMigrationPlan
+import tachiyomi.domain.history.interactor.GetHistory
+import tachiyomi.domain.history.interactor.GetTotalReadDuration
+import tachiyomi.domain.history.interactor.UpsertHistory
+import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetLibraryManga
+import tachiyomi.domain.manga.interactor.GetManga
+import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.MangaUpdate
+import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import kotlin.math.abs
 
 data class DuplicateDisplayItem(
     val pair: DuplicateMangaPair,
@@ -258,22 +258,32 @@ object TakimiV21Coordinator {
             if (currentCategories != original.currentCategoryIds.toSet()) continue
             val currentValidIds = getCategories.await().filterNot(Category::isSystemCategory).map { it.id }.toSet()
             val freshPlan = TakimiCategoryRuleEngine.planBulkSort(
-                library = listOf(original.copy(
-                    sourceId = current.source,
-                    sourceName = sourceManager.get(current.source)?.name.orEmpty(),
-                    title = current.title,
-                    genres = current.genre.orEmpty(),
-                    status = mapMangaStatus(current.status),
-                    rating = TakimiMetadataStore.getRating(current.id),
-                    currentCategoryIds = currentCategories.toList(),
-                    isPinned = TakimiMetadataStore.isPinned(current.id),
-                )),
+                library = listOf(
+                    original.copy(
+                        sourceId = current.source,
+                        sourceName = sourceManager.get(current.source)?.name.orEmpty(),
+                        title = current.title,
+                        genres = current.genre.orEmpty(),
+                        status = mapMangaStatus(current.status),
+                        rating = TakimiMetadataStore.getRating(current.id),
+                        currentCategoryIds = currentCategories.toList(),
+                        isPinned = TakimiMetadataStore.isPinned(current.id),
+                    ),
+                ),
                 validCategoryIds = currentValidIds,
                 frozenMangaIds = TakimiLibraryAudit.frozenByMangaId.value.keys,
                 respectManualLocks = respectManualLocks,
             ).firstOrNull() ?: continue
-            if (setMangaCategories.awaitIfUnchanged(current.id, current.source, current.url,
-                    currentCategories, freshPlan.targetCategoryIds)) moved++
+            if (setMangaCategories.awaitIfUnchanged(
+                    current.id,
+                    current.source,
+                    current.url,
+                    currentCategories,
+                    freshPlan.targetCategoryIds,
+                )
+            ) {
+                moved++
+            }
         }
         moved to library.size
     }
@@ -285,7 +295,6 @@ object TakimiV21Coordinator {
         val existing = getCategories.await().filterNot(Category::isSystemCategory)
         val savedId = preferenceStore.getLong(TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1L).get()
         if (savedId > 0L && existing.any { it.id == savedId }) {
-
             return savedId
         }
         val named = existing.filter {
@@ -419,37 +428,45 @@ object TakimiV21Coordinator {
         val chapters = getChapters.await(manga.id, applyFilter = false)
 
         freezeMutex.withLock {
-        val record = TakimiLibraryAudit.frozenByMangaId.value[manga.id]
-        if (record != null && record.sourceId == manga.source && record.mangaUrl == manga.url) {
-            val validCatIds = Injekt.get<GetCategories>().await()
-                .filterNot(Category::isSystemCategory)
-                .map { it.id }
-                .toSet()
-            val maxNum = chapters.maxOfOrNull { it.chapterNumber } ?: -1.0
-            val maxTs = chapters.maxOfOrNull { ch -> if (ch.dateUpload > 0L) ch.dateUpload else ch.dateFetch } ?: 0L
-            val plan = TakimiLibraryAudit.evaluateAutoRestoreOnUpdate(
-                mangaId = manga.id,
-                addedChaptersCount = addedChaptersCount,
-                latestChapterNumber = maxNum,
-                latestChapterTimestamp = maxTs,
-                existingValidCategoryIds = validCatIds,
-            )
-            if (plan != null) {
-                val current = Injekt.get<GetManga>().await(manga.id)
-                val currentCats = Injekt.get<GetCategories>().await(manga.id)
-                    .filterNot(Category::isSystemCategory).map { it.id }.toSet()
-                if (current?.favorite == true && current.source == record.sourceId &&
-                    current.url == record.mangaUrl && currentCats == setOf(record.frozenCategoryId) &&
-                    TakimiLibraryAudit.frozenByMangaId.value[manga.id] == record
-                ) {
-                    if (!Injekt.get<SetMangaCategories>().awaitIfUnchanged(manga.id, manga.source, manga.url,
-                            currentCats, plan.restoreCategoryIds)) return@withLock
-                    val actual = Injekt.get<GetCategories>().await(manga.id)
+            val record = TakimiLibraryAudit.frozenByMangaId.value[manga.id]
+            if (record != null && record.sourceId == manga.source && record.mangaUrl == manga.url) {
+                val validCatIds = Injekt.get<GetCategories>().await()
+                    .filterNot(Category::isSystemCategory)
+                    .map { it.id }
+                    .toSet()
+                val maxNum = chapters.maxOfOrNull { it.chapterNumber } ?: -1.0
+                val maxTs = chapters.maxOfOrNull { ch -> if (ch.dateUpload > 0L) ch.dateUpload else ch.dateFetch } ?: 0L
+                val plan = TakimiLibraryAudit.evaluateAutoRestoreOnUpdate(
+                    mangaId = manga.id,
+                    addedChaptersCount = addedChaptersCount,
+                    latestChapterNumber = maxNum,
+                    latestChapterTimestamp = maxTs,
+                    existingValidCategoryIds = validCatIds,
+                )
+                if (plan != null) {
+                    val current = Injekt.get<GetManga>().await(manga.id)
+                    val currentCats = Injekt.get<GetCategories>().await(manga.id)
                         .filterNot(Category::isSystemCategory).map { it.id }.toSet()
-                    if (actual == plan.restoreCategoryIds.toSet()) TakimiLibraryAudit.commitRestored(manga.id)
+                    if (current?.favorite == true && current.source == record.sourceId &&
+                        current.url == record.mangaUrl && currentCats == setOf(record.frozenCategoryId) &&
+                        TakimiLibraryAudit.frozenByMangaId.value[manga.id] == record
+                    ) {
+                        if (!Injekt.get<SetMangaCategories>().awaitIfUnchanged(
+                                manga.id,
+                                manga.source,
+                                manga.url,
+                                currentCats,
+                                plan.restoreCategoryIds,
+                            )
+                        ) {
+                            return@withLock
+                        }
+                        val actual = Injekt.get<GetCategories>().await(manga.id)
+                            .filterNot(Category::isSystemCategory).map { it.id }.toSet()
+                        if (actual == plan.restoreCategoryIds.toSet()) TakimiLibraryAudit.commitRestored(manga.id)
+                    }
                 }
             }
-        }
         }
 
         return reconcileBridgeReturningMarkedIds(manga.id, chapters)
@@ -534,21 +551,34 @@ object TakimiV21Coordinator {
                 val donor = getManga.awaitStrict(link.bridgeMangaId) ?: return emptySet()
                 if (donor.source != link.bridgeSourceId || donor.url != link.bridgeUrl ||
                     uniqueLiveManga(donor) == null
-                ) return emptySet()
+                ) {
+                    return emptySet()
+                }
                 val donorChapters = getChapters.awaitStrict(donor.id, applyFilter = false)
                 if (donorChapters.isEmpty()) return emptySet()
-                if (link.readRecords.any { it.donorMangaId != donor.id ||
-                        it.donorSourceId != donor.source || it.donorUrl != donor.url }) return emptySet()
+                if (link.readRecords.any {
+                        it.donorMangaId != donor.id ||
+                            it.donorSourceId != donor.source || it.donorUrl != donor.url
+                    }
+                ) {
+                    return emptySet()
+                }
                 val donorById = donorChapters.associateBy { it.id }
                 val trackedIds = link.readRecords.map { record ->
                     val ch = donorById[record.chapterId] ?: return emptySet()
                     if (!ch.read || ch.url != record.chapterUrl || ch.name != record.chapterName ||
-                        ch.chapterNumber != record.chapterNumber) return emptySet()
+                        ch.chapterNumber != record.chapterNumber
+                    ) {
+                        return emptySet()
+                    }
                     ch.id
                 }.toSet()
                 if (link.readChapterNumbers.any { number ->
                         link.readRecords.none { it.chapterNumber == number }
-                    }) return emptySet()
+                    }
+                ) {
+                    return emptySet()
+                }
                 if (donorChapters.none { it.chapterNumber >= link.maxBridgedChapter }) return emptySet()
                 val covered = ChapterMigrationPlan.resolve(primary, donorChapters).all { match ->
                     val evidence = match.evidence
@@ -571,16 +601,22 @@ object TakimiV21Coordinator {
             return Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                 if (uniqueLiveManga(primaryManga) == null ||
                     getChapters.awaitStrict(primaryMangaId, applyFilter = false) != primary
-                ) return@await emptySet<Long>()
+                ) {
+                    return@await emptySet<Long>()
+                }
                 for ((donor, expected) in donorSnapshots) {
                     if (uniqueLiveManga(donor) == null ||
                         getChapters.awaitStrict(donor.id, applyFilter = false) != expected
-                    ) return@await emptySet<Long>()
+                    ) {
+                        return@await emptySet<Long>()
+                    }
                 }
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 if (!TakimiChapterBridgeStore.isStorageAvailable() ||
                     TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) != link
-                ) return@await emptySet<Long>()
+                ) {
+                    return@await emptySet<Long>()
+                }
                 Injekt.get<UpdateChapter>().awaitAllStrict(requested.map { ChapterUpdate(id = it, read = true) })
                 val confirmed = getChapters.awaitStrict(primaryMangaId, applyFilter = false)
                     .filter { it.read && it.id in requested }.map { it.id }.toSet()
@@ -732,9 +768,13 @@ object TakimiV21Coordinator {
         if (keepChapters.isEmpty() || dropChapters.isEmpty()) return@withIOContext false
 
         if (tachiyomi.domain.chapter.service.ChapterMigrationPlan.uncoveredProgress(
-                dropChapters, keepChapters, dropManga.source == keepManga.source,
+                dropChapters,
+                keepChapters,
+                dropManga.source == keepManga.source,
             ).isNotEmpty()
-        ) return@withIOContext false
+        ) {
+            return@withIOContext false
+        }
 
         val dropBridgeLink = TakimiChapterBridgeStore.getLinkForPrimary(dropMangaId)
         // A single primary supports only one donor. Do not discard another active bridge.
@@ -780,13 +820,17 @@ object TakimiV21Coordinator {
             .groupingBy { it }.eachCount()
         for (match in matches) {
             val keepCh = match.target
-            val mergedLastPage = maxOf(keepCh.lastPageRead,
+            val mergedLastPage = maxOf(
+                keepCh.lastPageRead,
                 tachiyomi.domain.chapter.service.ChapterMigrationPlan.pagePositionSource(
-                    match, dropManga.source == keepManga.source,
-                )?.lastPageRead ?: 0L)
+                    match,
+                    dropManga.source == keepManga.source,
+                )?.lastPageRead ?: 0L,
+            )
             if (match.read != keepCh.read || match.bookmark != keepCh.bookmark || mergedLastPage != keepCh.lastPageRead) {
                 tachiyomi.domain.chapter.service.ChapterMigrationPlan.progressUpdate(
-                    keepCh, keepCh.copy(read = match.read, bookmark = match.bookmark, lastPageRead = mergedLastPage),
+                    keepCh,
+                    keepCh.copy(read = match.read, bookmark = match.bookmark, lastPageRead = mergedLastPage),
                 )?.let(chapterUpdates::add)
             }
             val exact = match.sourceChapters.singleOrNull()?.takeIf {
@@ -811,25 +855,31 @@ object TakimiV21Coordinator {
                     check(getChapters.awaitStrict(dropMangaId, applyFilter = false) == dropChapters)
                     updateChapter.awaitAllStrict(chapterUpdates)
                     val persisted = getChapters.awaitStrict(keepMangaId, applyFilter = false).associateBy { it.id }
-                    check(chapterUpdates.none { update ->
-                        val actual = persisted[update.id]
-                        actual == null || (update.read == true && !actual.read) ||
-                            (update.bookmark == true && !actual.bookmark) ||
-                            actual.lastPageRead < (update.lastPageRead ?: 0L)
-                    })
+                    check(
+                        chapterUpdates.none { update ->
+                            val actual = persisted[update.id]
+                            actual == null || (update.read == true && !actual.read) ||
+                                (update.bookmark == true && !actual.bookmark) ||
+                                actual.lastPageRead < (update.lastPageRead ?: 0L)
+                        },
+                    )
                 }
             }
             if (saved.isFailure) return@withIOContext false
         }
         val historySaved = runBridgeCatching {
             Injekt.get<DatabaseHandler>().await(inTransaction = true) {
-                check(getHistory.await(dropMangaId).associateBy { it.chapterId } == dropHistoryByChapterId &&
-                    getHistory.await(keepMangaId).associateBy { it.chapterId } == keepHistoryByChapterId)
+                check(
+                    getHistory.await(dropMangaId).associateBy { it.chapterId } == dropHistoryByChapterId &&
+                        getHistory.await(keepMangaId).associateBy { it.chapterId } == keepHistoryByChapterId,
+                )
                 upsertHistory.copyReadTimestamps(historyUpdates)
                 val saved = getHistory.await(keepMangaId).associateBy { it.chapterId }
-                check(historyUpdates.all { expected ->
-                    saved[expected.chapterId]?.readAt?.let { it >= expected.readAt } == true
-                })
+                check(
+                    historyUpdates.all { expected ->
+                        saved[expected.chapterId]?.readAt?.let { it >= expected.readAt } == true
+                    },
+                )
             }
         }
         if (historySaved.isFailure) return@withIOContext false
@@ -839,9 +889,11 @@ object TakimiV21Coordinator {
             Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                 val liveKeep = checkNotNull(getManga.awaitStrict(keepMangaId))
                 val liveDrop = checkNotNull(getManga.awaitStrict(dropMangaId))
-                check(liveKeep.favorite && liveDrop.favorite &&
-                    liveKeep.source == keepManga.source && liveKeep.url == keepManga.url &&
-                    liveDrop.source == dropManga.source && liveDrop.url == dropManga.url)
+                check(
+                    liveKeep.favorite && liveDrop.favorite &&
+                        liveKeep.source == keepManga.source && liveKeep.url == keepManga.url &&
+                        liveDrop.source == dropManga.source && liveDrop.url == dropManga.url,
+                )
                 val keepCats = getCategories.await(keepMangaId).map { it.id }.filter { it > 0L }.toSet()
                 val dropCats = getCategories.await(dropMangaId).map { it.id }.filter { it > 0L }.toSet()
                 val unionCats = keepCats + dropCats
@@ -856,23 +908,29 @@ object TakimiV21Coordinator {
             Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                 val liveKeep = checkNotNull(getManga.awaitStrict(keepMangaId))
                 val liveDrop = checkNotNull(getManga.awaitStrict(dropMangaId))
-                check(liveKeep.favorite && liveDrop.favorite &&
-                    liveKeep.source == keepManga.source && liveKeep.url == keepManga.url &&
-                    liveDrop.source == dropManga.source && liveDrop.url == dropManga.url)
+                check(
+                    liveKeep.favorite && liveDrop.favorite &&
+                        liveKeep.source == keepManga.source && liveKeep.url == keepManga.url &&
+                        liveDrop.source == dropManga.source && liveDrop.url == dropManga.url,
+                )
                 val keepTracks = trackRepository.getTracksByMangaId(keepMangaId).associateBy { it.trackerId }
                 val dropTracks = trackRepository.getTracksByMangaId(dropMangaId).associateBy { it.trackerId }
-                check(dropTracks.all { (id, sourceTrack) ->
-                    keepTracks[id]?.let {
-                        tachiyomi.domain.track.service.TrackMigrationPolicy.canRetainDestination(sourceTrack, it)
-                    } != false
-                }) { "Tracker binding or progress conflict; resolve tracking before merging" }
+                check(
+                    dropTracks.all { (id, sourceTrack) ->
+                        keepTracks[id]?.let {
+                            tachiyomi.domain.track.service.TrackMigrationPolicy.canRetainDestination(sourceTrack, it)
+                        } != false
+                    },
+                ) { "Tracker binding or progress conflict; resolve tracking before merging" }
                 val missingTracks = dropTracks.values.filterNot { it.trackerId in keepTracks }
                     .map { it.copy(mangaId = keepMangaId) }
                 if (missingTracks.isNotEmpty()) trackRepository.insertAll(missingTracks)
                 val saved = trackRepository.getTracksByMangaId(keepMangaId).associateBy { it.trackerId }
-                check(missingTracks.all { expected ->
-                    saved[expected.trackerId]?.let { actual -> actual.copy(id = expected.id) == expected } == true
-                })
+                check(
+                    missingTracks.all { expected ->
+                        saved[expected.trackerId]?.let { actual -> actual.copy(id = expected.id) == expected } == true
+                    },
+                )
                 check(keepTracks.all { (id, track) -> saved[id] == track })
                 dropTracks to saved
             }
@@ -898,7 +956,6 @@ object TakimiV21Coordinator {
             else -> "$keepNotes\n$dropNotes"
         }
 
-
         val mangaUpdates = buildList {
             if (mergedNotes != null || mergedDateAdded != null) {
                 add(
@@ -914,11 +971,12 @@ object TakimiV21Coordinator {
             Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                 val liveKeep = checkNotNull(getManga.awaitStrict(keepMangaId))
                 val liveDrop = checkNotNull(getManga.awaitStrict(dropMangaId))
-                check(liveKeep.favorite && liveDrop.favorite &&
-                    liveKeep.source == keepManga.source && liveKeep.url == keepManga.url &&
-                    liveDrop.source == dropManga.source && liveDrop.url == dropManga.url &&
-                    liveKeep.notes == keepManga.notes && liveDrop.notes == dropManga.notes &&
-                    liveKeep.dateAdded == keepManga.dateAdded && liveDrop.dateAdded == dropManga.dateAdded
+                check(
+                    liveKeep.favorite && liveDrop.favorite &&
+                        liveKeep.source == keepManga.source && liveKeep.url == keepManga.url &&
+                        liveDrop.source == dropManga.source && liveDrop.url == dropManga.url &&
+                        liveKeep.notes == keepManga.notes && liveDrop.notes == dropManga.notes &&
+                        liveKeep.dateAdded == keepManga.dateAdded && liveDrop.dateAdded == dropManga.dateAdded,
                 )
                 if (mangaUpdates.isNotEmpty()) check(mangaRepository.updateAll(mangaUpdates))
                 val saved = checkNotNull(getManga.awaitStrict(keepMangaId))
@@ -938,8 +996,16 @@ object TakimiV21Coordinator {
             check(TakimiMarathonStore.migrateMangaId(dropMangaId, keepMangaId, false))
             check(TakimiCategoryRuleEngine.migrateMangaId(dropMangaId, keepMangaId, false))
             check(TakimiPageBookmarkStore.migrateVerifiedPages(dropMangaId, keepMangaId, dropChapters, keepChapters, dropManga.source == keepManga.source, replace = false, requireComplete = true))
-            check(TakimiLibraryAudit.migrateMangaId(dropMangaId, keepMangaId, false, from = dropManga, to = keepManga,
-                targetCategories = getCategories.await(keepMangaId).map { it.id }.toSet()))
+            check(
+                TakimiLibraryAudit.migrateMangaId(
+                    dropMangaId,
+                    keepMangaId,
+                    false,
+                    from = dropManga,
+                    to = keepManga,
+                    targetCategories = getCategories.await(keepMangaId).map { it.id }.toSet(),
+                ),
+            )
             check(advance(mihon.domain.migration.usecases.TakimiMigrationJournal.Stage.METADATA_SAVED))
             check(TakimiChapterBridgeStore.migratePrimaryMangaIdChecked(dropMangaId, keepMangaId, true, dropBridgeLink)) {
                 "Chapter bridge changed during duplicate merge"
@@ -958,28 +1024,41 @@ object TakimiV21Coordinator {
             Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                 val finalDrop = checkNotNull(getManga.awaitStrict(dropMangaId))
                 val finalKeep = checkNotNull(getManga.awaitStrict(keepMangaId))
-                check(finalDrop.favorite && finalKeep.favorite &&
-                    finalDrop.source == dropManga.source && finalDrop.url == dropManga.url &&
-                    finalKeep.source == keepManga.source && finalKeep.url == keepManga.url
+                check(
+                    finalDrop.favorite && finalKeep.favorite &&
+                        finalDrop.source == dropManga.source && finalDrop.url == dropManga.url &&
+                        finalKeep.source == keepManga.source && finalKeep.url == keepManga.url,
                 )
-                check(finalDrop.notes == dropManga.notes && finalDrop.dateAdded == dropManga.dateAdded &&
-                    finalKeep.notes == (mergedNotes ?: keepManga.notes) &&
-                    finalKeep.dateAdded == (mergedDateAdded ?: keepManga.dateAdded))
-                check(getCategories.await(dropMangaId).map { it.id }.filter { it > 0L }.toSet() == sourceCategorySnapshot &&
-                    getCategories.await(keepMangaId).map { it.id }.toSet().containsAll(sourceCategorySnapshot))
-                check(trackRepository.getTracksByMangaId(dropMangaId).associateBy { it.trackerId } == trackSnapshots.first &&
-                    trackRepository.getTracksByMangaId(keepMangaId).associateBy { it.trackerId } == trackSnapshots.second)
+                check(
+                    finalDrop.notes == dropManga.notes && finalDrop.dateAdded == dropManga.dateAdded &&
+                        finalKeep.notes == (mergedNotes ?: keepManga.notes) &&
+                        finalKeep.dateAdded == (mergedDateAdded ?: keepManga.dateAdded),
+                )
+                check(
+                    getCategories.await(dropMangaId).map { it.id }.filter { it > 0L }.toSet() == sourceCategorySnapshot &&
+                        getCategories.await(keepMangaId).map { it.id }.toSet().containsAll(sourceCategorySnapshot),
+                )
+                check(
+                    trackRepository.getTracksByMangaId(dropMangaId).associateBy { it.trackerId } == trackSnapshots.first &&
+                        trackRepository.getTracksByMangaId(keepMangaId).associateBy { it.trackerId } == trackSnapshots.second,
+                )
                 check(getHistory.await(dropMangaId).associateBy { it.chapterId } == dropHistoryByChapterId)
                 val finalHistory = getHistory.await(keepMangaId).associateBy { it.chapterId }
-                check(historyUpdates.all { expected ->
-                    finalHistory[expected.chapterId]?.readAt?.let { it >= expected.readAt } == true
-                })
+                check(
+                    historyUpdates.all { expected ->
+                        finalHistory[expected.chapterId]?.readAt?.let { it >= expected.readAt } == true
+                    },
+                )
                 val finalDropChapters = getChapters.awaitStrict(dropMangaId, applyFilter = false)
                 check(finalDropChapters == dropChapters)
                 val finalKeepChapters = getChapters.awaitStrict(keepMangaId, applyFilter = false)
-                check(tachiyomi.domain.chapter.service.ChapterMigrationPlan.uncoveredPersistedProgress(
-                    finalDropChapters, finalKeepChapters, finalDrop.source == finalKeep.source,
-                ).isEmpty())
+                check(
+                    tachiyomi.domain.chapter.service.ChapterMigrationPlan.uncoveredPersistedProgress(
+                        finalDropChapters,
+                        finalKeepChapters,
+                        finalDrop.source == finalKeep.source,
+                    ).isEmpty(),
+                )
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 check(mangaRepository.updateAll(listOf(MangaUpdate(id = dropMangaId, favorite = false, dateAdded = 0))))
                 check(getManga.awaitStrict(dropMangaId)?.favorite == false && getManga.awaitStrict(keepMangaId)?.favorite == true)
@@ -1132,7 +1211,10 @@ object TakimiV21Coordinator {
 
         val live = Injekt.get<GetManga>().await(manga.id) ?: return false
         if (!live.favorite || live.source != manga.source || live.url != manga.url ||
-            live.genre != manga.genre || live.status != manga.status || live.title != manga.title) return false
+            live.genre != manga.genre || live.status != manga.status || live.title != manga.title
+        ) {
+            return false
+        }
         if (getCategories.await(manga.id).any { !it.isSystemCategory }) return false
         if (manga.id in TakimiCategoryRuleEngine.manualLockedIds.value || TakimiLibraryAudit.isFrozen(manga.id)) return false
         return Injekt.get<SetMangaCategories>().awaitIfUnchanged(manga.id, manga.source, manga.url, emptySet(), autoCatIds)
@@ -1180,11 +1262,15 @@ object TakimiV21Coordinator {
         if (beforeChapterNumber != null && (!beforeChapterNumber.isFinite() || beforeChapterNumber <= afterChapterNumber)) return false
         val expectedBridge = if (primaryMangaId > 0L) {
             TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId)
-        } else null
+        } else {
+            null
+        }
         val primary = if (primaryMangaId > 0L) {
             withIOContext { runBridgeCatching { Injekt.get<GetManga>().awaitStrict(primaryMangaId) }.getOrNull() }
                 ?: return false
-        } else null
+        } else {
+            null
+        }
         val donorManga = withIOContext {
             runBridgeCatching {
                 if (Injekt.get<GetManga>().awaitAllExact(bridgeUrl, bridgeSourceId).size > 1) return@runBridgeCatching null
@@ -1205,8 +1291,11 @@ object TakimiV21Coordinator {
         // First establish that a chapter in the requested interval can actually be opened.
         val prepared = withIOContext {
             val getChapters = Injekt.get<GetChaptersByMangaId>()
-            val boundary = if (beforeChapterNumber != null) afterChapterNumber
-                else maxOf(afterChapterNumber, expectedBridge?.maxBridgedChapter ?: -1.0)
+            val boundary = if (beforeChapterNumber != null) {
+                afterChapterNumber
+            } else {
+                maxOf(afterChapterNumber, expectedBridge?.maxBridgedChapter ?: -1.0)
+            }
             fun eligible(chapter: tachiyomi.domain.chapter.model.Chapter): Boolean =
                 chapter.mangaId == donorManga.id && chapter.id > 0L && chapter.url.isNotBlank() &&
                     RadarChapterPolicy.isNumericChapter(ChapterIdentity.identify(chapter.name, chapter.chapterNumber), chapter.chapterNumber) &&
@@ -1221,8 +1310,11 @@ object TakimiV21Coordinator {
                         eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
                             SourceRateLimiter.withPermitOrDefer(bridgeSourceId, SourceRequestPriority.USER_ACTION) {
                                 Injekt.get<UpdateMangaFromRemote>().invoke(
-                                    source = source, manga = donorManga,
-                                    fetchDetails = false, fetchChapters = true, manualFetch = true,
+                                    source = source,
+                                    manga = donorManga,
+                                    fetchDetails = false,
+                                    fetchChapters = true,
+                                    manualFetch = true,
                                 ).getOrThrow()
                             }
                         }
@@ -1239,9 +1331,13 @@ object TakimiV21Coordinator {
                 ?: return@withIOContext null
             mihon.domain.migration.usecases.MigrateMangaUseCase.migrationLock.withLock {
                 if (!mihon.domain.migration.usecases.TakimiMigrationJournal.permitsBridgeChange(
-                        primaryMangaId, donorManga.id, expectedBridge?.bridgeMangaId ?: -1L,
+                        primaryMangaId,
+                        donorManga.id,
+                        expectedBridge?.bridgeMangaId ?: -1L,
                     )
-                ) return@withLock null
+                ) {
+                    return@withLock null
+                }
                 if (runBridgeCatching { uniqueLiveManga(donorManga) }.getOrNull() == null) return@withLock null
                 if (primary != null && runBridgeCatching { uniqueLiveManga(primary) }.getOrNull() == null) return@withLock null
                 if (getChapters.awaitStrict(donorManga.id, applyFilter = false) != chapters) return@withLock null
@@ -1256,7 +1352,9 @@ object TakimiV21Coordinator {
                         expectedExisting = expectedBridge,
                         requireExpectedExisting = true,
                     )
-                ) return@withLock null
+                ) {
+                    return@withLock null
+                }
                 next
             }
         } ?: return false
@@ -1264,9 +1362,13 @@ object TakimiV21Coordinator {
         return withUIContext {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val liveLink = TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId)
-            if (primaryMangaId > 0L && (liveLink?.bridgeMangaId != donorManga.id ||
-                    liveLink.bridgeSourceId != bridgeSourceId || liveLink.bridgeUrl != bridgeUrl)
-            ) return@withUIContext false
+            if (primaryMangaId > 0L && (
+                    liveLink?.bridgeMangaId != donorManga.id ||
+                        liveLink.bridgeSourceId != bridgeSourceId || liveLink.bridgeUrl != bridgeUrl
+                    )
+            ) {
+                return@withUIContext false
+            }
             context.startActivity(ReaderActivity.newIntent(context, donorManga.id, prepared.id))
             true
         }
@@ -1278,9 +1380,13 @@ object TakimiV21Coordinator {
         afterChapterNumber: Double = link.maxBridgedChapter,
         beforeChapterNumber: Double? = null,
     ): Boolean {
-        if (!afterChapterNumber.isFinite() || (beforeChapterNumber != null &&
-                (!beforeChapterNumber.isFinite() || beforeChapterNumber <= afterChapterNumber))
-        ) return false
+        if (!afterChapterNumber.isFinite() || (
+                beforeChapterNumber != null &&
+                    (!beforeChapterNumber.isFinite() || beforeChapterNumber <= afterChapterNumber)
+                )
+        ) {
+            return false
+        }
         fun inRequestedRange(chapter: tachiyomi.domain.chapter.model.Chapter): Boolean =
             chapter.id > 0L && chapter.url.isNotBlank() &&
                 RadarChapterPolicy.isNumericChapter(ChapterIdentity.identify(chapter.name, chapter.chapterNumber), chapter.chapterNumber) &&
@@ -1307,7 +1413,9 @@ object TakimiV21Coordinator {
 
             if (link.primaryMangaId > 0L &&
                 TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId) != link
-            ) return@withIOContext null
+            ) {
+                return@withIOContext null
+            }
             val donor = runBridgeCatching { getManga.awaitStrict(link.bridgeMangaId) }.getOrNull()
                 ?: return@withIOContext null
             if (donor.source != link.bridgeSourceId || donor.url != link.bridgeUrl) {
@@ -1352,7 +1460,9 @@ object TakimiV21Coordinator {
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     if (uniqueLiveManga(donor) == null ||
                         (link.primaryMangaId > 0L && TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId) != link)
-                    ) return@withIOContext null
+                    ) {
+                        return@withIOContext null
+                    }
                     val automaticEnabled = repairPreferences.getBoolean(SourceRadar.AUTO_SCAN_PREF_KEY, true).get()
                     val ignored = repairPreferences.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).get()
                     repairCategory = eu.kanade.tachiyomi.ui.manga.AutomaticRepairPolicy.category(
@@ -1375,7 +1485,9 @@ object TakimiV21Coordinator {
             if (existingNext != null) {
                 if (uniqueLiveManga(donor) == null ||
                     (link.primaryMangaId > 0L && TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId) != link)
-                ) return@withIOContext null
+                ) {
+                    return@withIOContext null
+                }
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 return@withIOContext Triple(donor.id, existingNext, link)
             }
@@ -1389,7 +1501,9 @@ object TakimiV21Coordinator {
                     val primaryManga = if (link.primaryMangaId > 0L) {
                         runBridgeCatching { getManga.awaitStrict(link.primaryMangaId) }.getOrNull()
                             ?: return@withIOContext null
-                    } else null
+                    } else {
+                        null
+                    }
                     val brokenUrl = donor.url.ifBlank { link.bridgeUrl }
                     val probeManga = when {
                         primaryManga != null -> primaryManga.copy(
@@ -1457,7 +1571,9 @@ object TakimiV21Coordinator {
                                         }
                                     }
                                     if (refreshed.isFailure) return@withIOContext null
-                                } else return@withIOContext null
+                                } else {
+                                    return@withIOContext null
+                                }
                                 val repairedChapters = runBridgeCatching {
                                     getChapters.awaitStrict(repairedDonor.id, applyFilter = false)
                                 }.getOrNull() ?: return@withIOContext null
@@ -1465,7 +1581,10 @@ object TakimiV21Coordinator {
                                 val referenceKeys = referenceChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }
                                 val replacementKeys = repairedChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }
                                 val nextNumber = eu.kanade.tachiyomi.ui.manga.RadarChapterPolicy.nextNumber(
-                                    referenceKeys, replacementKeys, afterChapterNumber, beforeChapterNumber,
+                                    referenceKeys,
+                                    replacementKeys,
+                                    afterChapterNumber,
+                                    beforeChapterNumber,
                                 ) ?: return@withIOContext null
                                 val repairedNext = pickNextChapter(repairedChapters)?.takeIf {
                                     it.chapterNumber == nextNumber.toDouble() &&
@@ -1477,18 +1596,26 @@ object TakimiV21Coordinator {
                                     }
                                     val committed = mihon.domain.migration.usecases.MigrateMangaUseCase.migrationLock.withLock {
                                         if (!mihon.domain.migration.usecases.TakimiMigrationJournal.permitsBridgeChange(
-                                                link.primaryMangaId, donor.id, repairedDonor.id,
+                                                link.primaryMangaId,
+                                                donor.id,
+                                                repairedDonor.id,
                                             )
-                                        ) return@withLock false
+                                        ) {
+                                            return@withLock false
+                                        }
                                         if (primaryManga == null || !primaryManga.favorite ||
                                             runBridgeCatching { uniqueLiveManga(primaryManga) }.getOrNull() == null ||
                                             runBridgeCatching { uniqueLiveManga(donor) }.getOrNull() == null ||
                                             runBridgeCatching { uniqueLiveManga(repairedDonor) }.getOrNull() == null
-                                        ) return@withLock false
+                                        ) {
+                                            return@withLock false
+                                        }
                                         if (getChapters.awaitStrict(repairedDonor.id, applyFilter = false) != repairedChapters ||
                                             getChapters.awaitStrict(donor.id, applyFilter = false) != chapters ||
                                             (chapters.isEmpty() && getChapters.awaitStrict(primaryManga.id, applyFilter = false) != refChapters)
-                                        ) return@withLock false
+                                        ) {
+                                            return@withLock false
+                                        }
                                         val liveIgnored = repairPreferences.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).get()
                                         if (!repairPreferences.getBoolean(SourceRadar.AUTO_SCAN_PREF_KEY, true).get() ||
                                             link.primaryMangaId.toString() in liveIgnored || link.bridgeMangaId.toString() in liveIgnored ||
@@ -1496,7 +1623,9 @@ object TakimiV21Coordinator {
                                             candidate.sourceId.toString() in Injekt.get<SourcePreferences>().disabledSources().get() ||
                                             sourceManager.get(candidate.sourceId) == null ||
                                             SourceRateLimiter.remainingCooldownMillis(candidate.sourceId) > 0L
-                                        ) return@withLock false
+                                        ) {
+                                            return@withLock false
+                                        }
                                         kotlinx.coroutines.currentCoroutineContext().ensureActive()
                                         SourceRadar.commitAutomaticRepair(acquiredLease) {
                                             TakimiChapterBridgeStore.registerBridge(
@@ -1516,7 +1645,9 @@ object TakimiV21Coordinator {
                                     if (registered?.bridgeMangaId != repairedDonor.id ||
                                         registered.bridgeSourceId != candidate.sourceId ||
                                         registered.bridgeUrl != candidate.remoteUrl
-                                    ) return@withIOContext null
+                                    ) {
+                                        return@withIOContext null
+                                    }
                                     withUIContext {
                                         context.toast("Мост: донор починен → ${candidate.sourceName}")
                                     }
@@ -1549,7 +1680,9 @@ object TakimiV21Coordinator {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             if (expectedLink.primaryMangaId > 0L &&
                 TakimiChapterBridgeStore.getLinkForPrimary(expectedLink.primaryMangaId) != expectedLink
-            ) return@withUIContext false
+            ) {
+                return@withUIContext false
+            }
             context.startActivity(ReaderActivity.newIntent(context, effectiveDonorId, targetChapter.id))
             true
         }
@@ -1669,7 +1802,9 @@ object TakimiV21Coordinator {
                 val requestedKey = ChapterIdentity.identify(brokenChapter.name, brokenChapter.chapterNumber)
                 if (requestedKey.kind != ChapterIdentity.Kind.WHOLE &&
                     requestedKey.kind != ChapterIdentity.Kind.FRACTION
-                ) continue
+                ) {
+                    continue
+                }
                 if (requestedKey.season != null || requestedKey.volume != null) continue
                 fun coverageItem(chapter: tachiyomi.domain.chapter.model.Chapter) =
                     ChapterCoverage.Item(
@@ -1683,11 +1818,14 @@ object TakimiV21Coordinator {
                     ?: continue
                 val eligible = donorChapters.filter { it.id in evidence.sourceIds }
                 val targetDonorChapter = when (evidence.mode) {
-                    ChapterCoverage.Mode.EXACT -> eligible
-                        .filter { it.chapterNumber == targetChNum }
-                        .sortedWith(compareBy<tachiyomi.domain.chapter.model.Chapter> { it.scanlator != brokenChapter.scanlator }
-                            .thenBy { it.read }.thenByDescending { it.sourceOrder })
-                        .firstOrNull()
+                    ChapterCoverage.Mode.EXACT ->
+                        eligible
+                            .filter { it.chapterNumber == targetChNum }
+                            .sortedWith(
+                                compareBy<tachiyomi.domain.chapter.model.Chapter> { it.scanlator != brokenChapter.scanlator }
+                                    .thenBy { it.read }.thenByDescending { it.sourceOrder },
+                            )
+                            .firstOrNull()
                     ChapterCoverage.Mode.COMPLETE_PARTS -> {
                         // The reader's navigation uses numeric/source order, so accept only
                         // one complete translation with strictly increasing distinct numbers.
@@ -1695,13 +1833,21 @@ object TakimiV21Coordinator {
                             val ordered = versions.sortedBy {
                                 ChapterIdentity.identify(it.name, it.chapterNumber).part
                             }
-                            if (!ChapterIdentity.completeParts(requestedKey, ordered.map {
-                                    ChapterIdentity.identify(it.name, it.chapterNumber)
-                                })) return@mapNotNull null
+                            if (!ChapterIdentity.completeParts(
+                                    requestedKey,
+                                    ordered.map {
+                                        ChapterIdentity.identify(it.name, it.chapterNumber)
+                                    },
+                                )
+                            ) {
+                                return@mapNotNull null
+                            }
                             if (ordered.map { ChapterIdentity.identify(it.name, it.chapterNumber).part }.distinct().size != ordered.size ||
                                 ordered.zipWithNext().any { (a, b) -> a.chapterNumber >= b.chapterNumber || a.sourceOrder <= b.sourceOrder } ||
                                 ordered.any { !it.chapterNumber.isFinite() || it.chapterNumber < targetChNum || it.chapterNumber >= targetChNum + 1.0 }
-                            ) return@mapNotNull null
+                            ) {
+                                return@mapNotNull null
+                            }
                             ordered
                         }
                         // Avoid jumping over the beginning merely because a later part is unread.
@@ -1714,18 +1860,27 @@ object TakimiV21Coordinator {
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val committed = mihon.domain.migration.usecases.MigrateMangaUseCase.migrationLock.withLock {
                     if (!mihon.domain.migration.usecases.TakimiMigrationJournal.permitsBridgeChange(
-                            effectivePrimaryId, currentManga.id, donorManga.id, expectedBridge?.bridgeMangaId ?: -1L,
+                            effectivePrimaryId,
+                            currentManga.id,
+                            donorManga.id,
+                            expectedBridge?.bridgeMangaId ?: -1L,
                         )
-                    ) return@withLock false
+                    ) {
+                        return@withLock false
+                    }
                     if (runBridgeCatching { uniqueLiveManga(currentManga) }.getOrNull() == null ||
                         runBridgeCatching { uniqueLiveManga(primaryManga) }.getOrNull() == null ||
                         runBridgeCatching { uniqueLiveManga(donorManga) }.getOrNull() == null ||
                         TakimiChapterBridgeStore.getLinkForBridge(mangaId) != existingBridgeAsDonor ||
                         TakimiChapterBridgeStore.getLinkForPrimary(effectivePrimaryId) != expectedBridge
-                    ) return@withLock false
+                    ) {
+                        return@withLock false
+                    }
                     if (getChapters.awaitStrict(currentManga.id, applyFilter = false) != currentChapters ||
                         getChapters.awaitStrict(donorManga.id, applyFilter = false) != donorChapters
-                    ) return@withLock false
+                    ) {
+                        return@withLock false
+                    }
                     if (effectivePrimaryId <= 0L || effectivePrimaryId == donorManga.id) return@withLock false
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     val cursorPos = if (targetChNum > 0.0) (targetChNum - 1.0).coerceAtLeast(0.0) else 0.0
@@ -1744,7 +1899,9 @@ object TakimiV21Coordinator {
                 val registered = TakimiChapterBridgeStore.getLinkForPrimary(effectivePrimaryId)
                 if (registered == null || registered.bridgeMangaId != donorManga.id ||
                     registered.bridgeSourceId != candidate.sourceId || registered.bridgeUrl != candidate.remoteUrl
-                ) return@withIOContext null
+                ) {
+                    return@withIOContext null
+                }
                 return@withIOContext registered to targetDonorChapter
             }
             null
@@ -1789,19 +1946,21 @@ object TakimiV21Coordinator {
         mangaId: Long,
     ): Boolean {
         if (mangaId <= 0L) return false
-        val selection = runBridgeCatching { withIOContext {
-            // Reconcile donor reads before selecting the next unread primary chapter.
-            reconcileBridgeReturningMarkedIds(mangaId)
-            val getChapters = Injekt.get<GetChaptersByMangaId>()
-            val chapters = getChapters.await(mangaId, applyFilter = true)
-                .ifEmpty { getChapters.await(mangaId, applyFilter = false) }
-            val ordered = chapters.sortedWith(
-                compareBy<tachiyomi.domain.chapter.model.Chapter> {
-                    if (it.isRecognizedNumber) it.chapterNumber else Double.MAX_VALUE
-                }.thenByDescending { it.sourceOrder },
-            )
-            ordered.firstOrNull { !it.read }?.id
-        } }
+        val selection = runBridgeCatching {
+            withIOContext {
+                // Reconcile donor reads before selecting the next unread primary chapter.
+                reconcileBridgeReturningMarkedIds(mangaId)
+                val getChapters = Injekt.get<GetChaptersByMangaId>()
+                val chapters = getChapters.await(mangaId, applyFilter = true)
+                    .ifEmpty { getChapters.await(mangaId, applyFilter = false) }
+                val ordered = chapters.sortedWith(
+                    compareBy<tachiyomi.domain.chapter.model.Chapter> {
+                        if (it.isRecognizedNumber) it.chapterNumber else Double.MAX_VALUE
+                    }.thenByDescending { it.sourceOrder },
+                )
+                ordered.firstOrNull { !it.read }?.id
+            }
+        }
         if (selection.isFailure) return false
         val nextChapterId = selection.getOrThrow()
 

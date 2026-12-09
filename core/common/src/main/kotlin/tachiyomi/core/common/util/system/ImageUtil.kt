@@ -184,8 +184,10 @@ object ImageUtil {
                 Side.LEFT -> Rect(0, 0, split, height)
             }
             val targetWidth = part.width().toLong() + sidePadding.coerceAtLeast(0)
-            require(targetWidth in 1L..Int.MAX_VALUE.toLong() &&
-                targetWidth * height <= (Runtime.getRuntime().maxMemory() / 24L).coerceAtMost(16_000_000L))
+            require(
+                targetWidth in 1L..Int.MAX_VALUE.toLong() &&
+                    targetWidth * height <= (Runtime.getRuntime().maxMemory() / 24L).coerceAtMost(16_000_000L),
+            )
             val result = createBitmap(targetWidth.toInt(), height)
             try {
                 result.applyCanvas { drawBitmap(bitmap, part, Rect(0, 0, targetWidth.toInt(), height), null) }
@@ -252,16 +254,22 @@ object ImageUtil {
         val width = bitmap.width
         val centerPadding = 96 / (max(1, viewHeight) / height).coerceAtLeast(1)
         val targetWidth = width.toLong() + centerPadding
-        require(targetWidth in 1L..Int.MAX_VALUE.toLong() &&
-            targetWidth * height <= (Runtime.getRuntime().maxMemory() / 24L).coerceAtMost(16_000_000L))
+        require(
+            targetWidth in 1L..Int.MAX_VALUE.toLong() &&
+                targetWidth * height <= (Runtime.getRuntime().maxMemory() / 24L).coerceAtMost(16_000_000L),
+        )
         val bgColor = chooseBackground(backgroundContext, imageSource.peek())
         bgColor.setBounds(width / 2, 0, width / 2 + centerPadding, height)
         val result = createBitmap(targetWidth.toInt(), height)
         try {
             result.applyCanvas {
                 drawBitmap(bitmap, Rect(0, 0, width / 2, height), Rect(0, 0, width / 2, height), null)
-                drawBitmap(bitmap, Rect(width / 2, 0, width, height),
-                    Rect(width / 2 + centerPadding, 0, targetWidth.toInt(), height), null)
+                drawBitmap(
+                    bitmap,
+                    Rect(width / 2, 0, width, height),
+                    Rect(width / 2 + centerPadding, 0, targetWidth.toInt(), height),
+                    null,
+                )
                 bgColor.draw(this)
             }
             result
@@ -803,37 +811,39 @@ object ImageUtil {
         val maxHeight = max(height, height2)
 
         val resultWidth = width.toLong() + width2 + centerMargin
-        require(resultWidth in 1L..Int.MAX_VALUE.toLong() &&
-            resultWidth * maxHeight <= (Runtime.getRuntime().maxMemory() / 16L).coerceAtMost(32_000_000L)) {
+        require(
+            resultWidth in 1L..Int.MAX_VALUE.toLong() &&
+                resultWidth * maxHeight <= (Runtime.getRuntime().maxMemory() / 16L).coerceAtMost(32_000_000L),
+        ) {
             "Combined image exceeds memory budget"
         }
         val result = createBitmap(resultWidth.toInt(), maxHeight)
         try {
-        val canvas = Canvas(result)
-        canvas.drawColor(background)
-        val upperPart = Rect(
-            if (isLTR) 0 else width2 + centerMargin,
-            (maxHeight - height) / 2,
-            (if (isLTR) 0 else width2 + centerMargin) + width,
-            height + (maxHeight - height) / 2,
-        )
+            val canvas = Canvas(result)
+            canvas.drawColor(background)
+            val upperPart = Rect(
+                if (isLTR) 0 else width2 + centerMargin,
+                (maxHeight - height) / 2,
+                (if (isLTR) 0 else width2 + centerMargin) + width,
+                height + (maxHeight - height) / 2,
+            )
 
-        canvas.drawBitmap(imageBitmap, imageBitmap.rect, upperPart, null)
-        progressCallback?.invoke(98)
-        val bottomPart = Rect(
-            if (!isLTR) 0 else width + centerMargin,
-            (maxHeight - height2) / 2,
-            (if (!isLTR) 0 else width + centerMargin) + width2,
-            height2 + (maxHeight - height2) / 2,
-        )
+            canvas.drawBitmap(imageBitmap, imageBitmap.rect, upperPart, null)
+            progressCallback?.invoke(98)
+            val bottomPart = Rect(
+                if (!isLTR) 0 else width + centerMargin,
+                (maxHeight - height2) / 2,
+                (if (!isLTR) 0 else width + centerMargin) + width2,
+                height2 + (maxHeight - height2) / 2,
+            )
 
-        canvas.drawBitmap(imageBitmap2, imageBitmap2.rect, bottomPart, null)
-        progressCallback?.invoke(99)
+            canvas.drawBitmap(imageBitmap2, imageBitmap2.rect, bottomPart, null)
+            progressCallback?.invoke(99)
 
-        val output = Buffer()
-        check(result.compress(Bitmap.CompressFormat.JPEG, 100, output.outputStream())) { "Cannot encode combined image" }
-        progressCallback?.invoke(100)
-        return output
+            val output = Buffer()
+            check(result.compress(Bitmap.CompressFormat.JPEG, 100, output.outputStream())) { "Cannot encode combined image" }
+            progressCallback?.invoke(100)
+            return output
         } finally {
             result.recycle()
         }

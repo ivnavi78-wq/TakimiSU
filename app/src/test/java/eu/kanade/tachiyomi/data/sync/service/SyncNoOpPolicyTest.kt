@@ -33,9 +33,13 @@ class SyncNoOpPolicyTest {
         assertFalse(SyncNoOpPolicy.historyAlreadyApplied(listOf(history, history), listOf(history)))
         assertFalse(SyncNoOpPolicy.historyAlreadyApplied(listOf(history.copy(readDuration = 10)), listOf(history.copy(readDuration = 10))))
         assertFalse(SyncNoOpPolicy.historyAlreadyApplied(listOf(history.copy(lastRead = 0)), listOf(history.copy(lastRead = 0))))
-        val overflow = history.copy(readDuration = Long.MAX_VALUE, readingSessions = listOf(
-            session.copy(durationMillis = Long.MAX_VALUE), session.copy(id = "other", durationMillis = 1),
-        ))
+        val overflow = history.copy(
+            readDuration = Long.MAX_VALUE,
+            readingSessions = listOf(
+                session.copy(durationMillis = Long.MAX_VALUE),
+                session.copy(id = "other", durationMillis = 1),
+            ),
+        )
         assertFalse(SyncNoOpPolicy.historyAlreadyApplied(listOf(overflow), listOf(overflow)))
     }
 

@@ -1,12 +1,12 @@
 package eu.kanade.tachiyomi.data.download
 
-import tachiyomi.domain.chapter.service.ChapterIdentity
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import tachiyomi.domain.chapter.service.ChapterIdentity
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -160,7 +160,9 @@ object SmartAheadDownloadPlanner {
         if (record.chapterId <= 0L || record.mangaId <= 0L ||
             record.mangaUrl.isBlank() || record.chapterUrl.isBlank() ||
             record.artifactUri.isNullOrBlank() || record.artifactName.isNullOrBlank()
-        ) return
+        ) {
+            return
+        }
         synchronized(lock) {
             if (!loaded) return
             completions = completions + (record.chapterId to record)

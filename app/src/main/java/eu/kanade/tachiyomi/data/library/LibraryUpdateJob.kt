@@ -1,19 +1,5 @@
 package eu.kanade.tachiyomi.data.library
 
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.atomic.AtomicBoolean as JAtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
-import eu.kanade.tachiyomi.ui.manga.SourceRadar
-import eu.kanade.tachiyomi.network.SourceFailureSignal
-import eu.kanade.tachiyomi.network.SourceRateLimiter
-import eu.kanade.tachiyomi.network.SourceRequestPriority
-import tachiyomi.core.common.preference.PreferenceStore
-
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.net.NetworkCapabilities
@@ -43,8 +29,12 @@ import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.data.track.TrackStatus
 import eu.kanade.tachiyomi.data.track.TrackerManager
+import eu.kanade.tachiyomi.network.SourceFailureSignal
+import eu.kanade.tachiyomi.network.SourceRateLimiter
+import eu.kanade.tachiyomi.network.SourceRequestPriority
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
@@ -57,22 +47,28 @@ import exh.source.mangaDexSourceIds
 import exh.util.WorkerUtil
 import exh.util.nullIfBlank
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
@@ -115,10 +111,13 @@ import java.time.Instant
 import java.time.ZonedDateTime
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
+import java.util.concurrent.atomic.AtomicBoolean as JAtomicBoolean
 
 @OptIn(ExperimentalAtomicApi::class)
 class LibraryUpdateJob(private val context: Context, workerParams: WorkerParameters) :
@@ -428,7 +427,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val failedMangaIds = if (smartWindowActive) {
             Injekt.get<tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrorWithRelations>()
                 .subscribeAll().first().map { it.mangaId }.toSet()
-        } else emptySet<Long>()
+        } else {
+            emptySet<Long>()
+        }
         releasePriorityIds = if (smartWindowActive && group == LibraryGroup.BY_DEFAULT) {
             listToUpdate.asSequence()
                 .distinctBy { it.manga.id }
@@ -770,8 +771,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             val signal = SourceFailureSignal.from(e)
                                                             val isRateOrCf = signal.rateLimited || signal.challenge
                                                             val isTemporaryRestriction = isRateOrCf || signal.deferred ||
-                                                                (signal.sourceWideAccessDenied &&
-                                                                    SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L)
+                                                                (
+                                                                    signal.sourceWideAccessDenied &&
+                                                                        SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
+                                                                    )
                                                             if (isTemporaryRestriction) {
                                                                 markDeferred(manga.id)
                                                                 deferredCount.incrementAndGet()
@@ -836,21 +839,23 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         } finally {
             // Keep only the last aggregate, never title IDs, URLs or raw errors.
             runCatching {
-                if (diagnosticConsent != null) LibraryUpdateSummary.save(
-                    prefStore,
-                    diagnosticConsent,
-                    LibraryUpdateSummary(
-                        elapsedMillis = (SystemClock.elapsedRealtime() - startedElapsed).coerceAtLeast(0L),
-                        queued = mangaToUpdate.size,
-                        successful = successfulCount.get(),
-                        deferred = deferredCount.get(),
-                        skipped = skippedCount.get(),
-                        failed = failedUpdates.size,
-                        newTitles = newUpdates.size,
-                        newChapters = newUpdates.sumOf { it.second.size.toLong() },
-                        status = summaryStatus,
-                    ),
-                )
+                if (diagnosticConsent != null) {
+                    LibraryUpdateSummary.save(
+                        prefStore,
+                        diagnosticConsent,
+                        LibraryUpdateSummary(
+                            elapsedMillis = (SystemClock.elapsedRealtime() - startedElapsed).coerceAtLeast(0L),
+                            queued = mangaToUpdate.size,
+                            successful = successfulCount.get(),
+                            deferred = deferredCount.get(),
+                            skipped = skippedCount.get(),
+                            failed = failedUpdates.size,
+                            newTitles = newUpdates.size,
+                            newChapters = newUpdates.sumOf { it.second.size.toLong() },
+                            status = summaryStatus,
+                        ),
+                    )
+                }
             }.onFailure {
                 logcat(LogPriority.WARN) { "Unable to save local library update summary" }
             }
@@ -1154,6 +1159,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         // Shared with radar scans: never run a library update and radar network scan together.
         private val radarNetworkGate = Mutex()
         private const val RADAR_QUIET_PERIOD_MS = 60_000L
+
         @Volatile
         private var lastLibraryUpdateFinishedElapsedMs: Long = -1L
 

@@ -1,24 +1,24 @@
 package eu.kanade.tachiyomi.data.download
 
-import java.util.concurrent.atomic.AtomicBoolean
-import tachiyomi.domain.source.service.SourceManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.manga.interactor.GetLibraryManga
+import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.concurrent.atomic.AtomicBoolean
 
 object TakimiDownloadCleaner {
     const val CLEANUP_DAYS_PREF_KEY = "takimisu_download_cleanup_days_v1"
@@ -65,7 +65,13 @@ object TakimiDownloadCleaner {
     private suspend fun cleanLocked(force: Boolean): CleanupResult = withContext(Dispatchers.IO) {
         val prefStore = Injekt.get<PreferenceStore>()
         val configuredDays = prefStore.getInt(CLEANUP_DAYS_PREF_KEY, 0).get()
-        val maxDays = if (configuredDays > 0) configuredDays else if (force) 7 else return@withContext CleanupResult(0, 0)
+        val maxDays = if (configuredDays > 0) {
+            configuredDays
+        } else if (force) {
+            7
+        } else {
+            return@withContext CleanupResult(0, 0)
+        }
         val keepLast = prefStore.getInt(KEEP_LAST_PREF_KEY, 2).get().coerceIn(0, 20)
 
         val downloadManager = Injekt.get<DownloadManager>()

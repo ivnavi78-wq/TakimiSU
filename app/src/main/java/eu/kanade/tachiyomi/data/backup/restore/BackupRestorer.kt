@@ -1,20 +1,13 @@
 package eu.kanade.tachiyomi.data.backup.restore
 
-import tachiyomi.domain.manga.interactor.GetFavorites
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import android.content.Context
-import android.os.SystemClock
-import eu.kanade.tachiyomi.data.backup.BackupPreferencePolicy
-import eu.kanade.tachiyomi.data.backup.BackupCategorySnapshotPolicy
-import eu.kanade.tachiyomi.data.backup.models.Backup
-import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
-import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
-import eu.kanade.tachiyomi.util.crashCategory
-import kotlinx.coroutines.CancellationException
 import android.net.Uri
+import android.os.SystemClock
+import eu.kanade.tachiyomi.data.backup.BackupCategorySnapshotPolicy
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
+import eu.kanade.tachiyomi.data.backup.BackupPreferencePolicy
+import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupFeed
@@ -22,6 +15,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
+import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.backup.restore.restorers.CategoriesRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.ExtensionStoreRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.FeedRestorer
@@ -30,14 +24,20 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.PreferenceRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.ReadingSessionRestorePolicy
 import eu.kanade.tachiyomi.data.backup.restore.restorers.SavedSearchRestorer
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
+import eu.kanade.tachiyomi.util.crashCategory
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.domain.manga.interactor.GetFavorites
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -183,9 +183,11 @@ class BackupRestorer(
                 )
             }
             if (options.sourceSettings) {
-                restoreSourcePreferences(backup.backupSourcePreferences.map { source ->
-                    source.copy(prefs = source.prefs.filter { BackupPreferencePolicy.allowSource(it.key, includePrivate = true) })
-                })
+                restoreSourcePreferences(
+                    backup.backupSourcePreferences.map { source ->
+                        source.copy(prefs = source.prefs.filter { BackupPreferencePolicy.allowSource(it.key, includePrivate = true) })
+                    },
+                )
             }
             if (options.libraryEntries) {
                 restoreManga(backup.backupManga, if (options.categories) backup.backupCategories else emptyList())

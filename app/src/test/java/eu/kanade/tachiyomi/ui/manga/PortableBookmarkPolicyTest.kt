@@ -21,13 +21,16 @@ class PortableBookmarkPolicyTest {
     @Test
     fun `reusable index never accepts third duplicate or unrelated owner`() {
         val other = chapter.copy(id = 30, url = "/other")
-        val index = PortableBookmarkPolicy.index(10, listOf(
-            chapter,
-            chapter.copy(id = 21),
-            chapter.copy(id = 22),
-            other,
-            other.copy(id = 31, mangaId = 11),
-        ))
+        val index = PortableBookmarkPolicy.index(
+            10,
+            listOf(
+                chapter,
+                chapter.copy(id = 21),
+                chapter.copy(id = 22),
+                other,
+                other.copy(id = 31, mangaId = 11),
+            ),
+        )
         check(index.resolve(bookmark) == null)
         check(index.resolve(bookmark.copy(chapterUrl = "/other")) == other)
         check(index.resolve(bookmark.copy(chapterUrl = "/other", pageIndex = -1)) == null)

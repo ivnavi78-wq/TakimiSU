@@ -11,8 +11,13 @@ class SmartAheadDownloadPlannerTest {
 
     @Test
     fun `downloaded alternate translation occupies its logical slot`() {
-        val chapters = listOf(chapter(1, 1.0, read = true), chapter(2, 2.0),
-            chapter(3, 2.0, downloaded = true), chapter(4, 3.0), chapter(5, 4.0))
+        val chapters = listOf(
+            chapter(1, 1.0, read = true),
+            chapter(2, 2.0),
+            chapter(3, 2.0, downloaded = true),
+            chapter(4, 3.0),
+            chapter(5, 4.0),
+        )
         assertEquals(listOf(4L), SmartAheadDownloadPlanner.buildPlanForManga(chapters, 2).chapterIdsToDownload)
     }
 

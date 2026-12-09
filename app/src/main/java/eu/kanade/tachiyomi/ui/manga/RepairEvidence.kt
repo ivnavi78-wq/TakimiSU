@@ -61,7 +61,6 @@ internal class RepairEvidence(private val maxEntries: Int = 1000) {
         if (probes[probe.mangaId] === probe) probes.remove(probe.mangaId)
     }
 
-
     @Synchronized
     fun begin(mangaId: Long, sourceId: Long, url: String, category: RadarErrorCategory?, now: Long): Lease? {
         active[mangaId]?.let {
@@ -138,13 +137,17 @@ internal object AutomaticRepairPolicy {
         val signal = SourceFailureSignal.from(error)
         if (signal.deferred || signal.authentication || signal.challenge || signal.rateLimited ||
             signal.httpCode in setOf(401, 403, 429, 451) || signal.httpCode?.let { it in 500..599 } == true
-        ) return null
+        ) {
+            return null
+        }
         val kinds = causes.map { RadarErrorPolicy.classify(it.message.orEmpty()) }
         if (kinds.any {
                 it == RadarErrorPolicy.Kind.ACCESS_RESTRICTED || it == RadarErrorPolicy.Kind.AUTH_REQUIRED ||
                     it == RadarErrorPolicy.Kind.EMPTY_CHAPTERS || it == RadarErrorPolicy.Kind.TEMPORARY_NETWORK
             }
-        ) return null
+        ) {
+            return null
+        }
         if (causes.any { it is IOException && it.cause == null && RadarErrorPolicy.classify(it.message.orEmpty()) == RadarErrorPolicy.Kind.UNKNOWN }) return null
         // Only the local source-manager lookup can establish a missing extension.
         if (sourceMissing) return RadarErrorCategory.DEAD_OR_MISSING_SOURCE

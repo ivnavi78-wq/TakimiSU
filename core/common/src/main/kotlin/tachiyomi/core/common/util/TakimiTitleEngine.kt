@@ -192,7 +192,6 @@ object TakimiTitleEngine {
         "manhwa", "manhua", "manga", "webtoon", "comic", "novel", "unknown", "none", "n/a",
     )
 
-
     fun extractAltTitles(description: String?): List<String> {
         if (description.isNullOrBlank()) return emptyList()
         val lines = description.lines().map { it.trim() }

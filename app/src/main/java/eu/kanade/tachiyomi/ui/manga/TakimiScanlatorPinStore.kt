@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.manga
 
-import kotlin.math.roundToLong
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
@@ -11,6 +10,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import kotlin.math.roundToLong
 
 @Serializable
 data class ScanlatorPinEntry(
@@ -232,7 +232,11 @@ object TakimiScanlatorPinStore {
         return try {
             val payload = json.encodeToString(map.values.toList()).toByteArray(Charsets.UTF_8)
             val verified = eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter.write(
-                payload, atomic::startWrite, atomic::finishWrite, atomic::failWrite, atomic::readFully,
+                payload,
+                atomic::startWrite,
+                atomic::finishWrite,
+                atomic::failWrite,
+                atomic::readFully,
             )
             if (!verified) loaded = false
             verified

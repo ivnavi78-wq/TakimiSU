@@ -10,8 +10,11 @@ internal object SyncWorkPolicy {
     data class Immediate(val name: String, val tags: Set<String>)
 
     fun immediate(manual: Boolean): Immediate =
-        if (manual) Immediate(TAG_MANUAL, setOf(TAG_JOB, TAG_MANUAL))
-        else Immediate(TAG_AUTO_NOW, setOf(TAG_JOB, TAG_AUTO, TAG_AUTO_NOW))
+        if (manual) {
+            Immediate(TAG_MANUAL, setOf(TAG_JOB, TAG_MANUAL))
+        } else {
+            Immediate(TAG_AUTO_NOW, setOf(TAG_JOB, TAG_AUTO, TAG_AUTO_NOW))
+        }
 
     fun canEnqueue(
         requestedEpoch: Long,

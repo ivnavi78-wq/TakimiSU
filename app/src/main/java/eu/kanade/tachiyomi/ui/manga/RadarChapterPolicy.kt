@@ -10,7 +10,9 @@ internal object RadarChapterPolicy {
                 it.season != null || it.volume != null ||
                     it.kind !in setOf(ChapterIdentity.Kind.WHOLE, ChapterIdentity.Kind.EXTRA)
             }
-        ) return emptySet()
+        ) {
+            return emptySet()
+        }
         return ChapterCoverage.unscopedWholeNumbers(keys)
     }
 

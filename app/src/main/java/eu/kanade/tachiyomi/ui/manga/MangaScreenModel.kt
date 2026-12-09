@@ -1,8 +1,5 @@
 package eu.kanade.tachiyomi.ui.manga
 
-import tachiyomi.core.common.util.lang.withUIContext
-import tachiyomi.domain.manga.interactor.NetworkToLocalManga
-
 import android.content.Context
 import android.content.Intent
 import android.provider.DocumentsContract
@@ -111,12 +108,13 @@ import mihon.domain.manga.model.toDomainManga
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
+import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.preference.mapAsCheckboxState
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withIOContext
-import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
@@ -128,8 +126,8 @@ import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.model.NoChaptersException
-import tachiyomi.domain.chapter.service.missingChapterRanges
 import tachiyomi.domain.chapter.service.getChapterSort
+import tachiyomi.domain.chapter.service.missingChapterRanges
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.libraryUpdateError.interactor.DeleteLibraryUpdateErrors
 import tachiyomi.domain.libraryUpdateError.interactor.InsertLibraryUpdateErrors
@@ -143,6 +141,7 @@ import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.GetMangaWithChapters
 import tachiyomi.domain.manga.interactor.GetMergedMangaById
 import tachiyomi.domain.manga.interactor.GetMergedReferencesById
+import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
 import tachiyomi.domain.manga.interactor.SetMangaChapterFlags
 import tachiyomi.domain.manga.interactor.UpdateMergedSettings
@@ -2126,9 +2125,10 @@ class MangaScreenModel(
         screenModelScope.launchIO {
             try {
                 val original = getManga.awaitStrict(currentManga.id)
-                check(original != null && original.favorite && original.source == currentManga.source &&
-                    original.url == currentManga.url &&
-                    getManga.awaitAllExact(original.url, original.source).singleOrNull()?.id == original.id
+                check(
+                    original != null && original.favorite && original.source == currentManga.source &&
+                        original.url == currentManga.url &&
+                        getManga.awaitAllExact(original.url, original.source).singleOrNull()?.id == original.id,
                 ) { "Исходный тайтл изменился или неоднозначен" }
                 check(sourceRadar.verifyReplacementIdentity(original, match.sourceId, match.remoteUrl, match.remoteTitle.ifBlank { match.queryTitle })) {
                     "Не удалось подтвердить совпадение тайтлов. Используйте ручной поиск."
@@ -2177,7 +2177,6 @@ class MangaScreenModel(
         }
     }
 
-
     private suspend fun runRadarScan(manga: Manga, force: Boolean) {
         if (!radarUiLock.tryLock()) return
         fun sameIdentity(state: State.Success): Boolean =
@@ -2199,12 +2198,18 @@ class MangaScreenModel(
             val live = getManga.awaitStrict(manga.id)
             if (live == null || live.source != manga.source || live.url != manga.url ||
                 (!force && (!live.favorite || !sourceRadar.isAutoScanEnabled() || sourceRadar.isMangaIgnored(manga.id)))
-            ) return
+            ) {
+                return
+            }
             updateSuccessState {
-                if (!sameIdentity(it)) it else it.copy(
-                    radarMatch = match,
-                    radarCheckedEmpty = force && match == null,
-                )
+                if (!sameIdentity(it)) {
+                    it
+                } else {
+                    it.copy(
+                        radarMatch = match,
+                        radarCheckedEmpty = force && match == null,
+                    )
+                }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

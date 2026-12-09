@@ -18,19 +18,19 @@ import com.google.api.services.drive.Drive
 import com.google.api.services.drive.DriveScopes
 import com.google.api.services.drive.model.File
 import eu.kanade.domain.sync.SyncPreferences
-import eu.kanade.tachiyomi.data.sync.SyncManager
-import eu.kanade.tachiyomi.data.sync.SyncDataJob
-import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
+import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
+import eu.kanade.tachiyomi.data.sync.SyncDataJob
+import eu.kanade.tachiyomi.data.sync.SyncManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import okio.source
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
 import logcat.logcat
+import okio.source
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
@@ -38,8 +38,8 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import java.io.IOException
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
@@ -73,9 +73,11 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
     private val googleDriveService = GoogleDriveService(context)
 
     override fun requireCurrentConnection() {
-        check(syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
-            syncPreferences.googleDriveRefreshToken().get() == expectedRefreshToken &&
-            GoogleDriveService.currentConnectionEpoch() == expectedConnectionEpoch) {
+        check(
+            syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
+                syncPreferences.googleDriveRefreshToken().get() == expectedRefreshToken &&
+                GoogleDriveService.currentConnectionEpoch() == expectedConnectionEpoch,
+        ) {
             "Google Drive authorization changed; retry required"
         }
     }
@@ -99,9 +101,11 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
     }
 
     private suspend fun currentRevision(drive: Drive): DriveRevision? =
-        DriveRevisionPolicy.single(getAppDataFileList(drive).map {
-            DriveRevision(requireNotNull(it.id), requireNotNull(it.version))
-        })
+        DriveRevisionPolicy.single(
+            getAppDataFileList(drive).map {
+                DriveRevision(requireNotNull(it.id), requireNotNull(it.version))
+            },
+        )
 
     private suspend fun pullSyncData(drive: Drive): RemoteSnapshot? {
         val caller = currentCoroutineContext()
@@ -269,8 +273,10 @@ class GoogleDriveService(private val context: Context) {
     /** Local disconnect only: no remote deletion or provider-wide revocation. */
     internal suspend fun disconnect(expectedEpoch: Long) = withIOContext {
         synchronized(authorizationAttempts) {
-            check(currentConnectionEpoch() == expectedEpoch &&
-                syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value) {
+            check(
+                currentConnectionEpoch() == expectedEpoch &&
+                    syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value,
+            ) {
                 "Google Drive authorization changed"
             }
             authorizationAttempts.invalidate()
@@ -342,9 +348,11 @@ class GoogleDriveService(private val context: Context) {
         expectedEpoch: Long = currentConnectionEpoch(),
     ) = withIOContext {
         val refreshToken = expectedRefreshToken
-        check(syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
-            syncPreferences.googleDriveRefreshToken().get() == refreshToken &&
-            currentConnectionEpoch() == expectedEpoch) {
+        check(
+            syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
+                syncPreferences.googleDriveRefreshToken().get() == refreshToken &&
+                currentConnectionEpoch() == expectedEpoch,
+        ) {
             "Google Drive authorization changed before refresh"
         }
 
@@ -378,9 +386,11 @@ class GoogleDriveService(private val context: Context) {
             // No network request is performed under this monitor.
             synchronized(authorizationAttempts) {
                 caller.ensureActive()
-                check(syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
-                    syncPreferences.googleDriveRefreshToken().get() == refreshToken &&
-                    currentConnectionEpoch() == expectedEpoch) {
+                check(
+                    syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
+                        syncPreferences.googleDriveRefreshToken().get() == refreshToken &&
+                        currentConnectionEpoch() == expectedEpoch,
+                ) {
                     "Google Drive authorization changed during refresh"
                 }
                 persistTokens(newAccessToken, updatedRefreshToken)
@@ -451,8 +461,10 @@ class GoogleDriveService(private val context: Context) {
     ) {
         var claimedAttempt: DriveAuthorizationAttempts.Attempt? = null
         try {
-            require(callback.isHierarchical && callback.scheme == "eu.kanade.google.oauth" &&
-                callback.authority == null && callback.encodedPath == "/oauth2redirect" && callback.fragment == null) {
+            require(
+                callback.isHierarchical && callback.scheme == "eu.kanade.google.oauth" &&
+                    callback.authority == null && callback.encodedPath == "/oauth2redirect" && callback.fragment == null,
+            ) {
                 "Invalid OAuth callback"
             }
             val state = callback.getQueryParameters("state").singleOrNull()
@@ -461,8 +473,10 @@ class GoogleDriveService(private val context: Context) {
             require(callback.getQueryParameters("error").isEmpty()) { "Authorization declined" }
             val authorizationCode = requireNotNull(callback.getQueryParameters("code").singleOrNull())
             require(authorizationCode.isNotBlank()) { "Missing authorization code" }
-            check(syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
-                syncPreferences.googleDriveRefreshToken().get() == attempt.previousRefreshToken) {
+            check(
+                syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
+                    syncPreferences.googleDriveRefreshToken().get() == attempt.previousRefreshToken,
+            ) {
                 "Authorization configuration changed"
             }
             val jsonFactory: GsonFactory = GsonFactory.getDefaultInstance()
@@ -490,16 +504,20 @@ class GoogleDriveService(private val context: Context) {
             val updatedDrive = buildGoogleDriveService(accessToken)
             val caller = currentCoroutineContext()
             caller.ensureActive()
-            check(authorizationAttempts.complete(attempt) {
-                caller.ensureActive()
-                check(syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
-                    syncPreferences.googleDriveRefreshToken().get() == attempt.previousRefreshToken) {
-                    "Authorization configuration changed"
-                }
-                persistTokens(accessToken, refreshToken)
-                authorizationAttempts.invalidate()
-                driveService = updatedDrive
-            }) { "Authorization attempt superseded" }
+            check(
+                authorizationAttempts.complete(attempt) {
+                    caller.ensureActive()
+                    check(
+                        syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
+                            syncPreferences.googleDriveRefreshToken().get() == attempt.previousRefreshToken,
+                    ) {
+                        "Authorization configuration changed"
+                    }
+                    persistTokens(accessToken, refreshToken)
+                    authorizationAttempts.invalidate()
+                    driveService = updatedDrive
+                },
+            ) { "Authorization attempt superseded" }
 
             activity.runOnUiThread {
                 onSuccess()

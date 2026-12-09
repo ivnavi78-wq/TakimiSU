@@ -3,8 +3,13 @@ package eu.kanade.tachiyomi.ui.manga
 /** Classification is evidence for repair eligibility, not proof of source death. */
 internal object RadarErrorPolicy {
     enum class Kind {
-        ACCESS_RESTRICTED, AUTH_REQUIRED, EMPTY_CHAPTERS, MISSING_SOURCE,
-        URL_CHANGED, TEMPORARY_NETWORK, UNKNOWN,
+        ACCESS_RESTRICTED,
+        AUTH_REQUIRED,
+        EMPTY_CHAPTERS,
+        MISSING_SOURCE,
+        URL_CHANGED,
+        TEMPORARY_NETWORK,
+        UNKNOWN,
     }
 
     private val httpStatus = Regex("""\bhttp(?:\s+error|\s+status(?:\s+code)?)?\s*[:=]?\s*(\d{3})\b""")

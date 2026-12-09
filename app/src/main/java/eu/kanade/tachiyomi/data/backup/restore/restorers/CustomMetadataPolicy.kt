@@ -7,7 +7,8 @@ import tachiyomi.domain.manga.model.CustomMangaInfo
 internal object CustomMetadataPolicy {
     fun fromBackup(manga: BackupManga, id: Long): CustomMangaInfo? = with(manga) {
         if (customTitle == null && customArtist == null && customAuthor == null &&
-            customThumbnailUrl == null && customDescription == null && customGenre == null && customStatus == 0) {
+            customThumbnailUrl == null && customDescription == null && customGenre == null && customStatus == 0
+        ) {
             return@with null
         }
         CustomMangaInfo(

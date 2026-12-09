@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.Page
 import exh.log.xLogE
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.drop
@@ -15,7 +16,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.ensureActive
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.extension
@@ -514,7 +514,9 @@ class DownloadManager(
             ?: return emptySet()
         if (!current.favorite || current.source != manga.source || current.url != manga.url ||
             current.ogTitle != manga.ogTitle
-        ) return emptySet()
+        ) {
+            return emptySet()
+        }
         val aliases = Injekt.get<tachiyomi.domain.manga.repository.MangaRepository>()
             .getMangaBySourceId(current.source).any {
                 it.id != current.id && provider.getMangaDirName(it.ogTitle)
@@ -531,15 +533,21 @@ class DownloadManager(
             if (!chapter.read || chapter.mangaId != current.id ||
                 chapter.url != snapshot.url || chapter.name != snapshot.name ||
                 chapter.scanlator != snapshot.scanlator || getQueuedDownloadOrNull(chapter.id) != null
-            ) continue
+            ) {
+                continue
+            }
             if (getChaptersToDelete(listOf(chapter), current).isEmpty()) continue
             val file = provider.findChapterDir(chapter.name, chapter.scanlator, chapter.url, current.ogTitle, source)
                 ?: continue
             val name = file.name ?: continue
-            if (allChapters.any { other -> other.id != chapter.id &&
-                    provider.getValidChapterDirNames(other.name, other.scanlator, other.url)
-                        .any { it.equals(name, ignoreCase = true) }
-                }) continue
+            if (allChapters.any { other ->
+                    other.id != chapter.id &&
+                        provider.getValidChapterDirNames(other.name, other.scanlator, other.url)
+                            .any { it.equals(name, ignoreCase = true) }
+                }
+            ) {
+                continue
+            }
             if (readBeforeMillis != null) {
                 val latestRead = Injekt.get<tachiyomi.domain.history.interactor.GetHistory>().await(current.id)
                     .firstOrNull { it.chapterId == chapter.id }?.readAt?.time ?: continue

@@ -1,6 +1,5 @@
 package eu.kanade.presentation.browse.components
 
-import kotlinx.coroutines.flow.update
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,12 +40,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.manga.model.Manga
-import tachiyomi.domain.manga.model.MangaCover as DomainMangaCover
 import tachiyomi.presentation.core.components.Badge
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -54,6 +53,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import tachiyomi.domain.manga.model.MangaCover as DomainMangaCover
 
 object BrowseChapterCountCache {
     const val QUICK_PEEK_PREF_KEY = "takimisu_browse_quick_peek_v1"
@@ -72,9 +72,13 @@ object BrowseChapterCountCache {
         if (checkedDbIds.size > 500) checkedDbIds.clear()
         checkedDbIds.add(mangaId)
         _counts.update { cur ->
-            if (cur[mangaId] == count) cur
-            else if (cur.size >= 500) (cur.entries.drop(cur.size - 400).associate { it.key to it.value }) + (mangaId to count)
-            else cur + (mangaId to count)
+            if (cur[mangaId] == count) {
+                cur
+            } else if (cur.size >= 500) {
+                (cur.entries.drop(cur.size - 400).associate { it.key to it.value }) + (mangaId to count)
+            } else {
+                cur + (mangaId to count)
+            }
         }
     }
 

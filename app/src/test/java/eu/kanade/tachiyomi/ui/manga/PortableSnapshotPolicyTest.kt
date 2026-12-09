@@ -4,8 +4,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class PortableSnapshotPolicyTest {
@@ -57,6 +57,7 @@ class PortableSnapshotPolicyTest {
             }
         }
     }
+
     @Test
     fun `explicit malformed schema never falls back to v1`() {
         fun root(raw: String) = Json.parseToJsonElement(raw) as JsonObject

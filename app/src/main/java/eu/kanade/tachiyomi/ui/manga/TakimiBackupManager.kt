@@ -1,17 +1,17 @@
 package eu.kanade.tachiyomi.ui.manga
 
-import eu.kanade.tachiyomi.ui.library.TakimiMarathonStore
+import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
 import eu.kanade.tachiyomi.ui.library.CategoryAutoRule
 import eu.kanade.tachiyomi.ui.library.FrozenMangaRecord
 import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
 import eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit
+import eu.kanade.tachiyomi.ui.library.TakimiMarathonStore
 import eu.kanade.tachiyomi.ui.reader.BannerHashEntry
 import eu.kanade.tachiyomi.ui.reader.PageBookmarkEntry
 import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
 import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
 import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
 import eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl
-import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -251,9 +251,11 @@ object TakimiBackupManager {
     }
 
     internal fun isRegisteredPortablePreference(key: String): Boolean = synchronized(prefRegistryLock) {
-        key !in NON_PORTABLE_PREF_KEYS && (key in booleanKeys || key in intKeys || key in floatKeys ||
-            key in stringKeys || key in stringSetKeys || key == SMART_SHELVES_ENABLED_PREF_KEY ||
-            key == SMART_SHELVES_JSON_PREF_KEY)
+        key !in NON_PORTABLE_PREF_KEYS && (
+            key in booleanKeys || key in intKeys || key in floatKeys ||
+                key in stringKeys || key in stringSetKeys || key == SMART_SHELVES_ENABLED_PREF_KEY ||
+                key == SMART_SHELVES_JSON_PREF_KEY
+            )
     }
 
     // =========================================================================
@@ -324,9 +326,11 @@ object TakimiBackupManager {
     }
 
     private fun isPortableEnvelope(root: JsonObject): Boolean =
-        listOf("mangaMeta", "pageBookmarks", "bridges", "categoryRules", "frozenRecords", "bannerHashes",
+        listOf(
+            "mangaMeta", "pageBookmarks", "bridges", "categoryRules", "frozenRecords", "bannerHashes",
             "bannerEntries", "marathonQueue", "dismissedDuplicatePairs", "radarBatchCategoryNames",
-            "frozenCategoryName").any { it in root }
+            "frozenCategoryName",
+        ).any { it in root }
 
     /** Build the portable payload without putting transient export data into SharedPreferences. */
     suspend fun encodePortableSnapshotForTachibk(
@@ -643,9 +647,11 @@ object TakimiBackupManager {
                 maxBridgedChapter = link.maxBridgedChapter,
                 maxReadBridgedChapter = link.maxReadBridgedChapter,
                 readChapterNumbers = link.readChapterNumbers,
-                readRecords = (link.pendingPortableReads + link.readRecords.map {
-                    PortableBridgeRead(it.donorSourceId, it.donorUrl, it.chapterUrl, it.chapterName, it.chapterNumber)
-                }).distinct(),
+                readRecords = (
+                    link.pendingPortableReads + link.readRecords.map {
+                        PortableBridgeRead(it.donorSourceId, it.donorUrl, it.chapterUrl, it.chapterName, it.chapterNumber)
+                    }
+                    ).distinct(),
             )
         }
 
@@ -825,9 +831,9 @@ object TakimiBackupManager {
 
         val remappedRules = snapshot.categoryRules.groupBy { it.categoryName.trim().lowercase() }
             .values.mapNotNull { it.distinct().singleOrNull() }.mapNotNull { item ->
-            val newCatId = catIdByLowerName[item.categoryName.trim().lowercase()] ?: return@mapNotNull null
-            item.rule.copy(categoryId = newCatId)
-        }
+                val newCatId = catIdByLowerName[item.categoryName.trim().lowercase()] ?: return@mapNotNull null
+                item.rule.copy(categoryId = newCatId)
+            }
         if (remappedRules.isNotEmpty() && TakimiCategoryRuleEngine.importRules(remappedRules)) {
             stats += "правил: ${remappedRules.size}"
         } else if (remappedRules.isNotEmpty()) {
@@ -924,38 +930,54 @@ object TakimiBackupManager {
                 if (newPrimaryId == donorId ||
                     resolveMangaId(b.bridgeSourceId, b.bridgeUrl) != donorId ||
                     resolveMangaId(b.primarySourceId, b.primaryUrl) != newPrimaryId
-                ) continue
+                ) {
+                    continue
+                }
                 val primary = getManga.awaitStrict(newPrimaryId) ?: continue
                 val donor = getManga.awaitStrict(donorId) ?: continue
                 if (primary.source != b.primarySourceId || primary.url != b.primaryUrl ||
                     donor.source != b.bridgeSourceId || donor.url != b.bridgeUrl
-                ) continue
+                ) {
+                    continue
+                }
                 val existing = TakimiChapterBridgeStore.getLinkForPrimary(newPrimaryId)
-                if (existing != null && (existing.bridgeMangaId != donorId ||
-                        existing.bridgeSourceId != b.bridgeSourceId || existing.bridgeUrl != b.bridgeUrl)
-                ) continue
+                if (existing != null && (
+                        existing.bridgeMangaId != donorId ||
+                            existing.bridgeSourceId != b.bridgeSourceId || existing.bridgeUrl != b.bridgeUrl
+                        )
+                ) {
+                    continue
+                }
                 if (!TakimiChapterBridgeStore.registerBridge(
-                    primaryMangaId = newPrimaryId,
-                    bridgeMangaId = donorId,
-                    bridgeSourceId = b.bridgeSourceId,
-                    bridgeSourceName = b.bridgeSourceName,
-                    bridgeUrl = b.bridgeUrl,
-                    initialReadChapter = b.maxBridgedChapter,
-                    initialActuallyReadChapter = b.maxReadBridgedChapter,
-                    initialReadNumbers = b.readChapterNumbers,
-                    initialPortableReads = b.readRecords,
-                    expectedExisting = existing,
-                    requireExpectedExisting = true,
-                )) continue
+                        primaryMangaId = newPrimaryId,
+                        bridgeMangaId = donorId,
+                        bridgeSourceId = b.bridgeSourceId,
+                        bridgeSourceName = b.bridgeSourceName,
+                        bridgeUrl = b.bridgeUrl,
+                        initialReadChapter = b.maxBridgedChapter,
+                        initialActuallyReadChapter = b.maxReadBridgedChapter,
+                        initialReadNumbers = b.readChapterNumbers,
+                        initialPortableReads = b.readRecords,
+                        expectedExisting = existing,
+                        requireExpectedExisting = true,
+                    )
+                ) {
+                    continue
+                }
                 val restored = TakimiChapterBridgeStore.getLinkForPrimary(newPrimaryId)
                 if (restored?.bridgeMangaId == donorId &&
                     restored.bridgeSourceId == b.bridgeSourceId && restored.bridgeUrl == b.bridgeUrl &&
-                    b.readRecords.all { record -> record in restored.pendingPortableReads ||
-                        restored.readRecords.any { it.donorSourceId == record.donorSourceId &&
-                            it.donorUrl == record.donorUrl && it.chapterUrl == record.chapterUrl &&
-                            it.chapterName == record.chapterName && it.chapterNumber == record.chapterNumber }
+                    b.readRecords.all { record ->
+                        record in restored.pendingPortableReads ||
+                            restored.readRecords.any {
+                                it.donorSourceId == record.donorSourceId &&
+                                    it.donorUrl == record.donorUrl && it.chapterUrl == record.chapterUrl &&
+                                    it.chapterName == record.chapterName && it.chapterNumber == record.chapterNumber
+                            }
                     }
-                ) restoredBridges++
+                ) {
+                    restoredBridges++
+                }
             }
             if (restoredBridges > 0) stats += "мостов: $restoredBridges"
         }

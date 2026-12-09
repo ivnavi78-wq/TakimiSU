@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.reader
 
 import android.app.Application
 import android.net.Uri
+import android.os.SystemClock
 import androidx.annotation.ColorInt
 import androidx.annotation.IntRange
 import androidx.compose.runtime.Immutable
@@ -57,10 +58,10 @@ import exh.source.getMainSource
 import exh.source.isEhBasedManga
 import exh.util.defaultReaderType
 import exh.util.mangaType
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -105,9 +106,8 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import android.os.SystemClock
-import java.util.concurrent.atomic.AtomicReference
 import java.util.Date
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Presenter used by the activity to perform background operations.
@@ -297,11 +297,13 @@ class ReaderViewModel @JvmOverloads constructor(
 
         val bridgePart = eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.isBridgeManga(manga.id) &&
             tachiyomi.domain.chapter.service.ChapterIdentity.identify(selectedChapter.name, selectedChapter.chapterNumber).kind ==
-                tachiyomi.domain.chapter.service.ChapterIdentity.Kind.PART
+            tachiyomi.domain.chapter.service.ChapterIdentity.Kind.PART
         val chaptersForReader = when {
-            bridgePart -> (chapters + unfilteredChapterList.filter {
-                it.mangaId == selectedChapter.mangaId && it.scanlator == selectedChapter.scanlator
-            }).distinctBy { it.id }
+            bridgePart -> (
+                chapters + unfilteredChapterList.filter {
+                    it.mangaId == selectedChapter.mangaId && it.scanlator == selectedChapter.scanlator
+                }
+                ).distinctBy { it.id }
             (readerPreferences.skipRead().get() || readerPreferences.skipFiltered().get()) -> {
                 val filteredChapters = chapters.filterNot {
                     when {
@@ -578,21 +580,21 @@ class ReaderViewModel @JvmOverloads constructor(
 
         var previousSession: HistoryUpdate? = null
         try {
-        withUIContext {
-            previousSession = takeReadSession()
-            mutableState.update {
-                // Add new references first to avoid unnecessary recycling
-                newChapters.ref()
-                it.viewerChapters?.unref()
+            withUIContext {
+                previousSession = takeReadSession()
+                mutableState.update {
+                    // Add new references first to avoid unnecessary recycling
+                    newChapters.ref()
+                    it.viewerChapters?.unref()
 
-                chapterToDownload = cancelQueuedDownloads(newChapters.currChapter)
-                it.copy(
-                    viewerChapters = newChapters,
-                    bookmarked = newChapters.currChapter.chapter.bookmark,
-                )
+                    chapterToDownload = cancelQueuedDownloads(newChapters.currChapter)
+                    it.copy(
+                        viewerChapters = newChapters,
+                        bookmarked = newChapters.currChapter.chapter.bookmark,
+                    )
+                }
+                startReadTimerIfResumed()
             }
-            startReadTimerIfResumed()
-        }
         } finally {
             previousSession?.let { session ->
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
@@ -901,10 +903,11 @@ class ReaderViewModel @JvmOverloads constructor(
                 bridgeStore.getLinkForBridge(progressManga.id)?.takeIf {
                     it.bridgeSourceId == progressManga.source && it.bridgeUrl == progressManga.url
                 }
-            } else null
+            } else {
+                null
+            }
             if (completed) {
                 updateChapterProgressOnComplete(readerChapter)
-
             }
 
             updateChapter.await(
@@ -943,8 +946,10 @@ class ReaderViewModel @JvmOverloads constructor(
             // simultaneous read/open triggers. The legacy updater can report errors
             // internally, so this is not proof of successful durable persistence.
             if (isSyncEnabled &&
-                ((completed && syncTriggerOpt.syncOnChapterRead) ||
-                    (syncTriggerOpt.syncOnChapterOpen && readerChapter.chapter.last_page_read == 0))
+                (
+                    (completed && syncTriggerOpt.syncOnChapterRead) ||
+                        (syncTriggerOpt.syncOnChapterOpen && readerChapter.chapter.last_page_read == 0)
+                    )
             ) {
                 SyncDataJob.startNow(Injekt.get<Application>())
             }

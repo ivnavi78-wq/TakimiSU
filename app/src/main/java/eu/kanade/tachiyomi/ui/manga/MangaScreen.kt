@@ -480,29 +480,29 @@ class MangaScreen(
             coverRatio = coverRatio,
             onPaletteScreenClick = { navigator.push(PaletteScreen(successState.seedColor?.toArgb())) },
             hazeState = hazeState,
-                        // TakimiSU -->
-                        onCheckRadarClicked = screenModel::checkSourceRadarManually,
-                        onDismissRadarClicked = screenModel::dismissRadarMatch,
-                        onIgnoreRadarClicked = screenModel::ignoreRadarManga,
-                        onIgnoreRadarSourceClicked = screenModel::ignoreRadarSource,
-                        onOpenRadarMatchClicked = { match ->
-                            screenModel.openRadarMatch(match) { remoteMangaId ->
-                                navigator.push(MangaScreen(remoteMangaId))
-                            }
-                        },
-                        onAutoMigrateRadarMatchClicked = { match, onFinished ->
-                            screenModel.migrateToRadarMatch(
-                                match = match,
-                                onMigrated = { newMangaId ->
-                                    onFinished(null)
-                                    navigator.replace(MangaScreen(newMangaId))
-                                },
-                                onError = { err ->
-                                    onFinished(err)
-                                },
-                            )
-                        },
-                        // TakimiSU <--
+            // TakimiSU -->
+            onCheckRadarClicked = screenModel::checkSourceRadarManually,
+            onDismissRadarClicked = screenModel::dismissRadarMatch,
+            onIgnoreRadarClicked = screenModel::ignoreRadarManga,
+            onIgnoreRadarSourceClicked = screenModel::ignoreRadarSource,
+            onOpenRadarMatchClicked = { match ->
+                screenModel.openRadarMatch(match) { remoteMangaId ->
+                    navigator.push(MangaScreen(remoteMangaId))
+                }
+            },
+            onAutoMigrateRadarMatchClicked = { match, onFinished ->
+                screenModel.migrateToRadarMatch(
+                    match = match,
+                    onMigrated = { newMangaId ->
+                        onFinished(null)
+                        navigator.replace(MangaScreen(newMangaId))
+                    },
+                    onError = { err ->
+                        onFinished(err)
+                    },
+                )
+            },
+            // TakimiSU <--
             // KMK <--
         )
 

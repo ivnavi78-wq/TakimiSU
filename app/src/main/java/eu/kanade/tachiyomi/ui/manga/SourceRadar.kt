@@ -1,84 +1,76 @@
 package eu.kanade.tachiyomi.ui.manga
 
-import tachiyomi.core.common.util.TakimiTitleEngine
-
-import kotlinx.coroutines.flow.first
-import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrorWithRelations
-import tachiyomi.domain.libraryUpdateErrorMessage.interactor.GetLibraryUpdateErrorMessages
+import android.app.Application
+import android.app.PendingIntent
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
-import java.io.File
-import java.io.IOException
-
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-
-import eu.kanade.tachiyomi.source.model.SChapter
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-
-import android.app.Application
-import android.app.PendingIntent
+import androidx.compose.runtime.Immutable
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.network.InFlightRequests
+import eu.kanade.tachiyomi.network.SourceFailureSignal
+import eu.kanade.tachiyomi.network.SourceRateLimiter
+import eu.kanade.tachiyomi.network.SourceRequestPriority
+import eu.kanade.tachiyomi.source.CatalogueSource
+import eu.kanade.tachiyomi.source.model.FilterList
+import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.online.all.MergedSource
+import eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter
 import eu.kanade.tachiyomi.util.system.notificationBuilder
-
-import java.util.concurrent.ConcurrentHashMap
-
+import exh.source.MERGED_SOURCE_ID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
-import tachiyomi.domain.manga.interactor.GetLibraryManga
-import tachiyomi.domain.manga.repository.MangaRepository
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-
-import androidx.compose.runtime.Immutable
-import eu.kanade.domain.source.service.SourcePreferences
-import eu.kanade.tachiyomi.source.CatalogueSource
-import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.online.all.MergedSource
-import exh.source.MERGED_SOURCE_ID
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
-import eu.kanade.tachiyomi.network.InFlightRequests
-import eu.kanade.tachiyomi.network.SourceFailureSignal
-import eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter
-import eu.kanade.tachiyomi.network.SourceRateLimiter
-import eu.kanade.tachiyomi.network.SourceRequestPriority
-import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.util.TakimiTitleEngine
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
-import tachiyomi.domain.chapter.service.ChapterRecognition
-import tachiyomi.domain.chapter.service.ChapterIdentity
 import tachiyomi.domain.chapter.service.ChapterCoverage
+import tachiyomi.domain.chapter.service.ChapterIdentity
+import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.chapter.service.missingChapterRanges
+import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrorWithRelations
+import tachiyomi.domain.libraryUpdateErrorMessage.interactor.GetLibraryUpdateErrorMessages
+import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
@@ -204,8 +196,14 @@ class SourceRadar(
     private fun rememberDonor(manga: Manga, match: RadarMatch) {
         if (match.sourceId == manga.source || match.remoteUrl.isBlank()) return
         synchronized(cacheIoLock) {
-            val entry = RememberedRadarDonor(manga.source, manga.url, match.sourceId,
-                match.remoteUrl, match.remoteTitle, System.currentTimeMillis())
+            val entry = RememberedRadarDonor(
+                manga.source,
+                manga.url,
+                match.sourceId,
+                match.remoteUrl,
+                match.remoteTitle,
+                System.currentTimeMillis(),
+            )
             val updated = (readRememberedDonors() + (manga.id.toString() to entry))
                 .entries.sortedByDescending { it.value.checkedAtMillis }.take(1000)
                 .associate { it.key to it.value }
@@ -348,7 +346,9 @@ class SourceRadar(
                 current.status != manga.status || current.author != manga.author ||
                 current.artist != manga.artist || current.description != manga.description ||
                 (automatic && !isAutoScanEnabled()) || (!force && isMangaIgnored(manga.id))
-            ) return false
+            ) {
+                return false
+            }
             return signature(Injekt.get<GetChaptersByMangaId>().awaitStrict(manga.id, applyFilter = false)) == initialSignature
         }
 
@@ -389,7 +389,9 @@ class SourceRadar(
         // Reuse a persisted bridge only while its source and URL agree with the donor row.
         val knownLink = if (!force && !effectiveReplacement) {
             TakimiChapterBridgeStore.getLinkForPrimary(manga.id)
-        } else null
+        } else {
+            null
+        }
         val knownDonor = knownLink?.let { link ->
             val repository = Injekt.get<MangaRepository>()
             val donor = repository.getMangaById(link.bridgeMangaId)
@@ -405,7 +407,9 @@ class SourceRadar(
                     it.sourceId != manga.source && it.url.isNotBlank() &&
                     System.currentTimeMillis() - it.checkedAtMillis in 0..DONOR_MEMORY_MAX_AGE_MS
             }
-        } else null
+        } else {
+            null
+        }
         val preferredDonorSource = knownDonor?.source ?: remembered?.sourceId
         val pinnedIds = sourcePreferences.pinnedSources().get()
             .mapNotNull { it.toLongOrNull() }
@@ -501,11 +505,16 @@ class SourceRadar(
         val emptyDetails = mutableListOf<String>()
         val errorDetails = mutableListOf<String>()
 
-        val knownSource = if (allowSameSourceFix) candidateSources.firstOrNull { it.id == manga.source }
-        else candidateSources.firstOrNull { it.id == preferredDonorSource }
+        val knownSource = if (allowSameSourceFix) {
+            candidateSources.firstOrNull { it.id == manga.source }
+        } else {
+            candidateSources.firstOrNull { it.id == preferredDonorSource }
+        }
         val batches = if (knownSource != null) {
             listOf(listOf(knownSource)) + candidateSources.filterNot { it.id == knownSource.id }.chunked(2)
-        } else candidateSources.chunked(2)
+        } else {
+            candidateSources.chunked(2)
+        }
         for ((batchIndex, batch) in batches.withIndex()) {
             val confirmed = bestMatch
             if (!force && !effectiveReplacement && confirmed != null) {
@@ -541,8 +550,10 @@ class SourceRadar(
                                         }
                                         val detail = radarRequest(candidateSource.id) {
                                             candidateSource.getMangaUpdate(
-                                                manga = remote, chapters = emptyList(),
-                                                fetchDetails = true, fetchChapters = false,
+                                                manga = remote,
+                                                chapters = emptyList(),
+                                                fetchDetails = true,
+                                                fetchChapters = false,
                                             ).manga
                                         }
                                         if (detail.url == donor.url &&
@@ -550,7 +561,9 @@ class SourceRadar(
                                             TakimiChapterBridgeStore.getLinkForPrimary(manga.id) == knownLink
                                         ) {
                                             fetchRemoteChapterHit(candidateSource, detail, donor.title, currentMax)
-                                        } else null
+                                        } else {
+                                            null
+                                        }
                                     } else if (remembered?.sourceId == candidateSource.id) {
                                         val remote = SManga.create().apply {
                                             url = remembered.url
@@ -567,7 +580,9 @@ class SourceRadar(
                                         val valid = detail.url == remembered.url &&
                                             confirmedIdentity(detail, candidateTitles, manga.author, manga.artist)
                                         if (valid) fetchRemoteChapterHit(candidateSource, detail, detail.title, currentMax) else null
-                                    } else null
+                                    } else {
+                                        null
+                                    }
                                     val res = preferredHit ?: findRemoteMaxChapter(
                                         source = candidateSource,
                                         searchQueries = searchQueries,
@@ -624,8 +639,11 @@ class SourceRadar(
                 }
                 matchedSources++
                 val (remoteMax, _, remoteSManga, remoteNumbers, remoteHasSeasonMarkers) = remoteHit
-                val coveredMissing = if (localHasSeasonMarkers || remoteHasSeasonMarkers) emptyList() else
+                val coveredMissing = if (localHasSeasonMarkers || remoteHasSeasonMarkers) {
+                    emptyList()
+                } else {
                     remoteNumbers.filter { number -> localGapRanges.any { number in it.first..it.last } }.sorted()
+                }
                 if (remoteMax > highestRemoteSeen) {
                     highestRemoteSeen = remoteMax
                 }
@@ -641,8 +659,10 @@ class SourceRadar(
                 val gapFillHit = coveredMissing.isNotEmpty()
                 val replacementHit = effectiveReplacement &&
                     (!automatic || RadarChapterPolicy.coversBoundary(localKeys, remoteHit.keys)) &&
-                    (isSameSourceFix || currentMax <= 0.0 ||
-                        (remoteMax >= currentMax * 0.75 && (diff < 1.0 || isSaneChapterJump(currentMax, remoteMax, initialChapters.size))))
+                    (
+                        isSameSourceFix || currentMax <= 0.0 ||
+                            (remoteMax >= currentMax * 0.75 && (diff < 1.0 || isSaneChapterJump(currentMax, remoteMax, initialChapters.size)))
+                        )
                 if (normalAheadHit || gapFillHit || replacementHit) {
                     val aheadCount = verifiedAhead
                     val displaySourceName = when {
@@ -878,8 +898,10 @@ class SourceRadar(
                 detailsBudget--
                 val detail = radarRequest(source.id) {
                     source.getMangaUpdate(
-                        manga = directHit, chapters = emptyList(),
-                        fetchDetails = true, fetchChapters = false,
+                        manga = directHit,
+                        chapters = emptyList(),
+                        fetchDetails = true,
+                        fetchChapters = false,
                     ).manga
                 }
                 if (detail.url == directHit.url && confirmedIdentity(detail, referenceTitles, expectedAuthor, expectedArtist)) {
@@ -944,14 +966,17 @@ class SourceRadar(
     ): RemoteChapterHit? {
         // Only radar's read-only, empty-existing-chapters requests share results.
         // Incremental updates with existing chapter state are deliberately separate.
-        val key = RadarChapterRequestKey(source, listOf(
-            targetManga.url, targetManga.title, targetManga.originalTitle,
-            targetManga.author, targetManga.originalAuthor, targetManga.artist, targetManga.originalArtist,
-            targetManga.thumbnail_url, targetManga.originalThumbnailUrl,
-            targetManga.description, targetManga.originalDescription,
-            targetManga.genre, targetManga.originalGenre, targetManga.status, targetManga.originalStatus,
-            targetManga.update_strategy, targetManga.initialized, targetManga.memo,
-        ))
+        val key = RadarChapterRequestKey(
+            source,
+            listOf(
+                targetManga.url, targetManga.title, targetManga.originalTitle,
+                targetManga.author, targetManga.originalAuthor, targetManga.artist, targetManga.originalArtist,
+                targetManga.thumbnail_url, targetManga.originalThumbnailUrl,
+                targetManga.description, targetManga.originalDescription,
+                targetManga.genre, targetManga.originalGenre, targetManga.status, targetManga.originalStatus,
+                targetManga.update_strategy, targetManga.initialized, targetManga.memo,
+            ),
+        )
         val chapters = radarChapterRequests.await(key) {
             retryOnceOnIoError {
                 radarRequest(source.id) {
@@ -987,8 +1012,12 @@ class SourceRadar(
             }
         val resolvedMax = RadarChapterPolicy.maximum(keys) ?: return null
         return RemoteChapterHit(
-            resolvedMax, keys.distinct().size, targetManga,
-            RadarChapterPolicy.wholeNumbers(keys), keys.any { it.season != null || it.volume != null }, keys,
+            resolvedMax,
+            keys.distinct().size,
+            targetManga,
+            RadarChapterPolicy.wholeNumbers(keys),
+            keys.any { it.season != null || it.volume != null },
+            keys,
         )
     }
 
@@ -1006,17 +1035,23 @@ class SourceRadar(
     }
 
     private fun candidateIdentityTitles(candidate: SManga): List<String> =
-        (listOf(candidate.title, candidate.originalTitle) +
-            TakimiTitleEngine.extractAltTitles(candidate.description) +
-            TakimiTitleEngine.extractAltTitles(candidate.originalDescription))
+        (
+            listOf(candidate.title, candidate.originalTitle) +
+                TakimiTitleEngine.extractAltTitles(candidate.description) +
+                TakimiTitleEngine.extractAltTitles(candidate.originalDescription)
+            )
             .filter { TakimiTitleEngine.normalize(it).length >= 2 }
             .distinct()
 
     private fun confirmedIdentity(candidate: SManga, expectedTitles: List<String>, author: String?, artist: String?): Boolean =
         candidate.url.isNotBlank() && !isLikelyWrongEdition(candidate.title, expectedTitles) &&
             RadarIdentityPolicy.accepts(
-                expectedTitles, candidateIdentityTitles(candidate),
-                author, candidate.author, artist, candidate.artist,
+                expectedTitles,
+                candidateIdentityTitles(candidate),
+                author,
+                candidate.author,
+                artist,
+                candidate.artist,
             )
 
     private fun titleMatchScore(candidate: SManga, expectedTitles: List<String>): Double {
@@ -1119,16 +1154,19 @@ class SourceRadar(
         val foundAhead: Int = 0,
     )
 
-
     suspend fun verifyReplacementIdentity(manga: Manga, sourceId: Long, url: String, title: String): Boolean {
         if (url.isBlank() || (sourceId == manga.source && url == manga.url)) return false
         val source = sourceManager.get(sourceId) as? CatalogueSource ?: return false
         if (sourceId.toString() in ignoredSourcesPref.get() ||
             sourceId.toString() in sourcePreferences.disabledSources().get() ||
             isSourceInCooldown(sourceId)
-        ) return false
-        val expectedTitles = (listOf(manga.title, manga.ogTitle) +
-            extractAltTitlesFromDescription(manga.description)).filter { it.isNotBlank() }.distinct()
+        ) {
+            return false
+        }
+        val expectedTitles = (
+            listOf(manga.title, manga.ogTitle) +
+                extractAltTitlesFromDescription(manga.description)
+            ).filter { it.isNotBlank() }.distinct()
         val remote = SManga.create().apply {
             this.url = url
             this.title = title
@@ -1137,8 +1175,10 @@ class SourceRadar(
             withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
                 radarRequest(sourceId) {
                     source.getMangaUpdate(
-                        manga = remote, chapters = emptyList(),
-                        fetchDetails = true, fetchChapters = false,
+                        manga = remote,
+                        chapters = emptyList(),
+                        fetchDetails = true,
+                        fetchChapters = false,
                     ).manga
                 }
             }
@@ -1241,22 +1281,22 @@ class SourceRadar(
             if (sameSource != null && sourceAllowed(sameSource.id)) {
                 val sameHit = LibraryUpdateJob.withRadarNetworkAccess(automatic) {
                     withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
-                    runCatching {
-                        findRemoteMaxChapter(
-                            source = sameSource,
-                            searchQueries = searchQueries,
-                            expectedTitles = candidateTitles,
-                            expectedAuthor = manga.author,
-                            expectedArtist = manga.artist,
-                            currentMaxChapter = currentMax,
-                            excludeUrl = manga.url,
-                        )
-                    }.onFailure {
-                        if (it is CancellationException) throw it
-                        currentCoroutineContext().ensureActive()
-                        if (it !is Exception) throw it
-                        recordSourceFailure(sameSource.id, sameSource.name, it)
-                    }.getOrNull()
+                        runCatching {
+                            findRemoteMaxChapter(
+                                source = sameSource,
+                                searchQueries = searchQueries,
+                                expectedTitles = candidateTitles,
+                                expectedAuthor = manga.author,
+                                expectedArtist = manga.artist,
+                                currentMaxChapter = currentMax,
+                                excludeUrl = manga.url,
+                            )
+                        }.onFailure {
+                            if (it is CancellationException) throw it
+                            currentCoroutineContext().ensureActive()
+                            if (it !is Exception) throw it
+                            recordSourceFailure(sameSource.id, sameSource.name, it)
+                        }.getOrNull()
                     }
                 }
                 if (sameHit != null && sameHit.third.url.isNotBlank() && sameHit.third.url != manga.url &&
@@ -1325,30 +1365,30 @@ class SourceRadar(
             if (eligibleBatch.isEmpty()) continue
             val batchHits = LibraryUpdateJob.withRadarNetworkAccess(automatic) {
                 coroutineScope {
-                eligibleBatch.map { src ->
-                    async {
-                        val hit = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
-                            runCatching {
-                                findRemoteMaxChapter(
-                                    source = src,
-                                    searchQueries = searchQueries,
-                                    expectedTitles = candidateTitles,
-                                    expectedAuthor = manga.author,
-                                    expectedArtist = manga.artist,
-                                    currentMaxChapter = currentMax,
-                                )
-                            }.onFailure {
-                                if (it is CancellationException) throw it
-                                currentCoroutineContext().ensureActive()
-                                if (it !is Exception) throw it
-                                recordSourceFailure(src.id, src.name, it)
-                            }.onSuccess {
-                                recordSourceSuccess(src.id)
-                            }.getOrNull()
+                    eligibleBatch.map { src ->
+                        async {
+                            val hit = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
+                                runCatching {
+                                    findRemoteMaxChapter(
+                                        source = src,
+                                        searchQueries = searchQueries,
+                                        expectedTitles = candidateTitles,
+                                        expectedAuthor = manga.author,
+                                        expectedArtist = manga.artist,
+                                        currentMaxChapter = currentMax,
+                                    )
+                                }.onFailure {
+                                    if (it is CancellationException) throw it
+                                    currentCoroutineContext().ensureActive()
+                                    if (it !is Exception) throw it
+                                    recordSourceFailure(src.id, src.name, it)
+                                }.onSuccess {
+                                    recordSourceSuccess(src.id)
+                                }.getOrNull()
+                            }
+                            src to hit
                         }
-                        src to hit
-                    }
-                }.awaitAll()
+                    }.awaitAll()
                 }
             }
 
@@ -1563,8 +1603,10 @@ class SourceRadar(
         private fun readCacheEntries(preferenceStore: PreferenceStore): Map<String, RadarCacheEntry> {
             synchronized(cacheFileLock) {
                 val file = cacheFile
-                val raw = if (file != null && (file.exists() || File(file.path + ".bak").exists() ||
-                        File(file.path + ".new").exists())
+                val raw = if (file != null && (
+                        file.exists() || File(file.path + ".bak").exists() ||
+                            File(file.path + ".new").exists()
+                        )
                 ) {
                     runCatching { AtomicFile(file).readFully().toString(Charsets.UTF_8) }
                         .onFailure { Log.e("SourceRadar", "Cannot read radar cache", it) }
@@ -1645,14 +1687,18 @@ class SourceRadar(
         private fun isSourceInCooldown(sourceId: Long): Boolean {
             if (SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L ||
                 RadarSourceHealth.shouldSkipInBatch(sourceId)
-            ) return true
+            ) {
+                return true
+            }
             return synchronized(sourceHealthLock) {
                 val until = sourceCooldownUntil[sourceId] ?: return@synchronized false
                 if (android.os.SystemClock.elapsedRealtime() >= until) {
                     sourceCooldownUntil.remove(sourceId)
                     sourceFailureStreaks.remove(sourceId)
                     false
-                } else true
+                } else {
+                    true
+                }
             }
         }
 
@@ -1725,6 +1771,7 @@ class SourceRadar(
 
         @Volatile
         private var aheadMapLoaded = false
+
         @Volatile
         private var batchJob: Job? = null
 
@@ -1955,10 +2002,14 @@ class SourceRadar(
             }
             if (backup.scanPresets.isNotEmpty() &&
                 !eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.importPresetsChecked(backup.scanPresets, preferenceStore)
-            ) complete = false
+            ) {
+                complete = false
+            }
             if (backup.mangaAutoScrollSpeeds.isNotEmpty() &&
                 !eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.importSpeedsChecked(backup.mangaAutoScrollSpeeds, preferenceStore)
-            ) complete = false
+            ) {
+                complete = false
+            }
             commit(preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet()), backup.ignoredSourceIds)
             return complete
         }
@@ -2080,9 +2131,13 @@ class SourceRadar(
             if (batchJob?.isCompleted == false) return false
             batchJob = batchScope.launch {
                 val preferenceStore: PreferenceStore = Injekt.get()
-                if (automatic && (!preferenceStore.getBoolean(AUTO_SCAN_PREF_KEY, true).get() ||
-                        !preferenceStore.getBoolean(AUTO_AFTER_UPDATE_PREF_KEY, false).get())
-                ) return@launch
+                if (automatic && (
+                        !preferenceStore.getBoolean(AUTO_SCAN_PREF_KEY, true).get() ||
+                            !preferenceStore.getBoolean(AUTO_AFTER_UPDATE_PREF_KEY, false).get()
+                        )
+                ) {
+                    return@launch
+                }
                 val sourcePreferences: SourcePreferences = Injekt.get()
                 val sourceManager: SourceManager = Injekt.get()
                 val getLibraryManga: GetLibraryManga = Injekt.get()
@@ -2126,9 +2181,13 @@ class SourceRadar(
                 try {
                     for ((index, libManga) in candidates.withIndex()) {
                         currentCoroutineContext().ensureActive()
-                        if (automatic && (!radar.isAutoScanEnabled() ||
-                                !preferenceStore.getBoolean(AUTO_AFTER_UPDATE_PREF_KEY, false).get())
-                        ) break
+                        if (automatic && (
+                                !radar.isAutoScanEnabled() ||
+                                    !preferenceStore.getBoolean(AUTO_AFTER_UPDATE_PREF_KEY, false).get()
+                                )
+                        ) {
+                            break
+                        }
                         // KMK -->
                         val match = runCatching {
                             radar.scanIfNeeded(

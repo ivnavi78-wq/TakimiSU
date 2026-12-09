@@ -19,7 +19,10 @@ class LibraryUpdateSummaryConsentTest {
             mockk<Preference<String>>().also { preference ->
                 every { preference.get() } answers { values[key] ?: defaultValue }
                 every { preference.set(any()) } answers { values[key] = firstArg<String>() }
-                every { preference.delete() } answers { values.remove(key); Unit }
+                every { preference.delete() } answers {
+                    values.remove(key)
+                    Unit
+                }
             }
         }
     }

@@ -2,9 +2,9 @@ package eu.kanade.tachiyomi.network
 
 import android.os.SystemClock
 import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -27,6 +27,7 @@ object SourceRateLimiter {
         val stateLock = Any()
         var nextAllowedElapsedMs: Long = 0L
         var cooldownUntilElapsedMs: Long = 0L
+
         @Volatile
         var dynamicPenaltyMs: Long = 0L
         var successStreak: Int = 0
@@ -125,7 +126,8 @@ object SourceRateLimiter {
                 if (hostCooldown != null) {
                     synchronized(bucket.stateLock) {
                         bucket.cooldownUntilElapsedMs = maxOf(
-                            bucket.cooldownUntilElapsedMs, hostCooldown.untilElapsedMillis,
+                            bucket.cooldownUntilElapsedMs,
+                            hostCooldown.untilElapsedMillis,
                         )
                     }
                     currentCoroutineContext().ensureActive()
@@ -165,48 +167,50 @@ object SourceRateLimiter {
         val bucket = bucketFor(sourceId)
         synchronized(bucket.stateLock) {
             when (httpCode) {
-            429 -> {
-                bucket.successStreak = 0
-                bucket.dynamicPenaltyMs = if (bucket.dynamicPenaltyMs == 0L) {
-                    900L
-                } else {
-                    (bucket.dynamicPenaltyMs * 2L).coerceAtMost(MAX_INTERVAL_MS)
-                }
-                bucket.cooldownUntilElapsedMs = maxOf(
-                    bucket.cooldownUntilElapsedMs,
-                    SystemClock.elapsedRealtime() + maxOf(RATE_LIMIT_COOLDOWN_MS, retryAfterMillis?.coerceIn(0L, Long.MAX_VALUE / 2) ?: 0L),
-                )
-            }
-            401, 403 -> {
-                bucket.successStreak = 0
-                if (sourceWideAccessDenied) {
+                429 -> {
+                    bucket.successStreak = 0
+                    bucket.dynamicPenaltyMs = if (bucket.dynamicPenaltyMs == 0L) {
+                        900L
+                    } else {
+                        (bucket.dynamicPenaltyMs * 2L).coerceAtMost(MAX_INTERVAL_MS)
+                    }
                     bucket.cooldownUntilElapsedMs = maxOf(
                         bucket.cooldownUntilElapsedMs,
-                        SystemClock.elapsedRealtime() + ACCESS_DENIED_COOLDOWN_MS,
+                        SystemClock.elapsedRealtime() + maxOf(RATE_LIMIT_COOLDOWN_MS, retryAfterMillis?.coerceIn(0L, Long.MAX_VALUE / 2) ?: 0L),
                     )
-                } else {
-                    // Authentication failure is not proof that every title is blocked.
+                }
+                401, 403 -> {
+                    bucket.successStreak = 0
+                    if (sourceWideAccessDenied) {
+                        bucket.cooldownUntilElapsedMs = maxOf(
+                            bucket.cooldownUntilElapsedMs,
+                            SystemClock.elapsedRealtime() + ACCESS_DENIED_COOLDOWN_MS,
+                        )
+                    } else {
+                        // Authentication failure is not proof that every title is blocked.
+                        bucket.dynamicPenaltyMs = (bucket.dynamicPenaltyMs + 500L).coerceAtMost(MAX_INTERVAL_MS)
+                    }
+                }
+                503, 502, 504 -> {
+                    bucket.successStreak = 0
                     bucket.dynamicPenaltyMs = (bucket.dynamicPenaltyMs + 500L).coerceAtMost(MAX_INTERVAL_MS)
+                    if (retryAfterMillis != null && retryAfterMillis > 0) {
+                        bucket.cooldownUntilElapsedMs = maxOf(
+                            bucket.cooldownUntilElapsedMs,
+                            SystemClock.elapsedRealtime() + retryAfterMillis.coerceAtMost(Long.MAX_VALUE / 2),
+                        )
+                    }
                 }
-            }
-            503, 502, 504 -> {
-                bucket.successStreak = 0
-                bucket.dynamicPenaltyMs = (bucket.dynamicPenaltyMs + 500L).coerceAtMost(MAX_INTERVAL_MS)
-                if (retryAfterMillis != null && retryAfterMillis > 0) {
-                    bucket.cooldownUntilElapsedMs = maxOf(bucket.cooldownUntilElapsedMs,
-                        SystemClock.elapsedRealtime() + retryAfterMillis.coerceAtMost(Long.MAX_VALUE / 2))
-                }
-            }
-            in 200..299 -> {
-                if (bucket.dynamicPenaltyMs > 0L && SystemClock.elapsedRealtime() >= bucket.cooldownUntilElapsedMs) {
-                    bucket.successStreak++
-                    if (bucket.successStreak >= 2) {
-                        bucket.dynamicPenaltyMs = (bucket.dynamicPenaltyMs / 2L).let { if (it < 150L) 0L else it }
-                        bucket.successStreak = 0
+                in 200..299 -> {
+                    if (bucket.dynamicPenaltyMs > 0L && SystemClock.elapsedRealtime() >= bucket.cooldownUntilElapsedMs) {
+                        bucket.successStreak++
+                        if (bucket.successStreak >= 2) {
+                            bucket.dynamicPenaltyMs = (bucket.dynamicPenaltyMs / 2L).let { if (it < 150L) 0L else it }
+                            bucket.successStreak = 0
+                        }
                     }
                 }
             }
-        }
         }
     }
 

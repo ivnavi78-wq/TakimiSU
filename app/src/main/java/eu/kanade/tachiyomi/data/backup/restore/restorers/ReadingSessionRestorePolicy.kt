@@ -13,8 +13,10 @@ internal object ReadingSessionRestorePolicy {
     )
 
     fun validateSession(session: BackupReadingSession) {
-        require(session.id.isNotBlank() && session.endedAtMillis > 0L &&
-            session.durationMillis in 1L..session.endedAtMillis) { "Invalid reading session" }
+        require(
+            session.id.isNotBlank() && session.endedAtMillis > 0L &&
+                session.durationMillis in 1L..session.endedAtMillis,
+        ) { "Invalid reading session" }
     }
 
     /** Identical repeats are idempotent; conflicting owners or payloads are not. */

@@ -1,25 +1,23 @@
 package eu.kanade.tachiyomi.network
 
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import okhttp3.ConnectionPool
-import okhttp3.Dispatcher
 import android.content.Context
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
-import eu.kanade.tachiyomi.network.interceptor.HostCooldownInterceptor
 import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
+import eu.kanade.tachiyomi.network.interceptor.HostCooldownInterceptor
 import eu.kanade.tachiyomi.network.interceptor.MangaDexUserAgentInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import exh.log.EHLogLevel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import okhttp3.Cache
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -28,6 +26,8 @@ import tachiyomi.core.common.util.system.logcat
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.math.pow
 import kotlin.random.Random
 
@@ -235,7 +235,9 @@ import kotlin.random.Random
                 if (e is NonRetryableDownloadException || generateSequence<Throwable>(e) { cause ->
                         cause.cause?.takeUnless { it === cause }
                     }.take(8).any { it is HostCooldownException }
-                ) throw e
+                ) {
+                    throw e
+                }
                 logcat(LogPriority.ERROR) { "Download interrupted" }
                 if (attempt == MAX_RETRY - 1) throw e
                 delay(calculateExponentialBackoff(attempt))

@@ -422,7 +422,7 @@ private fun SmartShelfEditorDialog(
                             includeGenres = includeGenres.trim(),
                             excludeGenres = excludeGenres.trim(),
                             minRating = minRating.toIntOrNull()?.takeIf { it > 0 }?.coerceIn(1, 10),
-                        sortMode = sortMode,
+                            sortMode = sortMode,
                         ),
                     )
                 },

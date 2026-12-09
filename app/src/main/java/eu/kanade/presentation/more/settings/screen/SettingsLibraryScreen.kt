@@ -1,8 +1,5 @@
 package eu.kanade.presentation.more.settings.screen
 
-import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
-import tachiyomi.core.common.preference.PreferenceStore
-
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
@@ -26,10 +23,12 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.category.genre.SortTagScreen
+import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.coroutines.launch
+import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.ResetCategoryFlags
 import tachiyomi.domain.category.model.Category
@@ -181,8 +180,11 @@ object SettingsLibraryScreen : SearchableSettings {
                 ),
                 Preference.PreferenceItem.TextPreference(
                     title = "Последняя проверка глав",
-                    subtitle = if (!diagnosticsEnabled) "Диагностика отключена" else
-                        summary?.displayText() ?: "Статистика появится после следующего обновления библиотеки",
+                    subtitle = if (!diagnosticsEnabled) {
+                        "Диагностика отключена"
+                    } else {
+                        summary?.displayText() ?: "Статистика появится после следующего обновления библиотеки"
+                    },
                 ),
                 Preference.PreferenceItem.TextPreference(
                     title = "Очистить статистику обновления",
@@ -358,5 +360,4 @@ object SettingsLibraryScreen : SearchableSettings {
         )
     }
     // SY <--
-
 }

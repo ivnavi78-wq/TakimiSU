@@ -66,12 +66,12 @@ import eu.kanade.tachiyomi.util.system.notify
 import exh.log.EHLogLevel
 import exh.log.XLogLogcatLogger
 import exh.log.xLogD
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import logcat.AndroidLogcatLogger
 import logcat.LogPriority
 import logcat.LogcatLogger
@@ -228,7 +228,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         scope.launch(Dispatchers.IO) {
             Migrator.await()
             val enabledPref = Injekt.get<PreferenceStore>().getBoolean(
-                eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.AUTO_FREEZE_ENABLED_PREF_KEY, false,
+                eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.AUTO_FREEZE_ENABLED_PREF_KEY,
+                false,
             )
             suspend fun reconcileFreeze() {
                 try {

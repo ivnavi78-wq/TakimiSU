@@ -1,18 +1,13 @@
 package eu.kanade.tachiyomi.ui.category
 
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import eu.kanade.tachiyomi.ui.library.CategoryRuleEditorDialog
-import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
-import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
-import kotlinx.coroutines.launch
-import tachiyomi.domain.category.model.Category
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.util.fastMap
 import cafe.adriel.voyager.core.model.rememberScreenModel
@@ -23,9 +18,14 @@ import eu.kanade.presentation.category.components.CategoryCreateDialog
 import eu.kanade.presentation.category.components.CategoryDeleteDialog
 import eu.kanade.presentation.category.components.CategoryRenameDialog
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.ui.library.CategoryRuleEditorDialog
+import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
+import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import tachiyomi.domain.category.model.Category
 import tachiyomi.presentation.core.screens.LoadingScreen
 
 class CategoryScreen : Screen() {

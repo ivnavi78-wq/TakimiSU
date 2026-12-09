@@ -3,14 +3,14 @@ package eu.kanade.tachiyomi.network
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -46,7 +46,13 @@ class InFlightRequestsTest {
                 release.complete(Unit)
                 assertEquals(42, second.await())
                 assertEquals(1, calls.get())
-                assertEquals(99, requests.await("fixture") { calls.incrementAndGet(); 99 })
+                assertEquals(
+                    99,
+                    requests.await("fixture") {
+                        calls.incrementAndGet()
+                        99
+                    },
+                )
                 assertEquals(2, calls.get())
             } finally {
                 scope.cancel()

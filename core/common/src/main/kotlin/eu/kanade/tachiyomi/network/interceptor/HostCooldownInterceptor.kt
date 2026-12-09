@@ -36,8 +36,11 @@ internal class HostCooldownInterceptor : Interceptor {
         if (duration > 0L) {
             val deadline = SystemClock.elapsedRealtime() + duration
             cooldowns.compute(host) { _, existing ->
-                if (existing != null && existing.until >= deadline) existing
-                else Cooldown(deadline, response.code)
+                if (existing != null && existing.until >= deadline) {
+                    existing
+                } else {
+                    Cooldown(deadline, response.code)
+                }
             }
         }
         return response
@@ -63,7 +66,9 @@ internal class HostCooldownInterceptor : Interceptor {
             }
             return runCatching {
                 val deadline = ZonedDateTime.parse(text, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
-                if (deadline <= nowMillis) 0L else {
+                if (deadline <= nowMillis) {
+                    0L
+                } else {
                     // Subtraction can overflow with malformed or extreme timestamps.
                     val difference = deadline - nowMillis
                     if (difference < 0L) maximum else difference.coerceAtMost(maximum)

@@ -11,7 +11,8 @@ class SyncApplyPolicyTest {
     fun `scheduler bookkeeping is not an apply conflict`() {
         val local = fixture()
         SyncApplyPolicy.requireUnchanged(
-            local, local.copy(lastUpdate = 10, nextUpdate = 20, fetchInterval = 3, coverLastModified = 4, lastModifiedAt = 5),
+            local,
+            local.copy(lastUpdate = 10, nextUpdate = 20, fetchInterval = 3, coverLastModified = 4, lastModifiedAt = 5),
         )
     }
 

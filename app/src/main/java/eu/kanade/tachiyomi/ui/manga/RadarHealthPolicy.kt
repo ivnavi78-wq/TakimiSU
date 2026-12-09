@@ -17,7 +17,9 @@ internal object RadarHealthPolicy {
                 val message = it.message.orEmpty()
                 message.contains("cooldown", ignoreCase = true) || message.contains("cooling down", ignoreCase = true)
             }
-        ) return false
+        ) {
+            return false
+        }
         val signal = error?.let(SourceFailureSignal::from)
         if (signal?.deferred == true) return false
         if (httpCode in setOf(401, 404, 410, 451)) return false

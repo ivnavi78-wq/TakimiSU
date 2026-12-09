@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.reader
 
-import kotlinx.coroutines.CancellationException
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,6 +10,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,9 +44,9 @@ enum class ScanGpuPreset(val code: String, val label: String) {
 }
 
 data class ScanManualAdjustments(
-    val contrast: Float = 1.0f,    // 0.70f .. 1.50f
-    val saturation: Float = 1.0f,  // 0.00f .. 1.80f
-    val warmth: Float = 0.0f,      // -30f .. +30f
+    val contrast: Float = 1.0f, // 0.70f .. 1.50f
+    val saturation: Float = 1.0f, // 0.00f .. 1.80f
+    val warmth: Float = 0.0f, // -30f .. +30f
 ) {
     val isIdentity: Boolean
         get() = abs(contrast - 1.0f) < 0.01f &&
@@ -963,9 +963,27 @@ object TakimiScanEnhancer {
                     val gg = (((c shr 8) and 0xFF) * 36 - (((u shr 8) and 0xFF) + ((d shr 8) and 0xFF) + ((l shr 8) and 0xFF) + ((ri shr 8) and 0xFF)) * 5 + 8) shr 4
                     val bb = ((c and 0xFF) * 36 - ((u and 0xFF) + (d and 0xFF) + (l and 0xFF) + (ri and 0xFF)) * 5 + 8) shr 4
 
-                    val cr = if (rr < 0) 0 else if (rr > 255) 255 else rr
-                    val cg = if (gg < 0) 0 else if (gg > 255) 255 else gg
-                    val cb = if (bb < 0) 0 else if (bb > 255) 255 else bb
+                    val cr = if (rr < 0) {
+                        0
+                    } else if (rr > 255) {
+                        255
+                    } else {
+                        rr
+                    }
+                    val cg = if (gg < 0) {
+                        0
+                    } else if (gg > 255) {
+                        255
+                    } else {
+                        gg
+                    }
+                    val cb = if (bb < 0) {
+                        0
+                    } else if (bb > 255) {
+                        255
+                    } else {
+                        bb
+                    }
                     outBuf[outOff + x] = (c and 0xFF000000.toInt()) or (cr shl 16) or (cg shl 8) or cb
                 }
             }

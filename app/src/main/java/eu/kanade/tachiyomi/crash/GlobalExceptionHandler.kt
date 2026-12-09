@@ -2,8 +2,8 @@ package eu.kanade.tachiyomi.crash
 
 import android.content.Context
 import android.content.Intent
-import eu.kanade.tachiyomi.util.crashCategory
 import eu.kanade.tachiyomi.util.RecordedCrash
+import eu.kanade.tachiyomi.util.crashCategory
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor

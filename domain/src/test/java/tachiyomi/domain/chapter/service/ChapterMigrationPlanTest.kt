@@ -18,14 +18,25 @@ class ChapterMigrationPlanTest {
     @Test
     fun `radar whole numbers exclude extras parts and scoped editions`() {
         fun key(name: String, number: Double) = ChapterIdentity.identify(name, number)
-        check(ChapterCoverage.unscopedWholeNumbers(listOf(
-            key("Chapter 2", 2.0), key("Chapter 2", 2.0),
-            key("Chapter 3 part 1 of 2", 3.0), key("Extra 4", 4.0),
-            key("Chapter 5.5", 5.5),
-        )) == setOf(2))
-        check(ChapterCoverage.unscopedWholeNumbers(listOf(
-            key("Chapter 1", 1.0), key("Season 2 Chapter 1", 1.0),
-        )).isEmpty())
+        check(
+            ChapterCoverage.unscopedWholeNumbers(
+                listOf(
+                    key("Chapter 2", 2.0),
+                    key("Chapter 2", 2.0),
+                    key("Chapter 3 part 1 of 2", 3.0),
+                    key("Extra 4", 4.0),
+                    key("Chapter 5.5", 5.5),
+                ),
+            ) == setOf(2),
+        )
+        check(
+            ChapterCoverage.unscopedWholeNumbers(
+                listOf(
+                    key("Chapter 1", 1.0),
+                    key("Season 2 Chapter 1", 1.0),
+                ),
+            ).isEmpty(),
+        )
         check(ChapterCoverage.unscopedWholeNumbers(listOf(key("Volume 2 Chapter 1", 1.0))).isEmpty())
     }
 
@@ -80,6 +91,7 @@ class ChapterMigrationPlanTest {
         val changed = ChapterMigrationPlan.resolve(listOf(old), listOf(target.copy(url = "/different"))).single()
         check(ChapterMigrationPlan.pagePositionSource(changed, true) == null)
     }
+
     @Test
     fun `replacement rejects unmatched meaningful state but not unread gaps`() {
         val old = listOf(
@@ -155,8 +167,10 @@ class ChapterMigrationPlanTest {
         val old = chapter(1, "Chapter 1", 1.0).copy(dateFetch = 10)
         val expected = old.copy(dateFetch = 7)
         check(ChapterMigrationPlan.progressUpdate(old, expected) == null)
-        check(ChapterMigrationPlan.progressUpdate(old, expected, copyDateFetch = true) ==
-            tachiyomi.domain.chapter.model.ChapterUpdate(id = 1, dateFetch = 7))
+        check(
+            ChapterMigrationPlan.progressUpdate(old, expected, copyDateFetch = true) ==
+                tachiyomi.domain.chapter.model.ChapterUpdate(id = 1, dateFetch = 7),
+        )
         check(ChapterMigrationPlan.progressUpdate(old, old, copyDateFetch = true) == null)
     }
 

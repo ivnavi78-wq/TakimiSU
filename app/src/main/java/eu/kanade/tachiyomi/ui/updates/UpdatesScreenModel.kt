@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.updates
 
-import java.time.LocalDate
 import android.app.Application
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Immutable
@@ -57,6 +56,7 @@ import tachiyomi.domain.updates.model.UpdatesWithRelations
 import tachiyomi.domain.updates.service.UpdatesPreferences
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.time.LocalDate
 import java.time.ZonedDateTime
 
 class UpdatesScreenModel(

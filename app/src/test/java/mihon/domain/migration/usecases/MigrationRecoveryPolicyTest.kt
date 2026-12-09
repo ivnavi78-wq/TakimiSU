@@ -1,9 +1,9 @@
 package mihon.domain.migration.usecases
 
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Test
 import mihon.domain.migration.usecases.MigrationRecoveryPolicy.Action
 import mihon.domain.migration.usecases.TakimiMigrationJournal.Stage
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
 
 class MigrationRecoveryPolicyTest {
     private fun entry(stage: Stage, replace: Boolean = true) = TakimiMigrationJournal.Entry(
@@ -65,8 +65,10 @@ class MigrationRecoveryPolicyTest {
         assertEquals(Action.FINISH, MigrationRecoveryPolicy.action(copy, true, 100, true, 100))
         assertEquals(Action.KEEP_PENDING, MigrationRecoveryPolicy.action(copy, false, 0, true, 100))
         val legacy = entry(Stage.BRIDGE_SAVED).copy(
-            operationId = "", destinationFavoriteBefore = null,
-            destinationDateAddedBefore = null, destinationDateAddedAfter = null,
+            operationId = "",
+            destinationFavoriteBefore = null,
+            destinationDateAddedBefore = null,
+            destinationDateAddedAfter = null,
         )
         assertEquals(Action.RESTORE_ORIGINAL, MigrationRecoveryPolicy.action(legacy, false, 0, true, 400))
     }

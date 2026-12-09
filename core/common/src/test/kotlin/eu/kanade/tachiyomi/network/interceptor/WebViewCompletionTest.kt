@@ -91,11 +91,14 @@ class WebViewCompletionTest {
         val lock = ReentrantReadWriteLock()
         repeat(2) { lock.readLock().lock() }
         try {
-            assertEquals(42, lock.withCancellableWrite({ false }) {
-                assertEquals(0, lock.readHoldCount)
-                assertEquals(1, lock.writeHoldCount)
-                42
-            })
+            assertEquals(
+                42,
+                lock.withCancellableWrite({ false }) {
+                    assertEquals(0, lock.readHoldCount)
+                    assertEquals(1, lock.writeHoldCount)
+                    42
+                },
+            )
             assertEquals(2, lock.readHoldCount)
             assertFalse(lock.isWriteLocked)
             assertThrows(IllegalStateException::class.java) {

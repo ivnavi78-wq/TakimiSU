@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
-import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -161,10 +161,20 @@ class PageRequestQueueTest {
                 true
             }
             assertEquals(7, queue.take()?.value)
-            assertNull(queue.offer(7, 2, forceRefresh = true) { preparations++; true })
+            assertNull(
+                queue.offer(7, 2, forceRefresh = true) {
+                    preparations++
+                    true
+                },
+            )
             queue.finish(7)
             queue.close()
-            assertNull(queue.offer(8, 2, forceRefresh = true) { preparations++; true })
+            assertNull(
+                queue.offer(8, 2, forceRefresh = true) {
+                    preparations++
+                    true
+                },
+            )
             assertEquals(1, preparations)
         }
     }

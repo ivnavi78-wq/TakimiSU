@@ -1,11 +1,11 @@
 package mihon.feature.migration.list.search
 
-import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
-import kotlinx.coroutines.CancellationException
 import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
+import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
+import kotlinx.coroutines.CancellationException
 import mihon.domain.manga.model.toDomainManga
 import tachiyomi.domain.manga.model.Manga
 

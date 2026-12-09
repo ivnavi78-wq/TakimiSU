@@ -43,7 +43,9 @@ internal object BackupPreferencePolicy {
     fun allowApp(key: String, includePrivate: Boolean, forSync: Boolean = false): Boolean {
         if (Preference.isAppState(key) || key == "sync_etag" || key == "takimisu_portable_tachibk_v2" ||
             isLocalIdentityKey(key) || key in localCacheKeys
-        ) return false
+        ) {
+            return false
+        }
         if (forSync && isSyncConfiguration(key)) return false
         return includePrivate || (!Preference.isPrivate(key) && key !in legacyPrivateAppKeys)
     }

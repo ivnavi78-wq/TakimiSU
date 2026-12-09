@@ -1,47 +1,47 @@
 package eu.kanade.tachiyomi.data.sync
 
 import android.content.Context
-import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.SyncConnectionGeneration
+import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
-import eu.kanade.tachiyomi.data.notification.Notifications
-import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
-import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
-import eu.kanade.tachiyomi.data.backup.restore.restorers.CustomMetadataPolicy
+import eu.kanade.tachiyomi.data.backup.BackupPreferencePolicy
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
-import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
+import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
+import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
+import eu.kanade.tachiyomi.data.backup.restore.restorers.CustomMetadataPolicy
+import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
+import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
-import eu.kanade.tachiyomi.data.sync.service.SyncData
-import eu.kanade.tachiyomi.data.sync.service.SyncSnapshotPolicy
 import eu.kanade.tachiyomi.data.sync.service.SyncApplyPolicy
+import eu.kanade.tachiyomi.data.sync.service.SyncData
+import eu.kanade.tachiyomi.data.sync.service.SyncNoOpPolicy
+import eu.kanade.tachiyomi.data.sync.service.SyncSnapshotPolicy
 import eu.kanade.tachiyomi.data.sync.service.SyncYomiSyncService
 import eu.kanade.tachiyomi.data.sync.service.WebDavSyncService
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import logcat.logcat
-import eu.kanade.tachiyomi.data.backup.BackupPreferencePolicy
-import tachiyomi.core.common.util.system.logcat
 import tachiyomi.core.common.util.lang.withIOContext
-import tachiyomi.data.GetSyncChapterComparisonByMangaId
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.DatabaseHandler
+import tachiyomi.data.GetSyncChapterComparisonByMangaId
 import tachiyomi.data.manga.MangaMapper.mapManga
 import tachiyomi.data.track.TrackMapper
-import eu.kanade.tachiyomi.data.sync.service.SyncNoOpPolicy
 import tachiyomi.domain.category.interactor.GetCategories
-import tachiyomi.domain.manga.model.Manga
-import tachiyomi.domain.track.model.Track
 import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
 import tachiyomi.domain.manga.model.CustomMangaInfo
+import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.track.model.Track
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.Date
@@ -100,10 +100,12 @@ class SyncManager(
         withIOContext { syncPreferences.migrateConnectionSecrets(selectedService) }
         val selectedConnection = syncPreferences.connectionIdentity(selectedService)
         fun requireCurrentSelection() {
-            check(SyncConnectionGeneration.current() == selectedGeneration &&
-                syncPreferences.getSyncSettings() == syncOptions &&
-                syncPreferences.syncService().get() == selectedService &&
-                syncPreferences.connectionIdentity(selectedService) == selectedConnection) {
+            check(
+                SyncConnectionGeneration.current() == selectedGeneration &&
+                    syncPreferences.getSyncSettings() == syncOptions &&
+                    syncPreferences.syncService().get() == selectedService &&
+                    syncPreferences.connectionIdentity(selectedService) == selectedConnection,
+            ) {
                 "Sync settings or connection changed; retry required"
             }
         }
@@ -380,7 +382,10 @@ class SyncManager(
             }
         }, expectedCustomInfo = { id -> expectedCustomInfo[id] })
         val failures = BackupRestorer(
-            context, BackupNotifier(context), isSync = true, mangaRestorer = guardedMangaRestorer,
+            context,
+            BackupNotifier(context),
+            isSync = true,
+            mangaRestorer = guardedMangaRestorer,
             progressNotificationId = Notifications.ID_SYNC_PROGRESS,
         ).restore(
             newSyncData,
@@ -481,7 +486,10 @@ class SyncManager(
             historyQueries.getSyncHistoryByMangaIds(historyIds).executeAsList().groupBy { it.manga_id }
                 .mapValues { (_, rows) ->
                     rows.map { row ->
-                        BackupHistory(row.url, row.last_read?.time ?: 0L, row.time_read,
+                        BackupHistory(
+                            row.url,
+                            row.last_read?.time ?: 0L,
+                            row.time_read,
                             sessions[row.chapter_id].orEmpty().map {
                                 BackupReadingSession(it.session_id, it.ended_at_millis, it.duration_millis)
                             },
@@ -534,26 +542,36 @@ class SyncManager(
 
         if (syncOptions.customInfo &&
             getCustomMangaInfo.getStrict(localManga.id) != CustomMetadataPolicy.fromBackup(remoteManga, localManga.id)
-        ) return true
+        ) {
+            return true
+        }
 
         // KMK -->
         // Use fresh batched DB evidence, not the earlier exported history.
         // The global guard rechecks the original snapshot before apply.
         if (syncOptions.history && remoteManga.history.isNotEmpty() &&
             (!syncOptions.chapters || !SyncNoOpPolicy.historyAlreadyApplied(filterState?.history, remoteManga.history))
-        ) return true
+        ) {
+            return true
+        }
         if (syncOptions.tracking && remoteManga.tracking.isNotEmpty() &&
             !SyncNoOpPolicy.tracksAlreadyApplied(requireNotNull(filterState).tracks, remoteManga.tracking)
-        ) return true
+        ) {
+            return true
+        }
         // Do not let the no-op shortcut hide changes in other portable details.
         // Merged relationships may require orphan relinking even when payloads match.
         if (remoteManga.mergedMangaReferences.isNotEmpty() || remoteManga.flatMetadata != null) return true
         if (remoteManga.excludedScanlators.isNotEmpty() &&
             exportedLocal?.excludedScanlators?.toSet() != remoteManga.excludedScanlators.toSet()
-        ) return true
+        ) {
+            return true
+        }
         if ((remoteManga.favoriteModifiedAt ?: 0L) > (localManga.favoriteModifiedAt ?: 0L) ||
             (remoteManga.initialized && !localManga.initialized)
-        ) return true
+        ) {
+            return true
+        }
         // KMK <--
 
         // Only inspect chapters when no cheaper condition already requires restore.
@@ -627,8 +645,12 @@ class SyncManager(
                     currentCoroutineContext().ensureActive()
                     if (remote.favorite) {
                         if (local == null || isMangaDifferent(
-                                local, remote, categoriesByOrder, syncOptions,
-                                exportedLocal[remote.source to remote.url], states[local.id],
+                                local,
+                                remote,
+                                categoriesByOrder,
+                                syncOptions,
+                                exportedLocal[remote.source to remote.url],
+                                states[local.id],
                             )
                         ) {
                             favorites.add(remote)
@@ -669,7 +691,8 @@ class SyncManager(
                 if (!local.favorite || remote.favorite) return@forEach
                 currentCoroutineContext().ensureActive()
                 SyncApplyPolicy.requireUnchanged(
-                    SyncSnapshotPolicy.uniqueMatch(expectedManga[remote.source to remote.url]), local,
+                    SyncSnapshotPolicy.uniqueMatch(expectedManga[remote.source to remote.url]),
+                    local,
                 )
                 check(canApplyRemoteRemoval(local.favoriteModifiedAt, remote.favoriteModifiedAt)) {
                     "Remote removal conflicts with local library state"

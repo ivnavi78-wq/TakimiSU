@@ -3,12 +3,16 @@ package mihon.domain.migration.usecases
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.manga.model.hasCustomCover
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
 import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import tachiyomi.data.DatabaseHandler
@@ -22,19 +26,15 @@ import tachiyomi.domain.chapter.service.ChapterMigrationPlan
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.UpsertHistory
 import tachiyomi.domain.history.model.HistoryUpdate
+import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.InsertTrack
-import java.time.Instant
-import tachiyomi.domain.manga.interactor.GetManga
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.withLock
-import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
+import java.time.Instant
 
 class MigrateMangaUseCase(
     private val sourcePreferences: SourcePreferences,
@@ -92,7 +92,11 @@ class MigrateMangaUseCase(
             val destination = getManga.awaitStrict(entry.destination.id) ?: continue
             if (!entry.original.matches(original) || !entry.destination.matches(destination)) continue
             fun recoveryAction(from: Manga, to: Manga) = MigrationRecoveryPolicy.action(
-                entry, from.favorite, from.dateAdded, to.favorite, to.dateAdded,
+                entry,
+                from.favorite,
+                from.dateAdded,
+                to.favorite,
+                to.dateAdded,
             )
             val action = recoveryAction(original, destination)
             if (action == MigrationRecoveryPolicy.Action.KEEP_PENDING) continue
@@ -107,7 +111,9 @@ class MigrateMangaUseCase(
                     val liveDestination = getManga.awaitStrict(destination.id) ?: return@await false
                     if (!entry.original.matches(liveOriginal) || !entry.destination.matches(liveDestination) ||
                         recoveryAction(liveOriginal, liveDestination) != MigrationRecoveryPolicy.Action.RESTORE_ORIGINAL
-                    ) return@await false
+                    ) {
+                        return@await false
+                    }
                     currentCoroutineContext().ensureActive()
                     check(updateManga.await(MangaUpdate(id = original.id, favorite = true, dateAdded = entry.originalDateAdded)))
                     val saved = getManga.awaitStrict(original.id)
@@ -123,14 +129,18 @@ class MigrateMangaUseCase(
                 val liveBridge = TakimiChapterBridgeStore.getLinkForPrimary(original.id)
                 if (liveBridge == null || liveBridge.bridgeMangaId != originalBridge.bridgeMangaId ||
                     liveBridge.bridgeSourceId != originalBridge.bridgeSourceId || liveBridge.bridgeUrl != originalBridge.bridgeUrl
-                ) continue
+                ) {
+                    continue
+                }
             }
             if (originalBridge != null && MigrationRecoveryPolicy.mayHaveMovedBridge(entry)) {
                 val donor = getManga.awaitStrict(originalBridge.bridgeMangaId)
                 val verifiedRetirement = donor != null && destination.id == donor.id && destination.favorite &&
                     entry.stage.ordinal >= TakimiMigrationJournal.Stage.METADATA_SAVED.ordinal &&
                     eu.kanade.tachiyomi.ui.manga.BridgeRecoveryPolicy.hasVerifiedDonorReads(
-                        originalBridge, donor, getChaptersByMangaId.awaitStrict(donor.id, applyFilter = false),
+                        originalBridge,
+                        donor,
+                        getChaptersByMangaId.awaitStrict(donor.id, applyFilter = false),
                     )
                 if (originalBridge.primaryMangaId != original.id ||
                     donor == null || donor.source != originalBridge.bridgeSourceId || donor.url != originalBridge.bridgeUrl ||
@@ -177,14 +187,17 @@ class MigrateMangaUseCase(
             val getManga = Injekt.get<GetManga>()
             val original = getManga.awaitStrict(current.id) ?: error("Migration original is missing")
             val destination = getManga.awaitStrict(target.id) ?: error("Migration destination is missing")
-            check(TakimiMigrationJournal.Identity(current.id, current.source, current.url).matches(original) &&
-                TakimiMigrationJournal.Identity(target.id, target.source, target.url).matches(destination)) {
+            check(
+                TakimiMigrationJournal.Identity(current.id, current.source, current.url).matches(original) &&
+                    TakimiMigrationJournal.Identity(target.id, target.source, target.url).matches(destination),
+            ) {
                 "Migration identity changed"
             }
             check(original.favorite) { "Migration original is no longer in the library" }
             if (requireUniqueIdentity) {
-                check(getManga.awaitAllExact(original.url, original.source).singleOrNull()?.id == original.id &&
-                    getManga.awaitAllExact(destination.url, destination.source).singleOrNull()?.id == destination.id
+                check(
+                    getManga.awaitAllExact(original.url, original.source).singleOrNull()?.id == original.id &&
+                        getManga.awaitAllExact(destination.url, destination.source).singleOrNull()?.id == destination.id,
                 ) { "Radar migration identity is ambiguous" }
             }
             migrateLocked(original, destination, replace, presetFlags, throttleFunc, requireUniqueIdentity)
@@ -237,8 +250,9 @@ class MigrateMangaUseCase(
             val originalBridge = checkpoint.originalBridge
             if (replace && originalBridge != null) {
                 val donor = getManga.awaitStrict(originalBridge.bridgeMangaId)
-                check(donor != null && donor.source == originalBridge.bridgeSourceId &&
-                    donor.url == originalBridge.bridgeUrl
+                check(
+                    donor != null && donor.source == originalBridge.bridgeSourceId &&
+                        donor.url == originalBridge.bridgeUrl,
                 ) { "Bridge donor identity changed" }
             }
             val retiringBridge = originalBridge?.takeIf { replace && it.bridgeMangaId == target.id }
@@ -255,9 +269,13 @@ class MigrateMangaUseCase(
 
             if (retiringBridge != null) {
                 check(MigrationFlag.CHAPTER in flags) { "Donor promotion requires chapter migration" }
-                check(TakimiChapterBridgeStore.canRetireIntoDonor(
-                    retiringBridge, target, getChaptersByMangaId.awaitStrict(target.id, applyFilter = false),
-                )) { "Donor progress is not fully verified" }
+                check(
+                    TakimiChapterBridgeStore.canRetireIntoDonor(
+                        retiringBridge,
+                        target,
+                        getChaptersByMangaId.awaitStrict(target.id, applyFilter = false),
+                    ),
+                ) { "Donor progress is not fully verified" }
             }
 
             if (replace && MigrationFlag.CHAPTER !in flags) {
@@ -277,9 +295,13 @@ class MigrateMangaUseCase(
                 check(mangaChapters.isNotEmpty() || prevMangaChapters.isEmpty()) {
                     "Migration target has no chapters"
                 }
-                check(!replace || ChapterMigrationPlan.uncoveredProgress(
-                    prevMangaChapters, mangaChapters, current.source == target.source,
-                ).isEmpty()) { "Some chapter progress cannot be transferred safely; use Copy instead" }
+                check(
+                    !replace || ChapterMigrationPlan.uncoveredProgress(
+                        prevMangaChapters,
+                        mangaChapters,
+                        current.source == target.source,
+                    ).isEmpty(),
+                ) { "Some chapter progress cannot be transferred safely; use Copy instead" }
                 val historyUpdates = mutableListOf<HistoryUpdate>()
                 val targetHistoryByChapter = getHistory.await(target.id).associateBy { it.chapterId }
                 val prevHistoryList = getHistory.await(current.id).associateBy { it.chapterId }
@@ -323,26 +345,32 @@ class MigrateMangaUseCase(
                     ChapterMigrationPlan.progressUpdate(previous, expected, copyDateFetch = true)
                 }
                 Injekt.get<DatabaseHandler>().await(inTransaction = true) {
-                    check(getChaptersByMangaId.awaitStrict(current.id, applyFilter = false) == prevMangaChapters &&
-                        getChaptersByMangaId.awaitStrict(target.id, applyFilter = false) == mangaChapters
+                    check(
+                        getChaptersByMangaId.awaitStrict(current.id, applyFilter = false) == prevMangaChapters &&
+                            getChaptersByMangaId.awaitStrict(target.id, applyFilter = false) == mangaChapters,
                     ) { "Chapter state changed during migration; retry" }
                     updateChapter.awaitAllStrict(chapterUpdates)
                     val persisted = getChaptersByMangaId.awaitStrict(target.id, applyFilter = false).associateBy { it.id }
-                    check(updatedMangaChapters.all { expected ->
-                        val actual = persisted[expected.id]
-                        actual != null && (!expected.read || actual.read) &&
-                            (!expected.bookmark || actual.bookmark) && actual.lastPageRead >= expected.lastPageRead
-                    }) { "Migration chapter progress was not saved" }
-                    check(getHistory.await(current.id).associateBy { it.chapterId } == prevHistoryList &&
-                        getHistory.await(target.id).associateBy { it.chapterId } == targetHistoryByChapter
+                    check(
+                        updatedMangaChapters.all { expected ->
+                            val actual = persisted[expected.id]
+                            actual != null && (!expected.read || actual.read) &&
+                                (!expected.bookmark || actual.bookmark) && actual.lastPageRead >= expected.lastPageRead
+                        },
+                    ) { "Migration chapter progress was not saved" }
+                    check(
+                        getHistory.await(current.id).associateBy { it.chapterId } == prevHistoryList &&
+                            getHistory.await(target.id).associateBy { it.chapterId } == targetHistoryByChapter,
                     ) { "Reading history changed during migration; retry" }
                     upsertHistory.copyReadTimestamps(historyUpdates)
                     currentCoroutineContext().ensureActive()
                     val savedHistory = getHistory.await(target.id).associateBy { it.chapterId }
-                    check(historyUpdates.all { expected ->
-                        val actual = savedHistory[expected.chapterId]
-                        actual != null && actual.readAt?.let { it >= expected.readAt } == true
-                    }) { "Migration history was not saved" }
+                    check(
+                        historyUpdates.all { expected ->
+                            val actual = savedHistory[expected.chapterId]
+                            actual != null && actual.readAt?.let { it >= expected.readAt } == true
+                        },
+                    ) { "Migration history was not saved" }
                 }
                 sourceHistorySnapshot = prevHistoryList
                 copiedHistoryTimestamps = historyUpdates.toList()
@@ -353,8 +381,9 @@ class MigrateMangaUseCase(
                 Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                     val liveSource = checkNotNull(getManga.awaitStrict(current.id))
                     val liveTarget = checkNotNull(getManga.awaitStrict(target.id))
-                    check(originalIdentity.matches(liveSource) && destinationIdentity.matches(liveTarget) &&
-                        liveSource.favorite && liveTarget.favorite == target.favorite
+                    check(
+                        originalIdentity.matches(liveSource) && destinationIdentity.matches(liveTarget) &&
+                            liveSource.favorite && liveTarget.favorite == target.favorite,
                     ) { "Library identity changed during migration" }
                     val sourceIds = getCategories.await(current.id).map { it.id }.filter { it > 0L }.toSet()
                     val targetIds = getCategories.await(target.id).map { it.id }.filter { it > 0L }.toSet()
@@ -368,7 +397,9 @@ class MigrateMangaUseCase(
                     }
                     sourceIds
                 }
-            } else null
+            } else {
+                null
+            }
 
             // Enhanced tracker migration may use the network; never hold a DB transaction around it.
             val trackRepository = Injekt.get<tachiyomi.domain.track.repository.TrackRepository>()
@@ -376,58 +407,66 @@ class MigrateMangaUseCase(
                 val originalTracks = trackRepository.getTracksByMangaId(current.id).associateBy { it.trackerId }
                 val destinationTracks = trackRepository.getTracksByMangaId(target.id).associateBy { it.trackerId }
                 if (replace) {
-                    check(originalTracks.all { (id, sourceTrack) ->
-                        destinationTracks[id]?.let {
-                            tachiyomi.domain.track.service.TrackMigrationPolicy.canRetainDestination(sourceTrack, it)
-                        } != false
-                    }) { "Tracker binding or progress conflict; resolve tracking before replacement" }
+                    check(
+                        originalTracks.all { (id, sourceTrack) ->
+                            destinationTracks[id]?.let {
+                                tachiyomi.domain.track.service.TrackMigrationPolicy.canRetainDestination(sourceTrack, it)
+                            } != false
+                        },
+                    ) { "Tracker binding or progress conflict; resolve tracking before replacement" }
                 }
                 val existingTrackerIds = destinationTracks.keys
                 val missingTracks = originalTracks.values
                     .filterNot { it.trackerId in existingTrackerIds }.mapNotNull { track ->
-                    val updatedTrack = track.copy(mangaId = target.id)
+                        val updatedTrack = track.copy(mangaId = target.id)
 
-                    val service = enhancedServices
-                        .firstOrNull { it.isTrackFrom(updatedTrack, current, currentSource) }
+                        val service = enhancedServices
+                            .firstOrNull { it.isTrackFrom(updatedTrack, current, currentSource) }
 
-                    val prepared = if (service != null) {
-                        service.migrateTrack(updatedTrack, target, targetSource)
-                    } else {
-                        updatedTrack
-                    }
-                    check(prepared != null || !replace) { "Tracker cannot be transferred to destination source" }
-                    if (prepared != null) {
-                        check(tachiyomi.domain.track.service.TrackMigrationPolicy.isPreparedFor(prepared, track, target.id)) {
-                            "Prepared tracker identity changed"
+                        val prepared = if (service != null) {
+                            service.migrateTrack(updatedTrack, target, targetSource)
+                        } else {
+                            updatedTrack
                         }
-                        if (replace) {
-                            check(prepared.lastChapterRead.isFinite() &&
-                                track.lastChapterRead.isFinite() &&
-                                prepared.lastChapterRead >= track.lastChapterRead
-                            ) { "Prepared tracker would lose reading progress" }
+                        check(prepared != null || !replace) { "Tracker cannot be transferred to destination source" }
+                        if (prepared != null) {
+                            check(tachiyomi.domain.track.service.TrackMigrationPolicy.isPreparedFor(prepared, track, target.id)) {
+                                "Prepared tracker identity changed"
+                            }
+                            if (replace) {
+                                check(
+                                    prepared.lastChapterRead.isFinite() &&
+                                        track.lastChapterRead.isFinite() &&
+                                        prepared.lastChapterRead >= track.lastChapterRead,
+                                ) { "Prepared tracker would lose reading progress" }
+                            }
                         }
+                        prepared
                     }
-                    prepared
-                }
                 Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                     val liveSource = checkNotNull(getManga.awaitStrict(current.id))
                     val liveTarget = checkNotNull(getManga.awaitStrict(target.id))
-                    check(originalIdentity.matches(liveSource) && destinationIdentity.matches(liveTarget) &&
-                        liveSource.favorite && liveTarget.favorite == target.favorite
+                    check(
+                        originalIdentity.matches(liveSource) && destinationIdentity.matches(liveTarget) &&
+                            liveSource.favorite && liveTarget.favorite == target.favorite,
                     ) { "Library identity changed during migration" }
-                    check(trackRepository.getTracksByMangaId(current.id).associateBy { it.trackerId } == originalTracks &&
-                        trackRepository.getTracksByMangaId(target.id).associateBy { it.trackerId } == destinationTracks
+                    check(
+                        trackRepository.getTracksByMangaId(current.id).associateBy { it.trackerId } == originalTracks &&
+                            trackRepository.getTracksByMangaId(target.id).associateBy { it.trackerId } == destinationTracks,
                     ) { "Trackers changed during migration; retry" }
                     if (missingTracks.isNotEmpty()) trackRepository.insertAll(missingTracks)
                     val saved = trackRepository.getTracksByMangaId(target.id).associateBy { it.trackerId }
-                    check(missingTracks.all { expected ->
-                        saved[expected.trackerId]?.let { actual -> actual.copy(id = expected.id) == expected } == true
-                    } &&
-                        destinationTracks.all { (id, track) -> saved[id] == track }
+                    check(
+                        missingTracks.all { expected ->
+                            saved[expected.trackerId]?.let { actual -> actual.copy(id = expected.id) == expected } == true
+                        } &&
+                            destinationTracks.all { (id, track) -> saved[id] == track },
                     ) { "Migration trackers were not saved" }
                     saved
                 }.let { saved -> originalTracks to saved }
-            } else null
+            } else {
+                null
+            }
 
             // Update custom cover (recheck if custom cover exists)
             if (MigrationFlag.CUSTOM_COVER in flags && current.hasCustomCover()) {
@@ -467,28 +506,40 @@ class MigrateMangaUseCase(
                         target.notes.contains(current.notes) -> target.notes
                         else -> "${target.notes}\n\n${current.notes}"
                     }
-                } else null,
+                } else {
+                    null
+                },
             )
 
             val sourceChaptersForBm = getChaptersByMangaId.awaitStrict(current.id, applyFilter = false)
             val targetChaptersForBm = getChaptersByMangaId.awaitStrict(target.id, applyFilter = false)
-            check(eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore.migrateVerifiedPages(
-                current.id, target.id, sourceChaptersForBm, targetChaptersForBm,
-                current.source == target.source, replace = false, requireComplete = replace,
-            )) { "Some page bookmarks cannot be transferred safely; use Copy instead" }
+            check(
+                eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore.migrateVerifiedPages(
+                    current.id,
+                    target.id,
+                    sourceChaptersForBm,
+                    targetChaptersForBm,
+                    current.source == target.source,
+                    replace = false,
+                    requireComplete = replace,
+                ),
+            ) { "Some page bookmarks cannot be transferred safely; use Copy instead" }
             currentCoroutineContext().ensureActive()
-            check(if (retiringBridge != null) {
-                TakimiChapterBridgeStore.canRetireIntoDonor(retiringBridge, target, targetChaptersForBm)
-            } else {
-                TakimiChapterBridgeStore.canMigratePrimary(current.id, target.id, replace)
-            }) { "Chapter bridge changed during migration" }
+            check(
+                if (retiringBridge != null) {
+                    TakimiChapterBridgeStore.canRetireIntoDonor(retiringBridge, target, targetChaptersForBm)
+                } else {
+                    TakimiChapterBridgeStore.canMigratePrimary(current.id, target.id, replace)
+                },
+            ) { "Chapter bridge changed during migration" }
             // Stage the destination first. Keep the original in the library until the bridge and metadata are saved.
             Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                 val liveSource = checkNotNull(getManga.awaitStrict(current.id))
                 val liveTarget = checkNotNull(getManga.awaitStrict(target.id))
-                check(originalIdentity.matches(liveSource) && destinationIdentity.matches(liveTarget) &&
-                    liveSource.favorite && liveTarget.favorite == target.favorite &&
-                    liveSource.dateAdded == current.dateAdded && liveTarget.dateAdded == target.dateAdded
+                check(
+                    originalIdentity.matches(liveSource) && destinationIdentity.matches(liveTarget) &&
+                        liveSource.favorite && liveTarget.favorite == target.favorite &&
+                        liveSource.dateAdded == current.dateAdded && liveTarget.dateAdded == target.dateAdded,
                 ) { "Library state changed during migration" }
                 if (MigrationFlag.NOTES in flags) {
                     check(liveSource.notes == current.notes && liveTarget.notes == target.notes) {
@@ -496,19 +547,21 @@ class MigrateMangaUseCase(
                     }
                 }
                 if (MigrationFlag.EXTRA in flags) {
-                    check(liveSource.chapterFlags == current.chapterFlags && liveSource.viewerFlags == current.viewerFlags &&
-                        liveTarget.chapterFlags == target.chapterFlags && liveTarget.viewerFlags == target.viewerFlags
+                    check(
+                        liveSource.chapterFlags == current.chapterFlags && liveSource.viewerFlags == current.viewerFlags &&
+                            liveTarget.chapterFlags == target.chapterFlags && liveTarget.viewerFlags == target.viewerFlags,
                     ) { "Reader settings changed during migration; retry" }
                 }
                 check(updateManga.await(targetMangaUpdate)) {
                     "Unable to save migrated library entry"
                 }
                 val savedTarget = getManga.awaitStrict(target.id) ?: error("Missing migrated destination")
-                check(destinationIdentity.matches(savedTarget) && savedTarget.favorite &&
-                    (targetMangaUpdate.dateAdded == null || savedTarget.dateAdded == targetMangaUpdate.dateAdded) &&
-                    (targetMangaUpdate.notes == null || savedTarget.notes == targetMangaUpdate.notes) &&
-                    (targetMangaUpdate.chapterFlags == null || savedTarget.chapterFlags == targetMangaUpdate.chapterFlags) &&
-                    (targetMangaUpdate.viewerFlags == null || savedTarget.viewerFlags == targetMangaUpdate.viewerFlags)
+                check(
+                    destinationIdentity.matches(savedTarget) && savedTarget.favorite &&
+                        (targetMangaUpdate.dateAdded == null || savedTarget.dateAdded == targetMangaUpdate.dateAdded) &&
+                        (targetMangaUpdate.notes == null || savedTarget.notes == targetMangaUpdate.notes) &&
+                        (targetMangaUpdate.chapterFlags == null || savedTarget.chapterFlags == targetMangaUpdate.chapterFlags) &&
+                        (targetMangaUpdate.viewerFlags == null || savedTarget.viewerFlags == targetMangaUpdate.viewerFlags),
                 ) { "Migration destination metadata was not saved" }
             }
             advance(TakimiMigrationJournal.Stage.DESTINATION_SAVED)
@@ -518,19 +571,31 @@ class MigrateMangaUseCase(
                 check(eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiMetadataStore migration state" }
                 check(eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiScanEnhancer migration state" }
                 check(eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiScanlatorPinStore migration state" }
-                check(eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.migrateMangaId(current.id, target.id, replace = false, from = current, to = target,
-                    targetCategories = getCategories.await(target.id).map { it.id }.toSet())) { "Unable to save TakimiLibraryAudit migration state" }
+                check(
+                    eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.migrateMangaId(
+                        current.id,
+                        target.id,
+                        replace = false,
+                        from = current,
+                        to = target,
+                        targetCategories = getCategories.await(target.id).map { it.id }.toSet(),
+                    ),
+                ) { "Unable to save TakimiLibraryAudit migration state" }
                 check(eu.kanade.tachiyomi.ui.library.TakimiMarathonStore.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiMarathonStore migration state" }
                 check(eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save TakimiCategoryRuleEngine migration state" }
                 advance(TakimiMigrationJournal.Stage.METADATA_SAVED)
-                check(if (retiringBridge != null) {
-                    val savedDonor = getManga.awaitStrict(target.id) ?: error("Missing migrated donor")
-                    TakimiChapterBridgeStore.retireIntoDonor(
-                        retiringBridge, savedDonor, getChaptersByMangaId.awaitStrict(target.id, applyFilter = false),
-                    )
-                } else {
-                    TakimiChapterBridgeStore.migratePrimaryMangaIdChecked(current.id, target.id, replace, originalBridge)
-                }) { "Unable to persist migrated chapter bridge" }
+                check(
+                    if (retiringBridge != null) {
+                        val savedDonor = getManga.awaitStrict(target.id) ?: error("Missing migrated donor")
+                        TakimiChapterBridgeStore.retireIntoDonor(
+                            retiringBridge,
+                            savedDonor,
+                            getChaptersByMangaId.awaitStrict(target.id, applyFilter = false),
+                        )
+                    } else {
+                        TakimiChapterBridgeStore.migratePrimaryMangaIdChecked(current.id, target.id, replace, originalBridge)
+                    },
+                ) { "Unable to persist migrated chapter bridge" }
                 advance(TakimiMigrationJournal.Stage.BRIDGE_SAVED)
                 eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateManga(target.id)
                 eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateCache()
@@ -548,8 +613,9 @@ class MigrateMangaUseCase(
                 Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                     val original = checkNotNull(mangasQueries.getMangaById(current.id, MangaMapper::mapManga).executeAsOneOrNull())
                     val destination = checkNotNull(mangasQueries.getMangaById(target.id, MangaMapper::mapManga).executeAsOneOrNull())
-                    check(originalIdentity.matches(original) && destinationIdentity.matches(destination) &&
-                        original.favorite && destination.favorite
+                    check(
+                        originalIdentity.matches(original) && destinationIdentity.matches(destination) &&
+                            original.favorite && destination.favorite,
                     ) { "Library identity or favorite state changed during migration" }
                     if (requireUniqueIdentity) {
                         val exactOriginal = mangasQueries.getAllByUrlAndSource(current.url, current.source, MangaMapper::mapManga).executeAsList()
@@ -567,9 +633,10 @@ class MigrateMangaUseCase(
                         }
                     }
                     if (MigrationFlag.EXTRA in flags) {
-                        check(original.chapterFlags == current.chapterFlags && original.viewerFlags == current.viewerFlags &&
-                            destination.chapterFlags == targetMangaUpdate.chapterFlags &&
-                            destination.viewerFlags == targetMangaUpdate.viewerFlags
+                        check(
+                            original.chapterFlags == current.chapterFlags && original.viewerFlags == current.viewerFlags &&
+                                destination.chapterFlags == targetMangaUpdate.chapterFlags &&
+                                destination.viewerFlags == targetMangaUpdate.viewerFlags,
                         ) { "Reader settings changed during migration; retry" }
                     }
                     sourceHistorySnapshot?.let { expected ->
@@ -577,18 +644,22 @@ class MigrateMangaUseCase(
                             "Original reading history changed during migration; retry"
                         }
                         val destinationHistory = getHistory.await(target.id).associateBy { it.chapterId }
-                        check(copiedHistoryTimestamps.all { update ->
-                            destinationHistory[update.chapterId]?.readAt?.let { it >= update.readAt } == true
-                        }) { "Destination reading history changed during migration; retry" }
+                        check(
+                            copiedHistoryTimestamps.all { update ->
+                                destinationHistory[update.chapterId]?.readAt?.let { it >= update.readAt } == true
+                            },
+                        ) { "Destination reading history changed during migration; retry" }
                     }
                     if (sourceTrackSnapshot != null) {
-                        check(trackRepository.getTracksByMangaId(current.id).associateBy { it.trackerId } == sourceTrackSnapshot.first &&
-                            trackRepository.getTracksByMangaId(target.id).associateBy { it.trackerId } == sourceTrackSnapshot.second
+                        check(
+                            trackRepository.getTracksByMangaId(current.id).associateBy { it.trackerId } == sourceTrackSnapshot.first &&
+                                trackRepository.getTracksByMangaId(target.id).associateBy { it.trackerId } == sourceTrackSnapshot.second,
                         ) { "Trackers changed during migration; retry" }
                     }
                     if (sourceCategorySnapshot != null) {
-                        check(getCategories.await(current.id).map { it.id }.filter { it > 0L }.toSet() == sourceCategorySnapshot &&
-                            getCategories.await(target.id).map { it.id }.toSet().containsAll(sourceCategorySnapshot)
+                        check(
+                            getCategories.await(current.id).map { it.id }.filter { it > 0L }.toSet() == sourceCategorySnapshot &&
+                                getCategories.await(target.id).map { it.id }.toSet().containsAll(sourceCategorySnapshot),
                         ) { "Categories changed during migration; retry" }
                     }
                     if (MigrationFlag.CHAPTER in flags) {
@@ -599,9 +670,11 @@ class MigrateMangaUseCase(
                         }
                         check(latestSource == sourceChaptersForBm) { "Source chapters changed during migration; retry" }
                     } else {
-                        check(getChaptersByMangaId.awaitStrict(current.id, applyFilter = false).none {
-                            it.read || it.bookmark || it.lastPageRead > 0L
-                        }) { "Reading progress changed; enable chapter transfer or use Copy" }
+                        check(
+                            getChaptersByMangaId.awaitStrict(current.id, applyFilter = false).none {
+                                it.read || it.bookmark || it.lastPageRead > 0L
+                            },
+                        ) { "Reading progress changed; enable chapter transfer or use Copy" }
                     }
                     currentCoroutineContext().ensureActive()
                     check(updateManga.await(currentMangaUpdate)) { "Unable to remove original library entry" }

@@ -1,8 +1,5 @@
 package eu.kanade.tachiyomi.ui.reader
 
-import androidx.compose.material3.Button
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
 import android.annotation.SuppressLint
 import android.app.assist.AssistContent
 import android.content.ClipData
@@ -30,6 +27,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,6 +38,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -116,6 +115,7 @@ import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -408,7 +408,6 @@ class ReaderActivity : BaseActivity() {
                 AppBars(state = state)
             }
 
-
             // TakimiSU v2.6a --> Broken chapter intercept right inside Reader
             val initialErr by takimiInitialError.collectAsState()
             initialErr?.let { (err, errMangaId, errChapterId) ->
@@ -432,7 +431,7 @@ class ReaderActivity : BaseActivity() {
                             if (cooldown != null) {
                                 if (remainingMs > 0L) {
                                     val seconds = remainingMs / 1000L + if (remainingMs % 1000L != 0L) 1L else 0L
-                                    "Защита от частых запросов. Повторить можно через ${seconds} с. Не нужно менять источник."
+                                    "Защита от частых запросов. Повторить можно через $seconds с. Не нужно менять источник."
                                 } else {
                                     "Пауза завершена. Можно повторить загрузку главы."
                                 }
@@ -444,42 +443,44 @@ class ReaderActivity : BaseActivity() {
                         )
                     },
                     confirmButton = {
-                        if (cooldown == null) Button(
-                            enabled = !repairing,
-                            onClick = {
-                                repairing = true
-                                repairScope.launch {
-                                    try {
-                                        val ok = eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
-                                            .interceptAndOpenChapterOnAlternativeSource(
-                                                context = this@ReaderActivity,
-                                                mangaId = errMangaId,
-                                                chapterId = errChapterId,
-                                            )
-                                        if (!isFinishing && !isDestroyed &&
-                                            takimiInitialError.value == Triple(err, errMangaId, errChapterId)
-                                        ) {
-                                            if (ok) {
-                                                takimiInitialError.value = null
-                                            } else {
-                                                toast("Рабочая замена на других источниках не найдена")
+                        if (cooldown == null) {
+                            Button(
+                                enabled = !repairing,
+                                onClick = {
+                                    repairing = true
+                                    repairScope.launch {
+                                        try {
+                                            val ok = eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
+                                                .interceptAndOpenChapterOnAlternativeSource(
+                                                    context = this@ReaderActivity,
+                                                    mangaId = errMangaId,
+                                                    chapterId = errChapterId,
+                                                )
+                                            if (!isFinishing && !isDestroyed &&
+                                                takimiInitialError.value == Triple(err, errMangaId, errChapterId)
+                                            ) {
+                                                if (ok) {
+                                                    takimiInitialError.value = null
+                                                } else {
+                                                    toast("Рабочая замена на других источниках не найдена")
+                                                }
                                             }
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            if (!isFinishing && !isDestroyed &&
+                                                takimiInitialError.value == Triple(err, errMangaId, errChapterId)
+                                            ) {
+                                                toast("Не удалось выполнить поиск замены")
+                                            }
+                                        } finally {
+                                            repairing = false
                                         }
-                                    } catch (e: kotlinx.coroutines.CancellationException) {
-                                        throw e
-                                    } catch (e: Exception) {
-                                        if (!isFinishing && !isDestroyed &&
-                                            takimiInitialError.value == Triple(err, errMangaId, errChapterId)
-                                        ) {
-                                            toast("Не удалось выполнить поиск замены")
-                                        }
-                                    } finally {
-                                        repairing = false
                                     }
-                                }
-                            },
-                        ) {
-                            Text(if (repairing) "Ищу..." else "Найти замену")
+                                },
+                            ) {
+                                Text(if (repairing) "Ищу..." else "Найти замену")
+                            }
                         }
                     },
                     dismissButton = {
@@ -657,8 +658,10 @@ class ReaderActivity : BaseActivity() {
     override fun onPause() {
         TakimiReaderSession.onUserTouchUp()
         val session = viewModel.pauseReadTimer()
-        if (session != null) lifecycleScope.launchNonCancellable {
-            viewModel.saveReadSession(session)
+        if (session != null) {
+            lifecycleScope.launchNonCancellable {
+                viewModel.saveReadSession(session)
+            }
         }
 
         // AM (DISCORD) -->

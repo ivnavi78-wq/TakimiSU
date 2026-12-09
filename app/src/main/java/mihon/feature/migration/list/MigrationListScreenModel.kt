@@ -4,6 +4,7 @@ import androidx.annotation.FloatRange
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
 import exh.source.MERGED_SOURCE_ID
@@ -32,7 +33,6 @@ import mihon.feature.migration.list.models.MigratingManga
 import mihon.feature.migration.list.models.MigratingManga.SearchResult
 import mihon.feature.migration.list.search.SmartSourceSearchEngine
 import mihon.feature.migration.list.search.migrationRequest
-import eu.kanade.tachiyomi.network.SourceRateLimiter
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
@@ -222,8 +222,10 @@ class MigrationListScreenModel(
         if (SourceRateLimiter.remainingCooldownMillis(source.id) > 0L) return null
         return try {
             val engine = tachiyomi.core.common.util.TakimiTitleEngine
-            fun titlesOf(work: Manga) = (listOf(work.title, work.ogTitle) +
-                engine.extractAltTitles(work.description)).filter { it.isNotBlank() }.distinct()
+            fun titlesOf(work: Manga) = (
+                listOf(work.title, work.ogTitle) +
+                    engine.extractAltTitles(work.description)
+                ).filter { it.isNotBlank() }.distinct()
             val referenceTitles = titlesOf(manga)
             val custom = eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.getRadarQuery(manga.id)
             val queryTitles = (referenceTitles + custom).filter { it.isNotBlank() }.distinct()
@@ -244,13 +246,19 @@ class MigrationListScreenModel(
                 ).getOrThrow().manga
             }
             val evidence = engine.identityEvidence(
-                referenceTitles, titlesOf(updated),
-                manga.author, updated.author, manga.artist, updated.artist,
+                referenceTitles,
+                titlesOf(updated),
+                manga.author,
+                updated.author,
+                manga.artist,
+                updated.artist,
             )
             fun editionTags(title: String) = eu.kanade.tachiyomi.ui.manga.SourceRadar.extractEditionTags(title)
             if (evidence.title.score < 0.98 || evidence.hasCreatorConflict ||
                 editionTags(manga.ogTitle.ifBlank { manga.title }) != editionTags(updated.ogTitle.ifBlank { updated.title })
-            ) return null
+            ) {
+                return null
+            }
             val info = getChapterInfo(updated.id)
             if (info.chapterCount == 0) return null
             updated to info
@@ -340,8 +348,12 @@ class MigrationListScreenModel(
                         skipped++
                     } else {
                         try {
-                            migrateManga(current = manga.manga, target = target, replace = replace,
-                                throttleFunc = throttleManager::throttle)
+                            migrateManga(
+                                current = manga.manga,
+                                target = target,
+                                replace = replace,
+                                throttleFunc = throttleManager::throttle,
+                            )
                             if (batch.size == 1) {
                                 mutableState.update { it.copy(completedTargetId = target.id) }
                             }

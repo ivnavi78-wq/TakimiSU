@@ -11,8 +11,15 @@ class CustomMetadataPolicyTest {
 
     @Test
     fun `local edit survives higher remote chapter version without mixing metadata fields`() {
-        val local = fixture().apply { customTitle = "Local"; version = 1 }
-        val remote = fixture().apply { customTitle = "Remote"; customAuthor = "Remote author"; version = 99 }
+        val local = fixture().apply {
+            customTitle = "Local"
+            version = 1
+        }
+        val remote = fixture().apply {
+            customTitle = "Remote"
+            customAuthor = "Remote author"
+            version = 99
+        }
         val target = fixture()
         CustomMetadataPolicy.copyPreferred(target, local, remote, true)
         assertEquals(CustomMangaInfo(id = 7, title = "Local"), CustomMetadataPolicy.fromBackup(target, 7))
@@ -21,7 +28,10 @@ class CustomMetadataPolicyTest {
 
     @Test
     fun `missing local edit can import remote metadata without copying device ID`() {
-        val remote = fixture().apply { customTitle = "Remote"; customStatus = 2 }
+        val remote = fixture().apply {
+            customTitle = "Remote"
+            customStatus = 2
+        }
         val target = fixture()
         assertNull(CustomMetadataPolicy.fromBackup(target, 7))
         CustomMetadataPolicy.copyPreferred(target, fixture(), remote, true)
@@ -31,7 +41,10 @@ class CustomMetadataPolicyTest {
     @Test
     fun `disabled custom sync preserves remote fields in shared snapshot`() {
         val local = fixture().apply { customTitle = "Local" }
-        val remote = fixture().apply { customTitle = "Remote"; customGenre = listOf("fixture") }
+        val remote = fixture().apply {
+            customTitle = "Remote"
+            customGenre = listOf("fixture")
+        }
         val target = fixture()
         CustomMetadataPolicy.copyPreferred(target, local, remote, false)
         assertEquals(CustomMetadataPolicy.fromBackup(remote, 7), CustomMetadataPolicy.fromBackup(target, 7))

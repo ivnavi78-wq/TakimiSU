@@ -60,6 +60,7 @@ class RepairEvidenceTest {
         check(AutomaticRepairPolicy.category(null, false, false) == null)
         check(AutomaticRepairPolicy.category(null, true, false) == RadarErrorCategory.DEAD_OR_MISSING_SOURCE)
     }
+
     @Test
     fun `active repair excludes later evidence until its owner finishes`() {
         val evidence = RepairEvidence()
@@ -110,6 +111,7 @@ class RepairEvidenceTest {
         evidence.finish(first)
         evidence.finish(second)
     }
+
     @Test
     fun `revoked authorization cannot run persistence callback`() {
         val evidence = RepairEvidence()
@@ -126,8 +128,18 @@ class RepairEvidenceTest {
         check(evidence.begin(1, 2, "/a", changed, 1000) == null)
         val lease = checkNotNull(evidence.begin(1, 2, "/a", changed, 61_000))
         var writes = 0
-        check(!evidence.commitIfCurrent(lease) { writes++; false })
-        check(!evidence.commitIfCurrent(lease) { writes++; true })
+        check(
+            !evidence.commitIfCurrent(lease) {
+                writes++
+                false
+            },
+        )
+        check(
+            !evidence.commitIfCurrent(lease) {
+                writes++
+                true
+            },
+        )
         check(writes == 1)
         evidence.finish(lease)
     }
@@ -146,6 +158,7 @@ class RepairEvidenceTest {
         check(evidence.begin(1, 2, "/a", changed, 62_000) == null)
         checkNotNull(evidence.begin(1, 2, "/a", changed, 122_000))
     }
+
     @Test
     fun `long running overlapping requests cannot manufacture independent evidence`() {
         val evidence = RepairEvidence()
@@ -184,6 +197,7 @@ class RepairEvidenceTest {
         val next = checkNotNull(evidence.startProbe(1, 2, "/a", 124_000))
         check(evidence.completeProbe(next, changed, 125_000) == null)
     }
+
     @Test
     fun `probe starting before previous result cannot authorize after a delayed completion`() {
         val evidence = RepairEvidence()

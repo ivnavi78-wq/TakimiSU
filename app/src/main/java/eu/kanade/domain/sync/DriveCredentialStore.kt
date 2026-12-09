@@ -157,7 +157,9 @@ class DriveCredentialStore(context: Context) {
             override fun delete() = set("")
             override fun isSet(): Boolean = get().isNotEmpty()
             override fun changes(): Flow<String> = combine(
-                legacy.changes(), pair.changes(), other.changes(),
+                legacy.changes(),
+                pair.changes(),
+                other.changes(),
             ) { _, _, _ -> get() }.distinctUntilChanged()
             override fun stateIn(scope: CoroutineScope): StateFlow<String> =
                 changes().stateIn(scope, SharingStarted.Eagerly, get())

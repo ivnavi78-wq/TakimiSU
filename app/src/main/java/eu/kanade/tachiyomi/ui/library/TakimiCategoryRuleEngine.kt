@@ -9,10 +9,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.io.File
 import tachiyomi.core.common.preference.PreferenceStore
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.File
 
 @Serializable
 enum class CategoryRuleStatusFilter {
@@ -81,7 +81,10 @@ object TakimiCategoryRuleEngine {
             id = "nsfw",
             displayName = "Хентай / Додзинси",
             defaultTags = listOf(
-                "хентай", "hentai", "додзинси", "doujinshi",
+                "хентай",
+                "hentai",
+                "додзинси",
+                "doujinshi",
             ),
             defaultSources = listOf("nhentai", "pururin", "8muses", "hitomi", "e-hentai"),
             exclusive = true,

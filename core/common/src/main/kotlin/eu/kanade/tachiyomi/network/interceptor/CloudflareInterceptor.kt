@@ -288,8 +288,11 @@ class CloudflareInterceptor(
                         }
                     }
 
-                    if (!finished.get() && !call.isCanceled()) view.loadUrl(challengeUrl, headers)
-                    else latch.countDown()
+                    if (!finished.get() && !call.isCanceled()) {
+                        view.loadUrl(challengeUrl, headers)
+                    } else {
+                        latch.countDown()
+                    }
                 } catch (_: Exception) {
                     // A setup failure must release the waiting network request, not crash the UI thread.
                     logcat(LogPriority.WARN) { "WebView setup failed" }
@@ -350,7 +353,6 @@ private val SERVER_CHECK = arrayOf("cloudflare-nginx", "cloudflare")
 private val COOKIE_NAMES = listOf("cf_clearance")
 
 private class CloudflareBypassException : Exception()
-
 
 /** Poll while waiting for a host lock so an OkHttp cancellation can release the queued call. */
 internal inline fun <T> withCancellableLock(lock: Lock, isCancelled: () -> Boolean, action: () -> T): T {

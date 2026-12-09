@@ -1,7 +1,6 @@
 package tachiyomi.domain.manga.interactor
 
 import tachiyomi.core.common.util.TakimiTitleEngine
-
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaWithChapterCount
 import tachiyomi.domain.manga.repository.MangaRepository

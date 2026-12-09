@@ -5,8 +5,8 @@ import android.system.Os
 import android.system.OsConstants
 import me.zhanghai.android.libarchive.ArchiveException
 import java.io.Closeable
-import java.io.InputStream
 import java.io.FilterInputStream
+import java.io.InputStream
 
 class ArchiveReader(pfd: ParcelFileDescriptor) : Closeable {
     val size = pfd.statSize
@@ -71,6 +71,7 @@ class ArchiveReader(pfd: ParcelFileDescriptor) : Closeable {
                 if (entry.name == entryName) {
                     val stream = object : FilterInputStream(archive) {
                         private var released = false
+
                         @Synchronized
                         override fun close() {
                             if (released) return

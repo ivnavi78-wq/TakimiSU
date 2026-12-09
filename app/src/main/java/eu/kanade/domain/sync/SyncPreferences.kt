@@ -103,7 +103,10 @@ class SyncPreferences(
         when (SyncManager.SyncService.fromInt(service)) {
             SyncManager.SyncService.SYNCYOMI -> listOf(clientHost().get(), clientAPIKey().get())
             SyncManager.SyncService.WEB_DAV -> listOf(
-                webDavUrl().get(), webDavFolder().get(), webDavUsername().get(), webDavPassword().get(),
+                webDavUrl().get(),
+                webDavFolder().get(),
+                webDavUsername().get(),
+                webDavPassword().get(),
             )
             SyncManager.SyncService.GOOGLE_DRIVE -> listOf(googleDriveRefreshToken().get())
             SyncManager.SyncService.NONE -> emptyList()

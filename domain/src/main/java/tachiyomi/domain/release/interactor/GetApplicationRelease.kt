@@ -39,9 +39,13 @@ class GetApplicationRelease(
             }
 
         lastChecked.set(now.toEpochMilli())
-        val latest = (if (arguments.devVersionCode != null) {
-            releases.sortedByDescending { devRevision(it.version) ?: -1L }
-        } else releases).getLatest() ?: return Result.NoNewUpdate
+        val latest = (
+            if (arguments.devVersionCode != null) {
+                releases.sortedByDescending { devRevision(it.version) ?: -1L }
+            } else {
+                releases
+            }
+            ).getLatest() ?: return Result.NoNewUpdate
         // KMK <--
 
         // Check if latest version is different from current version

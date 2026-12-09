@@ -6,5 +6,7 @@ import java.util.concurrent.atomic.AtomicLong
 internal object SyncConnectionGeneration {
     private val generation = AtomicLong()
     fun current(): Long = generation.get()
-    fun invalidate() { generation.incrementAndGet() }
+    fun invalidate() {
+        generation.incrementAndGet()
+    }
 }

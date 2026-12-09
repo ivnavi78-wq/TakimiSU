@@ -105,7 +105,13 @@ object MangaNotesStore {
             val note = _notesMap.value[fromId] ?: return true
             val updated = _notesMap.value.toMutableMap()
             val existing = updated[toId].orEmpty()
-            updated[toId] = if (existing.isBlank()) note else if (existing == note || existing.endsWith("\n\n$note")) existing else "$existing\n\n$note"
+            updated[toId] = if (existing.isBlank()) {
+                note
+            } else if (existing == note || existing.endsWith("\n\n$note")) {
+                existing
+            } else {
+                "$existing\n\n$note"
+            }
             if (replace) updated.remove(fromId)
             val serialized = json.encodeToString(updated.mapKeys { it.key.toString() })
             val pref = preferenceStore.getString(NOTES_PREF_KEY, "{}")

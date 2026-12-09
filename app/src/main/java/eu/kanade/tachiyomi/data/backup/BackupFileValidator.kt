@@ -2,8 +2,8 @@ package eu.kanade.tachiyomi.data.backup
 
 import android.content.Context
 import android.net.Uri
-import kotlinx.coroutines.CancellationException
 import eu.kanade.tachiyomi.data.track.TrackerManager
+import kotlinx.coroutines.CancellationException
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -29,8 +29,11 @@ class BackupFileValidator(
     private fun validateInternal(uri: Uri, expectedPayload: ByteArray?, checkCancelled: () -> Unit): Results {
         val backup = try {
             val decoder = BackupDecoder(context)
-            if (expectedPayload == null) decoder.decode(uri, checkCancelled)
-            else decoder.decodeWritten(uri, expectedPayload, checkCancelled)
+            if (expectedPayload == null) {
+                decoder.decode(uri, checkCancelled)
+            } else {
+                decoder.decodeWritten(uri, expectedPayload, checkCancelled)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

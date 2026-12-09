@@ -48,8 +48,11 @@ internal data class LibraryUpdateSummary(
 
         fun setEnabled(store: PreferenceStore, enabled: Boolean) = synchronized(lock) {
             preference(store).delete()
-            if (enabled) consentPreference(store).set(UUID.randomUUID().toString())
-            else consentPreference(store).delete()
+            if (enabled) {
+                consentPreference(store).set(UUID.randomUUID().toString())
+            } else {
+                consentPreference(store).delete()
+            }
         }
 
         fun clear(store: PreferenceStore) = synchronized(lock) {

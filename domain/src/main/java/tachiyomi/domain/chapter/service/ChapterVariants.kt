@@ -22,8 +22,10 @@ object ChapterVariants {
                 entries.any { (a, _) ->
                     entries.any { (b, _) ->
                         a.kind != ChapterIdentity.Kind.EXTRA && b.kind != ChapterIdentity.Kind.EXTRA &&
-                            ((a.season != b.season && (a.season == null || b.season == null)) ||
-                                (a.volume != b.volume && (a.volume == null || b.volume == null)))
+                            (
+                                (a.season != b.season && (a.season == null || b.season == null)) ||
+                                    (a.volume != b.volume && (a.volume == null || b.volume == null))
+                                )
                     }
                 }
         }.keys

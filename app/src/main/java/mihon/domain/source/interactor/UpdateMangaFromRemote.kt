@@ -96,7 +96,13 @@ class UpdateMangaFromRemote(
         throttleFunc: suspend () -> Unit = {},
         // SY <--
     ): Result<RemoteMangaUpdate> = updateWithSource(
-        source, manga, fetchDetails, fetchChapters, manualFetch, fetchWindow, throttleFunc,
+        source,
+        manga,
+        fetchDetails,
+        fetchChapters,
+        manualFetch,
+        fetchWindow,
+        throttleFunc,
     )
 
     /** Report only failures from the extension fetch, not from local persistence or chapter sync. */
@@ -105,7 +111,14 @@ class UpdateMangaFromRemote(
         manga: Manga,
         onSourceFailure: (Exception) -> Unit,
     ): Result<RemoteMangaUpdate> = updateWithSource(
-        source, manga, false, true, true, Pair(0, 0), {}, onSourceFailure,
+        source,
+        manga,
+        false,
+        true,
+        true,
+        Pair(0, 0),
+        {},
+        onSourceFailure,
     )
 
     private suspend fun updateWithSource(
