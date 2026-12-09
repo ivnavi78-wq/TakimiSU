@@ -59,6 +59,12 @@ object MangaNotesStore {
         return _notesMap.value.mapKeys { it.key.toString() }
     }
 
+    fun exportMapStrict(preferenceStore: PreferenceStore = Injekt.get()): Map<String, String> = synchronized(lock) {
+        ensureLoaded(preferenceStore)
+        check(loaded) { "Backup preference store unavailable" }
+        _notesMap.value.mapKeys { it.key.toString() }
+    }
+
     fun importMap(map: Map<String, String>, preferenceStore: PreferenceStore = Injekt.get()) {
         importMapChecked(map, preferenceStore)
     }
