@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: missing chapter ownership, legacy downloads and guarded schedule
+# Control checkpoint: download cache generation, atomic index and queue ownership
 
 on:
   push:

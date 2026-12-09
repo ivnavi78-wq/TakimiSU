@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #8 green (480 JVM, 34 SQLite, Spotless); five production commits through baaf3f4ac5b72372893f412453ff6e8d83ed868c; 13 source files +184/-55, 1 test +24, 3 authored tests; verification pending. Code-first cadence agreed.",
+  "snapshot": "Verify #9 green (483 JVM, 34 SQLite, Spotless); download cache, provider and queue ownership changes through a602908af711faac62b37fceb36708c046cc6977; two authored JVM tests; verification pending.",
   "phases": [
     "audit",
     "implementation",
@@ -3946,7 +3946,8 @@
           },
           {
             "task": "Verify new schedule and race scenarios",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Verification Only #9 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48346886697, job 148456325677, checkout be81339eccb9a1cf1e5bc2b699c3f1274267c228: all stages successful; 483 JVM PASSED lines, SQLite 34/34, Spotless and synthetic benchmarks; FetchIntervalTest 13/13 including three new methods. No APK/device/SAF. Actual manual/automatic race, disabled behavior and WorkManager restart remain open."
           }
         ],
         "integration": [
@@ -4043,13 +4044,22 @@
         "V": 0,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
             "task": "Complete source and requirement review",
             "state": "partial",
             "evidence": "AUDIT_PROGRESS.md: P-027, v1 A=1; [TODO:299](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L299)"
+          },
+          {
+            "task": "Review cache publication, persistence, storage identity, failed scans and restored queue ownership",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/b26eab8cd046943a590de7a2c2d5f2f9065cf505...a602908af711faac62b37fceb36708c046cc6977"
+          },
+          {
+            "task": "Review durable queue replay and rename recovery, alias-safe delete and all provider semantics",
+            "state": "open"
           }
         ],
         "implementation": [
@@ -4057,17 +4067,36 @@
             "task": "Implement and review all required changes",
             "state": "partial",
             "evidence": "AUDIT_PROGRESS.md: P-027, v1 I=1; [TODO:299](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L299)"
+          },
+          {
+            "task": "Reject non-download files in remote chapter lookup and wrong manga ownership in restored queue",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/b26eab8cd046943a590de7a2c2d5f2f9065cf505...a602908af711faac62b37fceb36708c046cc6977 Source code authored; local source behavior preserved; CI pending."
+          },
+          {
+            "task": "Publish copy-on-write cache entries, serialize index under mutex, guard generations and storage URI, atomic disk writes and failed listing",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/b26eab8cd046943a590de7a2c2d5f2f9065cf505...a602908af711faac62b37fceb36708c046cc6977 Source code authored; current CI and Android behavior pending."
+          },
+          {
+            "task": "Durable failed rename reconciliation, queue replay atomicity, alias handling and nonblocking persistence",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
+            "task": "Author remote chapter lookup fixtures for unrelated files masking archives",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/a602908af711faac62b37fceb36708c046cc6977; two methods authored, not run."
+          },
+          {
+            "task": "Exercise cache invalidation/restore concurrency, provider listing failure, queue restart/identity and rename recovery",
             "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
+            "task": "Verify current download code and targeted lookup regression tests",
             "state": "open"
           }
         ],
