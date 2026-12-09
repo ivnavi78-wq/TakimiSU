@@ -22,6 +22,7 @@ class FetchInterval(
         val interval = manga.fetchInterval.takeIf { it < 0 } ?: calculateInterval(
             chapters = getChaptersByMangaId.awaitStrict(manga.id, applyFilter = true),
             zone = dateTime.zone,
+            nowMillis = dateTime.toInstant().toEpochMilli(),
         )
         val currentWindow = if (window.first == 0L && window.second == 0L) {
             getWindow(dateTime)
@@ -40,11 +41,15 @@ class FetchInterval(
         return Pair(lowerBound.toEpochSecond() * 1000, upperBound.toEpochSecond() * 1000 - 1)
     }
 
-    internal fun calculateInterval(chapters: List<Chapter>, zone: ZoneId): Int {
+    internal fun calculateInterval(
+        chapters: List<Chapter>,
+        zone: ZoneId,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Int {
         val chapterWindow = if (chapters.size <= 8) 3 else 10
 
         val uploadDates = chapters.asSequence()
-            .filter { it.dateUpload > 0L }
+            .filter { it.dateUpload in 1L..nowMillis }
             .sortedByDescending { it.dateUpload }
             .map {
                 ZonedDateTime.ofInstant(Instant.ofEpochMilli(it.dateUpload), zone)
@@ -56,7 +61,7 @@ class FetchInterval(
             .toList()
 
         val fetchDates = chapters.asSequence()
-            .filter { it.dateFetch > 0L }
+            .filter { it.dateFetch in 1L..nowMillis }
             .sortedByDescending { it.dateFetch }
             .map {
                 ZonedDateTime.ofInstant(Instant.ofEpochMilli(it.dateFetch), zone)
@@ -91,7 +96,9 @@ class FetchInterval(
         dateTime: ZonedDateTime,
         window: Pair<Long, Long>,
     ): Long {
-        if (manga.nextUpdate > 0L && manga.nextUpdate in window.first..window.second) {
+        // A restored disabled entry may still have an old near-term nextUpdate.
+        // Do not preserve that date as though it were a normal scheduling window.
+        if (interval != -MANUAL_DISABLE && manga.nextUpdate > 0L && manga.nextUpdate in window.first..window.second) {
             return manga.nextUpdate
         }
 
