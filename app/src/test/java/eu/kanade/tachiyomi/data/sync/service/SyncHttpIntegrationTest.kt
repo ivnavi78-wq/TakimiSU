@@ -64,6 +64,7 @@ class SyncHttpIntegrationTest {
                 .headers(responseHeaders.build())
                 .apply {
                     if (body.isNotEmpty()) body(Buffer().write(body))
+                    else if (code != 204) addHeader("Content-Length", "0")
                 }
                 .build()
         }
