@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.all.MergedSource
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
+import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
 import exh.log.xLogE
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -583,6 +584,57 @@ class DownloadManager(
     }
 
     // KMK -->
+    /**
+     * Missing chapters can still own queued downloads, files or page bookmarks.
+     * Read the folder once per title and retain candidates on a failed inventory.
+     * This is an observation, not a lock on external storage or the reader.
+     */
+    internal suspend fun protectedMissingChapterIds(
+        manga: Manga,
+        source: Source,
+        missing: List<Chapter>,
+    ): Set<Long> = withIOContext {
+        if (missing.isEmpty()) return@withIOContext emptySet()
+        val allIds = missing.map { it.id }.toSet()
+        if (source.id != manga.source || sourceManager.get(source.id) !== source) return@withIOContext allIds
+        try {
+            if (TakimiChapterBridgeStore.exportLinksStrict().any {
+                    it.primaryMangaId == manga.id || it.bridgeMangaId == manga.id
+                }
+            ) {
+                return@withIOContext allIds
+            }
+            val bookmarked = TakimiPageBookmarkStore.exportAllStrict().asSequence()
+                .filter { it.mangaId == manga.id }
+                .map { it.chapterId }
+                .toSet()
+            val queued = queueState.value.map { it.chapter.id }.toSet()
+            val dir = provider.findMangaDir(manga.ogTitle, source)
+            val names = if (dir == null) {
+                emptySet()
+            } else {
+                val files = dir.listFiles() ?: return@withIOContext allIds
+                files.map { file ->
+                    val name = file.name ?: return@withIOContext allIds
+                    MigrationDownloadCleanupPolicy.nameKey(name.removeSuffix(Downloader.TMP_DIR_SUFFIX))
+                }.toSet()
+            }
+            missing.filter { chapter ->
+                currentCoroutineContext().ensureActive()
+                chapter.id in bookmarked || chapter.id in queued ||
+                    provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url).any {
+                        MigrationDownloadCleanupPolicy.nameKey(it) in names
+                    } ||
+                    isChapterDownloaded(chapter.name, chapter.scanlator, chapter.url, manga.ogTitle, manga.source)
+            }.map { it.id }.toSet()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            logcat(LogPriority.WARN) { "Missing chapter ownership inventory failed; retaining chapters" }
+            allIds
+        }
+    }
+
     /**
      * Post-commit rename for source refresh. Keep the old file when either path
      * has multiple possible owners; never create folders or replace a target.

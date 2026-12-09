@@ -4,7 +4,7 @@ import java.text.Normalizer
 import java.util.Locale
 
 internal object MigrationDownloadCleanupPolicy {
-    private fun normalized(name: String): String =
+    internal fun nameKey(name: String): String =
         Normalizer.normalize(name, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
 
     /** Refuse ambiguous old paths as well as target paths, including case-only renames. */
@@ -18,7 +18,7 @@ internal object MigrationDownloadCleanupPolicy {
     /** Conservative comparison of names already sanitized by DownloadProvider. */
     fun hasExclusiveName(name: String, otherNames: Iterable<String>): Boolean {
         if (name.isBlank() || name == "(invalid)") return false
-        val key = normalized(name)
-        return otherNames.none { normalized(it) == key || it.equals(name, ignoreCase = true) }
+        val key = nameKey(name)
+        return otherNames.none { nameKey(it) == key || it.equals(name, ignoreCase = true) }
     }
 }

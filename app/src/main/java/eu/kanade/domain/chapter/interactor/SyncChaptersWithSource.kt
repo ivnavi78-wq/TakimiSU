@@ -86,7 +86,12 @@ class SyncChaptersWithSource(
         // KMK <--
         // KMK -->
         val chapterIndex = ChapterRefreshUrlIndex(dbChapters, sourceChapters, Chapter::url)
-        val removedChapters = chapterIndex.removed
+        val removedChapters = if (source.isLocal()) {
+            chapterIndex.removed
+        } else {
+            val protected = downloadManager.protectedMissingChapterIds(manga, source, chapterIndex.removed)
+            chapterIndex.removed.filterNot { it.id in protected }
+        }
         // KMK <--
 
         // Used to not set upload date of older chapters
