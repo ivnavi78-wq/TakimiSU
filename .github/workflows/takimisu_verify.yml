@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: migration ownership and prepared refresh
+# Control checkpoint: migration recovery ownership and corrected refresh fixtures
 
 on:
   push:

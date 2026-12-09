@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verification Only #4 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48337695532, job 148423174100, checkout 08b5a6c6483b95db66cd944a878b9019dcf99075: completed/failure. SQLite restore integrity: success; Synthetic database benchmark: success; Formatting check: success; JVM regression tests (no APK): failure; recovery ownership revalidation ad7aebead7dd729f018b983063e6a7291deb2877, 2 new JVM tests authored, P-020 decomposed; pending actual recovery/storage checks; no APK",
+  "snapshot": "Verify #4 failed five mocked refresh fixtures (actual XML verified); 463 PASSED, SQLite/Spotless/benchmarks passed; fix test spy recording and exact exceptions, retry includes ad7aeba recovery; score unchanged; no APK",
   "phases": [
     "audit",
     "implementation",

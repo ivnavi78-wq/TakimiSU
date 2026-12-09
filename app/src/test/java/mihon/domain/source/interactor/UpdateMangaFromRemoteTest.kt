@@ -95,10 +95,14 @@ class UpdateMangaFromRemoteTest {
     }
 
     // KMK -->
-    private fun migrationSource(): Source = mockk<Source> {
-        every { id } returns manga.source
-        coEvery { getMangaUpdate(any(), any(), false, true) } answers { SMangaUpdate(firstArg(), secondArg()) }
-    }.also { source -> every { sourceManager.get(manga.source) } returns source }
+    private fun migrationSource(): Source {
+        // Resolve spy getters before recording mock answers.
+        val sourceId = manga.source
+        return mockk<Source> {
+            every { id } returns sourceId
+            coEvery { getMangaUpdate(any(), any(), false, true) } answers { SMangaUpdate(firstArg(), secondArg()) }
+        }.also { source -> every { sourceManager.get(sourceId) } returns source }
+    }
 
     private fun verifyNoWrites() {
         coVerify(exactly = 0) { mangaRepository.update(any()) }
@@ -118,17 +122,24 @@ class UpdateMangaFromRemoteTest {
     @Test
     fun `changed target metadata prevents applying prepared migration refresh`() = runBlocking<Unit> {
         val prepared = updateMangaFromRemote.prepareMigrationRefresh(migrationSource(), manga) {}
-        coEvery { mangaRepository.getMangaByIdOrNull(manga.id) } returns manga.copy(notes = "changed")
-        runCatching { updateMangaFromRemote.applyMigrationRefresh(prepared) }.isFailure shouldBe true
+        val mangaId = manga.id
+        val changed = manga.copy(notes = "changed")
+        coEvery { mangaRepository.getMangaByIdOrNull(mangaId) } returns changed
+        val failure = runCatching { updateMangaFromRemote.applyMigrationRefresh(prepared) }.exceptionOrNull()
+        (failure is IllegalStateException) shouldBe true
+        failure?.message shouldBe "Migration target changed during fetch"
         verifyNoWrites()
     }
 
     @Test
     fun `changed target chapters prevent applying prepared migration refresh`() = runBlocking<Unit> {
         val prepared = updateMangaFromRemote.prepareMigrationRefresh(migrationSource(), manga) {}
-        val chapter = Chapter.create().copy(id = 10, mangaId = manga.id, url = "/chapter")
-        coEvery { chapterRepository.getChapterByMangaId(manga.id, false) } returns listOf(chapter)
-        runCatching { updateMangaFromRemote.applyMigrationRefresh(prepared) }.isFailure shouldBe true
+        val mangaId = manga.id
+        val chapter = Chapter.create().copy(id = 10, mangaId = mangaId, url = "/chapter")
+        coEvery { chapterRepository.getChapterByMangaId(mangaId, false) } returns listOf(chapter)
+        val failure = runCatching { updateMangaFromRemote.applyMigrationRefresh(prepared) }.exceptionOrNull()
+        (failure is IllegalStateException) shouldBe true
+        failure?.message shouldBe "Migration target chapters changed during fetch"
         verifyNoWrites()
     }
 
@@ -136,7 +147,9 @@ class UpdateMangaFromRemoteTest {
     fun `replaced source prevents applying prepared migration refresh`() = runBlocking<Unit> {
         val prepared = updateMangaFromRemote.prepareMigrationRefresh(migrationSource(), manga) {}
         migrationSource()
-        runCatching { updateMangaFromRemote.applyMigrationRefresh(prepared) }.isFailure shouldBe true
+        val failure = runCatching { updateMangaFromRemote.applyMigrationRefresh(prepared) }.exceptionOrNull()
+        (failure is IllegalStateException) shouldBe true
+        failure?.message shouldBe "Migration source changed during fetch"
         verifyNoWrites()
     }
 
@@ -144,7 +157,9 @@ class UpdateMangaFromRemoteTest {
     fun `failed metadata write does not start migration chapter synchronization`() = runBlocking<Unit> {
         val prepared = updateMangaFromRemote.prepareMigrationRefresh(migrationSource(), manga) {}
         coEvery { mangaRepository.update(any()) } returns false
-        runCatching { updateMangaFromRemote.applyMigrationRefresh(prepared) }.isFailure shouldBe true
+        val failure = runCatching { updateMangaFromRemote.applyMigrationRefresh(prepared) }.exceptionOrNull()
+        (failure is IllegalStateException) shouldBe true
+        failure?.message shouldBe "Migration target details were not saved"
         coVerify(exactly = 0) { syncChaptersWithSource.await(any(), any(), any(), any(), any()) }
     }
     // KMK <--
