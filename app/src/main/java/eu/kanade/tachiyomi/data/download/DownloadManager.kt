@@ -849,6 +849,28 @@ class DownloadManager(
                 if (!entry.matchesOwner(manga)) continue
                 try {
                     val saved = chapterRepository.getChapterById(entry.chapterId) ?: continue
+                    if (entry.matchesPrevious(saved)) {
+                        // A previous refresh may have failed before its database commit.
+                        // The per-title refresh gate prevents another refresh from
+                        // committing this intent while it is being reconciled.
+                        val owner = Injekt.get<MangaRepository>().getMangaByIdOrNull(manga.id) ?: continue
+                        if (!entry.matchesOwner(owner) || sourceManager.get(source.id) !== source ||
+                            downloader.hasQueuedDownloads(owner.id)
+                        ) {
+                            continue
+                        }
+                        val inventory = provider.inventoryForRename(owner, source) ?: continue
+                        if (inventory.directory?.uri?.toString() != entry.directoryUri) continue
+                        val artifact = inventory.files.singleOrNull {
+                            it.name == entry.artifactName && it.uri.toString() == entry.artifactUri &&
+                                it.isDirectory == entry.artifactIsDirectory && (it.isDirectory || it.isFile)
+                        } ?: continue
+                        val oldNames = provider.getValidChapterDirNames(saved.name, saved.scanlator, saved.url)
+                        if (artifact.name !in oldNames) continue
+                        val latest = chapterRepository.getChapterById(entry.chapterId) ?: continue
+                        if (entry.matchesPrevious(latest)) renameJournal.finish(entry)
+                        continue
+                    }
                     if (!entry.matchesNext(saved)) continue
                     val previous = saved.copy(name = entry.previousName, scanlator = entry.previousScanlator)
                     if (renameChapterAfterRefresh(source, manga, previous, saved, before, entry)) {
