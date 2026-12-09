@@ -334,7 +334,7 @@ private fun ColumnScope.DisplayPage(
 
     if (displayMode != LibraryDisplayMode.List) {
         val configuration = LocalConfiguration.current
-        val columnPreference = remember {
+        val columnPreference = remember(configuration.orientation, screenModel) {
             if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
                 screenModel.libraryPreferences.landscapeColumns()
             } else {
