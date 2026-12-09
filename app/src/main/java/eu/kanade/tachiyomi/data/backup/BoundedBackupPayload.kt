@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.backup
 
 import okio.Buffer
+import okio.BufferedSink
 import okio.Source
 import java.io.IOException
 
@@ -32,22 +33,44 @@ internal object BoundedBackupPayload {
         return buffer.readByteArray()
     }
 
+    /** Feed compression/output in bounded chunks and observe cancellation between writes. */
+    fun write(sink: BufferedSink, bytes: ByteArray, checkCancelled: () -> Unit = {}) {
+        checkEncodedSize(bytes)
+        var offset = 0
+        while (offset < bytes.size) {
+            checkCancelled()
+            val count = minOf(8192, bytes.size - offset)
+            sink.write(bytes, offset, count)
+            offset += count
+        }
+        checkCancelled()
+    }
+
     /** Compare the closed destination against the prepared bytes without another full allocation. */
     fun verifyWritten(source: Source, expected: ByteArray, checkCancelled: () -> Unit = {}) {
         checkEncodedSize(expected)
         val buffer = Buffer()
+        val chunk = ByteArray(8192)
         var offset = 0
         while (offset < expected.size) {
             checkCancelled()
-            val count = source.read(buffer, minOf(8192L, (expected.size - offset).toLong()))
+            val count = source.read(buffer, minOf(chunk.size.toLong(), (expected.size - offset).toLong()))
             if (count <= 0L) throw IOException("Incomplete backup readback")
-            repeat(count.toInt()) {
-                if (buffer.readByte() != expected[offset++]) throw IOException("Backup readback mismatch")
-            }
+            val size = count.toInt()
+            if (buffer.read(chunk, 0, size) != size) throw IOException("Incomplete backup readback")
+            if (!chunk.regionEquals(0, expected, offset, size)) throw IOException("Backup readback mismatch")
+            offset += size
         }
         checkCancelled()
         if (source.read(buffer, 1L) != -1L) throw IOException("Unexpected backup trailing data")
         checkCancelled()
+    }
+
+    private fun ByteArray.regionEquals(start: Int, other: ByteArray, otherStart: Int, length: Int): Boolean {
+        for (index in 0 until length) {
+            if (this[start + index] != other[otherStart + index]) return false
+        }
+        return true
     }
 
     fun requireExactDecodedPayload(actual: ByteArray, expected: ByteArray) {

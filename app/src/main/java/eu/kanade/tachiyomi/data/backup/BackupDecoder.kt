@@ -37,20 +37,26 @@ class BackupDecoder(
                 if (!request(2)) throw IOException("Truncated backup header")
             }
             val id1id2 = peeked.readShort()
-            val backupString = when (id1id2.toInt()) {
+            val decoded = when (id1id2.toInt()) {
                 0x1f8b -> source.gzip().buffer() // 0x1f8b is gzip magic bytes
                 MAGIC_JSON_SIGNATURE1, MAGIC_JSON_SIGNATURE2, MAGIC_JSON_SIGNATURE3 -> {
                     throw IOException(context.stringResource(MR.strings.invalid_backup_file_json))
                 }
                 else -> source
-            }.use { BoundedBackupPayload.read(it, checkCancelled = checkCancelled) }
+            }.use {
+                if (expectedPayload == null) {
+                    BoundedBackupPayload.read(it, checkCancelled = checkCancelled)
+                } else {
+                    // Exact streamed comparison also reads through the gzip trailer.
+                    // Parse the already-owned bytes rather than allocating another full payload.
+                    BoundedBackupPayload.verifyWritten(it, expectedPayload, checkCancelled)
+                    expectedPayload
+                }
+            }
 
             checkCancelled()
-            if (expectedPayload != null) {
-                BoundedBackupPayload.requireExactDecodedPayload(backupString, expectedPayload)
-            }
             try {
-                parser.decodeFromByteArray(Backup.serializer(), backupString).also { checkCancelled() }
+                parser.decodeFromByteArray(Backup.serializer(), decoded).also { checkCancelled() }
             } catch (_: SerializationException) {
                 throw IOException(context.stringResource(MR.strings.invalid_backup_file_unknown))
             }

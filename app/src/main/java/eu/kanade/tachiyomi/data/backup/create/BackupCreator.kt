@@ -5,6 +5,7 @@ import android.net.Uri
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.backup.BackupFileValidator
+import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
 import eu.kanade.tachiyomi.data.backup.create.creators.CategoriesBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.ExtensionStoresBackupCreator
@@ -90,48 +91,7 @@ class BackupCreator(
                 }
             }
 
-            val nonFavoriteManga = if (options.readEntries) mangaRepository.getReadMangaNotInLibrary() else emptyList()
-            // SY -->
-            val mergedManga = getMergedManga.await()
-            // SY <--
-            val allMangasForBackup =
-                getFavorites.await() + nonFavoriteManga /* SY --> */ + mergedManga /* SY <-- */
-            val backupManga = backupMangas(allMangasForBackup, options)
-
-            // Preserve the native .tachibk key and format without publishing the payload to preferences.
-            val backupAppPrefs = backupAppPreferences(options).let { preferences ->
-                if (!options.appSettings) preferences else preferences.filterNot {
-                    TakimiBackupManager.isRegisteredPortablePreference(it.key)
-                } + BackupPreference(
-                    TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY,
-                    StringPreferenceValue(TakimiBackupManager.encodePortableSnapshotForTachibk(allMangasForBackup)),
-                )
-            }
-
-            val backup = Backup(
-                backupManga = backupManga,
-                backupCategories = backupCategories(options),
-                backupSources = backupSources(backupManga),
-                backupPreferences = backupAppPrefs,
-                backupExtensionStores = backupExtensionStores(options),
-                backupSourcePreferences = backupSourcePreferences(options),
-
-                // SY -->
-                backupSavedSearches = backupSavedSearches(options),
-                // SY <--
-
-                // KMK -->
-                backupFeeds = backupFeeds(options),
-                // KMK <--
-            )
-
-            val byteArray = parser.encodeToByteArray(Backup.serializer(), backup)
-            if (byteArray.isEmpty()) {
-                throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))
-            }
-
-            BoundedBackupPayload.checkEncodedSize(byteArray)
-            currentCoroutineContext().ensureActive()
+            val byteArray = preparePayload(options)
             if (autoDirectory != null) {
                 // A unique filename avoids overwriting a good backup on a same-minute retry.
                 file = autoDirectory.createFile(getAutomaticFilename())
@@ -147,14 +107,14 @@ class BackupCreator(
             }
             currentCoroutineContext().ensureActive()
             outputStarted = true
+            val caller = currentCoroutineContext()
             destination.openOutputStream()
                 .sink().gzip().buffer().use {
-                    it.write(byteArray)
+                    BoundedBackupPayload.write(it, byteArray) { caller.ensureActive() }
                 }
             val fileUri = destination.uri
 
             // Never prune previous good backups until the new file decodes to the exact prepared payload.
-            val caller = currentCoroutineContext()
             BackupFileValidator(context).validateWritten(fileUri, byteArray) { caller.ensureActive() }
             validated = true
 
@@ -162,12 +122,31 @@ class BackupCreator(
                 backupPreferences.lastAutoBackupTimestamp().set(Instant.now().toEpochMilli())
                 currentCoroutineContext().ensureActive()
                 try {
-                    autoDirectory.listFiles { _, filename -> FILENAME_REGEX.matches(filename) }
+                    val candidates = autoDirectory.listFiles { _, filename -> FILENAME_REGEX.matches(filename) }
                         .orEmpty()
-                        .filter { it.uri != fileUri }
+                        .filter { it.isFile && it.uri != fileUri }
+                        .distinctBy { it.uri }
                         .sortedWith(compareByDescending<UniFile> { it.lastModified() }.thenByDescending { it.name })
-                        .drop(MAX_AUTO_BACKUPS - 1)
-                        .forEach { it.delete() }
+                    val decoder = BackupDecoder(context, parser)
+                    val removable = BackupRetentionPolicy.removable(
+                        candidates, MAX_AUTO_BACKUPS - 1,
+                        checkCancelled = { caller.ensureActive() },
+                        isValid = { previous ->
+                            try {
+                                decoder.decode(previous.uri) { caller.ensureActive() }
+                                true
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                // Unknown/corrupt candidates never consume a verified retention slot.
+                                false
+                            }
+                        },
+                    )
+                    for (previous in removable) {
+                        caller.ensureActive()
+                        if (!previous.delete()) logcat(LogPriority.WARN) { "Unable to prune old backup" }
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -183,6 +162,53 @@ class BackupCreator(
             if (e !is CancellationException) logcat(LogPriority.ERROR) { "Backup creation failed" }
             throw e
         }
+    }
+
+    /** Keep the export object graph outside the output/verification scope. */
+    private suspend fun preparePayload(options: BackupOptions): ByteArray {
+        val nonFavoriteManga = if (options.readEntries) mangaRepository.getReadMangaNotInLibrary() else emptyList()
+        // SY -->
+        val mergedManga = getMergedManga.await()
+        // SY <--
+        val allMangasForBackup =
+            getFavorites.await() + nonFavoriteManga /* SY --> */ + mergedManga /* SY <-- */
+        val backupManga = backupMangas(allMangasForBackup, options)
+
+        // Preserve the native .tachibk key and format without publishing the payload to preferences.
+        val backupAppPrefs = backupAppPreferences(options).let { preferences ->
+            if (!options.appSettings) preferences else preferences.filterNot {
+                TakimiBackupManager.isRegisteredPortablePreference(it.key)
+            } + BackupPreference(
+                TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY,
+                StringPreferenceValue(TakimiBackupManager.encodePortableSnapshotForTachibk(allMangasForBackup)),
+            )
+        }
+
+        val backup = Backup(
+            backupManga = backupManga,
+            backupCategories = backupCategories(options),
+            backupSources = backupSources(backupManga),
+            backupPreferences = backupAppPrefs,
+            backupExtensionStores = backupExtensionStores(options),
+            backupSourcePreferences = backupSourcePreferences(options),
+
+            // SY -->
+            backupSavedSearches = backupSavedSearches(options),
+            // SY <--
+
+            // KMK -->
+            backupFeeds = backupFeeds(options),
+            // KMK <--
+        )
+
+        val byteArray = parser.encodeToByteArray(Backup.serializer(), backup)
+        if (byteArray.isEmpty()) {
+            throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))
+        }
+
+        BoundedBackupPayload.checkEncodedSize(byteArray)
+        currentCoroutineContext().ensureActive()
+        return byteArray
     }
 
     suspend fun backupCategories(options: BackupOptions): List<BackupCategory> {

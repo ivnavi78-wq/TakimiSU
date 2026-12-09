@@ -84,6 +84,43 @@ class BoundedBackupPayloadTest {
         }
     }
     @Test
+    fun `bounded write preserves bytes and checks cancellation between chunks`() {
+        val bytes = ByteArray(20000) { it.toByte() }
+        val output = Buffer()
+        BoundedBackupPayload.write(output, bytes)
+        assertArrayEquals(bytes, output.readByteArray())
+
+        var checks = 0
+        assertThrows(CancellationException::class.java) {
+            BoundedBackupPayload.write(Buffer(), bytes) {
+                if (++checks > 1) throw CancellationException("fixture")
+            }
+        }
+    }
+
+    @Test
+    fun `streamed gzip readback detects damaged trailer and trailing bytes`() {
+        val bytes = ByteArray(20000) { it.toByte() }
+        val encoded = ByteArrayOutputStream().also { output ->
+            GZIPOutputStream(output).use { it.write(bytes) }
+        }.toByteArray()
+        Buffer().write(encoded).gzip().buffer().use {
+            BoundedBackupPayload.verifyWritten(it, bytes)
+        }
+        for (damaged in listOf(
+            encoded.copyOf(encoded.size - 2),
+            encoded.copyOf().also { it[it.lastIndex - 4] = (it[it.lastIndex - 4].toInt() xor 1).toByte() },
+            encoded + byteArrayOf(1),
+        )) {
+            assertThrows(IOException::class.java) {
+                Buffer().write(damaged).gzip().buffer().use {
+                    BoundedBackupPayload.verifyWritten(it, bytes)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `decoded native readback must equal prepared bytes`() {
         val expected = byteArrayOf(8, 1, 16, 2)
         BoundedBackupPayload.requireExactDecodedPayload(expected.copyOf(), expected)
