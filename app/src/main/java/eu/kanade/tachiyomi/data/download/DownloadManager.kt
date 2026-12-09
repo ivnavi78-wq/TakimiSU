@@ -167,6 +167,73 @@ class DownloadManager(
     }
 
     /**
+     * Reader-only fallback for a committed rename intent. Never infer old
+     * ownership from a similar filename, and never rename or delete here.
+     */
+    internal suspend fun findChapterForReading(manga: Manga, chapter: Chapter, source: Source): UniFile? = withIOContext {
+        if (chapter.mangaId != manga.id || source.id != manga.source) return@withIOContext null
+        provider.findChapterDir(chapter.name, chapter.scanlator, chapter.url, manga.ogTitle, source)?.let {
+            return@withIOContext it
+        }
+        if (source.isLocal() || source is MergedSource) return@withIOContext null
+        val entry = renameJournal.forManga(manga.id)?.singleOrNull {
+            it.matchesOwner(manga) && it.matchesNext(chapter)
+        } ?: return@withIOContext null
+        try {
+            val mangaRepository = Injekt.get<MangaRepository>()
+            val chapterRepository = Injekt.get<ChapterRepository>()
+            val owner = mangaRepository.getMangaByIdOrNull(manga.id) ?: return@withIOContext null
+            val live = chapterRepository.getChapterById(chapter.id) ?: return@withIOContext null
+            if (!entry.matchesOwner(owner) || !entry.matchesNext(live) ||
+                !sourceManager.isInitialized.value || sourceManager.getOrStub(source.id) != source
+            ) {
+                return@withIOContext null
+            }
+            if (!MigrationDownloadCleanupPolicy.hasExclusiveName(
+                    provider.getSourceDirName(source),
+                    (sourceManager.getAll() + sourceManager.getStubSources())
+                        .filter { it.id != source.id && !it.isLocal() }
+                        .map(provider::getSourceDirName),
+                ) ||
+                !MigrationDownloadCleanupPolicy.hasExclusiveName(
+                    provider.getMangaDirName(owner.ogTitle),
+                    mangaRepository.getMangaBySourceId(owner.source)
+                        .filter { it.id != owner.id }
+                        .map { provider.getMangaDirName(it.ogTitle) },
+                )
+            ) {
+                return@withIOContext null
+            }
+            val otherNames = chapterRepository.getChapterByMangaId(owner.id, false)
+                .filter { it.id != live.id }
+                .flatMap { provider.getValidChapterDirNames(it.name, it.scanlator, it.url) }
+            if (!MigrationDownloadCleanupPolicy.hasExclusiveName(entry.artifactName, otherNames)) return@withIOContext null
+            if (downloader.hasQueuedDownloads(owner.id)) return@withIOContext null
+            val inventory = provider.inventoryForRename(owner, source) ?: return@withIOContext null
+            if (inventory.directory?.uri?.toString() != entry.directoryUri) return@withIOContext null
+            val old = inventory.files.singleOrNull {
+                it.name == entry.artifactName && it.uri.toString() == entry.artifactUri &&
+                    it.isDirectory == entry.artifactIsDirectory && (it.isDirectory || it.isFile)
+            } ?: return@withIOContext null
+            if (!MigrationDownloadCleanupPolicy.hasExclusiveName(
+                    entry.artifactName,
+                    inventory.files.filter { it.uri != old.uri }.map { checkNotNull(it.name) },
+                )
+            ) {
+                return@withIOContext null
+            }
+            currentCoroutineContext().ensureActive()
+            if (renameJournal.forManga(manga.id)?.contains(entry) != true) return@withIOContext null
+            old
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            logcat(LogPriority.WARN) { "Could not resolve pending downloaded chapter for reading" }
+            null
+        }
+    }
+
+    /**
      * Builds the page list of a downloaded chapter.
      *
      * @param source the source of the chapter.
@@ -184,6 +251,10 @@ class DownloadManager(
             // SY <--
             source,
         )
+        return buildPageList(chapterDir)
+    }
+
+    internal fun buildPageList(chapterDir: UniFile?): List<Page> {
         val files = chapterDir?.listFiles().orEmpty()
             .filter { it.isFile && ImageUtil.isImage(it.name) { it.openInputStream() } }
 
