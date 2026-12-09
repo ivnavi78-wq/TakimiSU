@@ -3,10 +3,8 @@ package eu.kanade.tachiyomi.data.updater
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
@@ -23,8 +21,7 @@ import tachiyomi.i18n.kmk.KMR
 internal class AppUpdateNotifier(private val context: Context) {
 
     private val notificationBuilder = context.notificationBuilder(Notifications.CHANNEL_APP_UPDATE) {
-        setColor(ContextCompat.getColor(context, R.color.ic_launcher))
-        setLargeIcon(BitmapFactory.decodeResource(context.resources, R.drawable.takimisu_brand))
+
     }
 
     /**
@@ -65,7 +62,7 @@ internal class AppUpdateNotifier(private val context: Context) {
         with(notificationBuilder) {
             setContentTitle(context.stringResource(MR.strings.update_check_notification_update_available))
             setContentText(release.version)
-            setSmallIcon(android.R.drawable.stat_sys_download_done)
+            setSmallIcon(R.drawable.ic_takimisu_notification)
             setContentIntent(updateIntent)
 
             clearActions()
@@ -92,7 +89,7 @@ internal class AppUpdateNotifier(private val context: Context) {
         with(notificationBuilder) {
             title?.let { setContentTitle(title) }
             setContentText(context.stringResource(MR.strings.update_check_notification_download_in_progress))
-            setSmallIcon(android.R.drawable.stat_sys_download)
+            setSmallIcon(R.drawable.ic_takimisu_notification)
             setOngoing(true)
 
             clearActions()
@@ -137,7 +134,7 @@ internal class AppUpdateNotifier(private val context: Context) {
             title?.let { setContentTitle(title) }
             // KMK <--
             setContentText(context.stringResource(MR.strings.update_check_notification_download_complete))
-            setSmallIcon(android.R.drawable.stat_sys_download_done)
+            setSmallIcon(R.drawable.ic_takimisu_notification)
             setOnlyAlertOnce(false)
             setProgress(0, 0, false)
             setContentIntent(installIntent)
@@ -210,7 +207,7 @@ internal class AppUpdateNotifier(private val context: Context) {
         val installIntent = NotificationHandler.installApkPendingActivity(context, uri)
         with(notificationBuilder) {
             setContentText(context.stringResource(MR.strings.ext_installing))
-            setSmallIcon(android.R.drawable.stat_sys_download)
+            setSmallIcon(R.drawable.ic_takimisu_notification)
             setProgress(0, 0, true)
             setOnlyAlertOnce(true)
             clearActions()

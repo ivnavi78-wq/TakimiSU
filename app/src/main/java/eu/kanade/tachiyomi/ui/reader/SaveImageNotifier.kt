@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import coil3.asDrawable
 import coil3.imageLoader
 import coil3.request.CachePolicy
@@ -26,9 +25,7 @@ import tachiyomi.i18n.MR
  */
 class SaveImageNotifier(private val context: Context) {
 
-    private val notificationBuilder = context.notificationBuilder(Notifications.CHANNEL_COMMON) {
-        setColor(ContextCompat.getColor(context, R.color.ic_launcher))
-    }
+    private val notificationBuilder = context.notificationBuilder(Notifications.CHANNEL_COMMON)
     private val notificationId: Int = Notifications.ID_DOWNLOAD_IMAGE
 
     /**
@@ -72,9 +69,11 @@ class SaveImageNotifier(private val context: Context) {
     fun onError(error: String?) {
         // Create notification
         with(notificationBuilder) {
-            // KMK -->
-            setLargeIcon(notificationBitmap)
-            // KMK <--
+            setStyle(null)
+            setLargeIcon(null as Bitmap?)
+            clearActions()
+            setContentIntent(null)
+            setAutoCancel(false)
             setContentTitle(context.stringResource(MR.strings.download_notifier_title_error))
             setContentText(error ?: context.stringResource(MR.strings.unknown_error))
             setSmallIcon(android.R.drawable.ic_menu_report_image)
@@ -85,7 +84,7 @@ class SaveImageNotifier(private val context: Context) {
     private fun showCompleteNotification(uri: Uri, image: Bitmap?) {
         with(notificationBuilder) {
             setContentTitle(context.stringResource(MR.strings.picture_saved))
-            setSmallIcon(R.drawable.ic_photo_24dp)
+            setSmallIcon(R.drawable.ic_takimisu_notification)
             image?.let {
                 setStyle(
                     NotificationCompat.BigPictureStyle()

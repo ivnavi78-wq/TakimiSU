@@ -2,7 +2,6 @@ package exh.md.network
 
 import android.app.Application
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
@@ -34,7 +33,7 @@ class MangaDexSessionNotifier {
                 setContentText(text)
                 setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 setSmallIcon(R.drawable.ic_takimisu_notification)
-                setColor(ContextCompat.getColor(context, R.color.ic_launcher))
+
                 setContentIntent(NotificationReceiver.openMangadexSettingsPendingActivity(context))
                 setAutoCancel(true)
             }

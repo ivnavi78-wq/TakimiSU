@@ -1,9 +1,7 @@
 package eu.kanade.tachiyomi.data.sync
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import eu.kanade.tachiyomi.data.SyncStatus
@@ -28,8 +26,7 @@ class SyncNotifier(private val context: Context) {
         Notifications.CHANNEL_SYNC_LIBRARY,
     ) {
         setSmallIcon(R.drawable.ic_takimisu_notification)
-        setColor(ContextCompat.getColor(context, R.color.ic_launcher))
-        setLargeIcon(BitmapFactory.decodeResource(context.resources, R.drawable.takimisu_brand))
+
         setAutoCancel(false)
         setOngoing(true)
         setOnlyAlertOnce(true)
@@ -39,8 +36,7 @@ class SyncNotifier(private val context: Context) {
         Notifications.CHANNEL_SYNC_LIBRARY,
     ) {
         setSmallIcon(R.drawable.ic_takimisu_notification)
-        setColor(ContextCompat.getColor(context, R.color.ic_launcher))
-        setLargeIcon(BitmapFactory.decodeResource(context.resources, R.drawable.takimisu_brand))
+
         setAutoCancel(false)
     }
 
