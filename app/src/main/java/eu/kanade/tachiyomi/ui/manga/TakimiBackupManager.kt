@@ -18,8 +18,6 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.category.interactor.GetCategories
@@ -271,18 +269,18 @@ object TakimiBackupManager {
             parseJson.parseToJsonElement(trimmed) as? JsonObject
         }.getOrNull() ?: return@withIOContext TakimiBackupImportResult(false, "Не удалось разобрать JSON конфига")
 
-        val schemaVersion = root["schemaVersion"]?.jsonPrimitive?.intOrNull ?: 1
-        val appTag = root["app"]?.jsonPrimitive?.content
-
-        if (schemaVersion >= 2 && appTag != null && appTag != APP_SIGNATURE) {
-            return@withIOContext TakimiBackupImportResult(false, "Конфиг принадлежит другому приложению ($appTag)")
+        val schemaVersion = try {
+            PortableSnapshotPolicy.validateApp(root)
+            PortableSnapshotPolicy.schemaVersion(root)
+        } catch (_: IllegalArgumentException) {
+            return@withIOContext TakimiBackupImportResult(false, "Некорректный или несовместимый заголовок бэкапа")
         }
 
         // Переносимый формат v3 (или выгруженный portable-снимок v2 с полем mangaMeta)
         if (schemaVersion >= 3 || (schemaVersion == 2 && "mangaMeta" in root)) {
             val snapshot = runCatching {
                 parseJson.decodeFromJsonElement<TakimiPortableTachibkSnapshot>(root).also(PortableSnapshotPolicy::validate)
-            }.getOrElse { err ->
+            }.getOrElse {
                 return@withIOContext TakimiBackupImportResult(
                     success = false,
                     message = "Повреждённый или несовместимый переносимый бэкап v$schemaVersion",
@@ -338,8 +336,12 @@ object TakimiBackupManager {
     }
 
     /** Decode before any restore writes; the native backup payload need not enter SharedPreferences. */
-    internal fun decodePortableSnapshot(raw: String): TakimiPortableTachibkSnapshot =
-        parseJson.decodeFromString<TakimiPortableTachibkSnapshot>(raw).also(PortableSnapshotPolicy::validate)
+    internal fun decodePortableSnapshot(raw: String): TakimiPortableTachibkSnapshot {
+        val root = parseJson.parseToJsonElement(raw) as? JsonObject ?: error("Invalid portable backup root")
+        PortableSnapshotPolicy.validateApp(root)
+        require(PortableSnapshotPolicy.schemaVersion(root, CURRENT_SCHEMA_VERSION) in 2..CURRENT_SCHEMA_VERSION)
+        return parseJson.decodeFromJsonElement<TakimiPortableTachibkSnapshot>(root).also(PortableSnapshotPolicy::validate)
+    }
 
     internal suspend fun restorePortableSnapshot(
         snapshot: TakimiPortableTachibkSnapshot,
@@ -1055,17 +1057,21 @@ object TakimiBackupManager {
             parseJson.parseToJsonElement(trimmed) as? JsonObject
         }.getOrNull() ?: return TakimiBackupImportResult(false, "Не удалось разобрать JSON конфига")
 
-        val schemaVersion = root["schemaVersion"]?.jsonPrimitive?.intOrNull ?: 1
-        val appTag = root["app"]?.jsonPrimitive?.content
+        val schemaVersion = try {
+            PortableSnapshotPolicy.validateApp(root)
+            PortableSnapshotPolicy.schemaVersion(root)
+        } catch (_: IllegalArgumentException) {
+            return TakimiBackupImportResult(false, "Некорректный или несовместимый заголовок бэкапа")
+        }
 
         if (schemaVersion >= 2) {
-            if (appTag != null && appTag != APP_SIGNATURE) {
-                return TakimiBackupImportResult(false, "Конфиг принадлежит другому приложению ($appTag)")
+            if (schemaVersion != 2 || "mangaMeta" in root) {
+                return TakimiBackupImportResult(false, "Для этого формата нужен переносимый импорт")
             }
             val parsed = runCatching {
-                parseJson.decodeFromJsonElement<TakimiBackupV2>(root)
-            }.getOrElse { err ->
-                return TakimiBackupImportResult(false, "Повреждённый бэкап v$schemaVersion: ${err.message}")
+                parseJson.decodeFromJsonElement<TakimiBackupV2>(root).also { PortableSnapshotPolicy.validatePrefs(it.prefs) }
+            }.getOrElse {
+                return TakimiBackupImportResult(false, "Повреждённый бэкап v$schemaVersion")
             }
             return applyV2Backup(parsed, preferenceStore)
         }
