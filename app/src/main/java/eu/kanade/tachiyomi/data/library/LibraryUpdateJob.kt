@@ -178,17 +178,20 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     private val updatesBadgeMutex = Mutex()
 
     override suspend fun doWork(): Result {
-        if (tags.contains(WORK_NAME_AUTO)) {
-            // Find a running manual worker. If exists, try again later
-            if (context.workManager.isRunning(WORK_NAME_MANUAL)) {
-                return Result.retry()
-            }
+        val automatic = WORK_NAME_AUTO in tags
+        if (automatic) {
+            if (libraryPreferences.autoUpdateInterval().get() <= 0) return Result.success()
+            // Await the WorkManager query without blocking a worker thread.
+            val manualWork = context.workManager.getWorkInfosForUniqueWork(WORK_NAME_MANUAL).await()
+            if (manualWork.any { !it.state.isFinished }) return Result.retry()
         }
 
         // Unique work names do not serialize manual and periodic workers.
         if (!workerMutex.tryLock()) return Result.retry()
         try {
             return radarNetworkGate.withLock {
+                // Settings may have changed while the worker waited for Radar.
+                if (automatic && libraryPreferences.autoUpdateInterval().get() <= 0) return@withLock Result.success()
                 try {
                     runUpdate()
                 } finally {
@@ -1371,7 +1374,12 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         .addStates(listOf(WorkInfo.State.RUNNING))
                         .build()
                     val running = wm.getWorkInfos(workQuery).await()
-                    for (work in running) wm.cancelWorkById(work.id).result.await()
+                    // Cancel the whole pending manual chain, including a pre-update sync,
+                    // otherwise the queued library worker can start immediately after Stop.
+                    wm.cancelUniqueWork(WORK_NAME_MANUAL).result.await()
+                    for (work in running.filter { WORK_NAME_AUTO in it.tags }) {
+                        wm.cancelWorkById(work.id).result.await()
+                    }
                     if (running.any { WORK_NAME_AUTO in it.tags }) {
                         reconcilePeriodicTask(appContext)
                     }
