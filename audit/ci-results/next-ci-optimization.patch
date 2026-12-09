@@ -1,0 +1,110 @@
+diff --git a/.github/workflows/takimisu_build.yml b/.github/workflows/takimisu_build.yml
+--- a/.github/workflows/takimisu_build.yml
++++ b/.github/workflows/takimisu_build.yml
+@@ -64,27 +64,47 @@
+         run: python3 scripts/benchmark_database_identity_queries.py
+ 
+       - name: Run regression tests
+-        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --no-daemon
++        id: regression
++        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --daemon --profile -PtakimisuStableTestBuildTime=true
+ 
++      - name: Summarize JVM regression timings
++        if: steps.regression.outcome == 'success' || steps.regression.outcome == 'failure'
++        env:
++          REGRESSION_OUTCOME: ${{ steps.regression.outcome }}
++        run: |
++          mkdir -p build/reports/takimisu-ci
++          args=()
++          if [[ "$REGRESSION_OUTCOME" == success ]]; then args+=(--require-all); fi
++          python3 scripts/summarize_test_results.py "${args[@]}" > build/reports/takimisu-ci/test-summary.json
++
+       - name: Upload regression test reports
+         if: always()
+         uses: actions/upload-artifact@v4
+         with:
+           name: TakimiSU-regression-test-results
+           path: |
+             domain/build/test-results/testDebugUnitTest/
+             domain/build/reports/tests/testDebugUnitTest/
+             core/common/build/test-results/testDebugUnitTest/
+             core/common/build/reports/tests/testDebugUnitTest/
+             app/build/test-results/testDebugUnitTest/
+             app/build/reports/tests/testDebugUnitTest/
++            build/reports/takimisu-ci/test-summary.json
+           if-no-files-found: warn
+ 
+       - name: Build Optimized DevRelease APK
+         env:
+           TAKIMISU_BUILD_NUMBER: ${{ github.run_number }}
+           TAKIMISU_KEYSTORE_PATH: ${{ runner.temp }}/takimisu-debug.keystore
+-        run: ./gradlew assembleDevRelease -Penable-updater --no-daemon
++        run: ./gradlew assembleDevRelease -Penable-updater --daemon --profile
+ 
++      - name: Upload Gradle profiles
++        if: always()
++        uses: actions/upload-artifact@v4
++        with:
++          name: TakimiSU-gradle-profiles
++          path: build/reports/profile/
++          if-no-files-found: warn
++
+       - name: Verify APK signature
+         run: |
+diff --git a/.github/workflows/takimisu_verify.yml b/.github/workflows/takimisu_verify.yml
+--- a/.github/workflows/takimisu_verify.yml
++++ b/.github/workflows/takimisu_verify.yml
+@@ -48,37 +48,50 @@
+       - name: Formatting check
+         id: formatting
+         if: success() || failure()
+-        run: ./gradlew spotlessCheck --continue --no-daemon $GRADLE_NETWORK_ARG
++        run: ./gradlew spotlessCheck --continue --daemon $GRADLE_NETWORK_ARG
+       - name: Collect formatting patch (diagnostic only)
+         if: always() && steps.formatting.outcome == 'failure'
+         run: |
+           trap 'git restore --worktree -- .' EXIT
+           format_status=0
+-          ./gradlew spotlessApply --continue --no-daemon $GRADLE_NETWORK_ARG || format_status=$?
++          ./gradlew spotlessApply --continue --daemon $GRADLE_NETWORK_ARG || format_status=$?
+           git diff --binary > "$RUNNER_TEMP/spotless-fixes.patch"
+           git diff --stat
+           cat "$RUNNER_TEMP/spotless-fixes.patch"
+           exit "$format_status"
+       - name: Upload formatting patch
+         if: always() && steps.formatting.outcome == 'failure'
+         uses: actions/upload-artifact@v4
+         with:
+           name: TakimiSU-formatting-fixes
+           path: ${{ runner.temp }}/spotless-fixes.patch
+           if-no-files-found: warn
+       - name: JVM regression tests (no APK)
++        id: regression
+         if: success() || failure()
+-        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --continue --no-daemon $GRADLE_NETWORK_ARG
++        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --continue --daemon --profile -PtakimisuStableTestBuildTime=true $GRADLE_NETWORK_ARG
++      - name: Summarize JVM regression timings
++        if: steps.regression.outcome == 'success' || steps.regression.outcome == 'failure'
++        env:
++          REGRESSION_OUTCOME: ${{ steps.regression.outcome }}
++        run: |
++          mkdir -p build/reports/takimisu-ci
++          args=()
++          if [[ "$REGRESSION_OUTCOME" == success ]]; then args+=(--require-all); fi
++          python3 scripts/summarize_test_results.py "${args[@]}" > build/reports/takimisu-ci/test-summary.json
++
+       - name: Upload test reports
+         if: always()
+         uses: actions/upload-artifact@v4
+         with:
+           name: TakimiSU-verification-test-results
+           path: |
+             domain/build/test-results/testDebugUnitTest/
+             domain/build/reports/tests/testDebugUnitTest/
+             core/common/build/test-results/testDebugUnitTest/
+             core/common/build/reports/tests/testDebugUnitTest/
+             app/build/test-results/testDebugUnitTest/
+             app/build/reports/tests/testDebugUnitTest/
++            build/reports/takimisu-ci/test-summary.json
++            build/reports/profile/
+           if-no-files-found: warn
