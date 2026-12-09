@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
+import eu.kanade.tachiyomi.data.backup.restore.restorers.TrackerRestorePolicy
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
@@ -180,9 +181,9 @@ abstract class SyncService(
                     winner.copyForMerge().apply {
                         chapters = mergeChapters(local.chapters, remote.chapters)
                         history = SyncMergePolicy.mergeHistory(local.history, remote.history)
-                        // Preserve tracker entries from both sides; the chosen version wins shared trackers.
+                        // A tracker service ID alone does not identify the tracked media.
                         val other = if (winner === local) remote else local
-                        tracking = (other.tracking + winner.tracking).associateBy { it.syncId }.values.toList()
+                        tracking = TrackerRestorePolicy.mergeSnapshots(winner.tracking, other.tracking)
                         favorite = favoriteWinner.favorite
                         favoriteModifiedAt = favoriteWinner.favoriteModifiedAt
                         dateAdded = favoriteWinner.dateAdded
