@@ -25,6 +25,9 @@ internal object DriveRevisionPolicy {
     fun singleStrongEtag(values: List<String>): String? =
         values.singleOrNull()?.takeIf(::isStrongEtag)
 
+    fun requireWriteValidator(etag: String?): String =
+        checkNotNull(etag?.takeIf(::isStrongEtag)) { "Missing strong remote write validator; refusing replacement" }
+
     fun isStrongEtag(value: String): Boolean =
         value.length >= 2 && value.first() == '"' && value.last() == '"' &&
             value.substring(1, value.lastIndex).all { it == '!' || it in '#'..'~' || it.code in 128..255 }
