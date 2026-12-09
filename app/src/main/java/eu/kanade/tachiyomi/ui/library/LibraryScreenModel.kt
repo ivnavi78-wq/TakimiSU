@@ -1384,7 +1384,11 @@ class LibraryScreenModel(
             }
             // Prepare filter object
             val parsedQuery = searchEngine.parseQuery(query)
-            val mangaWithMetaIds = getIdsOfFavoriteMangaWithMetadata.await()
+            val mangaWithMetaIds = if (unfiltered.any { isMetadataSource(it.libraryManga.manga.source) }) {
+                getIdsOfFavoriteMangaWithMetadata.await().toHashSet()
+            } else {
+                emptySet()
+            }
             val tracks = if (loggedInTrackServices.isNotEmpty()) {
                 getTracks.await().groupBy { it.mangaId }
             } else {
@@ -1397,7 +1401,7 @@ class LibraryScreenModel(
             unfiltered.asFlow().cancellable().filter { item ->
                 val mangaId = item.libraryManga.manga.id
                 val sourceId = item.libraryManga.manga.source
-                if (isMetadataSource(sourceId) && mangaWithMetaIds.binarySearch(mangaId) >= 0) {
+                if (isMetadataSource(sourceId) && mangaId in mangaWithMetaIds) {
                     val tags = getSearchTags.await(mangaId)
                     val titles = getSearchTitles.await(mangaId)
                     filterManga(
