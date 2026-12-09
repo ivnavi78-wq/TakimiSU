@@ -57,6 +57,7 @@ class BackupRestorer(
     // SY <--
     // KMK -->
     private val feedRestorer: FeedRestorer = FeedRestorer(),
+    private val progressNotificationId: Int = Notifications.ID_RESTORE_PROGRESS,
     // KMK <--
 ) {
 
@@ -131,7 +132,7 @@ class BackupRestorer(
         val time = (SystemClock.elapsedRealtime() - startTime).coerceAtLeast(0L)
         val logFile = writeErrorLog()
         if (notifyCompletion || errors.isNotEmpty()) {
-            notifier.showRestoreComplete(time, errors.size, logFile.parent, logFile.name, isSync)
+            notifier.showRestoreComplete(time, errors.size, logFile.parent, logFile.name, isSync, progressNotificationId)
         }
         return errors.size
     }
@@ -209,9 +210,10 @@ class BackupRestorer(
                 restoreProgress,
                 restoreAmount,
                 isSync,
+                progressNotificationId,
             )
                 // KMK -->
-                .show(Notifications.ID_RESTORE_PROGRESS)
+                .show(progressNotificationId)
             // KMK <--
         }
     }
@@ -236,9 +238,10 @@ class BackupRestorer(
                 restoreProgress,
                 restoreAmount,
                 isSync,
+                progressNotificationId,
             )
                 // KMK -->
-                .show(Notifications.ID_RESTORE_PROGRESS)
+                .show(progressNotificationId)
             // KMK <--
         }
     }
@@ -262,9 +265,9 @@ class BackupRestorer(
 
                 restoreProgress += 1
                 with(notifier) {
-                    showRestoreProgress(it.title, restoreProgress, restoreAmount, isSync)
+                    showRestoreProgress(it.title, restoreProgress, restoreAmount, isSync, progressNotificationId)
                         // KMK -->
-                        .show(Notifications.ID_RESTORE_PROGRESS)
+                        .show(progressNotificationId)
                     // KMK <--
                 }
             }
@@ -285,9 +288,10 @@ class BackupRestorer(
                 restoreProgress,
                 restoreAmount,
                 isSync,
+                progressNotificationId,
             )
                 // KMK -->
-                .show(Notifications.ID_RESTORE_PROGRESS)
+                .show(progressNotificationId)
             // KMK <--
         }
     }
@@ -304,9 +308,10 @@ class BackupRestorer(
                 restoreProgress,
                 restoreAmount,
                 isSync,
+                progressNotificationId,
             )
                 // KMK -->
-                .show(Notifications.ID_RESTORE_PROGRESS)
+                .show(progressNotificationId)
             // KMK <--
         }
     }
@@ -335,9 +340,10 @@ class BackupRestorer(
                         restoreProgress,
                         restoreAmount,
                         isSync,
+                        progressNotificationId,
                     )
                         // KMK -->
-                        .show(Notifications.ID_RESTORE_PROGRESS)
+                        .show(progressNotificationId)
                     // KMK <--
                 }
             }

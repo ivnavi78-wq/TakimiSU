@@ -18,6 +18,7 @@ import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
 import eu.kanade.tachiyomi.util.crashCategory
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.isOnline
+import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
@@ -82,7 +83,13 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
                 notifier.showSyncError("Синхронизация не завершена ($category)")
                 Result.failure()
             } finally {
-                withContext(NonCancellable) { syncStatus.stop() }
+                withContext(NonCancellable) {
+                    try {
+                        context.cancelNotification(Notifications.ID_SYNC_PROGRESS)
+                    } finally {
+                        syncStatus.stop()
+                    }
+                }
             }
         } finally {
             RestoreMutationGate.mutex.unlock()

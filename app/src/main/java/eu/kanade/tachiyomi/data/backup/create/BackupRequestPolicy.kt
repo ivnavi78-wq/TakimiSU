@@ -7,7 +7,7 @@ internal object BackupRequestPolicy {
             require(!location.isNullOrBlank()) { "Missing manual backup destination" }
             require(encoded != null) { "Missing manual backup options" }
         }
-        val options = encoded?.let(BackupOptions::fromBooleanArray) ?: BackupOptions()
+        val options = encoded?.let { BackupOptions.fromBooleanArray(it) } ?: BackupOptions()
         require(options.canCreate()) { "No backup sections selected" }
         require(!auto || !options.privateSettings) { "Automatic private export is not supported" }
         return options

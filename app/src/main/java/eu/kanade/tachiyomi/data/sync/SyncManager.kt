@@ -5,6 +5,7 @@ import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.SyncConnectionGeneration
 import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
+import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.CustomMetadataPolicy
@@ -380,6 +381,7 @@ class SyncManager(
         }, expectedCustomInfo = { id -> expectedCustomInfo[id] })
         val failures = BackupRestorer(
             context, BackupNotifier(context), isSync = true, mangaRestorer = guardedMangaRestorer,
+            progressNotificationId = Notifications.ID_SYNC_PROGRESS,
         ).restore(
             newSyncData,
             RestoreOptions(

@@ -65,7 +65,13 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
             if (!isAutoBackup) {
                 // The creator already verified the output. A notification lookup
                 // failure is not a reason to report the completed write as failed.
-                UniFile.fromUri(context, location.toUri())?.let { notifier.showBackupComplete(it) }
+                try {
+                    UniFile.fromUri(context, location.toUri())?.let { notifier.showBackupComplete(it) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    logcat(LogPriority.WARN) { "Backup written; completion notification unavailable" }
+                }
             }
             Result.success()
         } catch (e: CancellationException) {

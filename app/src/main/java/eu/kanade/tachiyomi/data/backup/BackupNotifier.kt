@@ -108,6 +108,7 @@ class BackupNotifier(private val context: Context) {
         progress: Int = 0,
         maxAmount: Int = 100,
         sync: Boolean = false,
+        notificationId: Int = Notifications.ID_RESTORE_PROGRESS,
     ): NotificationCompat.Builder {
         val builder = with(progressNotificationBuilder) {
             val contentTitle = if (sync) {
@@ -125,14 +126,22 @@ class BackupNotifier(private val context: Context) {
             setOnlyAlertOnce(true)
             // KMK -->
             val fraction = if (maxAmount > 0) (progress.toFloat() / maxAmount).coerceIn(0f, 1f) else 0f
-            if (sync) syncStatus.updateProgress(fraction) else backupRestoreStatus.updateProgress(fraction)
+            if (notificationId == Notifications.ID_SYNC_PROGRESS) {
+                syncStatus.updateProgress(fraction)
+            } else {
+                backupRestoreStatus.updateProgress(fraction)
+            }
             // KMK <--
 
             clearActions()
             addAction(
                 R.drawable.ic_close_24dp,
                 context.stringResource(MR.strings.action_cancel),
-                NotificationReceiver.cancelRestorePendingBroadcast(context, Notifications.ID_RESTORE_PROGRESS),
+                if (notificationId == Notifications.ID_SYNC_PROGRESS) {
+                    NotificationReceiver.cancelSyncPendingBroadcast(context, notificationId)
+                } else {
+                    NotificationReceiver.cancelRestorePendingBroadcast(context, notificationId)
+                },
             )
         }
 
@@ -162,6 +171,7 @@ class BackupNotifier(private val context: Context) {
         path: String?,
         file: String?,
         sync: Boolean,
+        progressNotificationId: Int = Notifications.ID_RESTORE_PROGRESS,
     ) {
         val contentTitle = when {
             errorCount > 0 -> context.stringResource(MR.strings.restoring_backup_error)
@@ -169,7 +179,7 @@ class BackupNotifier(private val context: Context) {
             else -> context.stringResource(MR.strings.restore_completed)
         }
 
-        context.cancelNotification(Notifications.ID_RESTORE_PROGRESS)
+        context.cancelNotification(progressNotificationId)
 
         val timeString = context.stringResource(
             MR.strings.restore_duration,
