@@ -413,24 +413,15 @@ class MangaRestorer(
         backupCategories: List<BackupCategory>,
     ) {
         if (categories.isEmpty() || backupCategories.isEmpty()) return
-        val dbCategories = getCategories.await()
-        val dbCategoriesByName = dbCategories.associateBy { it.name }
-
-        val backupCategoriesByOrder = backupCategories.associateBy { it.order }
-
-        val mangaCategoriesToUpdate = categories.mapNotNull { backupCategoryOrder ->
-            backupCategoriesByOrder[backupCategoryOrder]?.let { backupCategory ->
-                dbCategoriesByName[backupCategory.name]?.let { dbCategory ->
-                    Pair(manga.id, dbCategory.id)
-                }
-            }
-        }
+        val mangaCategoriesToUpdate = RestoreConflictPolicy.resolveCategoryIds(
+            categories, backupCategories, getCategories.await(),
+        )
 
         if (mangaCategoriesToUpdate.isNotEmpty()) {
             handler.await(true) {
                 mangas_categoriesQueries.deleteMangaCategoryByMangaId(manga.id)
-                mangaCategoriesToUpdate.forEach { (mangaId, categoryId) ->
-                    mangas_categoriesQueries.insert(mangaId, categoryId)
+                mangaCategoriesToUpdate.forEach { categoryId ->
+                    mangas_categoriesQueries.insert(manga.id, categoryId)
                 }
             }
         }
