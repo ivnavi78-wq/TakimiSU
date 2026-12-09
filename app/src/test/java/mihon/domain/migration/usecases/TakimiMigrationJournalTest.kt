@@ -88,4 +88,26 @@ class TakimiMigrationJournalTest {
         assertTrue(entries.single().operationId.isEmpty())
         assertTrue(entries.single().destinationDateAddedAfter == null)
     }
+    @Test
+    fun `checkpoint cannot skip stages or advance after an uncommitted transition`() {
+        val preparing = entry(1, 2).copy(operationId = "first")
+        val stored = listOf(preparing)
+        val stage = TakimiMigrationJournal.Stage.DESTINATION_SAVED
+        val candidate = checkNotNull(TakimiMigrationJournal.nextCheckpoint(stored, preparing, stage))
+        check(stored.single().stage == TakimiMigrationJournal.Stage.PREPARING)
+        check(TakimiMigrationJournal.nextCheckpoint(stored, candidate.single(), TakimiMigrationJournal.Stage.METADATA_SAVED) == null)
+        check(TakimiMigrationJournal.nextCheckpoint(stored, preparing, TakimiMigrationJournal.Stage.BRIDGE_SAVED) == null)
+        check(TakimiMigrationJournal.nextCheckpoint(candidate, preparing, stage) == null)
+        check(TakimiMigrationJournal.nextCheckpoint(candidate, candidate.single(), TakimiMigrationJournal.Stage.METADATA_SAVED) != null)
+    }
+
+    @Test
+    fun `stale operation cannot remove a newer checkpoint with same manga identities`() {
+        val old = entry(1, 2).copy(operationId = "old")
+        val current = old.copy(operationId = "new")
+        val stored = listOf(current)
+        check(TakimiMigrationJournal.withoutCheckpoint(stored, old) == null)
+        check(TakimiMigrationJournal.nextCheckpoint(stored, old, TakimiMigrationJournal.Stage.DESTINATION_SAVED) == null)
+        check(TakimiMigrationJournal.withoutCheckpoint(stored, current) == emptyList<TakimiMigrationJournal.Entry>())
+    }
 }
