@@ -19,13 +19,11 @@ class MangaDexUserAgentInterceptorTest {
      * Sends [request] through the User-Agent interceptors NetworkHelper's shared client uses, added by the same
      * function and so in the same order, and returns the User-Agent that left.
      */
-    private fun sentUserAgent(request: Request): String? {
-        var sent: Request? = null
-        val client = OkHttpClient.Builder()
+    private val client by lazy {
+        OkHttpClient.Builder()
             .addUserAgentInterceptors { browserUserAgent }
             .addInterceptor(
                 Interceptor { chain ->
-                    sent = chain.request()
                     Response.Builder()
                         .request(chain.request())
                         .protocol(Protocol.HTTP_1_1)
@@ -36,9 +34,10 @@ class MangaDexUserAgentInterceptorTest {
                 },
             )
             .build()
-        client.newCall(request).execute().close()
-        return sent?.header("User-Agent")
     }
+
+    private fun sentUserAgent(request: Request): String? =
+        client.newCall(request).execute().use { it.request.header("User-Agent") }
 
     @Test
     fun `MangaDex hosts without a User-Agent get the app one instead of the browser one`() {

@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.data.sync.service
 
 import eu.kanade.domain.sync.SyncPreferences
-import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
@@ -9,20 +8,23 @@ import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
-import io.mockk.every
 import io.mockk.mockk
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import tachiyomi.core.common.preference.InMemoryPreferenceStore
+import tachiyomi.core.common.preference.Preference
 
 class SyncServiceMergeTest {
 
-    private val syncPreferences = mockk<SyncPreferences> {
-        every { uniqueDeviceID() } returns "device"
-        every { getSyncSettings() } returns SyncSettings(categories = true, privateSettings = false)
-        every { syncService() } returns mockk { every { get() } returns 0 }
-        every { connectionIdentity(0) } returns emptyList()
-    }
+    private val syncPreferences = SyncPreferences(
+        InMemoryPreferenceStore(
+            sequenceOf(
+                InMemoryPreferenceStore.InMemoryPreference(Preference.appStateKey("unique_device_id"), "device", ""),
+                InMemoryPreferenceStore.InMemoryPreference("sync_service", 0, 0),
+            ),
+        ),
+    )
 
     private val service = object : SyncService(mockk(), Json, syncPreferences) {
         override suspend fun doSync(syncData: SyncData, beforeUpload: suspend () -> Unit): Backup? = null
