@@ -57,6 +57,7 @@ fun Context.notificationBuilder(
     block: (NotificationCompat.Builder.() -> Unit)? = null,
 ): NotificationCompat.Builder {
     val builder = NotificationCompat.Builder(this, channelId)
+        .setSmallIcon(R.drawable.ic_takimisu_notification)
         .setColor(getColor(R.color.accent_blue))
     if (block != null) {
         builder.block()

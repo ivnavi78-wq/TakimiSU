@@ -2123,7 +2123,7 @@ class SourceRadar(
                 val preview = foundLines.take(6).joinToString("\n")
                 val suffix = if (foundLines.size > 6) "\n…и ещё ${foundLines.size - 6}" else ""
                 val notification = app.notificationBuilder(Notifications.CHANNEL_NEW_CHAPTERS) {
-                    setSmallIcon(app.applicationInfo.icon)
+                    setSmallIcon(eu.kanade.tachiyomi.R.drawable.ic_takimisu_notification)
                     setContentTitle("Радар: найдено опережений — ${foundLines.size}")
                     setContentText(foundLines.first())
                     setStyle(NotificationCompat.BigTextStyle().bigText(preview + suffix))
