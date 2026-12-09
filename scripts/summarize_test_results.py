@@ -15,9 +15,13 @@ def summarize(root):
     classes = collections.defaultdict(lambda: {"cases": 0, "seconds": 0.0})
     for module in MODULES:
         files = sorted((root / module / "build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
-        totals = dict(files=len(files), cases=0, passed=0, skipped=0, failed=0, errors=0, case_seconds=0.0)
+        totals = dict(files=len(files), cases=0, passed=0, skipped=0, failed=0, errors=0, case_seconds=0.0, suite_seconds=0.0)
         for path in files:
             suite = ET.parse(path).getroot()
+            suite_elapsed = float(suite.get("time", "0"))
+            if not math.isfinite(suite_elapsed) or suite_elapsed < 0:
+                raise ValueError(f"Invalid suite duration: {path}")
+            totals["suite_seconds"] += suite_elapsed
             for case in suite.iter("testcase"):
                 elapsed = float(case.get("time", "0"))
                 if not math.isfinite(elapsed) or elapsed < 0:
@@ -29,9 +33,14 @@ def summarize(root):
                 group = classes[(module, case.get("classname", suite.get("name", "unknown")))]
                 group["cases"] += 1
                 group["seconds"] += elapsed
+        for key in ("case_seconds", "suite_seconds"):
+            totals[key] = round(totals[key], 6)
         modules[module] = totals
     ranked = sorted((dict(module=m, class_name=c, **v) for (m, c), v in classes.items()), key=lambda x: (-x["seconds"], x["module"], x["class_name"]))
-    return {"modules": modules, "classes_by_case_seconds": ranked, "complete_modules": all(v["passed"] > 0 for v in modules.values())}
+    for item in ranked:
+        item["seconds"] = round(item["seconds"], 6)
+    totals = {key: round(sum(module[key] for module in modules.values()), 6) for key in next(iter(modules.values()))}
+    return {"modules": modules, "totals": totals, "classes_by_case_seconds": ranked, "complete_modules": all(v["passed"] > 0 for v in modules.values())}
 
 
 def main():
