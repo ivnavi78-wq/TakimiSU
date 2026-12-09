@@ -350,6 +350,28 @@ internal object TakimiTimings {
         }
     }
 
+    data class ExportSnapshot(
+        val current: Map<Metric, Bucket>,
+        val history: List<Pair<Metric, Bucket>>,
+        val lastUpdate: LibraryUpdateSummary?,
+        val updateHistory: List<LibraryUpdateSummary>,
+        val storageCost: StorageCost,
+    )
+
+    fun exportSnapshot(store: PreferenceStore, consent: String): ExportSnapshot? {
+        var result: ExportSnapshot? = null
+        LibraryUpdateSummary.withConsent(store, consent) {
+            result = ExportSnapshot(
+                snapshot(store, consent),
+                history(store, consent),
+                LibraryUpdateSummary.decode(LibraryUpdateSummary.preference(store).get()),
+                LibraryUpdateSummary.history(store, consent),
+                storageCost(store, consent),
+            )
+        }
+        return result
+    }
+
     fun snapshot(store: PreferenceStore, consent: String): Map<Metric, Bucket> {
         var result = emptyMap<Metric, Bucket>()
         LibraryUpdateSummary.withConsent(store, consent) {

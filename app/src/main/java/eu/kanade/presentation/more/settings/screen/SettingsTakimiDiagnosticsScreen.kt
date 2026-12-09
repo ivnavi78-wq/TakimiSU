@@ -490,18 +490,25 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             Button(onClick = {
                                 scope.launch {
                                     diagnosticApp?.refreshDiagnosticFrames()
-                                    val (latest, archived, updates) = withIOContext {
-                                        Triple(TakimiTimings.snapshot(store, consent), TakimiTimings.history(store, consent), LibraryUpdateSummary.history(store, consent))
-                                    }
+                                    val snapshot = withIOContext { TakimiTimings.exportSnapshot(store, consent) }
+                                        ?: return@launch
                                     if (consentPreference.get() == consent && sessionConsent == consent) {
-                                        history = archived
-                                        timings = latest
-                                        val lastSummary = LibraryUpdateSummary.decode(summaryPreference.get())
+                                        history = snapshot.history
+                                        timings = snapshot.current
                                         val localProbe = libraryProbe
                                         val localMemory = memoryProbe
                                         val localChecks = observations.toMap()
                                         val payload = withIOContext {
-                                            report(lastSummary, latest, archived, updates, TakimiTimings.storageCost(store, consent), localProbe, localMemory, localChecks)
+                                            report(
+                                                snapshot.lastUpdate,
+                                                snapshot.current,
+                                                snapshot.history,
+                                                snapshot.updateHistory,
+                                                snapshot.storageCost,
+                                                localProbe,
+                                                localMemory,
+                                                localChecks,
+                                            )
                                         }
                                         if (consentPreference.get() == consent && sessionConsent == consent) preview = consent to payload
                                     }

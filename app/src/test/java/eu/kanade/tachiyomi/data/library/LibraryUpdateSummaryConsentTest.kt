@@ -101,12 +101,19 @@ class LibraryUpdateSummaryConsentTest {
         assertEquals(listOf(current - 1, current - 2), TakimiTimings.history(store, consent).map { it.second.versionCode })
         assertEquals(listOf(current - 1, current - 2), LibraryUpdateSummary.history(store, consent).map { it.versionCode })
         assertEquals(4L, TakimiTimings.storageCost(store, consent).writes)
+        val exported = requireNotNull(TakimiTimings.exportSnapshot(store, consent))
+        assertEquals(current, exported.lastUpdate?.versionCode)
+        assertEquals(current, exported.current[metric]?.versionCode)
+        assertEquals(2, exported.history.size)
+        assertEquals(2, exported.updateHistory.size)
         LibraryUpdateSummary.clear(store)
         val next = requireNotNull(LibraryUpdateSummary.begin(store))
         TakimiTimings.record(store, consent, metric, TakimiTimings.Sample(100L, "returned", true))
         assertEquals(emptyList<Pair<TakimiTimings.Metric, TakimiTimings.Bucket>>(), TakimiTimings.history(store, next))
         assertEquals(emptyList<LibraryUpdateSummary>(), LibraryUpdateSummary.history(store, next))
         assertEquals(0L, TakimiTimings.storageCost(store, next).writes)
+        assertNull(TakimiTimings.exportSnapshot(store, consent))
+        assertEquals(emptyMap<TakimiTimings.Metric, TakimiTimings.Bucket>(), TakimiTimings.exportSnapshot(store, next)?.current)
     }
 
 }

@@ -122,7 +122,9 @@ internal data class LibraryUpdateSummary(
             if (token.isNotEmpty() && consentPreference(store).get() == token) {
                 val previous = decode(preference(store).get())
                 if (previous != null && previous.versionCode != summary.versionCode) {
-                    val archive = (listOf(previous) + readHistory(store)).distinctBy { it.versionCode }.take(2)
+                    val archive = (listOf(previous) + readHistory(store))
+                        .filter { it.versionCode != summary.versionCode }
+                        .distinctBy { it.versionCode }.take(2)
                     historyPreference(store).set(Json.encodeToString(historySerializer, archive))
                 }
                 preference(store).set(Json.encodeToString(serializer(), summary))
