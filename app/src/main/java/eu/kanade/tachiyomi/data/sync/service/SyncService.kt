@@ -44,6 +44,15 @@ abstract class SyncService(
 
     protected open fun requireCurrentConnection() = Unit
 
+    protected fun validateOutgoingBackup(backup: Backup) {
+        SyncSnapshotPolicy.validate(backup)
+        check(backup.backupPreferences.all {
+            BackupPreferencePolicy.allowApp(it.key, exchangeSettings.privateSettings, forSync = true)
+        } && backup.backupSourcePreferences.all { source ->
+            source.prefs.all { BackupPreferencePolicy.allowSource(it.key, exchangeSettings.privateSettings) }
+        }) { "Outgoing snapshot contains excluded preferences" }
+    }
+
     abstract suspend fun doSync(syncData: SyncData, beforeUpload: suspend () -> Unit = {}): Backup?
 
     /**
