@@ -10,7 +10,7 @@ diff --git a/.github/workflows/takimisu_build.yml b/.github/workflows/takimisu_b
 +        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --daemon --profile -PtakimisuStableTestBuildTime=true
  
 +      - name: Summarize JVM regression timings
-+        if: steps.regression.outcome == 'success' || steps.regression.outcome == 'failure'
++        if: (success() || failure()) && (steps.regression.outcome == 'success' || steps.regression.outcome == 'failure')
 +        env:
 +          REGRESSION_OUTCOME: ${{ steps.regression.outcome }}
 +        run: |
@@ -84,7 +84,7 @@ diff --git a/.github/workflows/takimisu_verify.yml b/.github/workflows/takimisu_
 -        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --continue --no-daemon $GRADLE_NETWORK_ARG
 +        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --continue --daemon --profile -PtakimisuStableTestBuildTime=true $GRADLE_NETWORK_ARG
 +      - name: Summarize JVM regression timings
-+        if: steps.regression.outcome == 'success' || steps.regression.outcome == 'failure'
++        if: (success() || failure()) && (steps.regression.outcome == 'success' || steps.regression.outcome == 'failure')
 +        env:
 +          REGRESSION_OUTCOME: ${{ steps.regression.outcome }}
 +        run: |
