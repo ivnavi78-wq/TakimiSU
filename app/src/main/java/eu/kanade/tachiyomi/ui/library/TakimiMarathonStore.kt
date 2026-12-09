@@ -169,6 +169,11 @@ object TakimiMarathonStore {
 
     fun exportQueue(): List<Long> = _queue.value
 
+    fun exportQueueStrict(): List<Long> = synchronized(lock) {
+        check(loaded) { "Backup store unavailable" }
+        _queue.value.toList()
+    }
+
     fun importQueue(ids: List<Long>) {
         importQueueChecked(ids)
     }
