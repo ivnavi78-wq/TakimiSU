@@ -152,6 +152,25 @@ class PageRequestQueueTest {
     }
 
     @Test
+    fun `equal priority demands keep FIFO and independent refresh flags`() = runBlocking {
+        withTimeout(5_000) {
+            val queue = PageRequestQueue<Int, Int> { it }
+            queue.offer(1, 1)
+            queue.offer(2, 1)
+            val refresh = requireNotNull(queue.offer(1, 1, forceRefresh = true))
+            queue.cancel(refresh)
+            val first = requireNotNull(queue.take())
+            assertEquals(1, first.value)
+            assertEquals(1, first.priority)
+            assertFalse(first.forceRefresh)
+            queue.finish(1)
+            assertEquals(2, queue.take()?.value)
+            queue.finish(2)
+            queue.close()
+        }
+    }
+
+    @Test
     fun `retry preparation is not run for active or closed entries`() = runBlocking {
         withTimeout(5_000) {
             val queue = PageRequestQueue<Int, Int> { it }
