@@ -5,6 +5,9 @@ import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
+import org.junit.jupiter.api.Assertions.assertThrows
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.mockk.every
@@ -25,6 +28,17 @@ class SyncServiceMergeTest {
         override suspend fun doSync(syncData: SyncData, beforeUpload: suspend () -> Unit): Backup? = null
 
         fun merge(local: Backup, remote: Backup) = mergeSyncData(SyncData(backup = local), SyncData(backup = remote))
+
+        fun validateUpload(backup: Backup) = validateOutgoingBackup(backup)
+    }
+
+    @Test
+    fun `first upload refuses connection secrets and local identity preferences`() {
+        service.validateUpload(Backup(emptyList()))
+        for (key in listOf("connection_sync_client_api_key", "connection_webdav_password", "connection_google_drive_refresh_token", "takimisu_pinned_manga_ids_v1")) {
+            val backup = Backup(emptyList(), backupPreferences = listOf(BackupPreference(key, StringPreferenceValue("fixture"))))
+            assertThrows(IllegalStateException::class.java) { service.validateUpload(backup) }
+        }
     }
 
     private val categories = listOf(BackupCategory(name = "Reading", order = 1))
