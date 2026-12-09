@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verification Only #7 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48342669876, job 148441133916, checkout 04009f4d6d6db83723a21574fa77dffbc84abb68: in_progress/pending; SQLite restore integrity: success; Synthetic database benchmark: success; Formatting check: success; post-commit guarded chapter rename through 6e443ca72e4db90198ed976f3c1d3d831e3fc992, pure copied policy 9/9, 1 new JVM test authored, full current verification pending; no APK",
+  "snapshot": "Verify #7 green (476 JVM, 31 SQLite, Spotless), post-commit rename and conservative history relink through 97e9828c2e90d94e807b610e0febd83042c41628; 3 JVM and 3 SQL relink fixtures authored, copied SQL 5/5 local, current CI pending",
   "phases": [
     "audit",
     "implementation",
@@ -3567,6 +3567,15 @@
             "task": "Complete chapter refresh file rename ordering, schedule metadata result, history/progress preservation and concurrency tests",
             "state": "partial",
             "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/403023042e947ab611df30bd2ad692f021f7d6a3 and https://github.com/ivnavi78-wq/TakimiSU/commit/6e443ca72e4db90198ed976f3c1d3d831e3fc992: queue chapter rename requests in memory, execute only after successful guarded DB apply; conservative current source/owner/snapshot/queue and path/URI checks, exact single old candidate, no known source/title/chapter or sibling aliases, no existing target, no local/merged source, no directory creation. One new JUnit method authored; copied pure name policy compiled and executed locally 9/9 checks, no Gradle/provider tests yet.; scheduler metadata, file recovery and progress preservation still open"
+          },
+          {
+            "task": "Transfer exact history values and reading sessions transactionally for unique same-release URL replacements",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/97e9828c2e90d94e807b610e0febd83042c41628: insert new chapters before deleting old IDs; compare unique same-title release key (exact name, finite recognized number, exact scanlator, positive equal publication timestamp), require unique old/new URLs, one removed and one newly inserted row, changed URL. Copy exact history values and move existing session IDs before old chapter cascade, same transaction. Three authored JVM methods and three SQL tests. Five local checks of copied SQL on minimal synthetic SQLite 3.46.1 schema passed; no current full SQL/Gradle result yet."
+          },
+          {
+            "task": "Design durable history preservation for unmatched or ambiguous chapter removals, external references and restart reconciliation",
+            "state": "open"
           }
         ],
         "tests": [
@@ -3619,6 +3628,15 @@
           {
             "task": "Verify refresh rollback has no rename effect, real post-commit rename success/failure, restart reconciliation and provider/queue races",
             "state": "open"
+          },
+          {
+            "task": "Author unique-release matching, history/session relink, null/reset and conflicting destination cases",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/97e9828c2e90d94e807b610e0febd83042c41628: insert new chapters before deleting old IDs; compare unique same-title release key (exact name, finite recognized number, exact scanlator, positive equal publication timestamp), require unique old/new URLs, one removed and one newly inserted row, changed URL. Copy exact history values and move existing session IDs before old chapter cascade, same transaction. Three authored JVM methods and three SQL tests. Five local checks of copied SQL on minimal synthetic SQLite 3.46.1 schema passed; no current full SQL/Gradle result yet."
+          },
+          {
+            "task": "Actual SQLDelight relink integration, concurrent reader and external reference safety, ambiguous and partial source responses",
+            "state": "open"
           }
         ],
         "ci": [
@@ -3636,6 +3654,11 @@
             "task": "Verify migration download cleanup name policy in Gradle and actual provider/queue scenarios",
             "state": "partial",
             "evidence": "Verification Only #6 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48340966017, job 148434979042, checkout 5b5fb1f11177e02a139a801fe22de7d337eed3ca: all stages successful, 473 JVM PASSED lines, MigrationDownloadCleanupPolicyTest 3/3, SQLite 30/30, Spotless and synthetic benchmarks passed. No device or SAF scenarios."
+          },
+          {
+            "task": "Verify chapter refresh rollback SQL fixture and current repository compilation; Android transaction scenarios pending",
+            "state": "partial",
+            "evidence": "Verification Only #7 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48342669876, job 148441133916, checkout 04009f4d6d6db83723a21574fa77dffbc84abb68: all stages successful; 476 JVM PASSED lines, ChapterRefreshUrlIndexTest 3/3, SQLite 31/31 including explicit FK rollback fixture, Spotless and benchmarks passed. Not actual Android/SQLDelight runtime fault injection."
           }
         ],
         "integration": [
@@ -5570,6 +5593,11 @@
             "task": "Verify batch snapshot regression and dependent guard benchmark",
             "state": "done",
             "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; synthetic preflight 8000->20 queries, identity 22000->2000 rows and 638006->82243 VM steps, history 100->1 query and 3305->1321 VM steps"
+          },
+          {
+            "task": "Verify indexed refresh URL matching policy in Gradle",
+            "state": "done",
+            "evidence": "Verification Only #7 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48342669876, job 148441133916, checkout 04009f4d6d6db83723a21574fa77dffbc84abb68: all stages successful; 476 JVM PASSED lines, ChapterRefreshUrlIndexTest 3/3, SQLite 31/31 including explicit FK rollback fixture, Spotless and benchmarks passed. Not actual Android/SQLDelight runtime fault injection."
           }
         ],
         "integration": [

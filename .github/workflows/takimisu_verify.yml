@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: indexed atomic source chapter refresh
+# Control checkpoint: post-commit rename and chapter history relink
 
 on:
   push:
