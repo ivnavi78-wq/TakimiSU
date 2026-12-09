@@ -25,7 +25,6 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.injectLazy
-import kotlin.math.min
 
 /**
  * Implementation of a [Viewer] to display pages with a [ViewPager].
@@ -303,19 +302,21 @@ abstract class PagerViewer(
         // If we don't the size change could put us on a new chapter
         pager.removeOnPageChangeListener(pagerListener)
 
-        val forceTransition = config.alwaysShowChapterTransition ||
-            adapter.joinedItems.getOrNull(pager.currentItem)?.first is ChapterTransition
-        adapter.setChapters(chapters, forceTransition)
+        try {
+            val forceTransition = config.alwaysShowChapterTransition ||
+                adapter.joinedItems.getOrNull(pager.currentItem)?.first is ChapterTransition
+            adapter.setChapters(chapters, forceTransition)
 
-        // Layout the pager once a chapter is being set
-        if (pager.isGone) {
-            logcat { "Pager first layout" }
-            val pages = chapters.currChapter.pages ?: return
-            moveToPage(pages[min(chapters.currChapter.requestedPage, pages.lastIndex)])
-            pager.isVisible = true
+            // Layout the pager once a chapter is being set
+            if (pager.isGone) {
+                logcat { "Pager first layout" }
+                val pages = chapters.currChapter.pages?.takeIf { it.isNotEmpty() } ?: return
+                moveToPage(pages[chapters.currChapter.requestedPage.coerceIn(0, pages.lastIndex)])
+                pager.isVisible = true
+            }
+        } finally {
+            pager.addOnPageChangeListener(pagerListener)
         }
-
-        pager.addOnPageChangeListener(pagerListener)
         // Since we removed the listener while shifting,
         // Manually call onPageChange to update the UI
         onPageChange(pager.currentItem)
