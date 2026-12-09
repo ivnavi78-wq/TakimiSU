@@ -239,3 +239,6 @@
 
 ### Pending after Build 161 — reader bridge ownership
 Two code commits [d6fbd93](https://github.com/ivnavi78-wq/TakimiSU/commit/d6fbd932adab89cd84bade610fab23773cbc2fdc), [778fb3d](https://github.com/ivnavi78-wq/TakimiSU/commit/778fb3d647f12325484dcc1ec0c4d9e6f82dcb10). Existing R4/R6 packages only; A/I/V/C remains 69/61/44/0 of 85. No new CI, tests or device acceptance; strict DB and bridge checks are not global DB+file transaction.
+
+### Pending after Build 161 — explicit donor and bookmark result
+Five additional source commits: [ec7ec2c](https://github.com/ivnavi78-wq/TakimiSU/commit/ec7ec2c), [e9d4acf](https://github.com/ivnavi78-wq/TakimiSU/commit/e9d4acf), [0b53f38](https://github.com/ivnavi78-wq/TakimiSU/commit/0b53f38), [a1e86b4](https://github.com/ivnavi78-wq/TakimiSU/commit/a1e86b4), [f15a398](https://github.com/ivnavi78-wq/TakimiSU/commit/f15a398). Existing R1/R4/R6 packages only, A/I/V/C 69/61/44/0 of 85 unchanged. Total pending source commits since Build 161: seven. No new test execution/CI/device evidence.
