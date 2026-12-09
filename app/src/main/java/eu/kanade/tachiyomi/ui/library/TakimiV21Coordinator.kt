@@ -44,7 +44,6 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.SmartAheadChapterItem
 import eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner
 import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.ui.manga.BridgeChapterCandidate
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import eu.kanade.tachiyomi.util.system.isConnectedToWifi
@@ -469,7 +468,7 @@ object TakimiV21Coordinator {
         val primaryManga = getManga.awaitStrict(primaryMangaId) ?: return emptySet()
         if (!primaryManga.favorite || uniqueLiveManga(primaryManga) == null) return emptySet()
         val chapters = Injekt.get<GetChaptersByMangaId>().awaitStrict(primaryMangaId, applyFilter = false)
-        if (chapters.isEmpty()) return emptySet()
+        if (chapters.isEmpty() || (preloadedChapters != null && preloadedChapters != chapters)) return emptySet()
 
         if (recoveringLink.pendingPortableReads.isNotEmpty()) {
             val donors = recoveringLink.pendingPortableReads.map { it.donorSourceId to it.donorUrl }.distinct()
@@ -1180,44 +1179,67 @@ object TakimiV21Coordinator {
         } ?: return false
 
         if (donorManga.source != bridgeSourceId || donorManga.url != bridgeUrl) return false
-        val registered = withIOContext {
-            mihon.domain.migration.usecases.MigrateMangaUseCase.migrationLock.withLock {
-                if (runBridgeCatching { uniqueLiveManga(donorManga) }.getOrNull() == null) return@withLock false
-                if (primary != null && runBridgeCatching { uniqueLiveManga(primary) }.getOrNull() == null) return@withLock false
-                kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                if (primaryMangaId <= 0L) return@withLock true
-                TakimiChapterBridgeStore.registerBridge(
-                    primaryMangaId = primaryMangaId,
-                    bridgeMangaId = donorManga.id,
-                    bridgeSourceId = bridgeSourceId,
-                    bridgeSourceName = bridgeSourceName,
-                    bridgeUrl = bridgeUrl,
-                    initialReadChapter = if (beforeChapterNumber == null) afterChapterNumber else -1.0,
-                    expectedExisting = expectedBridge,
-                    requireExpectedExisting = true,
-                )
-            }
-        }
-        if (!registered) return false
-
-        val link = ChapterBridgeLink(
-            primaryMangaId = primaryMangaId,
-            bridgeMangaId = donorManga.id,
-            bridgeSourceId = bridgeSourceId,
-            bridgeSourceName = bridgeSourceName,
-            bridgeUrl = bridgeUrl,
-            maxBridgedChapter = afterChapterNumber,
-        )
-        val effectiveLink = if (primaryMangaId > 0L) {
-            TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId)
-                ?.takeIf {
-                    it.bridgeMangaId == donorManga.id && it.bridgeSourceId == bridgeSourceId && it.bridgeUrl == bridgeUrl
+        // Do not replace the current bridge merely because a search card exists.
+        // First establish that a chapter in the requested interval can actually be opened.
+        val prepared = withIOContext {
+            val getChapters = Injekt.get<GetChaptersByMangaId>()
+            val boundary = if (beforeChapterNumber != null) afterChapterNumber
+                else maxOf(afterChapterNumber, expectedBridge?.maxBridgedChapter ?: -1.0)
+            fun eligible(chapter: tachiyomi.domain.chapter.model.Chapter): Boolean =
+                chapter.mangaId == donorManga.id && chapter.id > 0L && chapter.url.isNotBlank() &&
+                    chapter.isRecognizedNumber && chapter.chapterNumber.isFinite() &&
+                    chapter.chapterNumber > boundary + 0.001 &&
+                    (beforeChapterNumber == null || chapter.chapterNumber < beforeChapterNumber - 0.001)
+            var chapters = runBridgeCatching { getChapters.awaitStrict(donorManga.id, applyFilter = false) }.getOrNull()
+                ?: return@withIOContext null
+            if (chapters.none { eligible(it) && !it.read }) {
+                val source = Injekt.get<SourceManager>().get(bridgeSourceId)
+                if (source != null) {
+                    runBridgeCatching {
+                        eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
+                            SourceRateLimiter.withPermitOrDefer(bridgeSourceId, SourceRequestPriority.USER_ACTION) {
+                                Injekt.get<UpdateMangaFromRemote>().invoke(
+                                    source = source, manga = donorManga,
+                                    fetchDetails = false, fetchChapters = true, manualFetch = true,
+                                ).getOrThrow()
+                            }
+                        }
+                    }
+                    chapters = runBridgeCatching { getChapters.awaitStrict(donorManga.id, applyFilter = false) }.getOrNull()
+                        ?: return@withIOContext null
                 }
-                ?: return false
-        } else {
-            link
+            }
+            val next = chapters.filter { eligible(it) && !it.read }.minByOrNull { it.chapterNumber }
+                ?: chapters.filter(::eligible).minByOrNull { it.chapterNumber }
+                ?: return@withIOContext null
+            mihon.domain.migration.usecases.MigrateMangaUseCase.migrationLock.withLock {
+                if (runBridgeCatching { uniqueLiveManga(donorManga) }.getOrNull() == null) return@withLock null
+                if (primary != null && runBridgeCatching { uniqueLiveManga(primary) }.getOrNull() == null) return@withLock null
+                if (getChapters.awaitStrict(donorManga.id, applyFilter = false) != chapters) return@withLock null
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (primaryMangaId > 0L && !TakimiChapterBridgeStore.registerBridge(
+                        primaryMangaId = primaryMangaId,
+                        bridgeMangaId = donorManga.id,
+                        bridgeSourceId = bridgeSourceId,
+                        bridgeSourceName = bridgeSourceName,
+                        bridgeUrl = bridgeUrl,
+                        initialReadChapter = if (beforeChapterNumber == null) afterChapterNumber else -1.0,
+                        expectedExisting = expectedBridge,
+                        requireExpectedExisting = true,
+                    )
+                ) return@withLock null
+                next
+            }
+        } ?: return false
+        return withUIContext {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val liveLink = TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId)
+            if (primaryMangaId > 0L && (liveLink?.bridgeMangaId != donorManga.id ||
+                    liveLink.bridgeSourceId != bridgeSourceId || liveLink.bridgeUrl != bridgeUrl)
+            ) return@withUIContext false
+            context.startActivity(ReaderActivity.newIntent(context, donorManga.id, prepared.id))
+            true
         }
-        return openNextChapterViaBridgeLink(context, effectiveLink, afterChapterNumber = if (beforeChapterNumber != null) afterChapterNumber else effectiveLink.maxBridgedChapter, beforeChapterNumber = beforeChapterNumber)
     }
 
     suspend fun openNextChapterViaBridgeLink(
