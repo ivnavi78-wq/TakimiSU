@@ -42,7 +42,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.transformLatest
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import logcat.LogPriority
@@ -129,8 +128,7 @@ class Downloader(
                 synchronized(this@Downloader) {
                     val existing = queueState.value
                     val existingIds = existing.map { it.chapter.id }.toSet()
-                    val downloads = restored.filter { store.isCurrent(it) && it.download.chapter.id !in existingIds }
-                        .map { it.download }
+                    val downloads = store.currentEntries(restored).filter { it.chapter.id !in existingIds }
                     downloads.forEach { it.status = Download.State.QUEUE }
                     _queueState.value = downloads + existing
                 }
@@ -779,58 +777,58 @@ class Downloader(
         return queueState.value.none { it.status.value <= Download.State.DOWNLOADING.value }
     }
 
+    @Synchronized
     private fun addAllToQueue(downloads: List<Download>) {
-        _queueState.update {
-            downloads.forEach { download ->
-                download.status = Download.State.QUEUE
-            }
-            store.addAll(downloads)
-            it + downloads
-        }
+        val current = queueState.value
+        val ids = current.map { it.chapter.id }.toSet()
+        val added = downloads.distinctBy { it.chapter.id }.filter { it.chapter.id !in ids }
+        if (added.isEmpty()) return
+        store.addAll(added)
+        added.forEach { it.status = Download.State.QUEUE }
+        _queueState.value = current + added
     }
 
+    @Synchronized
     private fun removeFromQueue(download: Download) {
-        _queueState.update {
-            store.remove(download)
-            if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
-                download.status = Download.State.NOT_DOWNLOADED
-            }
-            it - download
+        val current = queueState.value
+        // A cancelled worker must not remove a later instance for the same chapter.
+        if (current.none { it === download }) return
+        store.remove(download)
+        markRemoved(download)
+        _queueState.value = current.filterNot { it === download }
+    }
+
+    private fun markRemoved(download: Download) {
+        if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
+            download.status = Download.State.NOT_DOWNLOADED
         }
     }
 
-    private inline fun removeFromQueueIf(predicate: (Download) -> Boolean) {
-        _queueState.update { queue ->
-            val downloads = queue.filter { predicate(it) }
-            store.removeAll(downloads)
-            downloads.forEach { download ->
-                if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
-                    download.status = Download.State.NOT_DOWNLOADED
-                }
-            }
-            queue - downloads.toSet()
-        }
+    private inline fun removeVisibleIf(predicate: (Download) -> Boolean) {
+        val current = queueState.value
+        val removed = current.filter(predicate)
+        removed.forEach(::markRemoved)
+        _queueState.value = current.filterNot(predicate)
     }
 
+    @Synchronized
     fun removeFromQueue(chapters: List<Chapter>) {
-        val chapterIds = chapters.map { it.id }
-        removeFromQueueIf { it.chapter.id in chapterIds }
+        val owners = chapters.associate { it.id to it.mangaId }
+        store.removeChapters(chapters)
+        removeVisibleIf { owners[it.chapter.id] == it.manga.id }
     }
 
+    @Synchronized
     fun removeFromQueue(manga: Manga) {
-        removeFromQueueIf { it.manga.id == manga.id }
+        store.removeManga(manga.id)
+        removeVisibleIf { it.manga.id == manga.id }
     }
 
+    @Synchronized
     private fun internalClearQueue() {
-        _queueState.update {
-            it.forEach { download ->
-                if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
-                    download.status = Download.State.NOT_DOWNLOADED
-                }
-            }
-            store.clear()
-            emptyList()
-        }
+        store.clear()
+        queueState.value.forEach(::markRemoved)
+        _queueState.value = emptyList()
     }
 
     @Synchronized
@@ -843,9 +841,13 @@ class Downloader(
             return
         }
 
+        val current = queueState.value
+        val next = downloads.distinctBy { it.chapter.id }
         pause()
-        internalClearQueue()
-        addAllToQueue(downloads.distinctBy { it.chapter.id })
+        store.replaceVisible(current, next)
+        current.forEach(::markRemoved)
+        next.forEach { it.status = Download.State.QUEUE }
+        _queueState.value = next
 
         if (wasRunning) {
             start()

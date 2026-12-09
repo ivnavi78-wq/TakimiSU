@@ -10,6 +10,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import tachiyomi.domain.chapter.interactor.GetChapter
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
@@ -120,8 +121,47 @@ class DownloadStore(
         return downloads
     }
 
-    internal fun isCurrent(entry: RestoredDownload): Boolean =
-        preferences.all[entry.key] == entry.raw
+    internal fun currentEntries(entries: List<RestoredDownload>): List<Download> {
+        val current = preferences.all
+        return entries.filter { current[it.key] == it.raw }.map { it.download }
+    }
+
+    @Synchronized
+    fun removeChapters(chapters: List<Chapter>) {
+        val owners = chapters.associate { it.id.toString() to it.mangaId }
+        val current = preferences.all
+        preferences.edit {
+            owners.forEach { (key, mangaId) ->
+                val entry = (current[key] as? String)?.let(::deserialize)
+                if (entry?.chapterId?.toString() == key && entry.mangaId == mangaId) {
+                    remove(key)
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    fun removeManga(mangaId: Long) {
+        val current = preferences.all
+        preferences.edit {
+            current.forEach { (key, raw) ->
+                val entry = (raw as? String)?.let(::deserialize)
+                if (entry?.chapterId?.toString() == key && entry.mangaId == mangaId) {
+                    remove(key)
+                }
+            }
+        }
+    }
+
+    /** Replace the visible queue in one editor operation, retaining unresolved entries. */
+    @Synchronized
+    fun replaceVisible(previous: List<Download>, next: List<Download>) {
+        val nextKeys = next.map(::getKey).toSet()
+        preferences.edit {
+            previous.forEach { if (getKey(it) !in nextKeys) remove(getKey(it)) }
+            next.forEach { putString(getKey(it), serialize(it)) }
+        }
+    }
 
     /**
      * Preserve the persisted ordering across restarts. The old JSON integer
