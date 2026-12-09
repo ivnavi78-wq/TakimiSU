@@ -449,17 +449,32 @@ class ReaderActivity : BaseActivity() {
                             onClick = {
                                 repairing = true
                                 repairScope.launch {
-                                    val ok = eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
-                                        .interceptAndOpenChapterOnAlternativeSource(
-                                            context = this@ReaderActivity,
-                                            mangaId = errMangaId,
-                                            chapterId = errChapterId,
-                                        )
-                                    repairing = false
-                                    if (ok) {
-                                        takimiInitialError.value = null
-                                    } else {
-                                        toast("Рабочая замена на других источниках не найдена")
+                                    try {
+                                        val ok = eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
+                                            .interceptAndOpenChapterOnAlternativeSource(
+                                                context = this@ReaderActivity,
+                                                mangaId = errMangaId,
+                                                chapterId = errChapterId,
+                                            )
+                                        if (!isFinishing && !isDestroyed &&
+                                            takimiInitialError.value == Triple(err, errMangaId, errChapterId)
+                                        ) {
+                                            if (ok) {
+                                                takimiInitialError.value = null
+                                            } else {
+                                                toast("Рабочая замена на других источниках не найдена")
+                                            }
+                                        }
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        if (!isFinishing && !isDestroyed &&
+                                            takimiInitialError.value == Triple(err, errMangaId, errChapterId)
+                                        ) {
+                                            toast("Не удалось выполнить поиск замены")
+                                        }
+                                    } finally {
+                                        repairing = false
                                     }
                                 }
                             },
