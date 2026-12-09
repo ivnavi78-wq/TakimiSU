@@ -52,6 +52,13 @@ class SyncYomiSyncService(
     private val host = syncPreferences.clientHost().get().trimEnd('/')
     private val apiKey = syncPreferences.clientAPIKey().get()
 
+    override fun requireCurrentConnection() {
+        check(syncPreferences.clientHost().get().trimEnd('/') == host &&
+            syncPreferences.clientAPIKey().get() == apiKey) {
+            "SyncYomi connection changed; retry required"
+        }
+    }
+
     private class SyncYomiException(message: String?) : Exception(message)
 
     @Serializable
@@ -92,6 +99,8 @@ class SyncYomiSyncService(
     }
 
     private suspend fun pullSyncData(): Pair<SyncData?, String> {
+        requireUnchangedSyncSettings()
+        currentCoroutineContext().ensureActive()
         val headers = Headers.Builder().add("X-API-Token", apiKey).build()
         // A successful upload does not prove local restoration completed.
         return client.newCall(GET("$host/api/sync/content", headers = headers)).await().use { response ->
@@ -182,6 +191,8 @@ class SyncYomiSyncService(
                     body = requestBody,
                 )
 
+                requireUnchangedSyncSettings()
+                currentCoroutineContext().ensureActive()
                 client.newCall(request).await().close()
             } catch (e: CancellationException) {
                 throw e
