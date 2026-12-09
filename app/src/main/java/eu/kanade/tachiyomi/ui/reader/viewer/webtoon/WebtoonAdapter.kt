@@ -75,6 +75,10 @@ class WebtoonAdapter(
     }
 
     private fun updateItems(newItems: List<Any>) {
+        if (items == newItems) {
+            items = newItems
+            return
+        }
         val result = DiffUtil.calculateDiff(Callback(items, newItems))
         items = newItems
         result.dispatchUpdatesTo(this)
