@@ -9,6 +9,22 @@ internal class RepairEvidence(private val maxEntries: Int = 1000) {
     private data class Failure(val category: RadarErrorCategory, val firstElapsed: Long)
     private val failures = LinkedHashMap<Triple<Long, Long, String>, Failure>()
 
+    /** Ownership is independent of evidence invalidation, and release is token-scoped. */
+    class Lease internal constructor(internal val mangaId: Long)
+    private val active = mutableMapOf<Long, Lease>()
+
+    @Synchronized
+    fun begin(mangaId: Long, sourceId: Long, url: String, category: RadarErrorCategory?, now: Long): Lease? {
+        if (mangaId in active) return null
+        if (!observe(mangaId, sourceId, url, category, now)) return null
+        return Lease(mangaId).also { active[mangaId] = it }
+    }
+
+    @Synchronized
+    fun finish(lease: Lease) {
+        if (active[lease.mangaId] === lease) active.remove(lease.mangaId)
+    }
+
     @Synchronized
     fun observe(mangaId: Long, sourceId: Long, url: String, category: RadarErrorCategory?, now: Long): Boolean {
         val key = Triple(mangaId, sourceId, url)
