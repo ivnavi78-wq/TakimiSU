@@ -512,10 +512,7 @@ class SourceRadar(
                                             ).manga
                                         }
                                         val valid = detail.url == remembered.url &&
-                                            !isLikelyWrongEdition(detail.title, candidateTitles) &&
-                                            titleMatchScore(detail, candidateTitles) >= 0.98 &&
-                                            TakimiTitleEngine.compareCreators(manga.author, detail.author) != TakimiTitleEngine.CreatorMatch.CONFLICT &&
-                                            TakimiTitleEngine.compareCreators(manga.artist, detail.artist) != TakimiTitleEngine.CreatorMatch.CONFLICT
+                                            confirmedIdentity(detail, candidateTitles, manga.author, manga.artist)
                                         if (valid) fetchRemoteChapterHit(candidateSource, detail, detail.title, currentMax) else null
                                     } else null
                                     val res = preferredHit ?: findRemoteMaxChapter(
@@ -824,7 +821,7 @@ class SourceRadar(
                 continue
             }
             anyQuerySucceeded = true
-            val validMangas = page.mangas.filterNot { (excludeUrl != null && it.url == excludeUrl) || isLikelyWrongEdition(it.title, expectedTitles) }
+            val validMangas = page.mangas.filterNot { it.url.isBlank() || (excludeUrl != null && it.url == excludeUrl) || isLikelyWrongEdition(it.title, expectedTitles) }
             if (validMangas.isEmpty()) continue
 
             val ranked = validMangas.distinctBy { it.url }
@@ -836,9 +833,25 @@ class SourceRadar(
 
             val exactHits = ranked.filter { it.second >= 0.98 && !creatorConflict(it.first) }
             // Multiple equally plausible cards are not safe to select automatically.
+            if (exactHits.size > 1) return null
             val directHit = exactHits.singleOrNull()?.first
-            var found = directHit
-            if (found == null && exactHits.isEmpty()) {
+            var found: SManga? = null
+            if (directHit != null) {
+                // Search cards can be incomplete or misleading; confirm the actual details at the same URL.
+                if (detailsBudget <= 0) return null
+                detailsBudget--
+                val detail = radarRequest(source.id) {
+                    source.getMangaUpdate(
+                        manga = directHit, chapters = emptyList(),
+                        fetchDetails = true, fetchChapters = false,
+                    ).manga
+                }
+                if (detail.url == directHit.url && confirmedIdentity(detail, referenceTitles, expectedAuthor, expectedArtist)) {
+                    found = detail
+                } else {
+                    return null
+                }
+            } else {
                 // Search results often omit alternative titles. Inspect only a bounded
                 // number of plausible candidates, never accept fuzzy similarity alone.
                 val confirmed = mutableListOf<SManga>()
@@ -862,15 +875,15 @@ class SourceRadar(
                         if (e is SourceRateLimiter.SourceCooldownException || isSourceRestriction(e)) throw e
                         continue
                     }
-                    if (detail.url.isNotBlank() && detail.url != excludeUrl &&
-                        !isLikelyWrongEdition(detail.title, referenceTitles) &&
-                        !creatorConflict(detail) &&
-                        titleMatchScore(detail, referenceTitles) >= 0.98
+                    if (detail.url == candidate.url && detail.url != excludeUrl &&
+                        confirmedIdentity(detail, referenceTitles, expectedAuthor, expectedArtist)
                     ) {
                         confirmed.add(detail)
                     }
                 }
-                found = confirmed.distinctBy { it.url }.singleOrNull()
+                val unique = confirmed.distinctBy { it.url }
+                if (unique.size > 1) return null
+                found = unique.singleOrNull()
             }
 
             if (found != null) {
@@ -1023,12 +1036,22 @@ class SourceRadar(
         return abs(diff) >= 1.0
     }
 
-    private fun titleMatchScore(candidate: SManga, expectedTitles: List<String>): Double {
-        val titles = (listOf(candidate.title, candidate.originalTitle) +
+    private fun candidateIdentityTitles(candidate: SManga): List<String> =
+        (listOf(candidate.title, candidate.originalTitle) +
             TakimiTitleEngine.extractAltTitles(candidate.description) +
             TakimiTitleEngine.extractAltTitles(candidate.originalDescription))
             .filter { TakimiTitleEngine.normalize(it).length >= 2 }
             .distinct()
+
+    private fun confirmedIdentity(candidate: SManga, expectedTitles: List<String>, author: String?, artist: String?): Boolean =
+        candidate.url.isNotBlank() && !isLikelyWrongEdition(candidate.title, expectedTitles) &&
+            RadarIdentityPolicy.accepts(
+                expectedTitles, candidateIdentityTitles(candidate),
+                author, candidate.author, artist, candidate.artist,
+            )
+
+    private fun titleMatchScore(candidate: SManga, expectedTitles: List<String>): Double {
+        val titles = candidateIdentityTitles(candidate)
         return titles.maxOfOrNull { title ->
             expectedTitles.maxOfOrNull { expected ->
                 TakimiTitleEngine.similarity(title, expected).score
@@ -1152,10 +1175,7 @@ class SourceRadar(
             }
         } ?: return false
         return detail.url == url &&
-            !isLikelyWrongEdition(detail.title, expectedTitles) &&
-            titleMatchScore(detail, expectedTitles) >= 0.98 &&
-            TakimiTitleEngine.compareCreators(manga.author, detail.author) != TakimiTitleEngine.CreatorMatch.CONFLICT &&
-            TakimiTitleEngine.compareCreators(manga.artist, detail.artist) != TakimiTitleEngine.CreatorMatch.CONFLICT
+            confirmedIdentity(detail, expectedTitles, manga.author, manga.artist)
     }
 
     suspend fun findRepairCandidate(
