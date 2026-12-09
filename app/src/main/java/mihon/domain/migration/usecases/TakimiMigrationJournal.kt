@@ -80,7 +80,7 @@ object TakimiMigrationJournal {
     internal fun validEntries(candidate: List<Entry>): Boolean =
         candidate.all(::validEntry) &&
             candidate.map { it.operationId }.filter { it.isNotEmpty() }.let { it.size == it.distinct().size } &&
-            candidate.flatMap { listOf(it.original.id, it.destination.id) }.let { ids ->
+            candidate.flatMap { it.affectedIds() }.let { ids ->
                 ids.size == ids.distinct().size
             }
 
@@ -96,9 +96,12 @@ object TakimiMigrationJournal {
     private fun Entry.affectedIds(): Set<Long> =
         setOfNotNull(original.id, destination.id, originalBridge?.bridgeMangaId)
 
+    internal fun permitsChange(available: Boolean, pending: List<Entry>, mangaIds: LongArray): Boolean =
+        available && pending.none { entry -> mangaIds.any { it in entry.affectedIds() } }
+
     /** Unknown journal state or an interrupted operation blocks new ownership mutations. */
     fun permitsBridgeChange(vararg mangaIds: Long): Boolean = synchronized(lock) {
-        loaded && entries.none { entry -> mangaIds.any { it in entry.affectedIds() } }
+        permitsChange(loaded, entries, mangaIds)
     }
 
     /** Keep journal admission and the short, non-suspending graph mutation ordered. */
@@ -115,6 +118,11 @@ object TakimiMigrationJournal {
         if (!loaded || !validEntry(entry) || entry.stage != Stage.PREPARING) return@synchronized false
         val related = entries.filter { it.affectedIds().intersect(entry.affectedIds()).isNotEmpty() }
         if (related.isNotEmpty() || !validEntries(entries + entry)) return@synchronized false
+        // Registration/removal/completion acquire this journal monitor first.
+        // Refuse a snapshot captured before another ownership mutation.
+        if (!eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.isStorageAvailable() ||
+            eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore.getLinkForPrimary(entry.original.id) != entry.originalBridge
+        ) return@synchronized false
         persist(entries + entry)
     }
 
