@@ -1047,4 +1047,6 @@
     <string name="migrationListScreen.migrateDialog.cancelLabel">Cancel</string>
     <string name="migrationListScreen.progressDialog.cancelLabel">Cancel</string>
     <string name="migrationListScreen.matchWithoutChapterToast">No chapters found, this entry cannot be used for migration</string>
+    <string name="takimi_badge_pinned">Pinned title</string>
+    <string name="takimi_badge_radar_ahead">Radar: chapters ahead</string>
 </resources>

@@ -1,19 +1,33 @@
 package eu.kanade.presentation.library.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.LocalLibrary
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
@@ -26,8 +40,10 @@ import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.source.model.Source
+import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.Badge
 import tachiyomi.presentation.core.components.BadgeGroup
+import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -118,13 +134,58 @@ internal fun rememberTakimiLibraryUiState(): TakimiLibraryUiState {
 }
 
 @Composable
+private fun TakimiMetaBadge(
+    color: Color,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .height(18.dp)
+            .background(color)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun TakimiBadgeIcon(icon: ImageVector, description: String, tint: Color) {
+    Icon(
+        imageVector = icon,
+        contentDescription = description,
+        tint = tint,
+        modifier = Modifier.size(12.dp),
+    )
+}
+
+@Composable
+private fun TakimiBadgeRating(rating: Int, tint: Color) {
+    TakimiBadgeIcon(Icons.Filled.Star, stringResource(MR.strings.score), tint)
+    Text(
+        text = rating.toString(),
+        color = tint,
+        style = MaterialTheme.typography.labelSmall,
+        maxLines = 1,
+    )
+}
+
+@Composable
 internal fun RadarAheadBadge(aheadBy: Int) {
     if (aheadBy > 0) {
-        Badge(
-            text = "⚡+$aheadBy",
-            color = MaterialTheme.colorScheme.secondary,
-            textColor = MaterialTheme.colorScheme.onSecondary,
-        )
+        TakimiMetaBadge(color = MaterialTheme.colorScheme.secondary) {
+            TakimiBadgeIcon(
+                Icons.Filled.Bolt,
+                stringResource(MR.strings.takimi_badge_radar_ahead),
+                MaterialTheme.colorScheme.onSecondary,
+            )
+            Text(
+                text = "+$aheadBy",
+                color = MaterialTheme.colorScheme.onSecondary,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -143,10 +204,7 @@ internal fun TakimiCoverMetaBadges(
     singleSlot: Boolean = false,
 ) {
     if ((singleSlot || !inEndSlot) && uiState.showRadarBadge) {
-        val aheadBy = uiState.aheadMap[mangaId] ?: 0
-        if (aheadBy > 0) {
-            RadarAheadBadge(aheadBy = aheadBy)
-        }
+        RadarAheadBadge(aheadBy = uiState.aheadMap[mangaId] ?: 0)
     }
     val renderMetaHere = singleSlot || (if (uiState.metaBadgesOnEnd) inEndSlot else !inEndSlot)
     if (!renderMetaHere) return
@@ -156,39 +214,37 @@ internal fun TakimiCoverMetaBadges(
     val showNote = uiState.showNoteBadge && mangaId in uiState.noteIds
 
     if (uiState.compactMetaBadges) {
-        val parts = buildList {
-            if (showPin) add("📌")
-            if (rating > 0) add("★$rating")
-            if (showNote) add("✎")
-        }
-        if (parts.isNotEmpty()) {
-            Badge(
-                text = parts.joinToString(" "),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f),
-                textColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        if (showPin || rating > 0 || showNote) {
+            val tint = MaterialTheme.colorScheme.onSurfaceVariant
+            TakimiMetaBadge(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f)) {
+                if (showPin) TakimiBadgeIcon(Icons.Filled.PushPin, stringResource(MR.strings.takimi_badge_pinned), tint)
+                if (rating > 0) TakimiBadgeRating(rating, tint)
+                if (showNote) TakimiBadgeIcon(Icons.Outlined.EditNote, stringResource(MR.strings.action_notes), tint)
+            }
         }
     } else {
         if (showPin) {
-            Badge(
-                text = "📌",
-                color = MaterialTheme.colorScheme.primaryContainer,
-                textColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
+            TakimiMetaBadge(color = MaterialTheme.colorScheme.primaryContainer) {
+                TakimiBadgeIcon(
+                    Icons.Filled.PushPin,
+                    stringResource(MR.strings.takimi_badge_pinned),
+                    MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
         }
         if (rating > 0) {
-            Badge(
-                text = "★$rating",
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                textColor = MaterialTheme.colorScheme.onTertiaryContainer,
-            )
+            TakimiMetaBadge(color = MaterialTheme.colorScheme.tertiaryContainer) {
+                TakimiBadgeRating(rating, MaterialTheme.colorScheme.onTertiaryContainer)
+            }
         }
         if (showNote) {
-            Badge(
-                text = "✎",
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                textColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            TakimiMetaBadge(color = MaterialTheme.colorScheme.surfaceVariant) {
+                TakimiBadgeIcon(
+                    Icons.Outlined.EditNote,
+                    stringResource(MR.strings.action_notes),
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

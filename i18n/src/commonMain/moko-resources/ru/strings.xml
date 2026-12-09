@@ -984,4 +984,6 @@
     <string name="follow_language">Как на устройстве</string>
     <string name="time_24_hours">24 часа</string>
     <string name="time_12_hours">12 часов</string>
+    <string name="takimi_badge_pinned">Закреплённый тайтл</string>
+    <string name="takimi_badge_radar_ahead">Радар: опережение по главам</string>
 </resources>
