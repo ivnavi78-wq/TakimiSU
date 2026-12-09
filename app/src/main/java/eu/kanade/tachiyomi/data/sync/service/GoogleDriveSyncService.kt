@@ -78,7 +78,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
 
     private data class RemoteSnapshot(val data: SyncData, val revision: DriveRevision, val etag: String?)
 
-    override suspend fun doSync(syncData: SyncData): Backup? {
+    override suspend fun doSync(syncData: SyncData, beforeUpload: suspend () -> Unit): Backup? {
         requireUnchangedSyncSettings()
         googleDriveService.refreshToken(expectedRefreshToken)
         requireUnchangedSyncSettings()
@@ -87,7 +87,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
                 ?: throw IOException("Google Drive not signed in")
             val remote = pullSyncData(drive)
             val merged = if (remote != null) mergeSyncData(syncData, remote.data) else syncData
-            pushSyncData(drive, merged, remote)
+            pushSyncData(drive, merged, remote, beforeUpload)
             merged.backup
         }
     }
@@ -122,7 +122,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         }
     }
 
-    private suspend fun pushSyncData(drive: Drive, syncData: SyncData, remote: RemoteSnapshot?) {
+    private suspend fun pushSyncData(drive: Drive, syncData: SyncData, remote: RemoteSnapshot?, beforeUpload: suspend () -> Unit) {
         val caller = currentCoroutineContext()
         val bytes = protoBuf.encodeToByteArray(Backup.serializer(), requireNotNull(syncData.backup))
         BoundedBackupPayload.checkEncodedSize(bytes)
@@ -148,6 +148,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
             mimeType = "application/octet-stream"
             appProperties = mapOf("deviceId" to syncData.deviceId)
         }
+        beforeUpload()
         requireUnchangedSyncSettings()
         caller.ensureActive()
         val uploaded = if (remote != null) {
