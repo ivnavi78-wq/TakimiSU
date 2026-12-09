@@ -29,6 +29,11 @@ object TakimiMigrationJournal {
         val originalFavorite: Boolean,
         val stage: Stage = Stage.PREPARING,
         val originalBridge: eu.kanade.tachiyomi.ui.manga.ChapterBridgeLink? = null,
+        // Empty/null defaults preserve recovery of existing journals.
+        val operationId: String = "",
+        val destinationFavoriteBefore: Boolean? = null,
+        val destinationDateAddedBefore: Long? = null,
+        val destinationDateAddedAfter: Long? = null,
     )
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -62,15 +67,22 @@ object TakimiMigrationJournal {
         entry.original.id > 0 && entry.destination.id > 0 &&
             entry.original.id != entry.destination.id &&
             entry.original.url.isNotBlank() && entry.destination.url.isNotBlank() &&
+            entry.originalDateAdded >= 0L &&
+            (entry.operationId.isEmpty() || (entry.operationId.length <= 64 &&
+                entry.destinationFavoriteBefore != null && entry.destinationDateAddedBefore != null &&
+                entry.destinationDateAddedBefore >= 0L && entry.destinationDateAddedAfter != null &&
+                entry.destinationDateAddedAfter >= 0L)) &&
             (entry.originalBridge?.let {
                 it.primaryMangaId == entry.original.id && it.bridgeMangaId > 0L &&
                     it.bridgeMangaId != it.primaryMangaId && it.bridgeUrl.isNotBlank()
             } != false)
 
     internal fun validEntries(candidate: List<Entry>): Boolean =
-        candidate.all(::validEntry) && candidate.flatMap { listOf(it.original.id, it.destination.id) }.let { ids ->
-            ids.size == ids.distinct().size
-        }
+        candidate.all(::validEntry) &&
+            candidate.map { it.operationId }.filter { it.isNotEmpty() }.let { it.size == it.distinct().size } &&
+            candidate.flatMap { listOf(it.original.id, it.destination.id) }.let { ids ->
+                ids.size == ids.distinct().size
+            }
 
     data class RecoveryStatus(val available: Boolean, val pendingCount: Int?)
 
@@ -95,7 +107,7 @@ object TakimiMigrationJournal {
             it.original.id in setOf(entry.original.id, entry.destination.id) ||
                 it.destination.id in setOf(entry.original.id, entry.destination.id)
         }
-        if (related.isNotEmpty()) return@synchronized false
+        if (related.isNotEmpty() || !validEntries(entries + entry)) return@synchronized false
         persist(entries + entry)
     }
 
