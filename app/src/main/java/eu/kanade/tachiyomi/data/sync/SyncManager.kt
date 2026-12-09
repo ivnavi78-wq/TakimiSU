@@ -105,6 +105,21 @@ class SyncManager(
                 } else {
                     emptyList()
                 },
+                if (syncOptions.libraryEntries && syncOptions.history) {
+                    mangasQueries.getSyncHistoryState().executeAsList()
+                } else {
+                    emptyList()
+                },
+                if (syncOptions.libraryEntries && syncOptions.history) {
+                    mangasQueries.getSyncReadingSessionState().executeAsList()
+                } else {
+                    emptyList()
+                },
+                if (syncOptions.libraryEntries && syncOptions.tracking) {
+                    mangasQueries.getSyncTrackerState().executeAsList()
+                } else {
+                    emptyList()
+                },
                 if (syncOptions.categories) categoriesQueries.getCategories().executeAsList() else emptyList(),
                 if (syncOptions.libraryEntries && syncOptions.categories) {
                     mangasQueries.getSyncCategoryLinks().executeAsList()
@@ -236,6 +251,34 @@ class SyncManager(
         } else {
             emptyMap()
         }
+        // Recheck selected dependent rows inside the individual restore transaction.
+        suspend fun readDependentState(mangaId: Long): List<List<*>> = handler.await(inTransaction = true) {
+            listOf(
+                if (syncOptions.history) {
+                    historyQueries.getBackupHistoryByMangaId(mangaId).executeAsList().sortedBy { it.chapter_id }
+                } else {
+                    emptyList()
+                },
+                if (syncOptions.history) {
+                    historyQueries.getReadingSessions(listOf(mangaId)).executeAsList().sortedBy { it.session_id }
+                } else {
+                    emptyList()
+                },
+                if (syncOptions.tracking) {
+                    manga_syncQueries.getTracksByMangaId(mangaId).executeAsList().sortedBy { it.sync_id }
+                } else {
+                    emptyList()
+                },
+            )
+        }
+        val expectedDependentState = mutableMapOf<Long, List<List<*>>>()
+        if (syncOptions.history || syncOptions.tracking) {
+            for (incoming in filteredFavorites) {
+                currentCoroutineContext().ensureActive()
+                val local = SyncSnapshotPolicy.uniqueMatch(applyLocalManga[incoming.source to incoming.url]) ?: continue
+                expectedDependentState[local.id] = readDependentState(local.id)
+            }
+        }
         val expectedCategoryLinks = mutableMapOf<Long, List<Long>>()
         if (syncOptions.categories) {
             for (incoming in filteredFavorites) {
@@ -280,6 +323,11 @@ class SyncManager(
                     requireNotNull(expectedCategoryLinks[actual.id]),
                     getCategories.await(actual.id).map { it.id },
                 )
+            }
+            if (actual != null && (syncOptions.history || syncOptions.tracking)) {
+                check(readDependentState(actual.id) == requireNotNull(expectedDependentState[actual.id])) {
+                    "Local reading history or tracking changed during sync apply; retry required"
+                }
             }
             if (actual != null && syncOptions.customInfo) {
                 check(getCustomMangaInfo.getStrict(actual.id) == expectedCustomInfo[actual.id]) {
