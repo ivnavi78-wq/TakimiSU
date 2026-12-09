@@ -299,7 +299,16 @@ class SourceRadar(
                 digest.update(0.toByte())
                 digest.update(bytes)
             }
-            add("radar-identity-coverage-v2")
+            // KMK -->
+            add("radar-identity-coverage-v3")
+            // Installed/removed sources and pinning affect the candidate set and order.
+            sourceManager.getOnlineSources().sortedBy { it.id }.forEach {
+                add(it.id)
+                add(it.lang)
+                add(it.name)
+            }
+            add(sourcePreferences.pinnedSources().get().sorted())
+            // KMK <--
             val bridge = TakimiChapterBridgeStore.getLinkForPrimary(manga.id)
             add(bridge?.bridgeMangaId)
             add(bridge?.bridgeSourceId)
@@ -414,7 +423,8 @@ class SourceRadar(
         val sameLangOnly = sameLangOnlyPref.get()
         val ignoredSources = ignoredSourcesPref.get()
 
-        val candidateSources = sourceManager.getOnlineSources()
+        // KMK -->
+        val eligibleSources = sourceManager.getOnlineSources()
             .asSequence()
             .filter { src ->
                 val langMatches = !sameLangOnly ||
@@ -427,8 +437,7 @@ class SourceRadar(
                     src !is MergedSource &&
                     langMatches &&
                     srcIdStr !in disabledSources &&
-                    srcIdStr !in ignoredSources &&
-                    !isSourceInCooldown(src.id)
+                    srcIdStr !in ignoredSources
             }
             // Сначала починка URL на том же сайте, затем приоритетные, затем закреплённые и популярные в библиотеке
             .sortedWith(
@@ -440,8 +449,10 @@ class SourceRadar(
                     .thenBy { src -> src.name.lowercase() },
             )
             .distinctBy { it.id }
-            .take(maxSourcesPref.get().coerceIn(1, 30))
             .toList()
+        val (deferredSources, availableSources) = eligibleSources.partition { isSourceInCooldown(it.id) }
+        val candidateSources = availableSources.take(maxSourcesPref.get().coerceIn(1, 30))
+        // KMK <--
 
         if (candidateSources.isEmpty()) {
             setStatus(
@@ -731,7 +742,7 @@ class SourceRadar(
             } else {
                 // A partial or failed scan is not proof that no donor exists.
                 // KMK -->
-                if (bestMatch != null || RadarCachePolicy.canCacheNegative(checkedSources, candidateSources.size, failedSources)) {
+                if (bestMatch != null || RadarCachePolicy.canCacheNegative(checkedSources, candidateSources.size, failedSources, deferredSources.size)) {
                     if (!saveCache(manga, bestMatch, initialSignature, initialEpoch, remember = !effectiveReplacement)) {
                         return@withRadarNetworkAccess null
                     }
@@ -1132,8 +1143,16 @@ class SourceRadar(
                 }
             }
         } ?: return false
-        return detail.url == url &&
+        // KMK -->
+        // Extensions or their availability may change while the request is in flight.
+        currentCoroutineContext().ensureActive()
+        return sourceManager.get(sourceId) === source &&
+            sourceId.toString() !in ignoredSourcesPref.get() &&
+            sourceId.toString() !in sourcePreferences.disabledSources().get() &&
+            !isSourceInCooldown(sourceId) &&
+            detail.url == url &&
             confirmedIdentity(detail, expectedTitles, manga.author, manga.artist)
+        // KMK <--
     }
 
     suspend fun findRepairCandidate(
@@ -1169,7 +1188,24 @@ class SourceRadar(
     ): List<RadarRepairCandidate> = withIOContext {
         if (manga.isLocal() || manga.source == MERGED_SOURCE_ID) return@withIOContext emptyList()
 
-        fun permissionCurrent(): Boolean = !automatic || (isAutoScanEnabled() && !isMangaIgnored(manga.id))
+        // KMK -->
+        val repairEpoch = cacheEpoch.get()
+        fun configuration() = listOf(
+            sameLangOnlyPref.get(),
+            maxSourcesPref.get(),
+            ignoredSourcesPref.get().toSet(),
+            sourcePreferences.disabledSources().get().toSet(),
+            sourcePreferences.pinnedSources().get().toSet(),
+            getPrioritySourceTokens(preferenceStore),
+            TakimiMetadataStore.getRadarQuery(manga.id),
+            sourceManager.getOnlineSources().map { Triple(it.id, it.lang, it.name) }.sortedBy { it.first },
+        )
+        val initialConfiguration = configuration()
+        fun permissionCurrent(): Boolean =
+            cacheEpoch.get() == repairEpoch &&
+                (!automatic || (isAutoScanEnabled() && !isMangaIgnored(manga.id))) &&
+                configuration() == initialConfiguration
+        // KMK <--
         fun sourceAllowed(id: Long): Boolean =
             id.toString() !in ignoredSourcesPref.get() &&
                 id.toString() !in sourcePreferences.disabledSources().get() &&
@@ -1236,7 +1272,9 @@ class SourceRadar(
                         isSameSourceUrlFix = true,
                     )
                     if (!permissionCurrent()) return@withIOContext emptyList()
-                    if (!sourceAllowed(sameSource.id)) return@withIOContext emptyList()
+                    if (!sourceAllowed(sameSource.id) || sourceManager.get(sameSource.id) !== sameSource) {
+                        return@withIOContext emptyList()
+                    }
                     if (maxCandidates <= 1) {
                         return@withIOContext listOf(sameCandidate)
                     }
@@ -1315,7 +1353,9 @@ class SourceRadar(
             }
 
             for ((src, hit) in batchHits) {
-                if (hit == null) continue
+                // KMK -->
+                if (hit == null || sourceManager.get(src.id) !== src || !sourceAllowed(src.id)) continue
+                // KMK <--
                 val (remoteMax, _, remoteSManga) = hit
                 if (remoteSManga.url.isBlank()) continue
                 if (automatic && !RadarChapterPolicy.coversBoundary(localKeys, hit.keys)) continue

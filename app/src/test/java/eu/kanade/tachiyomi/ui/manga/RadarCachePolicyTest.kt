@@ -17,9 +17,10 @@ class RadarCachePolicyTest {
 
     @Test
     fun `negative cache requires successful completion of the selected candidates`() {
-        assertTrue(RadarCachePolicy.canCacheNegative(3, 3, 0))
-        assertFalse(RadarCachePolicy.canCacheNegative(0, 0, 0))
-        assertFalse(RadarCachePolicy.canCacheNegative(2, 3, 0))
-        assertFalse(RadarCachePolicy.canCacheNegative(3, 3, 1))
+        assertTrue(RadarCachePolicy.canCacheNegative(3, 3, 0, 0))
+        assertFalse(RadarCachePolicy.canCacheNegative(0, 0, 0, 0))
+        assertFalse(RadarCachePolicy.canCacheNegative(2, 3, 0, 0))
+        assertFalse(RadarCachePolicy.canCacheNegative(3, 3, 1, 0))
+        assertFalse(RadarCachePolicy.canCacheNegative(3, 3, 0, 1))
     }
 }
