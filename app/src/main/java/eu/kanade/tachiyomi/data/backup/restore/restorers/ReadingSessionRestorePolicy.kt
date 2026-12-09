@@ -23,20 +23,28 @@ internal object ReadingSessionRestorePolicy {
     fun validateSnapshot(manga: List<BackupManga>) = validateSnapshot(manga) {}
 
     fun validateSnapshot(manga: List<BackupManga>, checkCancelled: () -> Unit) {
-        val owners = mutableMapOf<String, Owner>()
-        for (entry in manga) {
-            checkCancelled()
-            for (history in entry.history) {
+        SnapshotValidator().validate(manga, checkCancelled)
+    }
+
+    /** Keep one ownership index across batches, without retaining the manga object graph. */
+    class SnapshotValidator {
+        private val owners = mutableMapOf<String, Owner>()
+
+        fun validate(manga: List<BackupManga>, checkCancelled: () -> Unit) {
+            for (entry in manga) {
                 checkCancelled()
-                for (session in history.readingSessions) {
+                for (history in entry.history) {
                     checkCancelled()
-                    validateSession(session)
-                    val owner = Owner(entry.source, entry.url, history.url, session)
-                    val previous = owners.putIfAbsent(session.id, owner)
-                    check(previous == null || previous == owner) { "Conflicting reading session identity" }
+                    for (session in history.readingSessions) {
+                        checkCancelled()
+                        validateSession(session)
+                        val owner = Owner(entry.source, entry.url, history.url, session)
+                        val previous = owners.putIfAbsent(session.id, owner)
+                        check(previous == null || previous == owner) { "Conflicting reading session identity" }
+                    }
                 }
             }
+            checkCancelled()
         }
-        checkCancelled()
     }
 }
