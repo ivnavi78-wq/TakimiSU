@@ -30,6 +30,14 @@ internal object PortableSnapshotPolicy {
         require(prefs.floats.values.all { it.isFinite() }) { "Non-finite backup preference" }
     }
 
+    /** Stable, count-only diagnostics; never put titles, URLs or local IDs in notifications. */
+    class IncompleteExport(val missingReferences: Int) :
+        IllegalStateException("Portable backup contains unresolved references")
+
+    fun requireCompleteExport(missingReferences: Int) {
+        if (missingReferences > 0) throw IncompleteExport(missingReferences)
+    }
+
     fun validate(snapshot: TakimiPortableTachibkSnapshot) {
         require(snapshot.schemaVersion in 2..TakimiBackupManager.CURRENT_SCHEMA_VERSION) { "Unsupported portable backup version" }
         require(snapshot.app == TakimiBackupManager.APP_SIGNATURE) { "Unexpected portable backup application" }
