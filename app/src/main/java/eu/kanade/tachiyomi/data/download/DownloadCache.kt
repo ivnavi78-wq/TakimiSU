@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.download
 
 import android.app.Application
 import android.content.Context
+import android.util.AtomicFile
 import androidx.core.net.toUri
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.extension.ExtensionManager
@@ -55,6 +56,7 @@ import tachiyomi.domain.storage.service.StorageManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
+import java.io.FileNotFoundException
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
@@ -99,6 +101,8 @@ class DownloadCache(
     @Volatile
     private var lastRenew = 0L
     private var renewalJob: Job? = null
+    private var updateDiskCacheJob: Job? = null
+
     @Volatile
     private var renewalGeneration = 0L
 
@@ -107,43 +111,40 @@ class DownloadCache(
         .debounce(1000L) // Don't notify if it finishes quickly enough
         .stateIn(scope, SharingStarted.WhileSubscribed(), false)
 
-    private val diskCacheFile: File
-        get() = File(context.cacheDir, "dl_index_cache_v3")
+    private val diskCacheFile = AtomicFile(File(context.cacheDir, "dl_index_cache_v3"))
 
     private val rootDownloadsDirMutex = Mutex()
     @Volatile
     private var rootDownloadsDir = RootDirectory(storageManager.getDownloadsDirectory())
 
     init {
-        // Attempt to read cache file
+        // Attempt to read cache file without publishing a superseded root.
         scope.launch {
             rootDownloadsDirMutex.withLock {
-                try {
-                    if (diskCacheFile.exists()) {
-                        val diskCache = diskCacheFile.inputStream().use {
-                            ProtoBuf.decodeFromByteArray<RootDirectory>(it.readBytes())
-                        }
+                synchronized(this@DownloadCache) {
+                    if (renewalGeneration != 0L || lastRenew != 0L) return@synchronized
+                    try {
+                        val diskCache = ProtoBuf.decodeFromByteArray<RootDirectory>(diskCacheFile.readFully())
                         val currentRoot = storageManager.getDownloadsDirectory()?.uri
                         if (currentRoot == null || diskCache.dir?.uri != currentRoot) {
                             diskCacheFile.delete()
-                            return@withLock
+                            return@synchronized
                         }
-                        // KMK -->
-                        // The disk cache stores a folder shared by several source ids once per id, so link
-                        // those ids to one copy again, as renewCache does
+                        // Link source ids sharing a folder to one cache entry.
                         val sourceDirsByUri = diskCache.sourceDirs.values
                             .mapNotNull { sourceDir -> sourceDir.dir?.uri?.let { it to sourceDir } }
                             .toMap()
                         diskCache.sourceDirs = diskCache.sourceDirs.mapValues { (_, sourceDir) ->
                             sourceDir.dir?.uri?.let { sourceDirsByUri[it] } ?: sourceDir
                         }
-                        // KMK <--
                         rootDownloadsDir = diskCache
                         lastRenew = System.currentTimeMillis()
+                    } catch (_: FileNotFoundException) {
+                        // A missing cache is normal on first launch.
+                    } catch (e: Exception) {
+                        logcat(LogPriority.ERROR, e) { "Failed to initialize from disk cache" }
+                        diskCacheFile.delete()
                     }
-                } catch (e: Throwable) {
-                    logcat(LogPriority.ERROR, e) { "Failed to initialize from disk cache" }
-                    diskCacheFile.delete()
                 }
             }
         }
@@ -461,7 +462,6 @@ class DownloadCache(
                         lastRenew = System.currentTimeMillis()
                     }
                 }
-
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -494,7 +494,6 @@ class DownloadCache(
         updateDiskCache()
     }
 
-    private var updateDiskCacheJob: Job? = null
     @Synchronized
     private fun updateDiskCache() {
         updateDiskCacheJob?.cancel()
@@ -509,7 +508,14 @@ class DownloadCache(
             try {
                 synchronized(this@DownloadCache) {
                     if (generation != renewalGeneration || lastRenew == 0L) return@synchronized
-                    diskCacheFile.writeBytes(bytes)
+                    val stream = diskCacheFile.startWrite()
+                    try {
+                        stream.write(bytes)
+                        diskCacheFile.finishWrite(stream)
+                    } catch (e: Exception) {
+                        diskCacheFile.failWrite(stream)
+                        throw e
+                    }
                 }
             } catch (e: Throwable) {
                 logcat(
@@ -529,7 +535,8 @@ class DownloadCache(
 private class RootDirectory(
     @Serializable(with = UniFileAsStringSerializer::class)
     val dir: UniFile?,
-    @Volatile var sourceDirs: Map<Long, SourceDirectory> = mapOf(),
+    @Volatile
+    var sourceDirs: Map<Long, SourceDirectory> = mapOf(),
 )
 
 /**
@@ -539,7 +546,8 @@ private class RootDirectory(
 private class SourceDirectory(
     @Serializable(with = UniFileAsStringSerializer::class)
     val dir: UniFile?,
-    @Volatile var mangaDirs: Map<String, MangaDirectory> = mapOf(),
+    @Volatile
+    var mangaDirs: Map<String, MangaDirectory> = mapOf(),
 )
 
 /**
@@ -549,7 +557,8 @@ private class SourceDirectory(
 private class MangaDirectory(
     @Serializable(with = UniFileAsStringSerializer::class)
     val dir: UniFile?,
-    @Volatile var chapterDirs: Set<String> = emptySet(),
+    @Volatile
+    var chapterDirs: Set<String> = emptySet(),
 )
 
 private object UniFileAsStringSerializer : KSerializer<UniFile?> {
