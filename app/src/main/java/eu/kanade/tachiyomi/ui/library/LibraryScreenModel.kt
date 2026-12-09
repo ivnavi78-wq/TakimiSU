@@ -200,7 +200,12 @@ class LibraryScreenModel(
                 // KMK <--
                 getLibraryItemPreferencesFlow(),
             ) { (searchQuery, categories, favorites), (tracksMap, trackingFilters), (includedCategories, excludedCategories), itemPreferences ->
-                TakimiTimings.measure(TakimiTimings.Metric.LIBRARY_FILTER_SEARCH, favorites.size) {
+                val metric = if (searchQuery.isNullOrBlank()) {
+                    TakimiTimings.Metric.LIBRARY_FILTER
+                } else {
+                    TakimiTimings.Metric.LIBRARY_SEARCH
+                }
+                TakimiTimings.measure(metric, favorites.size) {
                     val filteredFavorites = favorites
                         .applyFilters(
                             tracksMap,

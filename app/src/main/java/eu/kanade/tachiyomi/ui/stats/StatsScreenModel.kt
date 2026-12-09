@@ -116,9 +116,9 @@ class StatsScreenModel(
                 )
 
                 // TakimiSU -->
-                val takimiAnalytics = computeTakimiAnalytics(
-                    libraryManga = distinctLibraryManga,
-                )
+                val takimiAnalytics = TakimiTimings.measure(TakimiTimings.Metric.STATS_ANALYTICS, distinctLibraryManga.size) {
+                    computeTakimiAnalytics(libraryManga = distinctLibraryManga)
+                }
                 // TakimiSU <--
 
                 mutableState.update {

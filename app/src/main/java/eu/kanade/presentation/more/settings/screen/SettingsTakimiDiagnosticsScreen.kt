@@ -168,6 +168,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             )
         }
         json.put("automatic_timings", automatic)
+        json.put("metrics_without_samples", JSONArray(TakimiTimings.Metric.entries.filterNot { it in timings }.map { it.name }))
         val checks = JSONArray()
         for ((check, observation) in observations) {
             checks.put(
@@ -302,6 +303,11 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 if (last != null) {
                                     Text("Последний: ${last.elapsedMs} мс · ${last.outcome}")
                                 }
+                            }
+                            val missing = TakimiTimings.Metric.entries.filterNot { it in timings || it == TakimiTimings.Metric.LIBRARY_FILTER_SEARCH }
+                            if (missing.isNotEmpty()) {
+                                Text("Без замеров: ${missing.size}", style = MaterialTheme.typography.titleSmall)
+                                Text(missing.joinToString("\n") { it.label }, style = MaterialTheme.typography.bodySmall)
                             }
                             Text("Память в автоматическом отчёте — снимок Java/native после операции, не пиковая память и не PSS.")
                         }

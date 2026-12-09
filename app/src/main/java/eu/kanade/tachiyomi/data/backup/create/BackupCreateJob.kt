@@ -47,6 +47,7 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
     }
 
     private suspend fun runMeasuredWork(): Result {
+        val failureTiming = TakimiTimings.begin(TakimiTimings.Metric.BACKUP_FAILURE)
         val isAutoBackup = inputData.getBoolean(IS_AUTO_BACKUP_KEY, true)
 
         // Never reinterpret a malformed manual request as a default automatic export.
@@ -55,6 +56,7 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
         val options = try {
             BackupRequestPolicy.options(isAutoBackup, requestedLocation, encodedOptions)
         } catch (_: IllegalArgumentException) {
+            TakimiTimings.finish(failureTiming, "invalid_request")
             return Result.failure()
         }
         if (isAutoBackup && BackupRestoreJob.isRunningAwait(context)) return Result.retry()
@@ -63,7 +65,10 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
             requestedLocation?.toUri() ?: getAutomaticBackupLocation()
         } else {
             requestedLocation?.toUri()
-        } ?: return Result.failure()
+        } ?: run {
+            TakimiTimings.finish(failureTiming, "missing_destination")
+            return Result.failure()
+        }
 
         if (!RestoreMutationGate.mutex.tryLock()) return Result.retry()
         return try {
@@ -87,6 +92,15 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
             val category = crashCategory(e)
             logcat(LogPriority.ERROR) { "Backup failed: $category" }
             val incomplete = e as? eu.kanade.tachiyomi.ui.manga.PortableSnapshotPolicy.IncompleteExport
+            val reason = when {
+                incomplete != null -> "unresolved_references"
+                e is SecurityException -> "permission"
+                e is java.io.IOException -> "io"
+                e is IllegalArgumentException -> "validation"
+                e is IllegalStateException -> "invalid_state"
+                else -> "other"
+            }
+            TakimiTimings.finish(failureTiming, reason, units = incomplete?.missingReferences)
             if (incomplete != null) {
                 notifier.showBackupError("Бэкап TakimiSU не записан: потерянных или неоднозначных связей — ${incomplete.missingReferences}. Предыдущие копии сохранены.")
             } else if (!isAutoBackup) {

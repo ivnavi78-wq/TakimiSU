@@ -144,7 +144,9 @@ class BackupCreator(
                 }
             }
 
-            val byteArray = preparePayload(options)
+            val byteArray = eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
+                eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.BACKUP_PAYLOAD,
+            ) { preparePayload(options) }
             if (autoDirectory != null) {
                 // A unique filename avoids overwriting a good backup on a same-minute retry.
                 file = autoDirectory.createFile(getAutomaticFilename())
@@ -161,14 +163,20 @@ class BackupCreator(
             currentCoroutineContext().ensureActive()
             outputStarted = true
             val caller = currentCoroutineContext()
-            destination.openOutputStream()
-                .sink().gzip().buffer().use {
-                    BoundedBackupPayload.write(it, byteArray) { caller.ensureActive() }
-                }
+            eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
+                eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.BACKUP_WRITE,
+            ) {
+                destination.openOutputStream()
+                    .sink().gzip().buffer().use {
+                        BoundedBackupPayload.write(it, byteArray) { caller.ensureActive() }
+                    }
+            }
             val fileUri = destination.uri
 
             // Never prune previous good backups until the new file decodes to the exact prepared payload.
-            BackupDecoder(context, parser).decodeWritten(fileUri, byteArray) { caller.ensureActive() }
+            eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
+                eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.BACKUP_VERIFY,
+            ) { BackupDecoder(context, parser).decodeWritten(fileUri, byteArray) { caller.ensureActive() } }
             return fileUri
         } catch (e: Exception) {
             if (isAutoBackup && outputStarted) {
