@@ -693,17 +693,15 @@ object TakimiV21Coordinator {
         keepMangaId: Long,
         dropMangaId: Long,
     ): Boolean = withIOContext {
-        val lock = mihon.domain.migration.usecases.MigrateMangaUseCase.migrationLock
-        lock.lock()
         try {
-            Injekt.get<mihon.domain.migration.usecases.MigrateMangaUseCase>().recoverLocked()
-            mergeDuplicatePairLocked(keepMangaId, dropMangaId)
+            mihon.domain.migration.usecases.MigrateMangaUseCase.withMigrationLocks {
+                Injekt.get<mihon.domain.migration.usecases.MigrateMangaUseCase>().recoverLocked()
+                mergeDuplicatePairLocked(keepMangaId, dropMangaId)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             false
-        } finally {
-            lock.unlock()
         }
     }
 
