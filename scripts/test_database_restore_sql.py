@@ -12,7 +12,7 @@ def schema(table, first_query):
     raw = (SQL / f"{table}.sq").read_text(encoding="utf-8")
     prefix = raw[:raw.index(f"\n{first_query}:")]
     prefix = re.sub(r"^import .*;\s*$", "", prefix, flags=re.MULTILINE)
-    return re.sub(r"\b(INTEGER|TEXT|BLOB) AS (?:Boolean|UpdateStrategy|List<String>|JsonObject|Date)(?=\s|,|\))", r"\1", prefix)
+    return re.sub(r"\b(INTEGER|TEXT|BLOB) AS (?:Boolean|UpdateStrategy|List<String>|List<Long>|JsonObject|Date)(?=\s|,|\))", r"\1", prefix)
 
 
 def query(table, name):
@@ -141,6 +141,43 @@ class RestoreSqlTest(unittest.TestCase):
         self.db.execute("INSERT INTO reading_sessions(chapter_id,session_id,ended_at_millis,duration_millis) VALUES(1,'b',200,30)")
         self.db.execute("DELETE FROM history WHERE chapter_id=1")
         self.assertEqual(self.db.execute("SELECT count(*) FROM reading_sessions").fetchone(), (0,))
+
+    def test_sync_manga_state_ignores_scheduler_but_detects_unversioned_edits(self):
+        self.clear_flags(1)
+        sql = query("mangas", "getSyncMangaState")
+        before = self.db.execute(sql).fetchall()
+        self.db.execute("UPDATE mangas SET last_update=100,next_update=200,cover_last_modified=300 WHERE _id=1")
+        self.assertEqual(self.db.execute(sql).fetchall(), before)
+        self.db.execute("UPDATE mangas SET notes='changed' WHERE _id=1")
+        self.assertNotEqual(self.db.execute(sql).fetchall(), before)
+        self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (7,))
+        before = self.db.execute(sql).fetchall()
+        self.db.execute("UPDATE chapters SET last_page_read=4 WHERE _id=1")
+        self.assertNotEqual(self.db.execute(sql).fetchall(), before)
+
+    def test_sync_chapter_structure_detects_additions_and_removals(self):
+        sql = query("mangas", "getSyncChapterStructure")
+        self.assertEqual(self.db.execute(sql).fetchall(), [(1, 1, 1), (2, 1, 2)])
+        self.db.execute("""INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,
+                        chapter_number,source_order,date_fetch,date_upload)
+                        VALUES(3,1,'/new','fixture',0,0,0,2,2,0,0)""")
+        self.assertEqual(self.db.execute(sql).fetchall(), [(1, 2, 3), (2, 1, 2)])
+        self.db.execute("DELETE FROM chapters WHERE _id=1")
+        self.assertEqual(self.db.execute(sql).fetchall(), [(1, 1, 3), (2, 1, 2)])
+        self.db.execute("DELETE FROM chapters WHERE _id=3")
+        self.assertEqual(self.db.execute(sql).fetchall(), [(1, 0, None), (2, 1, 2)])
+
+    def test_sync_category_links_detect_removal_without_version_change(self):
+        self.db.executescript(schema("categories", "getCategory"))
+        self.db.executescript(schema("mangas_categories", "insert"))
+        self.db.execute("INSERT INTO categories(_id,name,sort,flags,manga_order) VALUES(1,'fixture',0,0,'')")
+        self.db.execute("INSERT INTO mangas_categories(manga_id,category_id) VALUES(1,1)")
+        self.clear_flags(1)
+        sql = query("mangas", "getSyncCategoryLinks")
+        self.assertEqual(self.db.execute(sql).fetchall(), [(1, 1)])
+        self.db.execute("DELETE FROM mangas_categories WHERE manga_id=1")
+        self.assertEqual(self.db.execute(sql).fetchall(), [])
+        self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (7,))
 
     def test_null_description_updates_increment_version_once(self):
         self.clear_flags(1)
