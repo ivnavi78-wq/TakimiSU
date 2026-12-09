@@ -284,6 +284,53 @@ private val settingScreens = listOf(
     SettingsAdvancedScreen,
 )
 
+// Index destinations, not their composable bodies: opening search must not start
+// scheduler checks, register backup activity-result launchers or load dialogs.
+private val takimiSearchSections = listOf(
+    SearchResultItem(
+        route = SettingsTakimiRadarScreen,
+        title = "Радар и здоровье источников",
+        breadcrumbs = "TakimiSU",
+        highlightKey = null,
+        searchDescription = "Автоскан, пакетный скан, лимит источников, фильтр категорий, приоритетные источники, cooldown, кэш, игнор-лист",
+    ),
+    SearchResultItem(
+        route = SettingsTakimiLibraryScreen,
+        title = "Библиотека, автоправила и аудит",
+        breadcrumbs = "TakimiSU",
+        highlightKey = null,
+        searchDescription = "Автозаморозка, авто-заморозка, правила категорий, дубли, бейджи обложек, закрепление, оценка, заметки, Circuit Breaker, параллельных источников",
+    ),
+    SearchResultItem(
+        route = SettingsTakimiReaderScreen,
+        title = "Читалка, 144 Гц и сканы",
+        breadcrumbs = "TakimiSU",
+        highlightKey = null,
+        searchDescription = "Круиз-контроль, автоскролл, герцовка, FPS, GPU-пресет, AMOLED, резкость, разделитель глав, ETA, переводчик, баннеры",
+    ),
+    SearchResultItem(
+        route = SettingsTakimiNetworkScreen,
+        title = "Сеть, предзагрузка и очистка",
+        breadcrumbs = "TakimiSU",
+        highlightKey = null,
+        searchDescription = "Умное окно обновления, расписание автообновления, календарь релизов, автоповтор, троттлинг, авто-докачка, Wi-Fi, автоочистка",
+    ),
+    SearchResultItem(
+        route = SettingsTakimiBackupScreen,
+        title = "Бэкап и данные (v3)",
+        breadcrumbs = "TakimiSU",
+        highlightKey = null,
+        searchDescription = "Резервная копия, восстановление, экспорт, импорт, конфиг, .json, .tachibk, буфер обмена",
+    ),
+    SearchResultItem(
+        route = SettingsTakimiScreen,
+        title = "Марафон и восстановление миграций",
+        breadcrumbs = "TakimiSU",
+        highlightKey = null,
+        searchDescription = "Очередь чтения, плейлист, на вечер, мосты, журнал миграций, безопасный повтор",
+    ),
+)
+
 private data class SettingsData(
     val title: String,
     val route: VoyagerScreen,
