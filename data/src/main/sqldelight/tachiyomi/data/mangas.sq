@@ -143,6 +143,30 @@ JOIN mangas M ON M._id = MC.manga_id
 WHERE M.favorite = 1 OR M.favorite_modified_at IS NOT NULL
 ORDER BY MC.manga_id, MC.category_id;
 
+-- History and tracker writes may not increment the manga version.
+getSyncHistoryState:
+SELECT H.chapter_id, C.manga_id, C.url, H.last_read, H.time_read
+FROM history H
+JOIN chapters C ON H.chapter_id = C._id
+JOIN mangas M ON C.manga_id = M._id
+WHERE M.favorite = 1 OR M.favorite_modified_at IS NOT NULL
+ORDER BY H.chapter_id;
+
+getSyncReadingSessionState:
+SELECT S.chapter_id, C.manga_id, S.session_id, S.ended_at_millis, S.duration_millis
+FROM reading_sessions S
+JOIN chapters C ON C._id = S.chapter_id
+JOIN mangas M ON C.manga_id = M._id
+WHERE M.favorite = 1 OR M.favorite_modified_at IS NOT NULL
+ORDER BY S.session_id;
+
+getSyncTrackerState:
+SELECT T.*
+FROM manga_sync T
+JOIN mangas M ON T.manga_id = M._id
+WHERE M.favorite = 1 OR M.favorite_modified_at IS NOT NULL
+ORDER BY T.manga_id, T.sync_id;
+
 getSourceIdWithFavoriteCount:
 SELECT
 source,
