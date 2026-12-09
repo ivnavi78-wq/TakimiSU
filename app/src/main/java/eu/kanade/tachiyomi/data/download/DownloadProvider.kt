@@ -35,6 +35,8 @@ class DownloadProvider(
     // SY <--
 ) {
 
+    internal val renameJournal by lazy { DownloadRenameJournal(context) }
+
     private val downloadsDir: UniFile?
         get() = storageManager.getDownloadsDirectory()
 
@@ -201,9 +203,11 @@ class DownloadProvider(
         source: Source,
     ): List<UniFile> {
         val mangaDir = findMangaDir(/* SY --> */ manga.ogTitle /* SY <-- */, source) ?: return emptyList()
-        val knownNames = chapters.flatMap { ch ->
+        val pending = if (source.isLocal()) emptyList() else renameJournal.forManga(manga.id) ?: return emptyList()
+        // Pending intents may refer to a file whose current chapter name no longer resolves.
+        val knownNames = (chapters.flatMap { ch ->
             getValidChapterDirNames(ch.name, ch.scanlator, ch.url)
-        }.map(MigrationDownloadCleanupPolicy::nameKey).toSet()
+        } + pending.map { it.artifactName }).map(MigrationDownloadCleanupPolicy::nameKey).toSet()
         // A temporary directory may belong to a running or resumable download.
         // Do not offer it as orphaned content here.
         return mangaDir.listFiles().orEmpty().filter { file ->
