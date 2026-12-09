@@ -13,11 +13,12 @@ import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
 import eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
+import tachiyomi.core.common.preference.AndroidPreference
+import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.category.interactor.GetCategories
@@ -632,7 +633,7 @@ object TakimiBackupManager {
         PortableSnapshotPolicy.validate(snapshot)
         val stats = mutableListOf<String>()
         val warnings = mutableListOf<String>()
-        val prefCount = applyPrefs(snapshot.prefs, preferenceStore, skipNonPortable = true)
+        val prefCount = applyPrefs(snapshot.prefs, preferenceStore, skipNonPortable = true, warnings = warnings)
         if (prefCount > 0) stats += "настроек: $prefCount"
 
         val getManga = Injekt.get<GetManga>()
@@ -966,52 +967,65 @@ object TakimiBackupManager {
         )
     }
 
+    private fun <T> commitBackupPreference(pref: Preference<T>, value: T): Boolean {
+        return pref is AndroidPreference<T> && pref.setCommitted(value)
+    }
+
     private fun applyPrefs(
         prefs: TakimiPrefBundle,
         preferenceStore: PreferenceStore,
         skipNonPortable: Boolean,
+        warnings: MutableList<String>,
     ): Int {
-        fun allowed(key: String): Boolean =
-            key.startsWith("takimisu_") && (!skipNonPortable || key !in NON_PORTABLE_PREF_KEYS)
-
+        val registeredTypes = synchronized(prefRegistryLock) {
+            buildMap<String, String> {
+                booleanKeys.keys.forEach { put(it, "boolean") }
+                intKeys.keys.forEach { put(it, "int") }
+                floatKeys.keys.forEach { put(it, "float") }
+                stringKeys.keys.forEach { put(it, "string") }
+                stringSetKeys.keys.forEach { put(it, "set") }
+            }
+        }
+        val liveValues = preferenceStore.getAll()
         var prefCount = 0
-        prefs.booleans.forEach { (k, v) ->
-            if (allowed(k)) {
-                preferenceStore.getBoolean(k, v).set(v)
-                prefCount++
+        var rejected = 0
+        var failed = 0
+        fun <T> apply(key: String, value: T, type: String, getPreference: () -> Preference<T>) {
+            // Reserved transient payload must never be restored as an ordinary preference.
+            if (key == PORTABLE_SNAPSHOT_PREF_KEY || (skipNonPortable && key in NON_PORTABLE_PREF_KEYS)) return
+            if (registeredTypes[key] != type) {
+                rejected++
+                return
             }
-        }
-        prefs.ints.forEach { (k, v) ->
-            if (allowed(k)) {
-                preferenceStore.getInt(k, v).set(v)
-                prefCount++
+            val live = liveValues[key]
+            if (live != null && when (type) {
+                    "boolean" -> live !is Boolean
+                    "int" -> live !is Int
+                    "float" -> live !is Float
+                    "string" -> live !is String
+                    "set" -> live !is Set<*> || live.any { it !is String }
+                    else -> true
+                }
+            ) {
+                rejected++
+                return
             }
+            if (commitBackupPreference(getPreference(), value)) prefCount++ else failed++
         }
-        prefs.floats.forEach { (k, v) ->
-            if (allowed(k)) {
-                preferenceStore.getFloat(k, v).set(v)
-                prefCount++
-            }
-        }
-        prefs.strings.forEach { (k, v) ->
-            if (allowed(k)) {
-                preferenceStore.getString(k, v).set(v)
-                prefCount++
-            }
-        }
-        // Миграция Живых полок со старого ключа v1/v2, если нового ключа в бэкапе не было
+        prefs.booleans.forEach { (k, v) -> apply(k, v, "boolean") { preferenceStore.getBoolean(k, v) } }
+        prefs.ints.forEach { (k, v) -> apply(k, v, "int") { preferenceStore.getInt(k, v) } }
+        prefs.floats.forEach { (k, v) -> apply(k, v, "float") { preferenceStore.getFloat(k, v) } }
+        prefs.strings.forEach { (k, v) -> apply(k, v, "string") { preferenceStore.getString(k, v) } }
+        prefs.stringSets.forEach { (k, v) -> apply(k, v, "set") { preferenceStore.getStringSet(k, v) } }
         val restoredNewShelves = prefs.strings[SMART_SHELVES_JSON_PREF_KEY].orEmpty()
         val legacyShelves = prefs.strings[SourceRadar.SMART_SHELVES_BACKUP_KEY].orEmpty()
         if (restoredNewShelves.isBlank() && legacyShelves.isNotBlank()) {
-            preferenceStore.getString(SMART_SHELVES_JSON_PREF_KEY, "").set(legacyShelves)
-            prefCount++
-        }
-        prefs.stringSets.forEach { (k, v) ->
-            if (allowed(k)) {
-                preferenceStore.getStringSet(k, v).set(v)
-                prefCount++
+            apply(SMART_SHELVES_JSON_PREF_KEY, legacyShelves, "string") {
+                preferenceStore.getString(SMART_SHELVES_JSON_PREF_KEY, "")
             }
         }
+        if (rejected > 0) warnings += "несовместимых или неизвестных настроек: $rejected"
+        if (failed > 0) warnings += "не удалось записать настроек: $failed"
         return prefCount
     }
 
@@ -1119,7 +1133,7 @@ object TakimiBackupManager {
         val stats = mutableListOf<String>()
         val warnings = mutableListOf<String>()
 
-        val prefCount = applyPrefs(backup.prefs, preferenceStore, skipNonPortable = false)
+        val prefCount = applyPrefs(backup.prefs, preferenceStore, skipNonPortable = false, warnings = warnings)
         if (prefCount > 0) stats += "настроек: $prefCount"
 
         val currentAdapters = adapters
