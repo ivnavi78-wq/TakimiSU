@@ -208,6 +208,22 @@ class DownloadProvider(
     }
 
     // SY -->
+    /** Protect only chapters that can claim a pending rename's old or target path. */
+    internal fun protectedRenameChapterIds(chapters: List<Chapter>, pending: List<DownloadRenameJournal.Entry>?): Set<Long> {
+        if (pending == null) return chapters.map { it.id }.toSet()
+        if (pending.isEmpty()) return emptySet()
+        val protectedIds = pending.map { it.chapterId }.toSet()
+        val protectedNames = pending.flatMap {
+            getValidChapterDirNames(it.nextName, it.nextScanlator, it.chapterUrl) + it.artifactName
+        }.map(MigrationDownloadCleanupPolicy::nameKey).toSet()
+        return chapters.filter { chapter ->
+            chapter.id in protectedIds ||
+                getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url).any {
+                    MigrationDownloadCleanupPolicy.nameKey(it) in protectedNames
+                }
+        }.map { it.id }.toSet()
+    }
+
     /**
      * Returns a list of all files in manga directory
      *
