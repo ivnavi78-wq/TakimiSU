@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Bounded preview peek and cancellable archive extraction/EPUB cleanup authored; no new CI; score unchanged.",
+  "snapshot": "Library indicator and interaction UI improvements authored; product goal recorded; no new CI; score unchanged.",
   "phases": [
     "audit",
     "implementation",
@@ -5918,7 +5918,7 @@
           {
             "task": "Document current UI problems and preserve library display behavior",
             "state": "done",
-            "evidence": "AUDIT_HANDOFF.md and documented UI observations, no implementation"
+            "evidence": "AUDIT_HANDOFF.md and documented UI observations, no implementation https://github.com/ivnavi78-wq/TakimiSU/compare/6736c24a8021c5af1bfe71f3099e11121c526872...6363db5f837efdab071b1adc41b2f72443782566 material badge and interaction polish; upstream review; compile and device pending."
           },
           {
             "task": "Complete task-based settings and screen/accessibility inventory",
@@ -5930,7 +5930,7 @@
           {
             "task": "Index TakimiSU settings in search",
             "state": "partial",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/95177688950c351bc1e7883171d41b5f8c8ba955...49b26aa240754f62756f719798e8a1bdb0dca768 Section shortcuts with curated keywords, ranking and navigation fixes; exact custom preference indexing/localization and device checks open. https://github.com/ivnavi78-wq/TakimiSU/commit/668e07f92f8b0a3a08095c8964f21460370c24d4 adds 15 group targets; exact items and unique route keys remain open. https://github.com/ivnavi78-wq/TakimiSU/commit/f9955fda38fcd03831d961d86aa43a850f9103f3 adds 69 exact static items; dynamic actions, scoped keys, localization and device checks remain open."
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/95177688950c351bc1e7883171d41b5f8c8ba955...49b26aa240754f62756f719798e8a1bdb0dca768 Section shortcuts with curated keywords, ranking and navigation fixes; exact custom preference indexing/localization and device checks open. https://github.com/ivnavi78-wq/TakimiSU/commit/668e07f92f8b0a3a08095c8964f21460370c24d4 adds 15 group targets; exact items and unique route keys remain open. https://github.com/ivnavi78-wq/TakimiSU/commit/f9955fda38fcd03831d961d86aa43a850f9103f3 adds 69 exact static items; dynamic actions, scoped keys, localization and device checks remain open. https://github.com/ivnavi78-wq/TakimiSU/compare/6736c24a8021c5af1bfe71f3099e11121c526872...6363db5f837efdab071b1adc41b2f72443782566 material badge and interaction polish; upstream review; compile and device pending."
           },
           {
             "task": "Reorganize settings with stable keys and routes",

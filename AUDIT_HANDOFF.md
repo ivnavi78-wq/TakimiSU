@@ -25,6 +25,8 @@
 
 ## 3. Постоянные договорённости
 
+**Главная продуктовая цель (подтверждено пользователем 2026-12-09):** TakimiSU должно быть максимально удобным, отзывчивым и оптимизированным приложением для приятного чтения. Оценивать изменения по реальному пользовательскому результату: быстрый запуск и библиотека, понятная навигация и настройки, комфортная читалка, плавность и разумная память/батарея, автоматизация без постоянного присмотра, стабильность без лишних ограничений. Сохранять выбор пользователя и полезные функции. Использовать сравнение форков как источник решений, не как потолок возможностей. Не ставить абстрактную чистоту кода, количество защит, тестов или коммитов выше качества чтения. Визуальные улучшения проверять на реальном устройстве (светлая/тёмная тема, разные размеры сетки, масштаб текста, Android 16/17), производительность подтверждать замерами.
+
 - Цель: полноценный аудит TakimiSU (Komikku / Mihon / наследие Tachiyomi, включая прежние изменения Gemini), сохранение функционала, данных и совместимости старых бэкапов. Не ограничиваться косметическими исправлениями.
 - Работать в `fix/full-audit`. Сохранять идентификатор пакета, подпись, данные, расширения, существующие настройки и форматы. Не менять минимальную версию Android, compile/target SDK, зависимости, ключи настроек или схему данных без обоснования и проверки совместимости. Целевая проверка: Android 16 (API 36), основное физическое устройство — Android 17; текущий SDK сверять с проектом.
 - Приоритет: целостность данных, безопасность, корректность конкурентных операций, стабильность и производительность; затем интерфейс и архитектурные улучшения. Не терять Radar, автоматическую миграцию, мосты, круиз, статистику и мелкие адресные задачи.
@@ -282,9 +284,22 @@ Five production commits https://github.com/ivnavi78-wq/TakimiSU/compare/d1e70f1f
 
 Pending validation: compile, device/cache stress and failure cases (known/unknown body size around threshold, read/write disabled, disk editor unavailable, failed commit, large preview reopen, cancel extraction on local and downloaded archives, malformed EPUB, native stream lifetime). No new measurements or tests executed; existing queue test remains pending. Do not count these fixes as accepted or increase v2. P-032/P-034 remain partial, v2 full 26.9595% / core 27.6091%, 237 done/43 partial/184 open. Next: move to independent UI/settings/architecture block rather than accumulating high-risk reader changes without compilation; keep remaining cache identity/active-worker preemption and native heap benchmark open until grouped checkpoint.
 
+### P-051 library indicators and interaction polish
+
+Five production commits https://github.com/ivnavi78-wq/TakimiSU/compare/6736c24a8021c5af1bfe71f3099e11121c526872...6363db5f837efdab071b1adc41b2f72443782566; seven Kotlin files +106/-49 and two resource files +4. No new CI, Maven/Gradle, APK, workflow/dependency changes or tests. Last verified APK 170. Product goal above is permanent user direction, not a score change.
+
+- 6c727cc LibraryBadges: replace emoji/glyph rendering for Radar ahead, pinned title, personal rating and note with material vector Bolt, PushPin, Star, EditNote; keep compact/separate mode, start/end positioning, color scheme, counts, existing 18dp badge height and preference keys/defaults. Reuse existing material-icons-extended dependency. Two base/Russian semantic strings for pinned title and Radar ahead; reuse score/notes translations. Rating and ahead numbers stay visible. Visual sizes (12dp icons, 4dp horizontal padding, 2dp spacing) are provisional design choices pending device screenshots; no rendered UI yet.
+- cedb28f Hide continue-reading action on all three library item layouts during multi-selection to avoid accidentally opening reader while selecting. Normal reading action condition unchanged.
+- b334faf LibrarySettingsDialog: key remembered column preference by orientation and screenModel; prevents stale portrait preference after orientation change.
+- 9c415b6 LibraryList/LazyLibraryGrid: no empty global-search slot without query; stable string key/content type for search header, distinct from long manga IDs.
+- 6363db5 TakimiSettingsIndex: readable indicator names without emoji, shared destination/index labels; preserve group structure, preference keys and user choices. Remaining search stable route keys/translation and settings consolidation not complete. Old saved search wording not guaranteed identical.
+- Pinned upstream comparison: Mihon f7f2945 and TachiyomiSY c66aa22 use vector Folder for local badge and simple numeric download/unread counts; Komikku fe08057 uses source bitmap/vector and language flags; preserve inherited indicators and Takimi metadata instead of copying upstream feature limits. No blanket upstream UI redesign claim.
+
+Pending compile/resource generation, light/dark/device UI review (especially narrow columns, start/end badge overlap, large font, accessibility, selection and orientation). No measured performance improvement. P-051 stays partial/open; v2 26.9595% full / 27.6091% core (237 done/43 partial/184 open). Next independent UI/settings work: practical discoverability/navigation, badge placement for narrow covers, review duplicate settings and user-facing reading conveniences. No CI until major control point and Maven recovery per §3.4.1.
+
 ## 5. Точка продолжения и незакрытые ограничения
 
-**Актуальный приоритет:** code-first §3.4.1. Новых CI/Maven не запускать до крупной контрольной точки и восстановления доступа. P-032/P-034 ограниченное буферизирование preview, отмена распаковки и EPUB cleanup записаны; следующий независимый блок UI/настройки/архитектура, не копить рискованные изменения reader без компиляции. Native heap benchmark не выполнен. Последний подтверждённый APK 170.
+**Актуальный приоритет:** code-first §3.4.1 и главная продуктовая цель §3. P-051 значки библиотеки/выбор/ориентация/поиск записаны; продолжить удобство настроек и навигации, читабельность узких обложек. Новых CI/Maven не запускать до крупной контрольной точки и восстановления доступа. UI/device, компиляция и native heap benchmark пока не подтверждены. Последний подтверждённый APK 170.
 
 **Актуальный приоритет:** Verify #20 ещё проверяет R7A; P-051 первый блок поиска записан после его checkout и требует следующего группового CI. Проверить #20, исправить реальные ошибки, продолжить UI/ARCH и UP-001 heap research. См. последний срез.
 
