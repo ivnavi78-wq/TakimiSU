@@ -73,6 +73,20 @@ class RestoreSqlTest(unittest.TestCase):
                                  {"url": "/fixture/1", "source": 1}).fetchone()
         self.assertEqual(result, (2,))
 
+    def test_batched_sync_identity_excludes_cache_and_preserves_ambiguity(self):
+        self.db.execute("UPDATE mangas SET url='/fixture/1' WHERE _id=2")
+        self.db.execute("""INSERT INTO mangas(_id,source,url,title,status,favorite,initialized,
+                        viewer,chapter_flags,cover_last_modified,date_added)
+                        VALUES(3,2,'/fixture/1','fixture',0,0,0,0,0,0,0),
+                              (4,1,'/unrelated','fixture',0,0,0,0,0,0,0)""")
+        sql = query("mangas", "getSyncMangasBySourceAndUrls").replace(":urls", "(?,?)")
+        rows = self.db.execute(sql, (1, "/fixture/1", "/absent")).fetchall()
+        expected = self.db.execute(query("mangas", "getAllByUrlAndSource"),
+                                   {"source": 1, "url": "/fixture/1"}).fetchall()
+        self.assertCountEqual(rows, expected)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(len(self.db.execute(sql, (2, "/fixture/1", "/absent")).fetchall()), 1)
+
     def test_portable_identity_lookup_returns_all_exact_matches(self):
         sql = query("mangas", "getAllByUrlAndSource")
         args = {"url": "/fixture/1", "source": 1}

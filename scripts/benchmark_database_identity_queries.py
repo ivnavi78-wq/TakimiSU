@@ -69,6 +69,7 @@ def main():
             print(f"  migrated: {after[2]}")
         benchmark_sync_comparison(db)
         benchmark_dependent_guards(db)
+        benchmark_sync_identity_map(db)
 
 
 def benchmark_sync_comparison(db, title_count=2000):
@@ -167,6 +168,35 @@ def benchmark_dependent_guards(db, title_count=2000):
     print(f"Dependent guard baseline: {title_count} titles; queries {old_count} -> {new_count}; "
           f"SQL and grouping seconds {old_time:.3f} -> {new_time:.3f}; equivalent rows")
     print("Per-title transaction rechecks unchanged; synthetic workload, not Android timings.")
+
+
+def benchmark_sync_identity_map(db):
+    """Materialization comparison with a much larger synthetic catalog cache."""
+    db.executemany("""INSERT INTO mangas(_id,source,url,title,status,favorite,initialized,
+                   viewer,chapter_flags,cover_last_modified,date_added)
+                   VALUES(?,?,?,'fixture',0,0,0,0,0,0,0)""",
+                   ((i, i % 20, f"/cache/{i}") for i in range(2001, 22001)))
+    db.commit()
+    db.execute("ANALYZE")
+    incoming = [(row[0], row[1]) for row in db.execute("SELECT source,url FROM mangas WHERE favorite=1")]
+    keys = set(incoming)
+    all_rows, all_steps, _ = measure(db, query("mangas", "getAllManga"), ())
+    columns = [col[0] for col in db.execute("SELECT * FROM mangas LIMIT 0").description]
+    source_col, url_col = columns.index("source"), columns.index("url")
+    expected = [row for row in all_rows if (row[source_col], row[url_col]) in keys]
+    rows, steps, calls = [], 0, 0
+    for source in sorted({source for source, _ in incoming}):
+        urls = [url for s, url in incoming if s == source]
+        for offset in range(0, len(urls), 400):
+            chunk = urls[offset:offset+400]
+            sql = query("mangas", "getSyncMangasBySourceAndUrls").replace(":urls", "(" + ",".join("?" for _ in chunk) + ")")
+            batch, count, _ = measure(db, sql, [source] + chunk)
+            rows.extend(batch)
+            steps += count
+            calls += 1
+    assert sorted(expected) == sorted(rows)
+    print(f"Sync identity map: materialized rows {len(all_rows)} -> {len(rows)}; "
+          f"VM steps {all_steps} -> {steps}; SQL queries 1 -> {calls}; equivalent incoming matches")
 
 
 if __name__ == "__main__":

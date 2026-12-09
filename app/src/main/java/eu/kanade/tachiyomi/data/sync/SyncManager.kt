@@ -32,6 +32,8 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.data.GetSyncChapterComparisonByMangaId
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.manga.MangaMapper.mapManga
+import tachiyomi.data.track.TrackMapper
+import eu.kanade.tachiyomi.data.sync.service.SyncNoOpPolicy
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
@@ -102,37 +104,65 @@ class SyncManager(
             }
         }
         // Take a short DB snapshot, never hold its transaction across network calls.
-        suspend fun readLocalState(): List<List<*>> = handler.await(inTransaction = true) {
-            listOf(
-                if (syncOptions.libraryEntries) mangasQueries.getSyncMangaState().executeAsList() else emptyList(),
-                if (syncOptions.libraryEntries && syncOptions.chapters) {
-                    mangasQueries.getSyncChapterStructure().executeAsList()
-                } else {
-                    emptyList()
+        // KMK -->
+        suspend fun readLocalState(expected: List<List<*>>? = null): List<List<*>> = handler.await(inTransaction = true) {
+            val readers: List<() -> List<*>> = listOf(
+                {
+                    if (syncOptions.libraryEntries) mangasQueries.getSyncMangaState().executeAsList() else emptyList()
                 },
-                if (syncOptions.libraryEntries && syncOptions.history) {
-                    mangasQueries.getSyncHistoryState().executeAsList()
-                } else {
-                    emptyList()
+                {
+                    if (syncOptions.libraryEntries && syncOptions.chapters) {
+                        mangasQueries.getSyncChapterStructure().executeAsList()
+                    } else {
+                        emptyList()
+                    }
                 },
-                if (syncOptions.libraryEntries && syncOptions.history) {
-                    mangasQueries.getSyncReadingSessionState().executeAsList()
-                } else {
-                    emptyList()
+                {
+                    if (syncOptions.libraryEntries && syncOptions.history) {
+                        mangasQueries.getSyncHistoryState().executeAsList()
+                    } else {
+                        emptyList()
+                    }
                 },
-                if (syncOptions.libraryEntries && syncOptions.tracking) {
-                    mangasQueries.getSyncTrackerState().executeAsList()
-                } else {
-                    emptyList()
+                {
+                    if (syncOptions.libraryEntries && syncOptions.history) {
+                        mangasQueries.getSyncReadingSessionState().executeAsList()
+                    } else {
+                        emptyList()
+                    }
                 },
-                if (syncOptions.categories) categoriesQueries.getCategories().executeAsList() else emptyList(),
-                if (syncOptions.libraryEntries && syncOptions.categories) {
-                    mangasQueries.getSyncCategoryLinks().executeAsList()
-                } else {
-                    emptyList()
+                {
+                    if (syncOptions.libraryEntries && syncOptions.tracking) {
+                        mangasQueries.getSyncTrackerState().executeAsList()
+                    } else {
+                        emptyList()
+                    }
+                },
+                {
+                    if (syncOptions.categories) categoriesQueries.getCategories().executeAsList() else emptyList()
+                },
+                {
+                    if (syncOptions.libraryEntries && syncOptions.categories) {
+                        mangasQueries.getSyncCategoryLinks().executeAsList()
+                    } else {
+                        emptyList()
+                    }
                 },
             )
+            if (expected == null) {
+                readers.map { it() }
+            } else {
+                // Fail early and release each transient result before reading the next
+                // section; retain the original exact comparisons and transaction.
+                check(expected.size == readers.size)
+                readers.forEachIndexed { index, read ->
+                    currentCoroutineContext().ensureActive()
+                    check(read() == expected[index]) { "Local sync state changed; retry required" }
+                }
+                emptyList()
+            }
         }
+        // KMK <--
 
         val localState = readLocalState()
         val databaseManga = if (syncOptions.libraryEntries) getAllMangaThatNeedsSync() else emptyList()
@@ -143,7 +173,7 @@ class SyncManager(
         suspend fun requireUnchangedLocalState() {
             requireCurrentSelection()
             currentCoroutineContext().ensureActive()
-            check(readLocalState() == localState) { "Local sync state changed; retry required" }
+            readLocalState(localState)
             check(readCustomState(customIds) == localCustomState) { "Local custom metadata changed; retry required" }
             currentCoroutineContext().ensureActive()
             requireCurrentSelection()
@@ -239,12 +269,12 @@ class SyncManager(
 
         // The merged snapshot must be applied locally, even on a first sync or settings-only sync.
         val applyLocalManga = if (syncOptions.libraryEntries) {
-            getAllMangaFromDB().groupBy { it.source to it.url }
+            getIncomingMangaFromDB(remoteBackup.backupManga).groupBy { it.source to it.url }
         } else {
             emptyMap()
         }
         val (filteredFavorites, nonFavorites) = if (syncOptions.libraryEntries) {
-            filterFavoritesAndNonFavorites(remoteBackup, syncOptions, applyLocalManga)
+            filterFavoritesAndNonFavorites(remoteBackup, syncOptions, applyLocalManga, backupManga.associateBy { it.source to it.url })
         } else {
             emptyList<BackupManga>() to emptyList()
         }
@@ -391,14 +421,20 @@ class SyncManager(
     }
     // KMK <--
 
-    /**
-     * Retrieves all manga from the local database.
-     *
-     * @return a list of all manga stored in the database
-     */
-    private suspend fun getAllMangaFromDB(): List<Manga> {
-        return handler.awaitList { mangasQueries.getAllManga(::mapManga) }
-    }
+    // KMK -->
+    /** Restrict the restore identity map to incoming keys, not the entire source cache. */
+    private suspend fun getIncomingMangaFromDB(incoming: List<BackupManga>): List<Manga> =
+        handler.await(inTransaction = true) {
+            buildList {
+                for ((source, entries) in incoming.groupBy { it.source }) {
+                    for (urls in entries.map { it.url }.distinct().chunked(400)) {
+                        currentCoroutineContext().ensureActive()
+                        addAll(mangasQueries.getSyncMangasBySourceAndUrls(source, urls, ::mapManga).executeAsList())
+                    }
+                }
+            }
+        }
+    // KMK <--
 
     private suspend fun getAllMangaThatNeedsSync(): List<Manga> {
         return handler.awaitList { mangasQueries.getMangasWithFavoriteTimestamp(::mapManga) }
@@ -409,6 +445,7 @@ class SyncManager(
         remoteManga: BackupManga,
         categoriesByOrder: Map<Long, BackupCategory>,
         syncOptions: SyncSettings,
+        exportedLocal: BackupManga?,
     ): Boolean {
         if (localManga.version != remoteManga.version) {
             return true
@@ -431,10 +468,27 @@ class SyncManager(
             getCustomMangaInfo.getStrict(localManga.id) != CustomMetadataPolicy.fromBackup(remoteManga, localManga.id)
         ) return true
 
-        // History/tracker data can change without bumping the manga/chapter version.
-        // Reapply nonempty selected sections until a dedicated equality check is available.
-        if (syncOptions.history && remoteManga.history.isNotEmpty()) return true
-        if (syncOptions.tracking && remoteManga.tracking.isNotEmpty()) return true
+        // KMK -->
+        // No-op only with positive evidence; history/track progress can change
+        // without manga.version. The original export is guarded against local
+        // history/session changes again before any apply.
+        if (syncOptions.history && remoteManga.history.isNotEmpty() &&
+            !SyncNoOpPolicy.historyAlreadyApplied(exportedLocal?.history, remoteManga.history)
+        ) return true
+        if (syncOptions.tracking && remoteManga.tracking.isNotEmpty()) {
+            val tracks = handler.await {
+                manga_syncQueries.getTracksByMangaId(localManga.id, TrackMapper::mapTrack).executeAsList()
+            }
+            if (!SyncNoOpPolicy.tracksAlreadyApplied(tracks, remoteManga.tracking)) return true
+        }
+        // Do not let the no-op shortcut hide changes in other portable details.
+        // Merged relationships may require orphan relinking even when payloads match.
+        if (remoteManga.mergedMangaReferences.isNotEmpty() || remoteManga.flatMetadata != null) return true
+        if (remoteManga.excludedScanlators.isNotEmpty() &&
+            exportedLocal?.excludedScanlators?.toSet() != remoteManga.excludedScanlators.toSet()
+        ) return true
+        if (localManga.favoriteModifiedAt != remoteManga.favoriteModifiedAt || localManga.dateAdded != remoteManga.dateAdded) return true
+        // KMK <--
 
         // Only inspect chapters when no cheaper condition already requires restore.
         // MangaRestorer still validates chapter identity before writing selected chapters.
@@ -483,6 +537,7 @@ class SyncManager(
         backup: Backup,
         syncOptions: SyncSettings,
         localMangaMap: Map<Pair<Long, String>, List<Manga>>,
+        exportedLocal: Map<Pair<Long, String>, BackupManga>,
     ): Pair<List<BackupManga>, List<BackupManga>> {
         val favorites = mutableListOf<BackupManga>()
         val nonFavorites = mutableListOf<BackupManga>()
@@ -499,7 +554,7 @@ class SyncManager(
                 when {
                     // Checks if the manga is in favorites and needs updating or adding
                     remoteManga.favorite -> {
-                        if (localManga == null || isMangaDifferent(localManga, remoteManga, categoriesByOrder, syncOptions)) {
+                        if (localManga == null || isMangaDifferent(localManga, remoteManga, categoriesByOrder, syncOptions, exportedLocal[compositeKey])) {
                             favorites.add(remoteManga)
                         }
                     }
@@ -531,8 +586,9 @@ class SyncManager(
     ) {
         // Re-read inside the transaction, after the other restore stages.
         handler.await(inTransaction = true) {
-            val localMangaMap = mangasQueries.getAllManga(::mapManga).executeAsList()
-                .groupBy { it.source to it.url }
+            // KMK -->
+            val localMangaMap = getIncomingMangaFromDB(nonFavorites).groupBy { it.source to it.url }
+            // KMK <--
             nonFavorites.forEach { remote ->
                 val local = SyncSnapshotPolicy.uniqueMatch(localMangaMap[remote.source to remote.url]) ?: return@forEach
                 if (!local.favorite || remote.favorite) return@forEach

@@ -89,6 +89,14 @@ FROM mangas
 WHERE url = :url
 AND source = :source;
 
+-- KMK -->
+-- Exact incoming identities only; retain duplicate rows for fail-closed validation.
+getSyncMangasBySourceAndUrls:
+SELECT *
+FROM mangas
+WHERE source = :source AND url IN :urls;
+-- KMK <--
+
 getFavorites:
 SELECT *
 FROM mangas

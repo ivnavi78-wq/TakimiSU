@@ -62,9 +62,20 @@ class MangaRestorer(
     }
 
     suspend fun sortByNew(backupMangas: List<BackupManga>): List<BackupManga> {
-        val urlsBySource = handler.awaitList { mangasQueries.getAllMangaSourceAndUrl() }
-            .groupBy({ it.source }, { it.url })
-            .mapValues { (_, urls) -> urls.toHashSet() }
+        // KMK -->
+        if (backupMangas.isEmpty()) return emptyList()
+        // Exact incoming identities also avoid scanning unrelated catalog entries.
+        val urlsBySource = handler.await(inTransaction = true) {
+            backupMangas.groupBy { it.source }.mapValues { (source, entries) ->
+                buildSet {
+                    for (urls in entries.map { it.url }.distinct().chunked(400)) {
+                        currentCoroutineContext().ensureActive()
+                        addAll(mangasQueries.getSyncMangasBySourceAndUrls(source, urls).executeAsList().map { it.url })
+                    }
+                }
+            }
+        }
+        // KMK <--
 
         return backupMangas
             .sortedWith(
