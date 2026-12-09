@@ -325,9 +325,7 @@ class SourceRadar(
                 manga.status.toInt() == SManga.PUBLISHING_FINISHED
             ) && initialChapters.isNotEmpty() && initialChapters.all { it.read }
         val localKeys = initialChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }
-        val localWholeNumbers = if (localKeys.any { it.kind == ChapterIdentity.Kind.PART || it.kind == ChapterIdentity.Kind.UNKNOWN }) {
-            emptySet()
-        } else ChapterCoverage.unscopedWholeNumbers(localKeys)
+        val localWholeNumbers = RadarChapterPolicy.wholeNumbers(localKeys)
         val verifiedGapRanges = localWholeNumbers.map { it.toDouble() }
             .missingChapterRanges(includeLeading = false).filter { it.count <= 200 }
         val hasGaps = verifiedGapRanges.isNotEmpty()
@@ -345,7 +343,7 @@ class SourceRadar(
         }
         // A one-off manual scan does not change the user's automatic-search exclusions.
 
-        val currentMax = estimateMaxChapter(manga, initialChapters)
+        val currentMax = RadarChapterPolicy.maximum(localKeys) ?: 0.0
         val localMissingCount = verifiedGapRanges.sumOf { it.count }
         val localGapRanges = verifiedGapRanges
         val localHasSeasonMarkers = localKeys.any { it.season != null || it.volume != null }
@@ -586,11 +584,10 @@ class SourceRadar(
                 val verifiedAhead = ChapterCoverage.contiguousAhead(localWholeNumbers, remoteNumbers)
                 val normalAheadHit = verifiedAhead > 0
                 val gapFillHit = coveredMissing.isNotEmpty()
-                val replacementHit = effectiveReplacement && remoteMax > 0.0 && (
-                    isSameSourceFix ||
-                        currentMax <= 0.0 ||
-                        (remoteMax >= currentMax * 0.75 && (diff < 1.0 || isSaneChapterJump(currentMax, remoteMax, initialChapters.size)))
-                    )
+                val replacementHit = effectiveReplacement &&
+                    (!automatic || RadarChapterPolicy.coversBoundary(localKeys, remoteHit.keys)) &&
+                    (isSameSourceFix || currentMax <= 0.0 ||
+                        (remoteMax >= currentMax * 0.75 && (diff < 1.0 || isSaneChapterJump(currentMax, remoteMax, initialChapters.size))))
                 if (normalAheadHit || gapFillHit || replacementHit) {
                     val aheadCount = verifiedAhead
                     val displaySourceName = when {
@@ -747,25 +744,6 @@ class SourceRadar(
         }
     }
 
-    private fun extractSeasonKey(chapterName: String): String {
-        val low = chapterName.lowercase()
-        val m = Regex("(?:том|т\\.|vol\\.?|volume|сезон|season|часть|part|арка|arc|книга|book)\\s*([0-9]+)|^\\s*([0-9]+)\\s*\\.\\s*(?:глава|гл\\.|ch\\.|chapter)").find(low)
-        return m?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }.orEmpty()
-    }
-
-    private fun estimateLogicalChapterCount(chapters: List<Pair<String, Double>>): Int {
-        if (chapters.isEmpty()) return 0
-        val keys = chapters.mapNotNull { (name, num) ->
-            if (num > 0.0 && num < 10_000.0) {
-                val season = extractSeasonKey(name)
-                "$season:${num.toInt()}:${((num - num.toInt()) * 10).toInt()}"
-            } else {
-                null
-            }
-        }.distinct()
-        return keys.size
-    }
-
     private fun isLikelyWrongEdition(candidateTitle: String, expectedTitles: List<String>): Boolean {
         val candLow = candidateTitle.lowercase()
         val expLow = expectedTitles.joinToString(" ").lowercase()
@@ -784,6 +762,7 @@ class SourceRadar(
         val third: SManga,
         val integerChapterNumbers: Set<Int>,
         val hasSeasonMarkers: Boolean,
+        val keys: List<ChapterIdentity.Key>,
     )
 
     private suspend fun findRemoteMaxChapter(
@@ -944,84 +923,17 @@ class SourceRadar(
             name to num
         }
 
-        val maxParsed = parsedPairs
-            .map { it.second }
-            .filter { num ->
-                num > 0.0 &&
-                    num < 10_000.0 &&
-                    !(num in 2018.0..2030.0 && max(currentMaxChapter, chapters.size.toDouble()) < 250.0)
-            }
-            .maxOrNull()
-
-        val logicalCount = estimateLogicalChapterCount(parsedPairs)
-        val resolvedMax = when {
-            maxParsed == null -> logicalCount.takeIf { it > 0 }?.toDouble() ?: chapters.size.toDouble()
-            logicalCount > maxParsed * 1.25 -> logicalCount.toDouble()
-            else -> maxParsed
-        }
         val keys = parsedPairs.map { (name, number) -> ChapterIdentity.identify(name, number) }
-        val integerNumbers = (if (keys.any { it.kind == ChapterIdentity.Kind.PART || it.kind == ChapterIdentity.Kind.UNKNOWN }) {
-            emptySet()
-        } else ChapterCoverage.unscopedWholeNumbers(keys)).filterNot {
-            it in 2018..2030 && max(currentMaxChapter, chapters.size.toDouble()) < 250.0
-        }.toSet()
-        return resolvedMax.takeIf { it > 0.0 }?.let { maxCh ->
-            RemoteChapterHit(maxCh, logicalCount.coerceAtLeast(chapters.size), targetManga,
-                integerNumbers, keys.any { it.season != null || it.volume != null })
-        }
-    }
-
-    private fun estimateMaxChapter(manga: Manga, localChapters: List<Chapter>): Double {
-        val parsedPairs = localChapters.map { ch ->
-            val num = if (ch.chapterNumber > 0.0) {
-                ch.chapterNumber
-            } else {
-                ChapterRecognition.parseChapterNumber(
-                    mangaTitle = manga.title,
-                    chapterName = ch.name,
-                    chapterNumber = null,
-                )
+            .filterNot { key ->
+                val number = key.number?.toDouble()
+                number != null && number in 2018.0..2030.0 && max(currentMaxChapter, chapters.size.toDouble()) < 250.0
             }
-            ch.name to num
-        }
-
-        val parsedMax = parsedPairs
-            .map { it.second }
-            .filter { it > 0.0 && it < 10_000.0 }
-            .maxOrNull()
-
-        val logicalCount = estimateLogicalChapterCount(parsedPairs)
-        return when {
-            parsedMax == null -> logicalCount.takeIf { it > 0 }?.toDouble() ?: localChapters.size.toDouble()
-            logicalCount > parsedMax * 1.25 -> logicalCount.toDouble()
-            else -> parsedMax
-        }
+        val resolvedMax = RadarChapterPolicy.maximum(keys) ?: return null
+        return RemoteChapterHit(
+            resolvedMax, keys.distinct().size, targetManga,
+            RadarChapterPolicy.wholeNumbers(keys), keys.any { it.season != null || it.volume != null }, keys,
+        )
     }
-
-    private fun estimateLocalLogicalCount(manga: Manga, localChapters: List<Chapter>): Int {
-        val parsedPairs = localChapters.map { ch ->
-            val num = if (ch.chapterNumber > 0.0) {
-                ch.chapterNumber
-            } else {
-                ChapterRecognition.parseChapterNumber(
-                    mangaTitle = manga.title,
-                    chapterName = ch.name,
-                    chapterNumber = null,
-                )
-            }
-            ch.name to num
-        }
-        return estimateLogicalChapterCount(parsedPairs).coerceAtLeast(localChapters.size)
-    }
-
-    private fun countMissingChapters(localChapters: List<Chapter>): Int =
-        localChapters.asSequence()
-            .filter { it.isRecognizedNumber && it.chapterNumber > 0.0 && it.chapterNumber < 10_000.0 }
-            .map { it.chapterNumber }
-            .toList()
-            .missingChapterRanges(includeLeading = false)
-            .filter { it.count <= 200 }
-            .sumOf { it.count }
 
     private fun isSaneChapterJump(
         currentMax: Double,
@@ -1217,7 +1129,8 @@ class SourceRadar(
                 id.toString() !in sourcePreferences.disabledSources().get() &&
                 !isSourceInCooldown(id) && sourceManager.get(id) != null
         if (!permissionCurrent()) return@withIOContext emptyList()
-        val currentMax = estimateMaxChapter(manga, localChapters)
+        val localKeys = localChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }
+        val currentMax = RadarChapterPolicy.maximum(localKeys) ?: 0.0
         val customRadarQuery = TakimiMetadataStore.getRadarQuery(manga.id)
         val altTitles = buildList {
             if (customRadarQuery.isNotBlank()) add(customRadarQuery)
@@ -1264,7 +1177,9 @@ class SourceRadar(
                     }.getOrNull()
                     }
                 }
-                if (sameHit != null && sameHit.third.url.isNotBlank() && sameHit.third.url != manga.url) {
+                if (sameHit != null && sameHit.third.url.isNotBlank() && sameHit.third.url != manga.url &&
+                    (!automatic || RadarChapterPolicy.coversBoundary(localKeys, sameHit.keys))
+                ) {
                     val sameCandidate = RadarRepairCandidate(
                         sourceId = sameSource.id,
                         sourceName = sameSource.name,
@@ -1357,6 +1272,7 @@ class SourceRadar(
                 if (hit == null) continue
                 val (remoteMax, _, remoteSManga) = hit
                 if (remoteSManga.url.isBlank()) continue
+                if (automatic && !RadarChapterPolicy.coversBoundary(localKeys, hit.keys)) continue
                 val sane = currentMax <= 0.0 || remoteMax <= currentMax || isSaneChapterJump(currentMax, remoteMax, localChapters.size)
                 if (!sane) continue
 
