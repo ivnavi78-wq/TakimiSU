@@ -51,6 +51,10 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
 
         if (!RestoreMutationGate.mutex.tryLock()) return Result.retry()
         try {
+            if (!RestoreMutationGate.canRestore(mihon.domain.migration.usecases.TakimiMigrationJournal.recoveryStatus())) {
+                notifier.showRestoreError("Восстановление не начато: завершите восстановление миграции в настройках TakimiSU")
+                return Result.failure()
+            }
             // KMK -->
             backupRestoreStatus.start()
             // KMK <--
