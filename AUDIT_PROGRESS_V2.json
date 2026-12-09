@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #7 green (476 JVM, 31 SQLite, Spotless), post-commit rename and conservative history relink through 97e9828c2e90d94e807b610e0febd83042c41628; 3 JVM and 3 SQL relink fixtures authored, copied SQL 5/5 local, current CI pending",
+  "snapshot": "Verify #8 green (480 JVM, 34 SQLite, Spotless); five production commits through baaf3f4ac5b72372893f412453ff6e8d83ed868c; 13 source files +184/-55, 1 test +24, 3 authored tests; verification pending. Code-first cadence agreed.",
   "phases": [
     "audit",
     "implementation",
@@ -3575,7 +3575,13 @@
           },
           {
             "task": "Design durable history preservation for unmatched or ambiguous chapter removals, external references and restart reconciliation",
-            "state": "open"
+            "state": "partial",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/9346837688394c5037b01ea1e8088481c76e5704: keep omitted remote rows with read/bookmark/page-progress/memo; preserve unmatched history in the DB transaction; do not copy numeric-only read/bookmark/date state to remote replacement, except existing explicit duplicate-read preference. Local source retains existing behavior. No new integration test executed.; https://github.com/ivnavi78-wq/TakimiSU/commit/e4d3966a906309e450016d2600f6de4393aefb4a: protect missing chapter IDs referenced by page bookmarks, bridge title ownership, download queue, observed files/temp folders and cached downloads; inventory failure retains all candidates; single directory listing per title. Not a lock against reader/external writers; absent directory can conceal access failure.; retained rows can appear stale; no unavailable chapter model, external ID race and old file recovery still open."
+          },
+          {
+            "task": "Enumerate all independent legacy download filename preference combinations",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/3fe71c41a8563b08205103e82ae9ca050ba6f728: enumerate all four independent ASCII/hash naming combinations, deduplicate candidates, normalize orphan comparisons with NFKC/casefold, exclude temp names case-insensitively. Existing lookup may choose among legacy candidates; durable old-title/old-URL rename mapping and ambiguity-safe reader lookup remain open."
           }
         ],
         "tests": [
@@ -3659,6 +3665,11 @@
             "task": "Verify chapter refresh rollback SQL fixture and current repository compilation; Android transaction scenarios pending",
             "state": "partial",
             "evidence": "Verification Only #7 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48342669876, job 148441133916, checkout 04009f4d6d6db83723a21574fa77dffbc84abb68: all stages successful; 476 JVM PASSED lines, ChapterRefreshUrlIndexTest 3/3, SQLite 31/31 including explicit FK rollback fixture, Spotless and benchmarks passed. Not actual Android/SQLDelight runtime fault injection."
+          },
+          {
+            "task": "Verify conservative history relink and rename policies and SQL fixtures; actual provider/transaction tests pending",
+            "state": "partial",
+            "evidence": "Verification Only #8 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48344738462, job 148448579555, checkout 8478be47dbeb35f8f94247443a0e0a9ff1f4381c: all stages succeeded, 480 JVM PASSED lines, SQLite 34/34, Spotless and benchmarks passed; ChapterHistoryRelinkPolicyTest 3/3, MigrationDownloadCleanupPolicyTest 4/4 incl rename, three relink SQL fixtures, FetchIntervalTest 10/10 historical. Does not include any new source in this block."
           }
         ],
         "integration": [
@@ -3877,34 +3888,65 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-025, v1 A=1; [TODO:228](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L228); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): TakimiReleasePredictorTest; FetchIntervalTest"
+            "task": "Review interval prediction, calendar arithmetic and manual/automatic schedule writes",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/b5b1f1d25844e2442524065700396534a5a8a5df: strict chapter read, deterministic input date, positive fetch timestamps, effective backoff step in divisor and multiplier, target local midnight with DST, clamp future anchor, nonzero interval. Three JVM scenarios authored, not executed yet.; https://github.com/ivnavi78-wq/TakimiSU/commit/baaf3f4ac5b72372893f412453ff6e8d83ed868c: separate explicit manual interval change from automatic recalculation; reload observed owner/schedule, manual reset nextUpdate before prediction, validate identity, schedule and ownership fields in repository transaction; update only next_update and calculate_interval. Default repository method fail closed. No complete chapter/scanlator revision proof; callers may still ignore false, manual conflict UI and sync interactions open."
+          },
+          {
+            "task": "Complete smart-window cache, WorkManager, disabled and restoration audit",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-025, v1 I=1; [TODO:228](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L228); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): TakimiReleasePredictorTest; FetchIntervalTest"
+            "task": "Existing release prediction and interval calculation",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-025, v1 I=1; [TODO:228](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L228); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): TakimiReleasePredictorTest; FetchIntervalTest; Verification Only #8 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48344738462, job 148448579555, checkout 8478be47dbeb35f8f94247443a0e0a9ff1f4381c: all stages succeeded, 480 JVM PASSED lines, SQLite 34/34, Spotless and benchmarks passed; ChapterHistoryRelinkPolicyTest 3/3, MigrationDownloadCleanupPolicyTest 4/4 incl rename, three relink SQL fixtures, FetchIntervalTest 10/10 historical. Does not include any new source in this block."
+          },
+          {
+            "task": "Use effective interval and target-date timezone, propagate chapter query failures",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/b5b1f1d25844e2442524065700396534a5a8a5df: strict chapter read, deterministic input date, positive fetch timestamps, effective backoff step in divisor and multiplier, target local midnight with DST, clamp future anchor, nonzero interval. Three JVM scenarios authored, not executed yet."
+          },
+          {
+            "task": "Separate manual interval updates and transactionally guard schedule writes",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/baaf3f4ac5b72372893f412453ff6e8d83ed868c: separate explicit manual interval change from automatic recalculation; reload observed owner/schedule, manual reset nextUpdate before prediction, validate identity, schedule and ownership fields in repository transaction; update only next_update and calculate_interval. Default repository method fail closed. No complete chapter/scanlator revision proof; callers may still ignore false, manual conflict UI and sync interactions open."
+          },
+          {
+            "task": "Complete scheduler cache, restart, failure reporting and chapter/filter revision checks",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-025; [TODO:228](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L228); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): TakimiReleasePredictorTest; FetchIntervalTest"
+            "task": "Existing prediction interval fixtures",
+            "state": "done",
+            "evidence": "Verification Only #8 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48344738462, job 148448579555, checkout 8478be47dbeb35f8f94247443a0e0a9ff1f4381c: all stages succeeded, 480 JVM PASSED lines, SQLite 34/34, Spotless and benchmarks passed; ChapterHistoryRelinkPolicyTest 3/3, MigrationDownloadCleanupPolicyTest 4/4 incl rename, three relink SQL fixtures, FetchIntervalTest 10/10 historical. Does not include any new source in this block."
+          },
+          {
+            "task": "Author effective-backoff, DST and invalid interval scenarios",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/b5b1f1d25844e2442524065700396534a5a8a5df: strict chapter read, deterministic input date, positive fetch timestamps, effective backoff step in divisor and multiplier, target local midnight with DST, clamp future anchor, nonzero interval. Three JVM scenarios authored, not executed yet."
+          },
+          {
+            "task": "Actual manual/automatic race, disabled interval, sync, cache and WorkManager restart cases",
+            "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-025, historical V=1; [TODO:228](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L228); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): TakimiReleasePredictorTest; FetchIntervalTest"
+            "task": "Verify existing FetchInterval fixtures",
+            "state": "done",
+            "evidence": "Verification Only #8 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48344738462, job 148448579555, checkout 8478be47dbeb35f8f94247443a0e0a9ff1f4381c: all stages succeeded, 480 JVM PASSED lines, SQLite 34/34, Spotless and benchmarks passed; ChapterHistoryRelinkPolicyTest 3/3, MigrationDownloadCleanupPolicyTest 4/4 incl rename, three relink SQL fixtures, FetchIntervalTest 10/10 historical. Does not include any new source in this block."
+          },
+          {
+            "task": "Verify new schedule and race scenarios",
+            "state": "open"
           }
         ],
         "integration": [

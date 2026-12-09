@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: post-commit rename and chapter history relink
+# Control checkpoint: missing chapter ownership, legacy downloads and guarded schedule
 
 on:
   push:
