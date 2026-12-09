@@ -1,0 +1,77 @@
+package eu.kanade.tachiyomi.data.sync.service
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class DriveAuthorizationAttemptsTest {
+    @Test
+    fun `PKCE challenge matches RFC 7636 example`() {
+        val attempt = DriveAuthorizationAttempts.Attempt(
+            "fixture-state",
+            "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+            "",
+            0,
+        )
+        assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", attempt.challenge)
+    }
+
+    @Test
+    fun `missing mismatched and replayed states cannot claim an attempt`() {
+        val attempts = DriveAuthorizationAttempts({ 0 })
+        val attempt = attempts.begin("fixture")
+        assertTrue(attempt.state.matches(Regex("[A-Za-z0-9_-]{43}")))
+        assertTrue(attempt.verifier.matches(Regex("[A-Za-z0-9_-]{43}")))
+        assertNotEquals(attempt.state, attempt.verifier)
+        assertNull(attempts.consume(null))
+        assertNull(attempts.consume("incorrect"))
+        assertFalse(attempts.complete(attempt) { error("unclaimed") })
+        assertSame(attempt, attempts.consume(attempt.state))
+        assertNull(attempts.consume(attempt.state))
+        var committed = 0
+        assertTrue(attempts.complete(attempt) { committed++ })
+        assertFalse(attempts.complete(attempt) { committed++ })
+        assertEquals(1, committed)
+    }
+
+    @Test
+    fun `expired attempts cannot claim or commit even after exchange starts`() {
+        var now = 0L
+        val attempts = DriveAuthorizationAttempts({ now })
+        val first = attempts.begin("")
+        now = 600_001L
+        assertNull(attempts.consume(first.state))
+        val second = attempts.begin("")
+        assertSame(second, attempts.consume(second.state))
+        now += 600_001L
+        assertFalse(attempts.complete(second) { error("expired") })
+    }
+
+    @Test
+    fun `new sign in supersedes pending callback and in flight token exchange`() {
+        val attempts = DriveAuthorizationAttempts({ 0 })
+        val first = attempts.begin("old")
+        assertSame(first, attempts.consume(first.state))
+        val second = attempts.begin("current")
+        assertNull(attempts.consume(first.state))
+        assertFalse(attempts.complete(first) { error("superseded") })
+        attempts.discard(first)
+        assertSame(second, attempts.consume(second.state))
+        assertEquals("current", second.previousRefreshToken)
+        assertTrue(attempts.complete(second) {})
+    }
+
+    @Test
+    fun `discarded attempt cannot be replayed`() {
+        val attempts = DriveAuthorizationAttempts({ 0 })
+        val attempt = attempts.begin("")
+        assertSame(attempt, attempts.consume(attempt.state))
+        attempts.discard(attempt)
+        assertNull(attempts.consume(attempt.state))
+        assertFalse(attempts.complete(attempt) { error("discarded") })
+    }
+}
