@@ -35,14 +35,11 @@ internal class ArchivePageLoader(private val reader: ArchiveReader) : PageLoader
                         .filter { it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! } }
                         .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
                         .forEachIndexed { index, entry ->
-                            File(tmpDir, "%08d_%s".format(java.util.Locale.ROOT, index, entry.name.substringAfterLast("/")))
-                                .also { it.createNewFile() }
-                                .outputStream()
-                                .use { output ->
-                                    reader.getInputStream(entry.name)?.use { input ->
-                                        input.copyTo(output)
-                                    }
-                                }
+                            val file = File(tmpDir, "%08d_%s".format(java.util.Locale.ROOT, index, entry.name.substringAfterLast("/")))
+                            val input = reader.getInputStream(entry.name) ?: throw java.io.IOException("Archive entry unavailable")
+                            input.use {
+                                file.outputStream().use { output -> it.copyTo(output) }
+                            }
                         }
                 }
             }
