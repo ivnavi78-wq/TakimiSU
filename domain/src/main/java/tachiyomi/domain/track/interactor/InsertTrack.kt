@@ -17,6 +17,9 @@ class InsertTrack(
         }
     }
 
+    /** Propagate write failures so the enclosing restore transaction can roll back. */
+    suspend fun awaitAllStrict(tracks: List<Track>) = trackRepository.insertAll(tracks)
+
     suspend fun awaitAll(tracks: List<Track>) {
         try {
             trackRepository.insertAll(tracks)
