@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.sync.service
 
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.restore.restorers.RestoreConflictPolicy
 import eu.kanade.tachiyomi.data.backup.models.IntPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -80,7 +81,7 @@ internal object SyncMergePolicy {
             name = winner.name,
             scanlator = winner.scanlator,
             read = if (tied) local.read || remote.read else winner.read,
-            bookmark = local.bookmark || remote.bookmark,
+            bookmark = RestoreConflictPolicy.syncedBookmark(local.bookmark, local.version, remote.bookmark, remote.version),
             lastPageRead = if (tied) maxOf(local.lastPageRead, remote.lastPageRead) else winner.lastPageRead,
             dateFetch = winner.dateFetch,
             dateUpload = winner.dateUpload,
