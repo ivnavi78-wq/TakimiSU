@@ -20,12 +20,17 @@ import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,29 +58,47 @@ fun StatsScreenContent(
     state: StatsScreenState.Success,
     paddingValues: PaddingValues,
 ) {
+    var section by rememberSaveable { mutableIntStateOf(0) }
+    val analytics = state.takimiAnalytics
     LazyColumn(
         contentPadding = paddingValues,
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
     ) {
-        item {
-            OverviewSection(state.overview)
-        }
-        item {
-            TitlesStats(state.titles)
-        }
-        item {
-            ChapterStats(state.chapters)
-        }
-        item {
-            TrackerStats(state.trackers)
-        }
-        // TakimiSU -->
-        state.takimiAnalytics?.let { analytics ->
-            item {
-                TakimiAnalyticsSection(analytics)
+        if (analytics != null) {
+            item(key = "stats_sections") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = MaterialTheme.padding.medium),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf("Обзор", "Чтение", "Источники").forEachIndexed { index, label ->
+                        FilterChip(
+                            selected = section == index,
+                            onClick = { section = index },
+                            label = { Text(label) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
         }
-        // TakimiSU <--
+        if (section == 0 || analytics == null) {
+            item(key = "overview") {
+                OverviewSection(state.overview)
+            }
+            item(key = "titles") {
+                TitlesStats(state.titles)
+            }
+            item(key = "chapters") {
+                ChapterStats(state.chapters)
+            }
+            item(key = "trackers") {
+                TrackerStats(state.trackers)
+            }
+        } else {
+            item(key = "analytics_$section") {
+                TakimiAnalyticsSection(analytics, showReading = section == 1)
+            }
+        }
     }
 }
 
@@ -192,6 +215,7 @@ private fun LazyItemScope.TrackerStats(
 @Composable
 private fun LazyItemScope.TakimiAnalyticsSection(
     data: StatsData.TakimiAnalytics,
+    showReading: Boolean,
 ) {
     val navigator = LocalNavigator.current
     val backlogHoursStr = if (data.estimatedBacklogHours >= 10.0) {
@@ -214,65 +238,59 @@ private fun LazyItemScope.TakimiAnalyticsSection(
             .padding(horizontal = MaterialTheme.padding.medium),
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = MaterialTheme.padding.small),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        if (showReading) {
             Text(
-                text = "Студия аналитики TakimiSU",
-                style = MaterialTheme.typography.titleSmall,
+                text = "Активность чтения",
+                style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
             )
             OutlinedButton(
                 onClick = { navigator?.push(TakimiReleaseCalendarScreen) },
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Календарь релизов")
             }
-        }
-
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(MaterialTheme.padding.medium),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    StatsItem(
-                        title = "${data.currentStreakDays} дн.",
-                        subtitle = "Серия (рекорд: ${data.longestStreakDays})",
-                    )
-                    StatsItem(
-                        title = "${data.chaptersLast7Days}",
-                        subtitle = "Главы за 7 дн. (${formatHoursCompact(data.readDurationLast7DaysMs)})",
-                    )
-                    StatsItem(
-                        title = "${data.chaptersLast30Days}",
-                        subtitle = "Главы за 30 дн. ($avgPerDayStr • ${formatHoursCompact(data.readDurationLast30DaysMs)})",
-                    )
-                }
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    StatsItem(
-                        title = "${data.unreadChaptersBacklog}",
-                        subtitle = "Непрочитано глав",
-                    )
-                    StatsItem(
-                        title = backlogHoursStr,
-                        subtitle = "Оценка бэклога",
-                    )
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(MaterialTheme.padding.medium),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        StatsItem(
+                            title = "${data.currentStreakDays} дн.",
+                            subtitle = "Серия (рекорд: ${data.longestStreakDays})",
+                        )
+                        StatsItem(
+                            title = "${data.chaptersLast7Days}",
+                            subtitle = "Главы за 7 дн. (${formatHoursCompact(data.readDurationLast7DaysMs)})",
+                        )
+                        StatsItem(
+                            title = "${data.chaptersLast30Days}",
+                            subtitle = "Главы за 30 дн. ($avgPerDayStr • ${formatHoursCompact(data.readDurationLast30DaysMs)})",
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        StatsItem(
+                            title = "${data.unreadChaptersBacklog}",
+                            subtitle = "Непрочитанные главы",
+                        )
+                        StatsItem(
+                            title = backlogHoursStr,
+                            subtitle = "Оценка бэклога",
+                        )
+                    }
                 }
             }
+
+            Text(
+                text = "Серии, периоды и карта учитывают новые записанные сессии всей истории, включая прежние источники после миграции. Старая история сохраняет суммарное время без точных дат; главы в периоде не обязательно дочитаны.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
 
-        Text(
-            text = "Серии, периоды и карта учитывают новые записанные сессии всей истории, включая прежние источники после миграции. Старая история сохраняет суммарное время без точных дат; главы в периоде не обязательно дочитаны.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-
-        if (data.heatmapDays.size == 84) {
+        if (showReading && data.heatmapDays.size == 84) {
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier
@@ -350,7 +368,7 @@ private fun LazyItemScope.TakimiAnalyticsSection(
             }
         }
 
-        if (data.topRatedGenres.isNotEmpty()) {
+        if (showReading && data.topRatedGenres.isNotEmpty()) {
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier
@@ -386,7 +404,7 @@ private fun LazyItemScope.TakimiAnalyticsSection(
             }
         }
 
-        if (data.topGenres.isNotEmpty()) {
+        if (showReading && data.topGenres.isNotEmpty()) {
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier
@@ -423,7 +441,7 @@ private fun LazyItemScope.TakimiAnalyticsSection(
             }
         }
 
-        if (data.topScanlators.isNotEmpty()) {
+        if (!showReading && data.topScanlators.isNotEmpty()) {
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier
@@ -432,7 +450,7 @@ private fun LazyItemScope.TakimiAnalyticsSection(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "Любимые команды переводчиков",
+                        text = if (data.scanlatorsFromPins) "Закреплённые команды переводчиков" else "Команды по прочитанным главам",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -451,7 +469,7 @@ private fun LazyItemScope.TakimiAnalyticsSection(
                                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 )
                                 Text(
-                                    text = "$count гл.",
+                                    text = if (data.scanlatorsFromPins) "$count" else "$count гл.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -466,7 +484,7 @@ private fun LazyItemScope.TakimiAnalyticsSection(
             }
         }
 
-        if (data.sourceHealth.isNotEmpty()) {
+        if (!showReading && data.sourceHealth.isNotEmpty()) {
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier
@@ -475,16 +493,16 @@ private fun LazyItemScope.TakimiAnalyticsSection(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "Здоровье источников и Радар",
+                        text = "Источники и Радар · условный индекс",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                     data.sourceHealth.forEach { src ->
                         val statusBadge = when {
-                            src.inCooldown -> "Cooldown (${src.lastReason.ifBlank { "сбой" }})"
+                            src.inCooldown -> "Пауза источника"
                             src.consecutiveFailures > 0 -> "Сбои: ${src.consecutiveFailures}"
                             src.radarAheadCount > 0 -> "Отстаёт по Радару: ${src.radarAheadCount}"
-                            else -> "Стабилен"
+                            else -> "Нет зарегистрированных проблем"
                         }
                         val badgeColor = when {
                             src.inCooldown || src.healthScore < 50 -> MaterialTheme.colorScheme.error
@@ -505,7 +523,7 @@ private fun LazyItemScope.TakimiAnalyticsSection(
                                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 )
                                 Text(
-                                    text = "${src.healthScore}%",
+                                    text = "${src.healthScore}/100",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = badgeColor,
                                 )
@@ -527,7 +545,7 @@ private fun LazyItemScope.TakimiAnalyticsSection(
             }
         }
 
-        if (data.topSources.isNotEmpty()) {
+        if (!showReading && data.topSources.isNotEmpty()) {
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier
