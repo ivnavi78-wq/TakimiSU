@@ -44,4 +44,29 @@ class BackupPreferencePolicyTest {
         assertFalse(BackupPreferencePolicy.allowSource(privateKey, false))
         assertTrue(BackupPreferencePolicy.allowSource(privateKey, true))
     }
+    @Test
+    fun `raw local identity and cache keys never transfer in native or sync backup`() {
+        for (key in listOf(
+            "takimisu_manga_notes_json_v1",
+            "takimisu_pinned_manga_ids_v1",
+            "takimisu_manga_ratings_json_v1",
+            "takimisu_radar_custom_queries_json_v1",
+            "takimisu_scan_gpu_presets_v1",
+            "takimisu_manga_autoscroll_speeds_v1",
+            "takimisu_source_radar_ignored_manga_v1",
+            "takimisu_radar_batch_category_ids_v1",
+            "takimisu_audit_frozen_category_id_v1",
+        )) {
+            assertTrue(BackupPreferencePolicy.isLocalIdentityKey(key))
+            assertFalse(BackupPreferencePolicy.allowApp(key, false))
+            assertFalse(BackupPreferencePolicy.allowApp(key, true))
+            assertFalse(BackupPreferencePolicy.allowApp(key, true, forSync = true))
+        }
+        for (key in listOf("takimisu_source_radar_cache_v4", "takimisu_radar_donor_memory_v1",
+            "takimisu_download_cleanup_last_run_v1")) {
+            assertFalse(BackupPreferencePolicy.allowApp(key, true))
+            assertFalse(BackupPreferencePolicy.allowApp(key, true, forSync = true))
+        }
+        assertTrue(BackupPreferencePolicy.allowApp("takimisu_reader_autoscroll_speed_v1", false, forSync = true))
+    }
 }
