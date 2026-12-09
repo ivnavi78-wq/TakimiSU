@@ -26,7 +26,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,7 +83,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
     private var active by mutableStateOf<Active?>(null)
     private var libraryProbe by mutableStateOf<LibraryProbe?>(null)
     private var memoryProbe by mutableStateOf<MemoryProbe?>(null)
-    private var sessionConsent = ""
+    private var sessionConsent by mutableStateOf("")
 
     private fun resetSession(consent: String) {
         observations = emptyMap()
@@ -167,7 +167,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         val summary = remember(summaryRaw, enabled) {
             if (enabled) LibraryUpdateSummary.decode(summaryRaw) else null
         }
-        androidx.compose.runtime.LaunchedEffect(consent) {
+        LaunchedEffect(consent) {
             if (sessionConsent != consent) resetSession(consent)
         }
         var busy by remember { mutableStateOf(false) }

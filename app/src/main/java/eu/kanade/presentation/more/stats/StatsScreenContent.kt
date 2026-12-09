@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -339,10 +338,13 @@ private fun LazyItemScope.TakimiAnalyticsSection(
                         }
                         Row(
                             modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             for (week in 0 until 12) {
-                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
                                     for (dow in 0 until 7) {
                                         val count = data.heatmapDays[week * 7 + dow]
                                         val cellColor = when {
@@ -355,7 +357,8 @@ private fun LazyItemScope.TakimiAnalyticsSection(
                                         }
                                         Box(
                                             modifier = Modifier
-                                                .size(14.dp)
+                                                .fillMaxWidth()
+                                                .height(14.dp)
                                                 .clip(RoundedCornerShape(3.dp))
                                                 .background(cellColor),
                                         )
