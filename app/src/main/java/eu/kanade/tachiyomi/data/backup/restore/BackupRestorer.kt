@@ -93,7 +93,7 @@ class BackupRestorer(
 
         val portablePreferenceKeys = snapshot?.prefs?.let {
             it.booleans.keys + it.ints.keys + it.floats.keys + it.strings.keys + it.stringSets.keys
-        }.orEmpty()
+        }.orEmpty().filter(TakimiBackupManager::isRegisteredPortablePreference).toSet()
         currentCoroutineContext().ensureActive()
         restoreFromBackup(backup, options, portablePreferenceKeys)
         if (snapshot != null) {
