@@ -49,6 +49,17 @@ class SyncPreferences(
         return uniqueID
     }
 
+    // In-memory comparison only: never log, serialize or persist these values.
+    internal fun connectionIdentity(service: Int): List<String> =
+        when (SyncManager.SyncService.fromInt(service)) {
+            SyncManager.SyncService.SYNCYOMI -> listOf(clientHost().get(), clientAPIKey().get())
+            SyncManager.SyncService.WEB_DAV -> listOf(
+                webDavUrl().get(), webDavFolder().get(), webDavUsername().get(), webDavPassword().get(),
+            )
+            SyncManager.SyncService.GOOGLE_DRIVE -> listOf(googleDriveRefreshToken().get())
+            SyncManager.SyncService.NONE -> emptyList()
+        }
+
     fun isSyncEnabled(): Boolean {
         return syncService().get() != SyncManager.SyncService.NONE.value
     }
