@@ -48,3 +48,6 @@
 
 Приоритетно продолжить UP-001/002, затем по необходимости UP-003/004. По мере полного аудита расширять реестр на читалку, сеть, архитектуру, UI/UX, функции библиотеки, статистику, источники, загрузки и Android API. Другие форки (Yokai, TachiyomiJ2K, Neko, Kotatsu и т.д.) пока кандидаты на изучение, не считать их проверенными. Не добавлять пункт только ради количества.
 
+### R7A comparison note (2026-12-09)
+
+https://github.com/ivnavi78-wq/TakimiSU/compare/97e37c3a5441bf62184e9ab1312977dbe7a9e549...7873eed7f202a9ea9da41e6fd42cecf907215a8e: compared pinned ContextExtensions, DisplayExtensions, NotificationExtensions, NetworkExtensions in Mihon/Komikku/TachiyomiSY. All keep earlier Android compatibility paths; TakimiSU minSdk 36 permits local removal. No new transfer candidate from this comparison. UP-001 awaiting same-SHA Verify #19 retry after Maven 429; do not mark verified.

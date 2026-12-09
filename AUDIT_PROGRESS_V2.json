@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #18 green; UP-001 intermediate batch serialization authored; Verify #19 requested.",
+  "snapshot": "Verify #19 attempt 1 infrastructure failure; same-SHA retry in progress; independent R7A local legacy cleanup authored, next grouped CI pending.",
   "phases": [
     "audit",
     "implementation",
@@ -5323,14 +5323,14 @@
           {
             "task": "Complete source and requirement review",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: ARCH-02, v1 A=1; [FIX_QUEUE:35](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L35); Partial API36 cleanup; new ReaderActivity changes pending CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): API36 cleanup compiles and APK builds after SplashScreen correction; no device/lint proof; new checkpoint pending CI: [ead0ce7](https://github.com/ivnavi78-wq/TakimiSU/commit/ead0ce7); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): legacy DownloadJob cleanup compiles; real device/lint open"
+            "evidence": "AUDIT_PROGRESS.md: ARCH-02, v1 A=1; [FIX_QUEUE:35](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L35); Partial API36 cleanup; new ReaderActivity changes pending CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): API36 cleanup compiles and APK builds after SplashScreen correction; no device/lint proof; new checkpoint pending CI: [ead0ce7](https://github.com/ivnavi78-wq/TakimiSU/commit/ead0ce7); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): legacy DownloadJob cleanup compiles; real device/lint open; https://github.com/ivnavi78-wq/TakimiSU/compare/97e37c3a5441bf62184e9ab1312977dbe7a9e549...7873eed7f202a9ea9da41e6fd42cecf907215a8e API36 six-file local cleanup authored, Gradle and device pending."
           }
         ],
         "implementation": [
           {
             "task": "Implement and review all required changes",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: ARCH-02, v1 I=1; [FIX_QUEUE:35](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L35); Partial API36 cleanup; new ReaderActivity changes pending CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): API36 cleanup compiles and APK builds after SplashScreen correction; no device/lint proof; new checkpoint pending CI: [ead0ce7](https://github.com/ivnavi78-wq/TakimiSU/commit/ead0ce7); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): legacy DownloadJob cleanup compiles; real device/lint open"
+            "evidence": "AUDIT_PROGRESS.md: ARCH-02, v1 I=1; [FIX_QUEUE:35](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L35); Partial API36 cleanup; new ReaderActivity changes pending CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): API36 cleanup compiles and APK builds after SplashScreen correction; no device/lint proof; new checkpoint pending CI: [ead0ce7](https://github.com/ivnavi78-wq/TakimiSU/commit/ead0ce7); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): legacy DownloadJob cleanup compiles; real device/lint open; https://github.com/ivnavi78-wq/TakimiSU/compare/97e37c3a5441bf62184e9ab1312977dbe7a9e549...7873eed7f202a9ea9da41e6fd42cecf907215a8e API36 six-file local cleanup authored, Gradle and device pending."
           }
         ],
         "tests": [
