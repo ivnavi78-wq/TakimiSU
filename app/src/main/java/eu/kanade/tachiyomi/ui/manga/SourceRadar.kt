@@ -1402,6 +1402,9 @@ class SourceRadar(
 
         internal fun isAutomaticRepairCurrent(lease: RepairEvidence.Lease): Boolean = repairEvidence.isCurrent(lease)
 
+        internal fun commitAutomaticRepair(lease: RepairEvidence.Lease, commit: () -> Boolean): Boolean =
+            repairEvidence.commitIfCurrent(lease, commit)
+
         internal fun finishAutomaticRepair(lease: RepairEvidence.Lease) = repairEvidence.finish(lease)
 
         fun markBrokenError(mangaId: Long, message: String) {
