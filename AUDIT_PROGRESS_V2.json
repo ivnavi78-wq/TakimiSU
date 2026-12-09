@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "After successful CI87 / Build169; c6a2881ed6b502293253bb6de4bab8ba572f3b87; Android/provider integration pending",
+  "snapshot": "After post-169 combined credentials, connection lifecycle and transport block; code d25296d65b6057d43903b570b12d44e04a795443, control CI pending",
   "phases": [
     "audit",
     "implementation",
@@ -1471,7 +1471,8 @@
           },
           {
             "task": "Complete allow/deny inventory",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; Reviewed legacy SyncYomi/WebDAV manual-private export and restore; remaining app/source keys unreviewed"
           }
         ],
         "implementation": [
@@ -1487,7 +1488,8 @@
           },
           {
             "task": "Complete allow/deny coverage for all new settings and exports",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; Device-local ciphertext excluded; explicit private manual export retains old keys, restore routed through encrypted store; broader inventory open"
           }
         ],
         "tests": [
@@ -1503,7 +1505,8 @@
           },
           {
             "task": "Full key inventory fixture",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; New protected-key policy checks and two creator/restorer fixtures authored, not yet run"
           }
         ],
         "ci": [
@@ -1619,7 +1622,8 @@
           },
           {
             "task": "Audit secure credential storage/revocation",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; Reviewed Drive and self-hosted secrets, manual backup portability and separate provider revocation; Android failure and provider behavior open"
           }
         ],
         "implementation": [
@@ -1645,11 +1649,13 @@
           },
           {
             "task": "Encrypted credential storage and rollback behavior",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; AES-256-GCM AndroidKeyStore vaults and checked single-editor updates implemented; Android commit=false memory rollback, migration, downgrade and missing-key acceptance unverified"
           },
           {
             "task": "Explicit disconnect/revoke",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; Local Drive disconnect invalidates epoch, removes tokens and disables sync; explicit Google account management link, not automatic remote revocation; user/device acceptance pending"
           }
         ],
         "tests": [
@@ -1661,6 +1667,11 @@
           {
             "task": "Android callback, preference failure, rotation integration fixtures",
             "state": "open"
+          },
+          {
+            "task": "Author authenticated credential envelope and private backup adapter regression cases",
+            "state": "done",
+            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; four crypto and two backup JVM methods authored; isolated copied JCE codec smoke 8/8, not Android/Gradle"
           }
         ],
         "ci": [
@@ -1673,6 +1684,10 @@
             "task": "Verify seven new authorization tests in retry CI",
             "state": "done",
             "evidence": "CI87 / Build169: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48295473111; job 148273610122, checkout c6a2881ed6b502293253bb6de4bab8ba572f3b87; DriveAuthorizationAttemptsTest 7/7 passed"
+          },
+          {
+            "task": "Verify encrypted storage, backup adapters and disconnect/transport changes in post-169 CI",
+            "state": "open"
           }
         ],
         "integration": [
@@ -1815,7 +1830,8 @@
           },
           {
             "task": "Google Drive request/response transport fixtures",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; Two actual Google Java client loopback tests authored for direct media If-Match conflict and redirect; OAuth and live CAS/creation still unproven"
           }
         ],
         "ci": [
@@ -2140,7 +2156,8 @@
           },
           {
             "task": "Review retries after ambiguous network result",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; OkHttp HTTP follow-up replay risk reviewed, one-shot mutation bodies and post-response guards; real transport ambiguity remains"
           }
         ],
         "implementation": [
@@ -2161,7 +2178,8 @@
           },
           {
             "task": "Ambiguous send/retry and real server compatibility",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; PUT/MKCOL/event one-shot and post-response selection/generation checks, Drive/token request retry/redirect/logging guards; no guarantee of undoing sent writes or live provider compatibility"
           }
         ],
         "tests": [
@@ -2177,7 +2195,8 @@
           },
           {
             "task": "Transport failure and cancellation after send cases",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; Four additional HTTP loopback methods authored (503 upload/MKCOL, selection and generation change after send); true cancellation/disconnect after send remains open"
           }
         ],
         "ci": [
