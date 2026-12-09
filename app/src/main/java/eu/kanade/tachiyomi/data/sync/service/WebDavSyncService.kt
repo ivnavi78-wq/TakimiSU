@@ -10,7 +10,8 @@ import eu.kanade.tachiyomi.data.sync.SyncNotifier
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.PUT
 import eu.kanade.tachiyomi.network.await
-import exh.log.xLogI
+import logcat.LogPriority
+import logcat.logcat
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import okhttp3.ConnectionPool
@@ -105,7 +106,7 @@ class WebDavSyncService(
         requireUnchangedSyncSettings()
         currentCoroutineContext().ensureActive()
         val response = client.newCall(request).await()
-        val success = response.isSuccessful || response.code == 405
+        val success = SyncHttpPolicy.isCompletedWrite(response.code) || response.code == 405
         response.close()
         return success
     }
@@ -125,11 +126,11 @@ class WebDavSyncService(
         currentCoroutineContext().ensureActive()
         // Always read the remote snapshot: an earlier upload may not have been applied locally.
         val headers = Headers.Builder().add("Authorization", credentials).build()
-        val request = GET(buildWebDavFileUrl(), headers = headers)
+        val request = GET(buildWebDavFileUrl(), headers = headers, cache = SyncHttpPolicy.freshSnapshot)
         return client.newCall(request).await().use { response ->
             when {
                 response.code == HttpStatus.SC_NOT_FOUND -> Pair(null, "")
-                response.isSuccessful -> {
+                SyncHttpPolicy.isCompleteDownload(response) -> {
                     val etag = DriveRevisionPolicy.singleStrongEtag(response.headers.values("ETag"))
                         ?: throw WebDavException("Missing strong ETag")
                     val caller = currentCoroutineContext()
@@ -153,18 +154,16 @@ class WebDavSyncService(
         currentCoroutineContext().ensureActive()
 
         val body = byteArray.toRequestBody("application/octet-stream".toMediaType())
-        val headersBuilder = Headers.Builder().add("Authorization", credentials)
-        if (eTag.isNotEmpty()) headersBuilder.add("If-Match", eTag)
-        else headersBuilder.add("If-None-Match", "*")
+        val headers = SyncHttpPolicy.conditionalWrite(Headers.Builder().add("Authorization", credentials), eTag)
 
         val requestUrl = buildWebDavFileUrl()
-        val request = PUT(requestUrl, headers = headersBuilder.build(), body = body)
+        val request = PUT(requestUrl, headers = headers, body = body, cache = SyncHttpPolicy.freshSnapshot)
         beforeUpload()
         requireUnchangedSyncSettings()
         currentCoroutineContext().ensureActive()
         client.newCall(request).await().use { response ->
             when {
-                response.isSuccessful -> xLogI("WebDAV upload completed")
+                SyncHttpPolicy.isCompletedWrite(response.code) -> logcat(LogPriority.DEBUG) { "WebDAV upload completed" }
                 response.code == HttpStatus.SC_PRECONDITION_FAILED ->
                     throw WebDavException("Sync conflict (HTTP 412)")
                 else -> throw WebDavException("Upload failed (HTTP ${response.code})")
