@@ -123,24 +123,24 @@ class UpdateMangaFromRemote(
                 .sortedBy { it.sourceOrder }
             val update = try {
                 withIOContext {
-                // SY -->
-                if (source is EHentai) {
-                    source.getMangaUpdate(
-                        manga = manga.toSManga(),
-                        chapters = chapters.map(Chapter::toSChapter),
-                        fetchDetails = fetchDetails,
-                        fetchChapters = fetchChapters,
-                        throttleFunc = throttleFunc,
-                    )
-                } else {
-                    // SY <--
-                    source.getMangaUpdate(
-                        manga = manga.toSManga(),
-                        chapters = chapters.map(Chapter::toSChapter),
-                        fetchDetails = fetchDetails,
-                        fetchChapters = fetchChapters,
-                    )
-                }
+                    // SY -->
+                    if (source is EHentai) {
+                        source.getMangaUpdate(
+                            manga = manga.toSManga(),
+                            chapters = chapters.map(Chapter::toSChapter),
+                            fetchDetails = fetchDetails,
+                            fetchChapters = fetchChapters,
+                            throttleFunc = throttleFunc,
+                        )
+                    } else {
+                        // SY <--
+                        source.getMangaUpdate(
+                            manga = manga.toSManga(),
+                            chapters = chapters.map(Chapter::toSChapter),
+                            fetchDetails = fetchDetails,
+                            fetchChapters = fetchChapters,
+                        )
+                    }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
