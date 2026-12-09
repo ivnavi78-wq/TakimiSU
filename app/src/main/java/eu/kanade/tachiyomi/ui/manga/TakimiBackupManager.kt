@@ -577,11 +577,11 @@ object TakimiBackupManager {
 
         val portableBridges = allBridges.mapNotNull { link ->
             val primary = mangaById[link.primaryMangaId] ?: return@mapNotNull null
-            val donor = mangaById[link.bridgeMangaId]
-            // A genuinely missing donor can be recreated from its recorded identity, but a conflicting row cannot.
-            if (donor != null && (donor.source != link.bridgeSourceId || donor.url != link.bridgeUrl)) return@mapNotNull null
-            if (link.bridgeUrl.isBlank()) return@mapNotNull null
-            val donorTitle = donor?.ogTitle.orEmpty()
+            val donor = mangaById[link.bridgeMangaId] ?: return@mapNotNull null
+            if (donor.source != link.bridgeSourceId || donor.url != link.bridgeUrl || link.bridgeUrl.isBlank()) {
+                return@mapNotNull null
+            }
+            val donorTitle = donor.ogTitle
             PortableBridgeLink(
                 primarySourceId = primary.source,
                 primaryUrl = primary.url,
