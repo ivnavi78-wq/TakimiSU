@@ -17,6 +17,11 @@ internal data class LibraryUpdateSummary(
     val newTitles: Int,
     val newChapters: Long,
     val status: String,
+    val automatic: Boolean? = null,
+    val sourceCount: Int? = null,
+    val concurrentSources: Int? = null,
+    val perSourceConcurrency: Int? = null,
+    val titleTimeoutMillis: Long? = null,
 ) {
     val unfinished: Int get() = (queued - successful - deferred - skipped - failed).coerceAtLeast(0)
 

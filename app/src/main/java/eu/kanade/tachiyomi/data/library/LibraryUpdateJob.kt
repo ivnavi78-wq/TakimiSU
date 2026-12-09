@@ -860,6 +860,11 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             newTitles = newUpdates.size,
                             newChapters = newUpdates.sumOf { it.second.size.toLong() },
                             status = summaryStatus,
+                            automatic = automatic,
+                            sourceCount = mangaToUpdate.mapTo(HashSet()) { it.manga.source }.size,
+                            concurrentSources = maxConcurrentSources,
+                            perSourceConcurrency = perSourceConcurrency,
+                            titleTimeoutMillis = mangaTimeoutMillis.toLong(),
                         ),
                     )
                 }
