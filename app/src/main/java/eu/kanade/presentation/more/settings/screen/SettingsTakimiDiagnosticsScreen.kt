@@ -1,0 +1,394 @@
+package eu.kanade.presentation.more.settings.screen
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.os.Debug
+import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.currentOrThrow
+import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.BuildConfig
+import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.manga.interactor.GetLibraryManga
+import tachiyomi.presentation.core.components.material.Scaffold
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import tachiyomi.presentation.core.util.collectAsState as collectPreference
+
+internal object SettingsTakimiDiagnosticsScreen : Screen() {
+    @Suppress("unused")
+    private fun readResolve(): Any = SettingsTakimiDiagnosticsScreen
+
+    private enum class Check(val label: String, val instructions: String) {
+        UPDATE("Обновление библиотеки", "Запустить одно обычное обновление, дождаться завершения и сверить отчёт. Не запускать повторные сканы подряд."),
+        SCHEDULE("Планировщик", "Проверить умное окно, автоматические обновления и отмену. Убедиться, что задача не дублируется."),
+        LIBRARY("Библиотека и интерфейс", "Прокрутить большую библиотеку, переключить категории, поиск, сортировку, плотность, ориентацию и тему. Проверить значки и мультивыбор."),
+        STATISTICS("Статистика", "Открыть статистику, проверить обзор, историю за 7/30 дней, карту активности, жанры и источники. Сменить область учёта."),
+        RADAR("Радар", "Проверить один тайтл и затем небольшой пакет. Сверить опережение и корректное поведение при паузе источника."),
+        READER("Читалка", "Открыть главу, перелистать страницы, проверить вебтун, масштаб, автоскролл, переходы, повторное открытие и сохранение позиции."),
+        DOWNLOAD("Загрузка главы", "Скачать одну главу, открыть её без сети, отменить другую загрузку и проверить очередь после повторного открытия приложения."),
+        MIGRATION("Миграция и мосты", "На тестовом тайтле проверить перенос истории, метаданных, закладок, категорий и загрузок. Не использовать основной экземпляр."),
+        BACKUP("Бэкап и восстановление", "Создать отдельный бэкап, проверить восстановление на тестовой копии и сверить количество тайтлов, историю и настройки."),
+        SYNC("Синхронизация", "На тестовых данных проверить обмен и конфликт. Не перезаписывать основную библиотеку; не включать токены и имена в отчёт."),
+        ARCHIVE("Архивы и локальные главы", "Открыть CBZ/ZIP/EPUB, сменить главу во время загрузки, проверить отмену и повторное открытие."),
+        NETWORK("Сеть и ошибки", "Отключить сеть на одной операции, восстановить связь и проверить понятность ошибок и повтор. Не провоцировать лимиты запросов."),
+        STARTUP("Запуск и фон", "Закрыть и снова открыть приложение, проверить обновление в фоне и возвращение в читалку. Таймер не переживает завершение процесса."),
+    }
+
+    private data class Observation(val result: String, val elapsedMs: Long?)
+    private data class Active(val check: Check, val started: Long)
+    private data class LibraryProbe(val elapsedMs: Long, val titles: Int, val chapters: Long)
+    private data class MemoryProbe(val javaUsedBytes: Long, val nativeAllocatedBytes: Long, val pssKb: Int)
+
+    // Deliberately process-local. No raw logs, titles, URLs, IDs or reading history are retained.
+    private var observations by mutableStateOf<Map<Check, Observation>>(emptyMap())
+    private var active by mutableStateOf<Active?>(null)
+    private var libraryProbe by mutableStateOf<LibraryProbe?>(null)
+    private var memoryProbe by mutableStateOf<MemoryProbe?>(null)
+    private var sessionConsent = ""
+
+    private fun resetSession(consent: String) {
+        observations = emptyMap()
+        active = null
+        libraryProbe = null
+        memoryProbe = null
+        sessionConsent = consent
+    }
+
+    private fun report(summary: LibraryUpdateSummary?): String {
+        val json = JSONObject()
+            .put("schema", 1)
+            .put("app_version", BuildConfig.VERSION_NAME)
+            .put("version_code", BuildConfig.VERSION_CODE)
+            .put("android_api", Build.VERSION.SDK_INT)
+        summary?.let {
+            json.put(
+                "library_update",
+                JSONObject()
+                    .put("scope", "chapter_update_phase")
+                    .put("elapsed_ms", it.elapsedMillis)
+                    .put("queued", it.queued)
+                    .put("successful", it.successful)
+                    .put("deferred", it.deferred)
+                    .put("skipped", it.skipped)
+                    .put("failed", it.failed)
+                    .put("unfinished", it.unfinished)
+                    .put("new_titles", it.newTitles)
+                    .put("new_chapters", it.newChapters)
+                    .put("status", if (it.status in setOf("completed", "cancelled", "failed")) it.status else "unknown")
+                    .put("automatic", it.automatic ?: JSONObject.NULL)
+                    .put("source_count", it.sourceCount ?: JSONObject.NULL)
+                    .put("concurrent_sources", it.concurrentSources ?: JSONObject.NULL)
+                    .put("per_source_concurrency", it.perSourceConcurrency ?: JSONObject.NULL)
+                    .put("title_timeout_ms", it.titleTimeoutMillis ?: JSONObject.NULL),
+            )
+        }
+        libraryProbe?.let {
+            json.put(
+                "library_read_probe",
+                JSONObject()
+                    .put("elapsed_ms", it.elapsedMs)
+                    .put("titles", it.titles)
+                    .put("chapters", it.chapters),
+            )
+        }
+        memoryProbe?.let {
+            json.put(
+                "memory_snapshot",
+                JSONObject()
+                    .put("java_used_bytes", it.javaUsedBytes)
+                    .put("native_allocated_bytes", it.nativeAllocatedBytes)
+                    .put("pss_kb", it.pssKb),
+            )
+        }
+        val checks = JSONArray()
+        for ((check, observation) in observations) {
+            checks.put(
+                JSONObject()
+                    .put("check", check.name)
+                    .put("result", observation.result)
+                    .put("manual_elapsed_ms", observation.elapsedMs ?: JSONObject.NULL),
+            )
+        }
+        json.put("manual_checks", checks)
+        return json.toString(2)
+    }
+
+    @Composable
+    override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val store = remember { Injekt.get<PreferenceStore>() }
+        val consentPreference = remember { LibraryUpdateSummary.consentPreference(store) }
+        val consent by consentPreference.collectPreference()
+        val summaryPreference = remember { LibraryUpdateSummary.preference(store) }
+        val summaryRaw by summaryPreference.collectPreference()
+        val enabled = consent.isNotEmpty()
+        val sameSession = sessionConsent == consent
+        val summary = remember(summaryRaw, enabled) {
+            if (enabled) LibraryUpdateSummary.decode(summaryRaw) else null
+        }
+        androidx.compose.runtime.LaunchedEffect(consent) {
+            if (sessionConsent != consent) resetSession(consent)
+        }
+        var busy by remember { mutableStateOf(false) }
+        var message by remember { mutableStateOf("") }
+        var preview by remember { mutableStateOf<Pair<String, String>?>(null) }
+        var stagedExport by remember { mutableStateOf<Pair<String, String>?>(null) }
+        val export = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/json"),
+        ) { uri ->
+            val payload = stagedExport
+            stagedExport = null
+            if (uri != null && payload != null && consentPreference.get() == payload.first) {
+                scope.launch {
+                    try {
+                        message = withIOContext {
+                            if (consentPreference.get() != payload.first) return@withIOContext "Экспорт отменён"
+                            val stream = context.contentResolver.openOutputStream(uri, "wt")
+                                ?: return@withIOContext "Не удалось открыть файл"
+                            stream.use { it.write(payload.second.toByteArray(Charsets.UTF_8)) }
+                            "Отчёт сохранён"
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        message = "Не удалось сохранить отчёт"
+                    }
+                }
+            }
+        }
+
+        Scaffold(
+            topBar = { scrollBehavior ->
+                AppBar(
+                    title = "Диагностика TakimiSU",
+                    navigateUp = navigator::pop,
+                    scrollBehavior = scrollBehavior,
+                )
+            },
+        ) { padding ->
+            LazyColumn(
+                contentPadding = padding,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("Локальная проверка", style = MaterialTheme.typography.titleLarge)
+                        Text("По умолчанию выключена. Сохраняется только последний агрегат обновления. Остальные замеры и отметки живут в памяти до завершения процесса. Экспорт только вручную после просмотра; названия, ссылки, идентификаторы, история и сырые ошибки не собираются.")
+                        Button(onClick = {
+                            LibraryUpdateSummary.setEnabled(store, !enabled)
+                            resetSession(consentPreference.get())
+                            preview = null
+                            stagedExport = null
+                        }) {
+                            Text(if (enabled) "Выключить и очистить" else "Включить диагностику")
+                        }
+                    }
+                }
+                if (enabled && sameSession) {
+                    item {
+                        DiagnosticCard("Последнее обновление") {
+                            Text(summary?.displayText() ?: "Запусти обычное обновление библиотеки.")
+                            Text("Время фазы обновления глав, не полное время работы фоновой задачи.")
+                            summary?.let {
+                                Text("Источников: ${it.sourceCount ?: "—"} · параллельность: ${it.concurrentSources ?: "—"} × ${it.perSourceConcurrency ?: "—"}")
+                            }
+                        }
+                    }
+                    item {
+                        DiagnosticCard("Производительность") {
+                            Text("Один локальный запрос библиотеки и снимок памяти. Без сети и изменения данных.")
+                            Button(
+                                enabled = !busy,
+                                onClick = {
+                                    val token = consent
+                                    busy = true
+                                    scope.launch {
+                                        try {
+                                            val result = withIOContext {
+                                                val start = SystemClock.elapsedRealtime()
+                                                val manga = Injekt.get<GetLibraryManga>().await().distinctBy { it.id }
+                                                LibraryProbe(
+                                                    SystemClock.elapsedRealtime() - start,
+                                                    manga.size,
+                                                    manga.sumOf { it.totalChapters },
+                                                )
+                                            }
+                                            if (consentPreference.get() == token && sessionConsent == token) {
+                                                libraryProbe = result
+                                            }
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            message = "Локальный запрос не выполнен"
+                                        } finally {
+                                            busy = false
+                                        }
+                                    }
+                                },
+                            ) { Text(if (busy) "Измеряем…" else "Измерить чтение библиотеки") }
+                            libraryProbe?.let {
+                                Text("${it.titles} тайтлов · ${it.chapters} глав · ${it.elapsedMs} мс")
+                            }
+                            OutlinedButton(onClick = {
+                                val runtime = Runtime.getRuntime()
+                                memoryProbe = MemoryProbe(
+                                    runtime.totalMemory() - runtime.freeMemory(),
+                                    Debug.getNativeHeapAllocatedSize(),
+                                    Debug.getPss().toInt(),
+                                )
+                            }) { Text("Снимок памяти") }
+                            memoryProbe?.let {
+                                Text("Java: ${it.javaUsedBytes / 1_048_576} МиБ · native: ${it.nativeAllocatedBytes / 1_048_576} МиБ · PSS: ${it.pssKb / 1024} МиБ")
+                            }
+                        }
+                    }
+                    item {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            Text("Проверка на устройстве", style = MaterialTheme.typography.titleMedium)
+                            Text("Для сценария можно включить ручной таймер, уйти на нужный экран и вернуться. Время включает навигацию и действия пользователя; это не внутренний бенчмарк.")
+                            active?.let { Text("Таймер: ${it.check.label}") }
+                        }
+                    }
+                    items(Check.entries, key = { it.name }) { check ->
+                        DiagnosticCard(check.label) {
+                            Text(check.instructions)
+                            observations[check]?.let {
+                                Text("Результат: ${it.result} · ${it.elapsedMs?.let { ms -> "${ms / 1000} с" } ?: "без замера"}")
+                            }
+                            if (active?.check == check) {
+                                TextButton(onClick = { active = null }) { Text("Отменить таймер") }
+                            } else {
+                                OutlinedButton(
+                                    enabled = active == null,
+                                    onClick = { active = Active(check, SystemClock.elapsedRealtime()) },
+                                ) { Text("Начать замер") }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for ((result, label) in listOf("pass" to "ОК", "fail" to "Проблема", "skip" to "Пропуск")) {
+                                    TextButton(
+                                        onClick = {
+                                            val elapsed = active?.takeIf { it.check == check }?.let {
+                                                SystemClock.elapsedRealtime() - it.started
+                                            }
+                                            observations = observations + (check to Observation(result, elapsed))
+                                            if (active?.check == check) active = null
+                                        },
+                                    ) { Text(label) }
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(onClick = {
+                                if (consentPreference.get() == consent && sessionConsent == consent) {
+                                    preview = consent to report(summary)
+                                }
+                            }) { Text("Просмотреть отчёт JSON") }
+                            OutlinedButton(onClick = {
+                                LibraryUpdateSummary.clear(store)
+                                resetSession(consentPreference.get())
+                                preview = null
+                                stagedExport = null
+                                message = "Локальные результаты очищены"
+                            }) { Text("Очистить все результаты") }
+                            if (message.isNotEmpty()) Text(message)
+                        }
+                    }
+                }
+            }
+        }
+        preview?.takeIf { enabled && it.first == consent }?.let { payload ->
+            AlertDialog(
+                onDismissRequest = { preview = null },
+                title = { Text("Обезличенный отчёт") },
+                text = {
+                    SelectionContainer(Modifier.verticalScroll(rememberScrollState())) {
+                        Text(payload.second, style = MaterialTheme.typography.bodySmall)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        if (consentPreference.get() == payload.first) {
+                            stagedExport = payload
+                            preview = null
+                            export.launch("takimisu-diagnostics.json")
+                        }
+                    }) { Text("Сохранить JSON") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        if (consentPreference.get() == payload.first) {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("TakimiSU diagnostics", payload.second))
+                            preview = null
+                            message = "Отчёт скопирован"
+                        }
+                    }) { Text("Копировать") }
+                },
+            )
+        }
+    }
+
+    @Composable
+    private fun DiagnosticCard(title: String, content: @Composable () -> Unit) {
+        ElevatedCard(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                content()
+            }
+        }
+    }
+}

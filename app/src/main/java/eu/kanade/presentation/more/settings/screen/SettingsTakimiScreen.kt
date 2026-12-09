@@ -360,6 +360,14 @@ object SettingsTakimiScreen : Screen() {
                 }
                 item {
                     TextPreferenceWidget(
+                        title = "Диагностика и замеры",
+                        subtitle = "Скорость обновления, память, проверки на устройстве и экспорт отчёта",
+                        icon = Icons.Outlined.Storage,
+                        onPreferenceClick = { navigator.push(SettingsTakimiDiagnosticsScreen) },
+                    )
+                }
+                item {
+                    TextPreferenceWidget(
                         title = "Восстановление миграций и мостов",
                         subtitle = "Проверка локального журнала и безопасный повтор восстановления",
                         icon = Icons.Outlined.Storage,

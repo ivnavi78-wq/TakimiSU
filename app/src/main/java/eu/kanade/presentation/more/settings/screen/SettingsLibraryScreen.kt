@@ -1,7 +1,6 @@
 package eu.kanade.presentation.more.settings.screen
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -20,7 +19,6 @@ import eu.kanade.presentation.category.visualName
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.widget.TriStateListDialog
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
-import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.category.genre.SortTagScreen
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
@@ -28,7 +26,6 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.coroutines.launch
-import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.ResetCategoryFlags
 import tachiyomi.domain.category.model.Category
@@ -131,18 +128,7 @@ object SettingsLibraryScreen : SearchableSettings {
     ): Preference.PreferenceGroup {
         val context = LocalContext.current
 
-        val prefStore = remember { Injekt.get<PreferenceStore>() }
-        val summaryPreference = remember { LibraryUpdateSummary.preference(prefStore) }
-        val consentPreference = remember { LibraryUpdateSummary.consentPreference(prefStore) }
-        val consent by consentPreference.collectAsState()
-        val summaryRaw by summaryPreference.collectAsState()
-        val diagnosticsEnabled = consent.isNotEmpty()
-        val summary = remember(summaryRaw, diagnosticsEnabled) {
-            if (diagnosticsEnabled) LibraryUpdateSummary.decode(summaryRaw) else null
-        }
-        LaunchedEffect(diagnosticsEnabled) {
-            if (!diagnosticsEnabled) LibraryUpdateSummary.begin(prefStore)
-        }
+        val navigator = LocalNavigator.currentOrThrow
 
         val autoUpdateIntervalPref = libraryPreferences.autoUpdateInterval()
         val autoUpdateCategoriesPref = libraryPreferences.updateCategories()
@@ -174,22 +160,9 @@ object SettingsLibraryScreen : SearchableSettings {
             title = stringResource(MR.strings.pref_category_library_update),
             preferenceItems = persistentListOf(
                 Preference.PreferenceItem.TextPreference(
-                    title = if (diagnosticsEnabled) "Выключить локальную диагностику" else "Включить локальную диагностику",
-                    subtitle = "Только время и суммарные счётчики обновления. Без названий, ссылок и отправки данных. При отключении отчёт удаляется.",
-                    onClick = { LibraryUpdateSummary.setEnabled(prefStore, !diagnosticsEnabled) },
-                ),
-                Preference.PreferenceItem.TextPreference(
-                    title = "Последняя проверка глав",
-                    subtitle = if (!diagnosticsEnabled) {
-                        "Диагностика отключена"
-                    } else {
-                        summary?.displayText() ?: "Статистика появится после следующего обновления библиотеки"
-                    },
-                ),
-                Preference.PreferenceItem.TextPreference(
-                    title = "Очистить статистику обновления",
-                    enabled = summary != null,
-                    onClick = { LibraryUpdateSummary.clear(prefStore) },
+                    title = "Диагностика и замеры",
+                    subtitle = "Скорость обновления, локальные проверки и экспорт отчёта",
+                    onClick = { navigator.push(SettingsTakimiDiagnosticsScreen) },
                 ),
                 Preference.PreferenceItem.ListPreference(
                     preference = autoUpdateIntervalPref,
