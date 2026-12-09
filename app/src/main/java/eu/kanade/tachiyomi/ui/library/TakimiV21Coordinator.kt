@@ -1262,6 +1262,12 @@ object TakimiV21Coordinator {
 
             val existingNext = pickNextChapter(chapters)
             if (existingNext != null) {
+                val liveDonor = runBridgeCatching { getManga.awaitStrict(donor.id) }.getOrNull()
+                    ?: return@withIOContext null
+                if (liveDonor.source != link.bridgeSourceId || liveDonor.url != link.bridgeUrl ||
+                    (link.primaryMangaId > 0L && TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId) != link)
+                ) return@withIOContext null
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 if (donorFetchError == null && !donorSourceMissing) {
                     SourceRadar.confirmRepairFailure(link.bridgeMangaId, link.bridgeSourceId, link.bridgeUrl, null)
                 }
