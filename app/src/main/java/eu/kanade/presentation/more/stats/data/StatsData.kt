@@ -60,6 +60,7 @@ sealed interface StatsData {
         val topRatedGenres: List<RatedGenreItem> = emptyList(),
         val topScanlators: List<Pair<String, Int>> = emptyList(),
         val sourceHealth: List<SourceHealthItem> = emptyList(),
+        val scanlatorsFromPins: Boolean = false,
     ) : StatsData
     // TakimiSU <--
 }

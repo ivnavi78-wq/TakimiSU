@@ -15,7 +15,6 @@ import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -25,8 +24,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.history.interactor.GetHistory
@@ -48,8 +45,6 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
-import java.util.TimeZone
-import java.util.concurrent.TimeUnit
 
 class StatsScreenModel(
     private val downloadManager: DownloadManager = Injekt.get(),
@@ -159,11 +154,15 @@ class StatsScreenModel(
 
     private suspend fun getMangaTrackMap(libraryManga: List<LibraryManga>): Map<Long, List<Track>> {
         val loggedInTrackerIds = loggedInTrackers.map { it.id }.toHashSet()
-        return libraryManga.associate { manga ->
-            val tracks = getTracks.await(manga.id)
-                .fastFilter { it.trackerId in loggedInTrackerIds }
-
-            manga.id to tracks
+        if (loggedInTrackerIds.isEmpty()) return emptyMap()
+        return buildMap {
+            for (ids in libraryManga.map { it.id }.chunked(400)) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                getTracks.await(ids).forEach { (id, tracks) ->
+                    val loggedIn = tracks.fastFilter { it.trackerId in loggedInTrackerIds }
+                    if (loggedIn.isNotEmpty()) put(id, loggedIn)
+                }
+            }
         }
     }
 
@@ -216,7 +215,6 @@ class StatsScreenModel(
         var scopedDurationMs = 0.0
         val scopedChapterIds = HashSet<Long>()
 
-        val dbSem = Semaphore(6)
         val libraryIds = libraryManga.map { it.id }.toSet()
         val donorIds = TakimiChapterBridgeStore.linksByPrimary.value.values
             .filter { it.primaryMangaId in libraryIds }
@@ -356,27 +354,32 @@ class StatsScreenModel(
         val scanlatorCounts = HashMap<String, Int>()
         val getChapters = Injekt.get<GetChaptersByMangaId>()
         val scanlatorMangaIds = (libraryManga.filter { it.readCount > 0L }.map { it.id } + donorIds).distinct()
-        val perMangaScanlators = coroutineScope {
-            scanlatorMangaIds.map { mangaId ->
-                async {
-                    dbSem.withPermit {
-                        val chs = runCatching { getChapters.await(mangaId, applyFilter = false) }
-                            .onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
-                        chs.mapNotNull { ch ->
-                            if (!ch.read) return@mapNotNull null
-                            ch.scanlator?.trim()?.takeIf { it.length >= 2 }
+        for (ids in scanlatorMangaIds.chunked(6)) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val batch = coroutineScope {
+                ids.map { mangaId ->
+                    async {
+                        val chapters = getChapters.await(mangaId, applyFilter = false)
+                        buildMap<String, Int> {
+                            for (chapter in chapters) {
+                                ensureActive()
+                                if (!chapter.read) continue
+                                val name = chapter.scanlator?.trim()?.takeIf { it.length >= 2 } ?: continue
+                                put(name, (get(name) ?: 0) + 1)
+                            }
                         }
                     }
+                }.awaitAll()
+            }
+            for (counts in batch) {
+                for ((rawSc, count) in counts) {
+                    val sc = scanlatorCanonical.getOrPut(rawSc.lowercase()) { rawSc }
+                    scanlatorCounts[sc] = (scanlatorCounts[sc] ?: 0) + count
                 }
-            }.awaitAll()
-        }
-        for (list in perMangaScanlators) {
-            for (rawSc in list) {
-                val sc = scanlatorCanonical.getOrPut(rawSc.lowercase()) { rawSc }
-                scanlatorCounts[sc] = (scanlatorCounts[sc] ?: 0) + 1
             }
         }
-        if (scanlatorCounts.isEmpty()) {
+        val scanlatorsFromPins = scanlatorCounts.isEmpty()
+        if (scanlatorsFromPins) {
             TakimiScanlatorPinStore.exportPins().filter { it.mangaId in libraryIds }.forEach { pin ->
                 val rawSc = pin.scanlator.trim()
                 if (rawSc.length >= 2) {
@@ -457,6 +460,7 @@ class StatsScreenModel(
             heatmapDays = heatmapDays,
             topRatedGenres = topRatedGenres,
             topScanlators = topScanlators,
+            scanlatorsFromPins = scanlatorsFromPins,
             sourceHealth = sortedSourceHealth,
         )
     }
