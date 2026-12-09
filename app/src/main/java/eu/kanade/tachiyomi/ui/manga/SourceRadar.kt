@@ -60,6 +60,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Mutex
 import eu.kanade.tachiyomi.network.InFlightRequests
 import eu.kanade.tachiyomi.network.SourceFailureSignal
+import eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
@@ -229,33 +230,45 @@ class SourceRadar(
     fun getCachedMatch(mangaId: Long, maxAgeMillis: Long = RADAR_CACHE_TTL_MILLIS): RadarMatch? {
         val now = System.currentTimeMillis()
         val entry = readCache()[mangaId.toString()] ?: return null
-        if (now - entry.checkedAtMillis !in 0..maxAgeMillis) return null
+        if (!RadarCachePolicy.isFresh(entry.checkedAtMillis, now, maxAgeMillis)) return null
         return entry.match?.takeIf { it.mangaId == mangaId }
     }
 
     fun hasFreshCache(mangaId: Long): Boolean {
         val now = System.currentTimeMillis()
         val entry = readCache()[mangaId.toString()] ?: return false
-        return now - entry.checkedAtMillis in 0..RADAR_CACHE_TTL_MILLIS
+        return RadarCachePolicy.isFresh(entry.checkedAtMillis, now, RADAR_CACHE_TTL_MILLIS) &&
+            (entry.match == null || entry.match.mangaId == mangaId)
     }
 
-    private fun saveCache(mangaId: Long, match: RadarMatch?, snapshotKey: String, expectedEpoch: Long): Boolean {
-        synchronized(cacheIoLock) {
-            if (cacheEpoch.get() != expectedEpoch) return false
-            val now = System.currentTimeMillis()
-            val cache = readCache()
-            cache[mangaId.toString()] = RadarCacheEntry(
-                checkedAtMillis = now,
-                match = match,
-                snapshotKey = snapshotKey,
-            )
-            return writeCache(cache)
-        }
+    // KMK -->
+    private fun saveCache(
+        manga: Manga,
+        match: RadarMatch?,
+        snapshotKey: String,
+        expectedEpoch: Long,
+        remember: Boolean,
+    ): Boolean = synchronized(cacheIoLock) {
+        if (cacheEpoch.get() != expectedEpoch) return@synchronized false
+        val cache = readCache()
+        cache[manga.id.toString()] = RadarCacheEntry(
+            checkedAtMillis = System.currentTimeMillis(),
+            match = match,
+            snapshotKey = snapshotKey,
+        )
+        if (!writeCache(cache)) return@synchronized false
+        // Keep donor publication ordered with cache clear/ignore operations.
+        if (remember && match != null) rememberDonor(manga, match)
+        true
     }
+    // KMK <--
 
     suspend fun scanIfNeeded(
         manga: Manga,
-        localChapters: List<Chapter>,
+        // KMK -->
+        // The authoritative unfiltered snapshot is loaded under the scan lock.
+        localChapters: List<Chapter> = emptyList(),
+        // KMK <--
         force: Boolean = false,
         replacementMode: Boolean = false,
         automatic: Boolean = !force,
@@ -274,6 +287,9 @@ class SourceRadar(
         val allowSameSourceFix = detectedCategory == RadarErrorCategory.URL_OR_404
 
         // The UI and batch caller may supply scanlator-filtered or outdated chapters.
+        // KMK -->
+        val initialEpoch = cacheEpoch.get()
+        // KMK <--
         val initialChapters = Injekt.get<GetChaptersByMangaId>().awaitStrict(manga.id, applyFilter = false)
         fun signature(chapters: List<Chapter>): String {
             val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -312,7 +328,9 @@ class SourceRadar(
             return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
         }
         val initialSignature = signature(initialChapters)
-        val initialEpoch = cacheEpoch.get()
+        // KMK -->
+        if (cacheEpoch.get() != initialEpoch) return@withIOContext null
+        // KMK <--
         suspend fun snapshotStillCurrent(): Boolean {
             if (cacheEpoch.get() != initialEpoch) return false
             val current = Injekt.get<MangaRepository>().getMangaById(manga.id) ?: return false
@@ -343,8 +361,15 @@ class SourceRadar(
         if (!force && !effectiveReplacement) {
             val cached = readCache()[manga.id.toString()]
             if (cached?.snapshotKey == initialSignature &&
-                System.currentTimeMillis() - cached.checkedAtMillis in 0..RADAR_CACHE_TTL_MILLIS
-            ) return@withIOContext cached.match?.takeIf { it.mangaId == manga.id }
+                RadarCachePolicy.isFresh(cached.checkedAtMillis, System.currentTimeMillis(), RADAR_CACHE_TTL_MILLIS)
+            ) {
+                // KMK -->
+                if (!snapshotStillCurrent()) return@withIOContext null
+                return@withIOContext synchronized(cacheIoLock) {
+                    if (cacheEpoch.get() == initialEpoch) cached.match?.takeIf { it.mangaId == manga.id } else null
+                }
+                // KMK <--
+            }
         }
         // A one-off manual scan does not change the user's automatic-search exclusions.
 
@@ -705,12 +730,14 @@ class SourceRadar(
                 null
             } else {
                 // A partial or failed scan is not proof that no donor exists.
-                if (bestMatch != null || (checkedSources == candidateSources.size && checkedSources > 0 && failedSources == 0)) {
-                    if (saveCache(manga.id, bestMatch, initialSignature, initialEpoch) && !effectiveReplacement) {
-                        bestMatch?.let { rememberDonor(manga, it) }
+                // KMK -->
+                if (bestMatch != null || RadarCachePolicy.canCacheNegative(checkedSources, candidateSources.size, failedSources)) {
+                    if (!saveCache(manga, bestMatch, initialSignature, initialEpoch, remember = !effectiveReplacement)) {
+                        return@withRadarNetworkAccess null
                     }
                 }
-                bestMatch
+                synchronized(cacheIoLock) { bestMatch.takeIf { cacheEpoch.get() == initialEpoch } }
+                // KMK <--
             }
         }
     }
@@ -1521,14 +1548,17 @@ class SourceRadar(
                 val file = cacheFile
                 if (file != null) {
                     val atomic = AtomicFile(file)
-                    val stream = atomic.startWrite()
-                    try {
-                        stream.write(payload.toByteArray(Charsets.UTF_8))
-                        atomic.finishWrite(stream)
-                    } catch (e: Exception) {
-                        atomic.failWrite(stream)
-                        throw e
-                    }
+                    // KMK -->
+                    check(
+                        VerifiedPayloadWriter.write(
+                            payload.toByteArray(Charsets.UTF_8),
+                            atomic::startWrite,
+                            atomic::finishWrite,
+                            atomic::failWrite,
+                            atomic::readFully,
+                        ),
+                    ) { "Radar cache readback failed" }
+                    // KMK <--
                 } else {
                     val pref = preferenceStore.getString(CACHE_PREF_KEY, "{}")
                     pref.set(payload)
@@ -1550,8 +1580,8 @@ class SourceRadar(
         }
 
         fun clearCacheForManga(mangaId: Long, preferenceStore: PreferenceStore = Injekt.get()) {
-            cacheEpoch.incrementAndGet()
             synchronized(cacheIoLock) {
+                cacheEpoch.incrementAndGet()
                 val parsed = readCacheEntries(preferenceStore)
                 val key = mangaId.toString()
                 if (key in parsed) {
@@ -1675,13 +1705,15 @@ class SourceRadar(
                 return emptySet()
             }
 
-            return parsed.values
-                .asSequence()
-                .filter { entry ->
-                    now - entry.checkedAtMillis in 0..maxAgeMillis &&
+            // KMK -->
+            return parsed.asSequence()
+                .filter { (key, entry) ->
+                    RadarCachePolicy.isFresh(entry.checkedAtMillis, now, maxAgeMillis) &&
+                        entry.match?.mangaId?.toString() == key &&
                         (entry.match?.aheadBy ?: 0) >= 1
                 }
-                .mapNotNull { it.match?.mangaId }
+                .mapNotNull { (_, entry) -> entry.match?.mangaId }
+                // KMK <--
                 .toSet()
         }
 
@@ -1712,11 +1744,15 @@ class SourceRadar(
             maxAgeMillis: Long = RADAR_CACHE_TTL_MILLIS,
         ) {
             val now = System.currentTimeMillis()
-            val freshMatches = entries.values
-                .asSequence()
-                .filter { entry -> (now - entry.checkedAtMillis) <= maxAgeMillis }
-                .mapNotNull { it.match }
+            // KMK -->
+            val freshMatches = entries.asSequence()
+                .filter { (key, entry) ->
+                    RadarCachePolicy.isFresh(entry.checkedAtMillis, now, maxAgeMillis) &&
+                        entry.match?.mangaId?.toString() == key
+                }
+                .mapNotNull { (_, entry) -> entry.match }
                 .toList()
+            // KMK <--
             _aheadMap.value = freshMatches
                 .filter { it.aheadBy >= 1 }
                 .associate { it.mangaId to it.aheadBy }
@@ -1724,8 +1760,8 @@ class SourceRadar(
         }
 
         fun clearCache(preferenceStore: PreferenceStore = Injekt.get()) {
-            cacheEpoch.incrementAndGet()
             synchronized(cacheIoLock) {
+                cacheEpoch.incrementAndGet()
                 if (!writeCacheEntries(emptyMap(), preferenceStore)) return
                 preferenceStore.getString(CACHE_PREF_KEY, "{}").set("{}")
                 preferenceStore.getString(DONOR_MEMORY_KEY, "{}").set("{}")
@@ -1735,42 +1771,45 @@ class SourceRadar(
         }
 
         fun ignoreManga(mangaId: Long, preferenceStore: PreferenceStore = Injekt.get()) {
-            cacheEpoch.incrementAndGet()
-            val pref = preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet())
-            val next: Set<String> = pref.get() + mangaId.toString()
-            pref.set(next)
-
             synchronized(cacheIoLock) {
+                cacheEpoch.incrementAndGet()
+                val pref = preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet())
+                val next: Set<String> = pref.get() + mangaId.toString()
+                pref.set(next)
                 val parsed = readCacheEntries(preferenceStore)
                 if (parsed.containsKey(mangaId.toString())) {
                     val updated = parsed - mangaId.toString()
-                    writeCacheEntries(updated, preferenceStore)
-                    refreshAheadMapFromEntries(updated)
-                } else {
-                    _aheadMap.value = _aheadMap.value - mangaId
-                    _matchMap.value = _matchMap.value - mangaId
+                    if (writeCacheEntries(updated, preferenceStore)) refreshAheadMapFromEntries(updated)
                 }
+                // Do not display an ignored title even if cache persistence failed.
+                _aheadMap.value = _aheadMap.value - mangaId
+                _matchMap.value = _matchMap.value - mangaId
             }
         }
 
         fun unignoreManga(mangaId: Long, preferenceStore: PreferenceStore = Injekt.get()) {
-            val pref = preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet())
-            val current = pref.get()
-            if (mangaId.toString() in current) {
-                pref.set(current - mangaId.toString())
+            synchronized(cacheIoLock) {
+                val pref = preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet())
+                val current = pref.get()
+                if (mangaId.toString() in current) {
+                    cacheEpoch.incrementAndGet()
+                    pref.set(current - mangaId.toString())
+                }
             }
         }
 
         fun clearIgnored(preferenceStore: PreferenceStore = Injekt.get()) {
-            preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet()).set(emptySet())
+            synchronized(cacheIoLock) {
+                cacheEpoch.incrementAndGet()
+                preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet()).set(emptySet())
+            }
         }
 
         fun ignoreSource(sourceId: Long, preferenceStore: PreferenceStore = Injekt.get()) {
-            cacheEpoch.incrementAndGet()
-            val pref = preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet())
-            pref.set(pref.get() + sourceId.toString())
-
             synchronized(cacheIoLock) {
+                cacheEpoch.incrementAndGet()
+                val pref = preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet())
+                pref.set(pref.get() + sourceId.toString())
                 val parsed = readCacheEntries(preferenceStore)
                 var changed = false
                 val updated = parsed.toMutableMap()
@@ -1803,14 +1842,19 @@ class SourceRadar(
                     }
                 }
                 if (changed) {
-                    writeCacheEntries(updated, preferenceStore)
-                    refreshAheadMapFromEntries(updated)
+                    if (writeCacheEntries(updated, preferenceStore)) refreshAheadMapFromEntries(updated)
                 }
+                // Suppress ignored-source badges even when disk persistence fails.
+                _matchMap.value = _matchMap.value.filterValues { it.sourceId != sourceId }
+                _aheadMap.value = _aheadMap.value.filterKeys { it in _matchMap.value }
             }
         }
 
         fun clearIgnoredSources(preferenceStore: PreferenceStore = Injekt.get()) {
-            preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet()).set(emptySet())
+            synchronized(cacheIoLock) {
+                cacheEpoch.incrementAndGet()
+                preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet()).set(emptySet())
+            }
         }
 
         fun exportTakimiSuConfig(preferenceStore: PreferenceStore = Injekt.get()): String {
@@ -1888,7 +1932,6 @@ class SourceRadar(
                 val sourcePreferences: SourcePreferences = Injekt.get()
                 val sourceManager: SourceManager = Injekt.get()
                 val getLibraryManga: GetLibraryManga = Injekt.get()
-                val getChaptersByMangaId: GetChaptersByMangaId = Injekt.get()
 
                 val radar = SourceRadar(
                     preferenceStore = preferenceStore,
@@ -1916,18 +1959,11 @@ class SourceRadar(
                 val foundLines = mutableListOf<String>()
                 try {
                     for ((index, libManga) in candidates.withIndex()) {
-                        val chapters = runCatching {
-                            getChaptersByMangaId.awaitStrict(libManga.manga.id)
-                        }.onFailure {
-                            if (it is CancellationException || it !is Exception) throw it
-                            currentCoroutineContext().ensureActive()
-                        }.getOrNull()
-
+                        // KMK -->
                         val match = runCatching {
-                            if (chapters == null) return@runCatching null
                             radar.scanIfNeeded(
                                 manga = libManga.manga,
-                                localChapters = chapters,
+                                // KMK <--
                                 force = true,
                             )
                         }.onFailure {
@@ -2010,7 +2046,6 @@ class SourceRadar(
                 val sourcePreferences: SourcePreferences = Injekt.get()
                 val sourceManager: SourceManager = Injekt.get()
                 val getLibraryManga: GetLibraryManga = Injekt.get()
-                val getChaptersByMangaId: GetChaptersByMangaId = Injekt.get()
 
                 val radar = SourceRadar(
                     preferenceStore = preferenceStore,
@@ -2054,18 +2089,11 @@ class SourceRadar(
                         if (automatic && (!radar.isAutoScanEnabled() ||
                                 !preferenceStore.getBoolean(AUTO_AFTER_UPDATE_PREF_KEY, false).get())
                         ) break
-                        val chapters = runCatching {
-                            getChaptersByMangaId.awaitStrict(libManga.manga.id)
-                        }.onFailure {
-                            if (it is CancellationException || it !is Exception) throw it
-                            currentCoroutineContext().ensureActive()
-                        }.getOrNull()
-
+                        // KMK -->
                         val match = runCatching {
-                            if (chapters == null) return@runCatching null
                             radar.scanIfNeeded(
                                 manga = libManga.manga,
-                                localChapters = chapters,
+                                // KMK <--
                                 force = false,
                                 automatic = automatic,
                             )
