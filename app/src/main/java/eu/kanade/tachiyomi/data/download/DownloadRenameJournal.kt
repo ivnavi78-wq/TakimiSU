@@ -84,7 +84,7 @@ internal class DownloadRenameJournal(context: Context) {
             loaded = true
             true
         } catch (_: FileNotFoundException) {
-            val names = path.parentFile?.list() ?: return false
+            val names = runCatching { path.parentFile?.list() }.getOrNull() ?: return false
             loaded = names.none { it == path.name || it == path.name + ".bak" || it == path.name + ".new" }
             if (loaded) entries = emptyList()
             loaded
@@ -116,6 +116,8 @@ internal class DownloadRenameJournal(context: Context) {
         internal fun validEntries(entries: List<Entry>): Boolean =
             entries.size <= 4096 &&
                 entries.map { it.chapterId }.distinct().size == entries.size &&
+                entries.map { it.artifactUri }.distinct().size == entries.size &&
+                entries.map { it.directoryUri to MigrationDownloadCleanupPolicy.nameKey(it.artifactName) }.distinct().size == entries.size &&
                 entries.all {
                     it.mangaId > 0L && it.chapterId > 0L &&
                         it.mangaUrl.isNotBlank() && it.chapterUrl.isNotBlank() &&

@@ -111,15 +111,19 @@ class DownloadProvider(
         val root = downloadsDir ?: return null
         if (!root.isDirectory) return null
         val sourceName = getSourceDirName(source)
-        val sourceMatches = root.listFiles()?.filter {
+        val sourceFiles = root.listFiles() ?: return null
+        if (sourceFiles.any { it.name == null }) return null
+        val sourceMatches = sourceFiles.filter {
             it.name?.let(MigrationDownloadCleanupPolicy::nameKey) == MigrationDownloadCleanupPolicy.nameKey(sourceName)
-        } ?: return null
+        }
         if (sourceMatches.isEmpty()) return RenameInventory(null, emptyList())
         val sourceDir = sourceMatches.singleOrNull()?.takeIf { it.isDirectory && it.name == sourceName } ?: return null
         val mangaName = getMangaDirName(manga.ogTitle)
-        val mangaMatches = sourceDir.listFiles()?.filter {
+        val mangaFiles = sourceDir.listFiles() ?: return null
+        if (mangaFiles.any { it.name == null }) return null
+        val mangaMatches = mangaFiles.filter {
             it.name?.let(MigrationDownloadCleanupPolicy::nameKey) == MigrationDownloadCleanupPolicy.nameKey(mangaName)
-        } ?: return null
+        }
         if (mangaMatches.isEmpty()) return RenameInventory(null, emptyList())
         val directory = mangaMatches.singleOrNull()?.takeIf { it.isDirectory && it.name == mangaName } ?: return null
         val files = directory.listFiles()?.toList() ?: return null

@@ -258,7 +258,7 @@ class DownloadManager(
                 ignoreCategoryExclusion,
                 // KMK <--
             )
-            if (filteredChapters.isEmpty()) {
+            if ((!ignoreCategoryExclusion && !source.isLocal() && hasPendingRenames(manga.id)) || filteredChapters.isEmpty()) {
                 return@launchIO
             }
 
@@ -286,6 +286,7 @@ class DownloadManager(
     fun deleteManga(manga: Manga, source: Source, removeQueued: Boolean = true) {
         launchIO {
             SmartAheadDownloadPlanner.revokeMangaOwnership(manga.id)
+            if (!removeQueued && !source.isLocal() && hasPendingRenames(manga.id)) return@launchIO
             if (removeQueued) {
                 downloader.removeFromQueue(manga)
             }
@@ -660,6 +661,9 @@ class DownloadManager(
             }.groupBy({ it.first }, { it.second })
             val filesByName = inventory.files.groupBy { MigrationDownloadCleanupPolicy.nameKey(checkNotNull(it.name)) }
             val pendingOwners = pending.groupBy { MigrationDownloadCleanupPolicy.nameKey(it.artifactName) }
+            val nextOwners = candidates.flatMap { (_, next) ->
+                names(next).map { MigrationDownloadCleanupPolicy.nameKey(it) to next.id }
+            }.groupBy({ it.first }, { it.second })
             for ((previous, next) in candidates) {
                 currentCoroutineContext().ensureActive()
                 val entry = existing[previous.id]
@@ -684,6 +688,11 @@ class DownloadManager(
                     blocked += previous.id
                     continue
                 }
+                val nextMatches = nextKeys.flatMap { filesByName[it].orEmpty() }.distinctBy { it.uri }
+                if (nextMatches.any { target -> matches.none { it.uri == target.uri } }) {
+                    blocked += previous.id
+                    continue
+                }
                 if (matches.isEmpty()) continue
                 val artifact = matches.singleOrNull()
                 val artifactName = artifact?.name
@@ -691,6 +700,14 @@ class DownloadManager(
                 if (artifact == null || artifactName == null || directory == null || artifactName !in oldNames ||
                     (!artifact.isDirectory && (!artifact.isFile || !artifactName.endsWith(".cbz", ignoreCase = true))) ||
                     ownersByName[MigrationDownloadCleanupPolicy.nameKey(artifactName)].orEmpty().any { it != previous.id }
+                ) {
+                    blocked += previous.id
+                    continue
+                }
+                if (nextKeys.any { key ->
+                        ownersByName[key].orEmpty().any { it != previous.id } ||
+                            nextOwners[key].orEmpty().any { it != previous.id }
+                    }
                 ) {
                     blocked += previous.id
                     continue
