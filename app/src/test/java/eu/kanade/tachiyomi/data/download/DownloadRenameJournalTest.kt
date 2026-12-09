@@ -61,6 +61,24 @@ class DownloadRenameJournalTest {
     }
 
     @Test
+    fun `observed artifact requires exact directory name uri and file type`() {
+        assertTrue(entry.matchesArtifact(entry.directoryUri, entry.artifactName, entry.artifactUri, false, true))
+        assertFalse(entry.matchesArtifact("content://fixture/other", entry.artifactName, entry.artifactUri, false, true))
+        assertFalse(entry.matchesArtifact(entry.directoryUri, "OLD CHAPTER.cbz", entry.artifactUri, false, true))
+        assertFalse(entry.matchesArtifact(entry.directoryUri, entry.artifactName, "content://fixture/other", false, true))
+        assertFalse(entry.matchesArtifact(entry.directoryUri, entry.artifactName, entry.artifactUri, true, false))
+        assertFalse(entry.matchesArtifact(entry.directoryUri, entry.artifactName, entry.artifactUri, false, false))
+    }
+
+    @Test
+    fun `directory evidence cannot authorize a regular file or ambiguous type`() {
+        val directory = entry.copy(artifactName = "Old chapter", artifactIsDirectory = true)
+        assertTrue(directory.matchesArtifact(directory.directoryUri, directory.artifactName, directory.artifactUri, true, false))
+        assertFalse(directory.matchesArtifact(directory.directoryUri, directory.artifactName, directory.artifactUri, false, true))
+        assertFalse(directory.matchesArtifact(directory.directoryUri, directory.artifactName, directory.artifactUri, true, true))
+    }
+
+    @Test
     fun `journal serialization preserves the observed artifact identity`() {
         val encoded = Json.encodeToString(listOf(entry))
         val decoded = Json.decodeFromString<List<DownloadRenameJournal.Entry>>(encoded)
