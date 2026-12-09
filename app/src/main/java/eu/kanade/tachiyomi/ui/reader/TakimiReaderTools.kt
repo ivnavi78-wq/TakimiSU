@@ -1307,7 +1307,11 @@ fun TakimiControlsPage(
                     }
                 }
                 IconButton(
-                    onClick = { TakimiPageBookmarkStore.remove(bm.id) },
+                    onClick = {
+                        if (!TakimiPageBookmarkStore.removeChecked(bm.id)) {
+                            context.toast("Не удалось удалить закладку. Проверьте хранилище закладок в настройках TakimiSU.")
+                        }
+                    },
                     modifier = Modifier.size(30.dp),
                 ) {
                     Icon(Icons.Outlined.Delete, contentDescription = "Удалить", modifier = Modifier.size(16.dp))
@@ -1333,7 +1337,7 @@ fun TakimiControlsPage(
                 confirmButton = {
                     TextButton(
                         onClick = {
-                            TakimiPageBookmarkStore.addOrUpdate(
+                            val saved = TakimiPageBookmarkStore.addOrUpdateChecked(
                                 mangaId = rawMangaId,
                                 chapterId = curChId,
                                 chapterNumber = TakimiReaderSession.activeChapterNumber,
@@ -1341,8 +1345,12 @@ fun TakimiControlsPage(
                                 pageIndex = curPageIdx,
                                 label = bmLabel,
                             )
-                            showAddBookmarkDialog = false
-                            context.toast("Закладка на стр. ${curPageIdx + 1} сохранена")
+                            if (saved) {
+                                showAddBookmarkDialog = false
+                                context.toast("Закладка на стр. ${curPageIdx + 1} сохранена")
+                            } else {
+                                context.toast("Не удалось сохранить закладку. Проверьте хранилище закладок в настройках TakimiSU.")
+                            }
                         },
                     ) { Text("Сохранить") }
                 },
