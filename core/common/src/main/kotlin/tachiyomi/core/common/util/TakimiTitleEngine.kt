@@ -72,8 +72,8 @@ object TakimiTitleEngine {
         if (minOf(a.length, b.length) < 5 || maxOf(a.length, b.length) > 256) {
             return Similarity(Match.NONE, 0.0, false)
         }
-        val previous = IntArray(b.length + 1) { it }
-        val current = IntArray(b.length + 1)
+        var previous = IntArray(b.length + 1) { it }
+        var current = IntArray(b.length + 1)
         for (i in a.indices) {
             current[0] = i + 1
             for (j in b.indices) {
@@ -83,7 +83,9 @@ object TakimiTitleEngine {
                     previous[j] + if (a[i] == b[j]) 0 else 1,
                 )
             }
-            current.copyInto(previous)
+            val completed = current
+            current = previous
+            previous = completed
         }
         val editScore = 1.0 - previous[b.length].toDouble() / maxOf(a.length, b.length)
         val tokensA = a.split(' ').toSet()
