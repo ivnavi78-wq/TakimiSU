@@ -32,6 +32,24 @@ internal object BoundedBackupPayload {
         return buffer.readByteArray()
     }
 
+    /** Compare the closed destination against the prepared bytes without another full allocation. */
+    fun verifyWritten(source: Source, expected: ByteArray, checkCancelled: () -> Unit = {}) {
+        checkEncodedSize(expected)
+        val buffer = Buffer()
+        var offset = 0
+        while (offset < expected.size) {
+            checkCancelled()
+            val count = source.read(buffer, minOf(8192L, (expected.size - offset).toLong()))
+            if (count <= 0L) throw IOException("Incomplete backup readback")
+            repeat(count.toInt()) {
+                if (buffer.readByte() != expected[offset++]) throw IOException("Backup readback mismatch")
+            }
+        }
+        checkCancelled()
+        if (source.read(buffer, 1L) != -1L) throw IOException("Unexpected backup trailing data")
+        checkCancelled()
+    }
+
     fun checkEncodedSize(bytes: ByteArray) {
         if (bytes.isEmpty() || bytes.size.toLong() > MAX_BYTES) {
             throw IOException("Backup payload size outside supported limit")
