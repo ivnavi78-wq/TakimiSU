@@ -146,6 +146,12 @@ object TakimiMetadataStore {
         return _pinnedIds.value.map { it.toString() }.toSet()
     }
 
+    fun exportPinnedStrict(preferenceStore: PreferenceStore = Injekt.get()): Set<String> = synchronized(lock) {
+        ensureLoaded(preferenceStore)
+        check(loaded) { "Backup preference store unavailable" }
+        _pinnedIds.value.map { it.toString() }.toSet()
+    }
+
     fun importPinned(ids: Set<String>, preferenceStore: PreferenceStore = Injekt.get()) {
         importPinnedChecked(ids, preferenceStore)
     }
@@ -168,6 +174,12 @@ object TakimiMetadataStore {
     fun exportRatings(preferenceStore: PreferenceStore = Injekt.get()): Map<String, Int> {
         ensureLoaded(preferenceStore)
         return _ratingsMap.value.mapKeys { it.key.toString() }
+    }
+
+    fun exportRatingsStrict(preferenceStore: PreferenceStore = Injekt.get()): Map<String, Int> = synchronized(lock) {
+        ensureLoaded(preferenceStore)
+        check(loaded) { "Backup preference store unavailable" }
+        _ratingsMap.value.mapKeys { it.key.toString() }
     }
 
     fun importRatings(map: Map<String, Int>, preferenceStore: PreferenceStore = Injekt.get()) {
@@ -193,6 +205,12 @@ object TakimiMetadataStore {
     fun exportRadarQueries(preferenceStore: PreferenceStore = Injekt.get()): Map<String, String> {
         ensureLoaded(preferenceStore)
         return _radarQueriesMap.value.mapKeys { it.key.toString() }
+    }
+
+    fun exportRadarQueriesStrict(preferenceStore: PreferenceStore = Injekt.get()): Map<String, String> = synchronized(lock) {
+        ensureLoaded(preferenceStore)
+        check(loaded) { "Backup preference store unavailable" }
+        _radarQueriesMap.value.mapKeys { it.key.toString() }
     }
 
     fun importRadarQueries(map: Map<String, String>, preferenceStore: PreferenceStore = Injekt.get()) {
