@@ -22,11 +22,13 @@ internal data class TakimiManualDiagnostics(
 
     companion object {
         private val key = Preference.appStateKey("takimisu_manual_diagnostics_v1")
+        // Always persist versionCode, even when it equals the current build default.
+        private val codec = Json { encodeDefaults = true }
 
         private fun preference(store: PreferenceStore) = store.getString(key, "")
 
         private fun readCurrent(store: PreferenceStore, versionCode: Int): TakimiManualDiagnostics =
-            runCatching { Json.decodeFromString(serializer(), preference(store).get()) }
+            runCatching { codec.decodeFromString(serializer(), preference(store).get()) }
                 .getOrNull()
                 ?.takeIf { it.versionCode == versionCode }
                 ?: TakimiManualDiagnostics(versionCode)
@@ -45,7 +47,7 @@ internal data class TakimiManualDiagnostics(
             var result: TakimiManualDiagnostics? = null
             LibraryUpdateSummary.withConsent(store, consent) {
                 val updated = transform(readCurrent(store, BuildConfig.VERSION_CODE))
-                preference(store).set(Json.encodeToString(serializer(), updated))
+                preference(store).set(codec.encodeToString(serializer(), updated))
                 result = updated
             }
             return result
