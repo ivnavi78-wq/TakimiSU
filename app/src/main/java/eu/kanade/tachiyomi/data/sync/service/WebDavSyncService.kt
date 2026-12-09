@@ -50,6 +50,8 @@ class WebDavSyncService(
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
@@ -116,7 +118,7 @@ class WebDavSyncService(
             when {
                 response.code == HttpStatus.SC_NOT_FOUND -> Pair(null, "")
                 response.isSuccessful -> {
-                    val etag = response.header("ETag")?.takeIf { it.isNotBlank() && !it.startsWith("W/") }
+                    val etag = response.headers.values("ETag").singleOrNull()?.takeIf(DriveRevisionPolicy::isStrongEtag)
                         ?: throw WebDavException("Missing strong ETag")
                     val caller = currentCoroutineContext()
                     val bytes = BoundedBackupPayload.read(response.body.source()) { caller.ensureActive() }
