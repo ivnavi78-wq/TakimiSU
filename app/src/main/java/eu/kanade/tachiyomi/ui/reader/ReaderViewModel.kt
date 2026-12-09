@@ -895,6 +895,13 @@ class ReaderViewModel @JvmOverloads constructor(
                 // SY -->
                 (hasExtraPage && readerChapter.pages?.lastIndex?.minus(1) == page.index)
             // SY <--
+            val progressManga = manga
+            val bridgeStore = eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
+            val expectedBridge = if (completed && progressManga != null) {
+                bridgeStore.getLinkForBridge(progressManga.id)?.takeIf {
+                    it.bridgeSourceId == progressManga.source && it.bridgeUrl == progressManga.url
+                }
+            } else null
             if (completed) {
                 updateChapterProgressOnComplete(readerChapter)
 
@@ -914,17 +921,17 @@ class ReaderViewModel @JvmOverloads constructor(
                 ),
             )
 
-            if (completed && readerChapter.chapter.read) {
-                val bridgeStore = eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
-                val donorId = manga?.id
-                if (donorId != null && bridgeStore.isBridgeManga(donorId)) {
-                    // UpdateChapter logs failures internally; verify the persisted row.
-                    val saved = Injekt.get<tachiyomi.domain.chapter.interactor.GetChapter>()
-                        .await(readerChapter.chapter.id!!)
-                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                    if (saved != null && saved.read && saved.mangaId == donorId) {
-                        bridgeStore.onBridgeChapterRead(saved)
-                    }
+            if (completed && readerChapter.chapter.read && progressManga != null && expectedBridge != null) {
+                // A saved row alone does not establish which donor owned this reader session.
+                val saved = Injekt.get<tachiyomi.domain.chapter.interactor.GetChapter>()
+                    .await(readerChapter.chapter.id!!)
+                val liveDonor = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>().awaitStrict(progressManga.id)
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (saved != null && saved.read && saved.mangaId == progressManga.id &&
+                    saved.url == readerChapter.chapter.url && saved.name == readerChapter.chapter.name &&
+                    liveDonor?.source == progressManga.source && liveDonor.url == progressManga.url
+                ) {
+                    bridgeStore.onBridgeChapterRead(saved, expectedBridge)
                 }
             }
 
