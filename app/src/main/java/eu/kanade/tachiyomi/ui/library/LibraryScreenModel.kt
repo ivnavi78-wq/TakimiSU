@@ -770,10 +770,16 @@ class LibraryScreenModel(
         }
         // SY <--
 
+        val lowercaseTitles = mutableMapOf<Long, String>()
+        fun titleKey(item: LibraryItem): String = lowercaseTitles.getOrPut(item.id) {
+            item.libraryManga.manga.title.lowercase()
+        }
         val sortAlphabetically: (LibraryItem, LibraryItem) -> Int = { manga1, manga2 ->
-            val title1 = manga1.libraryManga.manga.title.lowercase()
-            val title2 = manga2.libraryManga.manga.title.lowercase()
-            title1.compareToWithCollator(title2)
+            titleKey(manga1).compareToWithCollator(titleKey(manga2))
+        }
+        val tagOrder = mutableMapOf<Long, Int>()
+        fun tagKey(item: LibraryItem): Int = tagOrder.getOrPut(item.id) {
+            listOfTags.indexOfFirst { item.libraryManga.manga.genre?.contains(it) == true }
         }
 
         val defaultTrackerScoreSortValue = -1.0
@@ -833,13 +839,7 @@ class LibraryScreenModel(
                 }
                 // SY -->
                 LibrarySort.Type.TagList -> {
-                    val manga1IndexOfTag = listOfTags.indexOfFirst {
-                        manga1.libraryManga.manga.genre?.contains(it) ?: false
-                    }
-                    val manga2IndexOfTag = listOfTags.indexOfFirst {
-                        manga2.libraryManga.manga.genre?.contains(it) ?: false
-                    }
-                    manga1IndexOfTag.compareTo(manga2IndexOfTag)
+                    tagKey(manga1).compareTo(tagKey(manga2))
                 }
                 // SY <--
             }
