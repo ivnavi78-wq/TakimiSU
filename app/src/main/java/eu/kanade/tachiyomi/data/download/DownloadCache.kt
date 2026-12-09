@@ -118,6 +118,11 @@ class DownloadCache(
                         val diskCache = diskCacheFile.inputStream().use {
                             ProtoBuf.decodeFromByteArray<RootDirectory>(it.readBytes())
                         }
+                        val currentRoot = storageManager.getDownloadsDirectory()?.uri
+                        if (currentRoot == null || diskCache.dir?.uri != currentRoot) {
+                            diskCacheFile.delete()
+                            return@withLock
+                        }
                         // KMK -->
                         // The disk cache stores a folder shared by several source ids once per id, so link
                         // those ids to one copy again, as renewCache does
@@ -267,11 +272,7 @@ class DownloadCache(
                     // SY <--
                 ),
             ] ?: return
-            provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url).forEach {
-                if (it in mangaDir.chapterDirs) {
-                    mangaDir.chapterDirs -= it
-                }
-            }
+            mangaDir.chapterDirs -= provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url).toSet()
         }
 
         notifyChanges()
@@ -282,12 +283,9 @@ class DownloadCache(
         rootDownloadsDirMutex.withLock {
             val sourceDir = rootDownloadsDir.sourceDirs[manga.source] ?: return
             val mangaDir = sourceDir.mangaDirs[provider.getMangaDirName(manga.ogTitle)] ?: return
-            folders.forEach { chapter ->
-                if (chapter in mangaDir.chapterDirs) {
-                    mangaDir.chapterDirs -= chapter
-                }
-            }
+            mangaDir.chapterDirs -= folders.toSet()
         }
+        notifyChanges()
     }
 
     // SY <--
@@ -308,13 +306,10 @@ class DownloadCache(
                     // SY <--
                 ),
             ] ?: return
-            chapters.forEach { chapter ->
-                provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url).forEach {
-                    if (it in mangaDir.chapterDirs) {
-                        mangaDir.chapterDirs -= it
-                    }
-                }
-            }
+            val names = chapters.flatMap { chapter ->
+                provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url)
+            }.toSet()
+            mangaDir.chapterDirs -= names
         }
 
         notifyChanges()
