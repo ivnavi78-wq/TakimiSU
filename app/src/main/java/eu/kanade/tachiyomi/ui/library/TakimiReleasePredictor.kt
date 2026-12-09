@@ -66,6 +66,8 @@ private data class CachedPredictionWindow(
     val computedAtMs: Long,
     val stableEnoughToDefer: Boolean = false,
     val identity: String? = null,
+    val zoneId: String? = null,
+    val observedLastUpdateMs: Long? = null,
 )
 
 @Serializable
@@ -105,6 +107,9 @@ object TakimiReleasePredictor {
 
     @Volatile
     private var lastCacheUpdatedAtMs: Long = 0L
+
+    @Volatile
+    private var cacheZoneId: String? = null
 
     @Volatile
     private var cachedWindows: Map<Long, CachedPredictionWindow> = emptyMap()
@@ -279,9 +284,10 @@ object TakimiReleasePredictor {
             }
         }
 
-        val identities = ongoing.associate { it.manga.id to releasePredictionIdentity(it.manga.source, it.manga.url) }
+        val owners = ongoing.associateBy { it.manga.id }
         val cacheEntries = results.mapNotNull { pred ->
-            val identity = identities[pred.mangaId] ?: return@mapNotNull null
+            val manga = owners[pred.mangaId]?.manga ?: return@mapNotNull null
+            val identity = releasePredictionIdentity(manga.source, manga.url) ?: return@mapNotNull null
             CachedPredictionWindow(
                 mangaId = pred.mangaId,
                 medianCycleDays = pred.medianCycleDays,
@@ -289,6 +295,8 @@ object TakimiReleasePredictor {
                 computedAtMs = nowMs,
                 stableEnoughToDefer = pred.stability == ReleaseStability.HIGH && pred.sampleCount >= 5,
                 identity = identity,
+                zoneId = zoneId.id,
+                observedLastUpdateMs = manga.lastUpdate,
             )
         }
 
@@ -296,6 +304,7 @@ object TakimiReleasePredictor {
             if (generation == cacheGeneration) {
                 cachedWindows = cacheEntries.associateBy { it.mangaId }
                 lastCacheUpdatedAtMs = nowMs
+                cacheZoneId = zoneId.id
                 saveToDiskLocked(nowMs, cacheEntries)
             }
         }
@@ -327,7 +336,9 @@ object TakimiReleasePredictor {
 
     suspend fun refreshCacheIfStale(force: Boolean = false) = refreshMutex.withLock {
         val nowMs = System.currentTimeMillis()
-        if (!force && lastCacheUpdatedAtMs > 0L && (nowMs - lastCacheUpdatedAtMs) in 0 until CACHE_REFRESH_INTERVAL_MS) {
+        if (!force && cacheZoneId == ZoneId.systemDefault().id && lastCacheUpdatedAtMs > 0L &&
+            (nowMs - lastCacheUpdatedAtMs) in 0 until CACHE_REFRESH_INTERVAL_MS
+        ) {
             return@withLock
         }
         runCatching { computePredictionsLocked() }
@@ -363,6 +374,7 @@ object TakimiReleasePredictor {
     ): Boolean {
         if (!isOngoing) return false
         val entry = matchingWindow(mangaId, sourceId, url) ?: return false
+        if (entry.observedLastUpdateMs != lastUpdateMs) return false
         if (nowMs - entry.computedAtMs !in 0..MAX_CACHE_AGE_MS) return false
         if (!entry.stableEnoughToDefer || !entry.medianCycleDays.isFinite() || entry.medianCycleDays < 2.0) return false
         if (entry.predictedNextMs <= entry.computedAtMs ||
@@ -384,7 +396,7 @@ object TakimiReleasePredictor {
         if (sourceId == null || url == null) return null
         val entry = cachedWindows[mangaId] ?: return null
         val identity = releasePredictionIdentity(sourceId, url) ?: return null
-        return entry.takeIf { it.identity == identity }
+        return entry.takeIf { it.identity == identity && it.zoneId == ZoneId.systemDefault().id }
     }
 
     private fun median(values: List<Double>): Double {
@@ -405,9 +417,12 @@ object TakimiReleasePredictor {
         val parsed = runCatching {
             json.decodeFromString<ReleasePredictorCacheFile>(AtomicFile(file).readFully().toString(Charsets.UTF_8))
         }.onFailure { Log.w("TakimiReleasePredictor", "Cannot load prediction cache", it) }.getOrNull() ?: return
-        val validEntries = parsed.entries.filter { !it.identity.isNullOrBlank() }
+        val validEntries = parsed.entries.filter {
+            !it.identity.isNullOrBlank() && it.zoneId == ZoneId.systemDefault().id && it.observedLastUpdateMs != null
+        }
         lastCacheUpdatedAtMs = if (validEntries.size == parsed.entries.size) parsed.updatedAtMs else 0L
         cachedWindows = validEntries.associateBy { it.mangaId }
+        cacheZoneId = ZoneId.systemDefault().id
     }
 
     private fun saveToDiskLocked(updatedAtMs: Long, entries: List<CachedPredictionWindow>) {
