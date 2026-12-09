@@ -11,7 +11,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 @Serializable
 data class SourceHealthEntry(
@@ -35,15 +34,6 @@ data class SourceHealthEntry(
 
 object RadarSourceHealth {
     private const val FILE_NAME = "takimisu_radar_source_health.json"
-    private const val FAILURE_THRESHOLD = 3
-
-    private val COOLDOWN_STEPS_MS = longArrayOf(
-        TimeUnit.HOURS.toMillis(2),
-        TimeUnit.HOURS.toMillis(6),
-        TimeUnit.HOURS.toMillis(12),
-    )
-    private val RATE_LIMIT_COOLDOWN_MS = TimeUnit.MINUTES.toMillis(45)
-
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -102,33 +92,25 @@ object RadarSourceHealth {
         val effectiveCode = httpCode ?: signal?.protectionCode ?: signal?.httpCode
         val now = System.currentTimeMillis()
         val reason = classifyFailureReason(error, effectiveCode)
-        val isRateLimit = effectiveCode == 429
+        val isRateLimit = effectiveCode == 429 || signal?.rateLimited == true
+        val isChallenge = signal?.challenge == true
 
         synchronized(lock) {
             val prev = _entries.value[sourceId]
-            val previousFailures = prev?.takeIf {
-                RadarHealthPolicy.isRecent(it.lastUpdatedMillis, now)
-            }?.consecutiveFailures ?: 0
-            val nextFailures = previousFailures.coerceIn(0, 1000) + 1
-
-            val cooldownUntil = when {
-                isRateLimit -> {
-                    val stepIdx = (nextFailures - 1).coerceIn(0, COOLDOWN_STEPS_MS.lastIndex)
-                    now + maxOf(RATE_LIMIT_COOLDOWN_MS, COOLDOWN_STEPS_MS[stepIdx] / 2L)
-                }
-                nextFailures >= FAILURE_THRESHOLD -> {
-                    val stepIdx = (nextFailures - FAILURE_THRESHOLD).coerceIn(0, COOLDOWN_STEPS_MS.lastIndex)
-                    now + COOLDOWN_STEPS_MS[stepIdx]
-                }
-                else -> prev?.cooldownUntilMillis ?: 0L
-            }
+            val streak = RadarFailureStreak(prev?.consecutiveFailures ?: 0, prev?.lastUpdatedMillis ?: now).next(now)
+            val nextFailures = streak.count
+            val pause = RadarHealthPolicy.pauseMillis(isRateLimit, isChallenge, nextFailures)
+            val requestedDeadline = if (pause > 0L) now + pause else 0L
+            val previousDeadline = prev?.cooldownUntilMillis ?: 0L
+            val preservePreviousPause = previousDeadline > now && previousDeadline >= requestedDeadline
+            val cooldownUntil = if (preservePreviousPause) previousDeadline else requestedDeadline
 
             val updated = SourceHealthEntry(
                 sourceId = sourceId,
                 sourceName = sourceName.ifBlank { prev?.sourceName ?: "#$sourceId" },
                 consecutiveFailures = nextFailures,
-                cooldownUntilMillis = maxOf(cooldownUntil, prev?.cooldownUntilMillis ?: 0L),
-                lastReason = reason,
+                cooldownUntilMillis = cooldownUntil,
+                lastReason = if (preservePreviousPause) prev?.lastReason ?: reason else reason,
                 lastUpdatedMillis = now,
             )
             updateStateLocked(_entries.value + (sourceId to updated))
@@ -183,6 +165,9 @@ object RadarSourceHealth {
         }.getOrDefault(emptyList())
         // Убираем протухшие записи старше 24 часов
         val fresh = parsed
+            .map { entry ->
+                entry.copy(cooldownUntilMillis = RadarHealthPolicy.boundedDeadline(entry.lastUpdatedMillis, entry.cooldownUntilMillis, entry.lastReason))
+            }
             .filter { it.isInCooldown(now) || RadarHealthPolicy.isRecent(it.lastUpdatedMillis, now) }
             .associateBy { it.sourceId }
         _entries.value = fresh

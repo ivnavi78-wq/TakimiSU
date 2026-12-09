@@ -651,7 +651,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                 val throttleMutex = Mutex()
                                 val throttledToSingle = JAtomicBoolean(false)
                                 val consecutiveFailures = AtomicInteger(0)
-                                val circuitTripped = JAtomicBoolean(false)
 
                                 coroutineScope {
                                     // A fixed number of workers consumes the ordered queue.
@@ -668,7 +667,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     ensureActive()
                                                     // Recheck before execution; another worker may have tripped the circuit.
                                                     val cooldownReason = SourceRateLimiter.activeCooldownReason(sourceId)
-                                                    if (cooldownReason != null || (cbEnabled && circuitTripped.get())) {
+                                                    if (cooldownReason != null || (cbEnabled && consecutiveFailures.get() >= cbThreshold)) {
                                                         recordDeferred(manga, cooldownReason ?: "circuit_breaker")
                                                         logcat { "Library update deferred by source protection" }
                                                         val done = progressCount.incrementAndFetch()
@@ -773,9 +772,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                     sourceName = sourceManager.getOrStub(sourceId).name,
                                                                     error = e,
                                                                 )
-                                                                if (cbEnabled && consecutiveFailures.incrementAndGet() >= cbThreshold) {
-                                                                    circuitTripped.set(true)
-                                                                }
+                                                                if (cbEnabled) consecutiveFailures.incrementAndGet()
                                                             }
                                                         } catch (e: CancellationException) {
                                                             throw e
@@ -842,10 +839,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                 // because of the very same rate-limit/challenge signal.
                                                                 val coveredByCooldown = isRateOrCf &&
                                                                     SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
-                                                                if (cbEnabled && isCbTrippable && !coveredByCooldown &&
-                                                                    consecutiveFailures.incrementAndGet() >= cbThreshold
-                                                                ) {
-                                                                    circuitTripped.set(true)
+                                                                if (cbEnabled && isCbTrippable && !coveredByCooldown) {
+                                                                    consecutiveFailures.incrementAndGet()
                                                                 } else if (!isCbTrippable && !signal.deferred) {
                                                                     // Non-transport failures break a consecutive transport-error streak.
                                                                     consecutiveFailures.set(0)

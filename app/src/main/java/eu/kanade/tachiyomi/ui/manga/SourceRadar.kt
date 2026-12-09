@@ -1681,72 +1681,16 @@ class SourceRadar(
         }
         private const val RADAR_BATCH_NOTIFICATION_ID = -9901
 
-        private const val SOURCE_COOLDOWN_MILLIS = 15L * 60L * 1000L
-        private const val SOURCE_FAILURE_THRESHOLD = 2
-        private val sourceFailureStreaks = ConcurrentHashMap<Long, RadarFailureStreak>()
-        private val sourceCooldownUntil = ConcurrentHashMap<Long, Long>()
-
-        private val sourceHealthLock = Any()
-
-        private fun isSourceInCooldown(sourceId: Long): Boolean {
-            if (SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L ||
+        private fun isSourceInCooldown(sourceId: Long): Boolean =
+            SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L ||
                 RadarSourceHealth.shouldSkipInBatch(sourceId)
-            ) {
-                return true
-            }
-            return synchronized(sourceHealthLock) {
-                val until = sourceCooldownUntil[sourceId] ?: return@synchronized false
-                if (android.os.SystemClock.elapsedRealtime() >= until) {
-                    sourceCooldownUntil.remove(sourceId)
-                    sourceFailureStreaks.remove(sourceId)
-                    false
-                } else {
-                    true
-                }
-            }
-        }
 
         private fun recordSourceFailure(sourceId: Long, sourceName: String, error: Exception) {
-            if (!RadarHealthPolicy.shouldRecord(error)) return
-            val signal = SourceFailureSignal.from(error)
-            synchronized(sourceHealthLock) {
-                val now = android.os.SystemClock.elapsedRealtime()
-                val existingCooldown = sourceCooldownUntil[sourceId]
-                if (existingCooldown != null && existingCooldown <= now) {
-                    sourceCooldownUntil.remove(sourceId)
-                    sourceFailureStreaks.remove(sourceId)
-                }
-                val streak = (sourceFailureStreaks[sourceId] ?: RadarFailureStreak(0, now)).next(now)
-                sourceFailureStreaks[sourceId] = streak
-                if (streak.count >= SOURCE_FAILURE_THRESHOLD || signal.rateLimited || signal.sourceWideAccessDenied) {
-                    sourceCooldownUntil[sourceId] = maxOf(
-                        sourceCooldownUntil[sourceId] ?: 0L,
-                        now + SOURCE_COOLDOWN_MILLIS,
-                    )
-                }
-            }
-            RadarSourceHealth.recordFailure(
-                sourceId = sourceId,
-                sourceName = sourceName,
-                error = error,
-                httpCode = signal.protectionCode ?: signal.httpCode,
-            )
+            RadarSourceHealth.recordFailure(sourceId, sourceName, error)
         }
 
         private fun recordSourceSuccess(sourceId: Long) {
-            synchronized(sourceHealthLock) {
-                if ((sourceCooldownUntil[sourceId] ?: 0L) > android.os.SystemClock.elapsedRealtime()) return
-                sourceFailureStreaks.remove(sourceId)
-                sourceCooldownUntil.remove(sourceId)
-            }
             RadarSourceHealth.recordSuccess(sourceId)
-        }
-
-        fun clearMemoryCooldowns() {
-            synchronized(sourceHealthLock) {
-                sourceFailureStreaks.clear()
-                sourceCooldownUntil.clear()
-            }
         }
 
         private val batchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

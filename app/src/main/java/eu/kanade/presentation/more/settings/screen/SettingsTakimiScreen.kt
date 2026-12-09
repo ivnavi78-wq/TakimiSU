@@ -65,6 +65,7 @@ import eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor
 import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
 import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
 import eu.kanade.tachiyomi.ui.manga.RadarSourceHealth
+import eu.kanade.tachiyomi.ui.manga.SourceHealthEntry
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.TakimiBackupAdapters
 import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
@@ -253,6 +254,22 @@ private fun TakimiPrefScaffold(
     }
 }
 
+// Refresh only while this settings screen is visible and a pause is active.
+@Composable
+private fun activeRadarCooldowns(entries: Map<Long, SourceHealthEntry>): List<SourceHealthEntry> {
+    var now by remember(entries) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(entries) {
+        while (true) {
+            now = System.currentTimeMillis()
+            val deadline = entries.values.filter { it.isInCooldown(now) }.minOfOrNull { it.cooldownUntilMillis } ?: break
+            delay((deadline - now).coerceIn(1L, 60_000L))
+        }
+    }
+    return remember(entries, now) {
+        entries.values.filter { it.isInCooldown(now) }.sortedByDescending { it.cooldownUntilMillis }
+    }
+}
+
 object SettingsTakimiScreen : Screen() {
     @Suppress("unused")
     private fun readResolve(): Any = SettingsTakimiScreen
@@ -264,7 +281,7 @@ object SettingsTakimiScreen : Screen() {
         val cacheRev by SourceRadar.cacheRevision.collectAsState()
         val healthEntries by RadarSourceHealth.entries.collectAsState()
         val (cachedTotal, cachedAhead) = remember(cacheRev) { SourceRadar.getCacheStats(prefStore) }
-        val activeCooldowns = remember(healthEntries) { RadarSourceHealth.getActiveCooldowns().size }
+        val activeCooldowns = activeRadarCooldowns(healthEntries).size
         val marathonQueue by TakimiMarathonStore.queue.collectAsState()
         var showMarathonDialog by remember { mutableStateOf(false) }
         var showRecoveryDialog by remember { mutableStateOf(false) }
@@ -476,7 +493,7 @@ object SettingsTakimiRadarScreen : Screen() {
         val healthEntries by RadarSourceHealth.entries.collectAsState()
 
         val (cachedTotal, cachedAhead) = remember(cacheRev) { SourceRadar.getCacheStats(prefStore) }
-        val activeCooldowns = remember(healthEntries) { RadarSourceHealth.getActiveCooldowns() }
+        val activeCooldowns = activeRadarCooldowns(healthEntries)
 
         var showPriorityDialog by remember { mutableStateOf(false) }
         var showCategoryDialog by remember { mutableStateOf(false) }
@@ -645,13 +662,12 @@ object SettingsTakimiRadarScreen : Screen() {
                             subtitle = if (activeCooldowns.isEmpty()) {
                                 "Проблемных источников нет"
                             } else {
-                                activeCooldowns.take(3).joinToString { "${it.sourceName} (${it.remainingMinutes()}м)" } +
-                                    " — нажмите, чтобы сбросить"
+                                activeCooldowns.take(3).joinToString("\n") { "${it.sourceName}: ${it.lastReason} (${it.remainingMinutes()}м)" } +
+                                    "\nНажмите, чтобы сбросить локальную паузу Radar"
                             },
                             onClick = {
                                 RadarSourceHealth.clearAll()
-                                SourceRadar.clearMemoryCooldowns()
-                                context.toast("Cooldown источников сброшен")
+                                context.toast("Локальная пауза Radar сброшена; серверные ограничения сохраняются")
                             },
                         ),
                         Preference.PreferenceItem.TextPreference(

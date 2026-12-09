@@ -36,14 +36,27 @@ class RadarHealthPolicyTest {
     }
 
     @Test
-    fun `failure streak expires after a day or a reversed clock`() {
+    fun `failure streak expires after two minutes or a reversed clock`() {
         val start = 1000L
         val initial = RadarFailureStreak(1, start)
         assertEquals(2, initial.next(start + 100L).count)
-        assertEquals(2, initial.next(start + RadarHealthPolicy.FAILURE_WINDOW_MS - 1).count)
-        assertEquals(1, initial.next(start + RadarHealthPolicy.FAILURE_WINDOW_MS).count)
+        assertEquals(2, initial.next(start + RadarHealthPolicy.STREAK_WINDOW_MS - 1).count)
+        assertEquals(1, initial.next(start + RadarHealthPolicy.STREAK_WINDOW_MS).count)
         assertEquals(1, initial.next(start - 1).count)
         assertEquals(1000, RadarFailureStreak(1000, start).next(start + 1).count)
+    }
+
+    @Test
+    fun `unknown parsing errors do not pause a source and local pauses are bounded`() {
+        assertFalse(RadarHealthPolicy.shouldRecord(IllegalStateException("Failed to parse title 502")))
+        assertEquals(0L, RadarHealthPolicy.pauseMillis(false, false, 2))
+        assertEquals(120_000L, RadarHealthPolicy.pauseMillis(false, false, 3))
+        assertEquals(60_000L, RadarHealthPolicy.pauseMillis(true, false, 10))
+        assertEquals(900_000L, RadarHealthPolicy.pauseMillis(false, true, 10))
+        assertEquals(121_000L, RadarHealthPolicy.boundedDeadline(1_000L, 7_201_000L, "Таймаут ответа"))
+        assertEquals(61_000L, RadarHealthPolicy.boundedDeadline(1_000L, 7_201_000L, "HTTP 429 (лимит запросов)"))
+        assertEquals(901_000L, RadarHealthPolicy.boundedDeadline(1_000L, 7_201_000L, "HTTP 403 (доступ запрещён)"))
+        assertEquals(2_000L, RadarHealthPolicy.boundedDeadline(1_000L, 2_000L, "Таймаут ответа"))
     }
 
     @Test
