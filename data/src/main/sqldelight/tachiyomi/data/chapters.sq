@@ -78,6 +78,14 @@ AND (
     -- KMK <--
 );
 
+-- Backup exports all chapters, including filtered scanlators and bookmarks.
+getBackupChaptersByMangaIds:
+SELECT C.*
+FROM chapters C
+JOIN mangas M ON C.manga_id = M._id
+WHERE C.manga_id IN :mangaIds
+ORDER BY C.manga_id, C._id;
+
 -- Sync comparison needs only identity and progress, not full chapter objects.
 -- Intentionally retain duplicates so the caller can detect ambiguous identities.
 getSyncChapterComparisonByMangaId:

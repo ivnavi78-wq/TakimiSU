@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.data.backup.create.creators
 
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
-import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupFlatMetadata
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
@@ -51,6 +50,16 @@ class MangaBackupCreator(
             }
             handler.await(inTransaction = true) {
                 val ids = batch.map { it.id }
+                val chapters = if (options.chapters) {
+                    chaptersQueries.getBackupChaptersByMangaIds(ids) { id, mangaId, url, name, scanlator, read, bookmark, lastPageRead, chapterNumber, sourceOrder, dateFetch, dateUpload, lastModifiedAt, version, isSyncing, memo ->
+                        mangaId to backupChapterMapper(
+                            id, mangaId, url, name, scanlator, read, bookmark, lastPageRead, chapterNumber,
+                            sourceOrder, dateFetch, dateUpload, lastModifiedAt, version, isSyncing, memo,
+                        )
+                    }.executeAsList().groupBy({ it.first }, { it.second })
+                } else {
+                    emptyMap()
+                }
                 val history = if (options.history) {
                     val sessions = historyQueries.getSyncSessionsByMangaIds(ids).executeAsList().groupBy { it.chapter_id }
                     historyQueries.getSyncHistoryByMangaIds(ids).executeAsList()
@@ -77,6 +86,7 @@ class MangaBackupCreator(
                     }
                     backupManga(manga, customInfo[manga.id], options).apply {
                         this.history = history[manga.id].orEmpty()
+                        this.chapters = chapters[manga.id].orEmpty()
                     }
                 }
             }
@@ -107,23 +117,6 @@ class MangaBackupCreator(
 
         mangaObject.excludedScanlators = handler.awaitList {
             excluded_scanlatorsQueries.getExcludedScanlatorsByMangaId(manga.id)
-        }
-
-        if (options.chapters) {
-            // Backup all the chapters
-            handler.awaitList {
-                chaptersQueries.getChaptersByMangaId(
-                    mangaId = manga.id,
-                    applyFilter = 0, // false
-                    // KMK -->
-                    Manga.CHAPTER_SHOW_NOT_BOOKMARKED,
-                    Manga.CHAPTER_SHOW_BOOKMARKED,
-                    // KMK <--
-                    mapper = backupChapterMapper,
-                )
-            }
-                .takeUnless(List<BackupChapter>::isEmpty)
-                ?.let { mangaObject.chapters = it }
         }
 
         if (options.categories) {
