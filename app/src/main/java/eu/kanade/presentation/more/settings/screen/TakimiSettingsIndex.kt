@@ -6,7 +6,7 @@ internal object TakimiSettingsGroup {
     const val LIBRARY_UPDATE = "Ускоритель обновления библиотеки"
     const val LIBRARY_RULES = "Автоправила категорий"
     const val LIBRARY_FREEZE = "Авто-заморозка онгоингов и аудит"
-    const val LIBRARY_BADGES = "Бейджи на обложках"
+    const val LIBRARY_BADGES = "Значки и прогресс чтения на обложках"
     const val READER_ENGINE = "Движок и плавность"
     const val READER_SCANS = "Пресеты сканов по умолчанию"
     const val READER_SCROLL = "Автоскролл и индикаторы"
@@ -44,13 +44,13 @@ internal enum class TakimiSetting(val group: String, val title: String) {
     LIBRARY_FREEZE_NOW(TakimiSettingsGroup.LIBRARY_FREEZE, "Запустить авто-заморозку сейчас"),
     LIBRARY_FREEZE_CLEAR_EXEMPT(TakimiSettingsGroup.LIBRARY_FREEZE, "Сбросить исключения заморозки"),
     LIBRARY_DUPLICATES(TakimiSettingsGroup.LIBRARY_FREEZE, "Найти скрытые дубли в библиотеке"),
-    BADGE_PROGRESS(TakimiSettingsGroup.LIBRARY_BADGES, "Полоска прогресса внизу обложки"),
-    BADGE_RADAR(TakimiSettingsGroup.LIBRARY_BADGES, "Бейдж опережения Радара (⚡+N)"),
-    BADGE_PIN(TakimiSettingsGroup.LIBRARY_BADGES, "Бейдж закрепления (📌)"),
-    BADGE_RATING(TakimiSettingsGroup.LIBRARY_BADGES, "Бейдж локальной оценки (★)"),
-    BADGE_NOTE(TakimiSettingsGroup.LIBRARY_BADGES, "Бейдж заметки (✎)"),
-    BADGE_COMPACT(TakimiSettingsGroup.LIBRARY_BADGES, "Объединять 📌 ★ ✎ в один компактный бейдж"),
-    BADGE_RIGHT(TakimiSettingsGroup.LIBRARY_BADGES, "Выносить 📌 ★ ✎ в правый угол обложки"),
+    BADGE_PROGRESS(TakimiSettingsGroup.LIBRARY_BADGES, "Прогресс чтения на обложке"),
+    BADGE_RADAR(TakimiSettingsGroup.LIBRARY_BADGES, "Значок опережения Радара"),
+    BADGE_PIN(TakimiSettingsGroup.LIBRARY_BADGES, "Значок закреплённого тайтла"),
+    BADGE_RATING(TakimiSettingsGroup.LIBRARY_BADGES, "Значок личной оценки"),
+    BADGE_NOTE(TakimiSettingsGroup.LIBRARY_BADGES, "Значок заметки"),
+    BADGE_COMPACT(TakimiSettingsGroup.LIBRARY_BADGES, "Объединять закрепление, оценку и заметку"),
+    BADGE_RIGHT(TakimiSettingsGroup.LIBRARY_BADGES, "Закрепление, оценка и заметка в правом углу"),
     READER_CRUISE(TakimiSettingsGroup.READER_ENGINE, "Круиз-контроль автоскролла на тексте"),
     READER_CRUISE_STRENGTH(TakimiSettingsGroup.READER_ENGINE, "Сила замедления на тексте"),
     READER_HIGH_HZ(TakimiSettingsGroup.READER_ENGINE, "Форсировать макс. герцовку (120/144 Гц)"),
