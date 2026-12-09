@@ -72,6 +72,7 @@ class SyncYomiSyncService(
     }
 
     override suspend fun doSync(syncData: SyncData): Backup? {
+        requireUnchangedSyncSettings()
         reportSyncEvent(SyncEventStatus.SYNC_STARTED)
         try {
             val (remoteData, etag) = pullSyncData()
@@ -138,6 +139,8 @@ class SyncYomiSyncService(
             body = body,
         )
 
+        requireUnchangedSyncSettings()
+        currentCoroutineContext().ensureActive()
         client.newCall(uploadRequest).await()
             // KMK -->
             .use { response ->
