@@ -207,7 +207,7 @@ class UpdateMangaFromRemote(
     }
 
     /** Reject stale inputs before host-side effects; this is not a DB-wide compare-and-swap. */
-    internal suspend fun validateMigrationRefresh(prepared: PreparedMigrationRefresh) {
+    private suspend fun validateMigrationRefresh(prepared: PreparedMigrationRefresh) {
         currentCoroutineContext().ensureActive()
         val (source, manga) = prepared.source to prepared.manga
         check(sourceManager.get(manga.source) === source) { "Migration source changed during fetch" }

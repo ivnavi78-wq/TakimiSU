@@ -258,7 +258,9 @@ class MigrateMangaUseCase(
                 check(initialOriginal.migrationLibraryStamp() == original.migrationLibraryStamp()) {
                     "Original library state changed during fetch; retry"
                 }
-                updateMangaFromRemote.validateMigrationRefresh(prepared)
+                check(prepared.manga == destination && sourceManager.get(destination.source) === prepared.source) {
+                    "Migration target changed during fetch"
+                }
             }
             migrateLocked(original, destination, replace, presetFlags, throttleFunc, requireUniqueIdentity, prepared)
         }
