@@ -375,6 +375,14 @@ object TakimiBackupManager {
         return result.matchedMangaCount
     }
 
+    private inline fun <reified T> snapshotPreference(values: Map<String, *>, key: String, default: T): T {
+        if (key !in values) return default
+        val value = values[key]
+        check(value is T) { "Incompatible stored backup preference" }
+        if (value is Set<*>) check(value.all { it is String }) { "Invalid stored string set" }
+        return value
+    }
+
     private fun buildPrefBundle(
         preferenceStore: PreferenceStore,
         portableOnly: Boolean,
@@ -394,14 +402,17 @@ object TakimiBackupManager {
             setSnap = stringSetKeys.toMap()
         }
 
+        // Read one preference snapshot; AndroidPreference.get() deletes a wrong-typed value.
+        // Export must be non-destructive even when stored data is malformed.
+        val storedValues = preferenceStore.getAll()
         val strings = LinkedHashMap<String, String>()
         strSnap.forEach { (k, def) ->
             if (allowed(k)) {
-                strings[k] = preferenceStore.getString(k, def).get()
+                strings[k] = snapshotPreference(storedValues, k, def)
             }
         }
         // Гарантируем попадание актуального ключа Живых полок
-        val shelvesJson = preferenceStore.getString(SMART_SHELVES_JSON_PREF_KEY, "").get()
+        val shelvesJson = snapshotPreference(storedValues, SMART_SHELVES_JSON_PREF_KEY, "")
         if (shelvesJson.isNotBlank()) {
             strings[SMART_SHELVES_JSON_PREF_KEY] = shelvesJson
         }
@@ -409,18 +420,18 @@ object TakimiBackupManager {
         val booleans = LinkedHashMap<String, Boolean>()
         boolSnap.forEach { (k, def) ->
             if (allowed(k)) {
-                booleans[k] = preferenceStore.getBoolean(k, def).get()
+                booleans[k] = snapshotPreference(storedValues, k, def)
             }
         }
         booleans[SMART_SHELVES_ENABLED_PREF_KEY] =
-            preferenceStore.getBoolean(SMART_SHELVES_ENABLED_PREF_KEY, true).get()
+            snapshotPreference(storedValues, SMART_SHELVES_ENABLED_PREF_KEY, true)
 
         return TakimiPrefBundle(
             booleans = booleans,
-            ints = intSnap.filterKeys(::allowed).mapValues { (k, def) -> preferenceStore.getInt(k, def).get() },
-            floats = floatSnap.filterKeys(::allowed).mapValues { (k, def) -> preferenceStore.getFloat(k, def).get() },
+            ints = intSnap.filterKeys(::allowed).mapValues { (k, def) -> snapshotPreference(storedValues, k, def) },
+            floats = floatSnap.filterKeys(::allowed).mapValues { (k, def) -> snapshotPreference(storedValues, k, def) },
             strings = strings,
-            stringSets = setSnap.filterKeys(::allowed).mapValues { (k, def) -> preferenceStore.getStringSet(k, def).get() },
+            stringSets = setSnap.filterKeys(::allowed).mapValues { (k, def) -> snapshotPreference(storedValues, k, def).toSet() },
         )
     }
 
@@ -1062,7 +1073,7 @@ object TakimiBackupManager {
         fun <T> apply(key: String, value: T, type: String, getPreference: () -> Preference<T>) {
             // Reserved transient payload must never be restored as an ordinary preference.
             if (key == PORTABLE_SNAPSHOT_PREF_KEY || (skipNonPortable && key in NON_PORTABLE_PREF_KEYS)) return
-            if (registeredTypes[key] != type) {
+            if (registeredTypes[key] != type || !PortableSnapshotPolicy.acceptSettingValue(key, value)) {
                 rejected++
                 return
             }
