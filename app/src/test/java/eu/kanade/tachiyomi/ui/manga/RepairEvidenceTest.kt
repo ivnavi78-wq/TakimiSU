@@ -184,4 +184,14 @@ class RepairEvidenceTest {
         val next = checkNotNull(evidence.startProbe(1, 2, "/a", 124_000))
         check(evidence.completeProbe(next, changed, 125_000) == null)
     }
+    @Test
+    fun `probe starting before previous result cannot authorize after a delayed completion`() {
+        val evidence = RepairEvidence()
+        val first = checkNotNull(evidence.startProbe(1, 2, "/a", 1000))
+        check(evidence.completeProbe(first, changed, 5000) == null)
+        val reversed = checkNotNull(evidence.startProbe(1, 2, "/a", 4000))
+        check(evidence.completeProbe(reversed, changed, 70_000) == null)
+        val fresh = checkNotNull(evidence.startProbe(1, 2, "/a", 130_000))
+        evidence.finish(checkNotNull(evidence.completeProbe(fresh, changed, 131_000)))
+    }
 }
