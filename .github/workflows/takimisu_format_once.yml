@@ -15,7 +15,10 @@ concurrency:
 
 jobs:
   format:
-    if: github.ref == 'refs/heads/fix/full-audit' && github.event.before == '8142ccffeb47a11249495ffe981f13f16e576c58' && github.event.head_commit.message == 'ci(audit): one-shot verified formatting repair'
+    if: >-
+      github.ref == 'refs/heads/fix/full-audit' &&
+      github.event.before == 'bfaa50cf6106f56275234baca6344ca57ceca3cc' &&
+      github.event.head_commit.message == 'ci(audit): retry one-shot formatting repair'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
