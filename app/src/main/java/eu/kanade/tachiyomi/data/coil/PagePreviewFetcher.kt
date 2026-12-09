@@ -66,7 +66,7 @@ class PagePreviewFetcher(
     }
 
     private suspend fun httpLoader(): FetchResult {
-        if (isInCache() && options.diskCachePolicy.readEnabled) {
+        if (options.diskCachePolicy.readEnabled && isInCache()) {
             return fileLoader(pagePreviewFile())
         }
         var snapshot = readFromDiskCache()
@@ -75,6 +75,8 @@ class PagePreviewFetcher(
             if (snapshot != null) {
                 val snapshotPagePreviewCache = moveSnapshotToPagePreviewCache(snapshot)
                 if (snapshotPagePreviewCache != null) {
+                    snapshot.close()
+                    snapshot = null
                     // Read from page preview cache
                     return fileLoader(snapshotPagePreviewCache)
                 }
@@ -94,12 +96,14 @@ class PagePreviewFetcher(
                 // Read from page preview cache after page preview updated
                 val responsePagePreviewCache = writeResponseToPagePreviewCache(response)
                 if (responsePagePreviewCache != null) {
+                    response.close()
                     return fileLoader(responsePagePreviewCache)
                 }
 
                 // Read from disk cache
                 snapshot = writeToDiskCache(response)
                 if (snapshot != null) {
+                    response.close()
                     return SourceFetchResult(
                         source = snapshot.toImageSource(),
                         mimeType = "image/*",
@@ -164,20 +168,21 @@ class PagePreviewFetcher(
     }
 
     private fun moveSnapshotToPagePreviewCache(snapshot: DiskCache.Snapshot): File? {
+        if (!options.diskCachePolicy.writeEnabled) return null
         return try {
             imageLoader.diskCache?.run {
                 fileSystem.source(snapshot.data).use { input ->
                     writeSourceToPagePreviewCache(input)
                 }
-                remove(diskCacheKey)
             }
             return if (isInCache()) {
+                imageLoader.diskCache?.remove(diskCacheKey)
                 pagePreviewFile()
             } else {
                 null
             }
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e) { "Failed to write snapshot data to page preview cache $diskCacheKey" }
+            logcat(LogPriority.ERROR) { "Failed to write snapshot data to page preview cache" }
             null
         }
     }
@@ -194,7 +199,7 @@ class PagePreviewFetcher(
                 null
             }
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e) { "Failed to write response data to page preview cache $diskCacheKey" }
+            logcat(LogPriority.ERROR) { "Failed to write response data to page preview cache" }
             null
         }
     }
@@ -210,6 +215,7 @@ class PagePreviewFetcher(
     private fun writeToDiskCache(
         response: Response,
     ): DiskCache.Snapshot? {
+        if (!options.diskCachePolicy.writeEnabled) return null
         val diskCache = imageLoader.diskCache
         val editor = diskCache?.openEditor(diskCacheKey) ?: return null
         try {
