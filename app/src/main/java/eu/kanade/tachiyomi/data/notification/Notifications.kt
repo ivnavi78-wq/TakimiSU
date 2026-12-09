@@ -110,7 +110,6 @@ object Notifications {
         "downloader_complete_channel",
         "backup_restore_complete_channel",
         "library_channel",
-        "library_progress_channel",
         "updates_ext_channel",
         "downloader_cache_renewal",
         "crash_logs_channel",
@@ -118,8 +117,7 @@ object Notifications {
     )
 
     /**
-     * Creates the notification channels introduced in Android Oreo.
-     * This won't do anything on Android versions that don't support notification channels.
+     * Creates and updates the application's notification channels.
      *
      * @param context The application context.
      */
