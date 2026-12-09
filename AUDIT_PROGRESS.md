@@ -263,3 +263,6 @@ Eight additional source commits [b449927](https://github.com/ivnavi78-wq/TakimiS
 
 ### Post-162 bridge/reader/migration concurrency continuation
 [11 new source/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/37d49a67d501e56854f0549dcb0eec2a9d904720...fe31d36249db580c8a9ae884d838fbdb3752479f), three new JVM methods; cumulative 26 code/test commits and six new tests after Build 162, uncompiled. Last successful CI #80 covers only Build 162 SHA. Existing packages only; A/I/V/C 69/61/44/0 of 85 retained. No new CI or device evidence.
+
+### Post-162 Radar failure provenance / identity follow-up
+[12 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/4ad119a3ca2c564f69d0b3744fd062c9349a7eed...354649878ba0a39f887701ebd74c8e97b854193c), seven new JVM methods (four probe, three synthetic title identity). Cumulative since 162: 38 source/test commits, 13 new JVM methods, uncompiled. Build 162 remains last successful. A/I/V/C 69/61/44/0 of 85 unchanged; no new CI/device evidence.
