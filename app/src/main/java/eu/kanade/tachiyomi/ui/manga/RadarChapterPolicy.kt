@@ -14,6 +14,15 @@ internal object RadarChapterPolicy {
         return ChapterCoverage.unscopedWholeNumbers(keys)
     }
 
+    /** A bare numeric interval cannot distinguish repeated seasons or split parts. */
+    fun supportsNumericRange(keys: List<ChapterIdentity.Key>): Boolean =
+        keys.none { it.season != null || it.volume != null || it.kind == ChapterIdentity.Kind.PART }
+
+    fun isNumericChapter(key: ChapterIdentity.Key, number: Double): Boolean =
+        key.season == null && key.volume == null &&
+            (key.kind == ChapterIdentity.Kind.WHOLE || key.kind == ChapterIdentity.Kind.FRACTION) &&
+            number.isFinite() && key.number?.toDouble() == number
+
     fun maximum(keys: List<ChapterIdentity.Key>): Double? =
         keys.asSequence()
             .filter { it.kind == ChapterIdentity.Kind.WHOLE || it.kind == ChapterIdentity.Kind.FRACTION }
