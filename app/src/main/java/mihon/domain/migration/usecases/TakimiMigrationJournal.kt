@@ -93,20 +93,22 @@ object TakimiMigrationJournal {
 
     fun pending(): List<Entry> = synchronized(lock) { if (loaded) entries.toList() else emptyList() }
 
+    private fun Entry.affectedIds(): Set<Long> =
+        setOfNotNull(original.id, destination.id, originalBridge?.bridgeMangaId)
+
+    /** Unknown journal state or an interrupted operation blocks new ownership mutations. */
+    fun permitsBridgeChange(vararg mangaIds: Long): Boolean = synchronized(lock) {
+        loaded && entries.none { entry -> mangaIds.any { it in entry.affectedIds() } }
+    }
+
     fun canStart(originalId: Long, destinationId: Long): Boolean = synchronized(lock) {
-        loaded && originalId > 0 && destinationId > 0 && originalId != destinationId &&
-            entries.none {
-                it.original.id in setOf(originalId, destinationId) ||
-                    it.destination.id in setOf(originalId, destinationId)
-            }
+        originalId > 0 && destinationId > 0 && originalId != destinationId &&
+            permitsBridgeChange(originalId, destinationId)
     }
 
     fun begin(entry: Entry): Boolean = synchronized(lock) {
         if (!loaded || !validEntry(entry) || entry.stage != Stage.PREPARING) return@synchronized false
-        val related = entries.filter {
-            it.original.id in setOf(entry.original.id, entry.destination.id) ||
-                it.destination.id in setOf(entry.original.id, entry.destination.id)
-        }
+        val related = entries.filter { it.affectedIds().intersect(entry.affectedIds()).isNotEmpty() }
         if (related.isNotEmpty() || !validEntries(entries + entry)) return@synchronized false
         persist(entries + entry)
     }
