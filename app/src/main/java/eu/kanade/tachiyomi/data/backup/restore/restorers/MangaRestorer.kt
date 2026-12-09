@@ -475,8 +475,9 @@ class MangaRestorer(
                 }
                 val recorded = historyQueries.getRecordedSessionDuration(chapterId).executeAsOne()
                 // The first upsert already applied the requested duration.
-                if (recorded > duration) {
-                    historyQueries.restoreHistorySnapshot(chapterId, Date(readAt), recorded)
+                if (recorded > duration || readAt == 0L) {
+                    // Keep the existing reset/null-timestamp semantics.
+                    historyQueries.restoreHistorySnapshot(chapterId, Date(readAt), maxOf(recorded, duration))
                 }
             }
         }

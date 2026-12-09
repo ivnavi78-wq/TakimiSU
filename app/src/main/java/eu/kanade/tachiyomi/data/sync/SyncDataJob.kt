@@ -104,6 +104,7 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
         private const val TAG_AUTO_NOW = SyncWorkPolicy.TAG_AUTO_NOW
         const val TAG_MANUAL = SyncWorkPolicy.TAG_MANUAL
         private val requestEpoch = AtomicLong()
+        private val requestLock = Any()
         // KMK <--
 
         fun isRunning(context: Context): Boolean {
@@ -132,8 +133,10 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             // Turning off the periodic interval is independent of reader/app triggers.
             // Turning off the service invalidates pending immediate trigger callbacks.
             if (!syncPreferences.isSyncEnabled()) {
-                requestEpoch.incrementAndGet()
-                context.workManager.cancelUniqueWork(TAG_AUTO_NOW)
+                synchronized(requestLock) {
+                    requestEpoch.incrementAndGet()
+                    context.workManager.cancelUniqueWork(TAG_AUTO_NOW)
+                }
             }
         }
 
@@ -150,16 +153,19 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             val direct = Executor { it.run() }
             running.addListener({
                 try {
-                    if (SyncWorkPolicy.canEnqueue(
-                            epoch, requestEpoch.get(), generation, SyncConnectionGeneration.current(),
-                            Injekt.get<SyncPreferences>().isSyncEnabled(), running.get().isNotEmpty(),
-                        )
-                    ) {
-                        val work = SyncWorkPolicy.immediate(manual)
-                        val request = OneTimeWorkRequestBuilder<SyncDataJob>().apply {
-                            work.tags.forEach { addTag(it) }
-                        }.build()
-                        wm.enqueueUniqueWork(work.name, ExistingWorkPolicy.KEEP, request)
+                    val hasRunning = running.get().isNotEmpty()
+                    synchronized(requestLock) {
+                        if (SyncWorkPolicy.canEnqueue(
+                                epoch, requestEpoch.get(), generation, SyncConnectionGeneration.current(),
+                                Injekt.get<SyncPreferences>().isSyncEnabled(), hasRunning,
+                            )
+                        ) {
+                            val work = SyncWorkPolicy.immediate(manual)
+                            val request = OneTimeWorkRequestBuilder<SyncDataJob>().apply {
+                                work.tags.forEach { addTag(it) }
+                            }.build()
+                            wm.enqueueUniqueWork(work.name, ExistingWorkPolicy.KEEP, request)
+                        }
                     }
                 } catch (_: Exception) {
                     logcat(LogPriority.WARN) { "Unable to enqueue sync trigger" }
@@ -169,10 +175,16 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
         }
 
         fun stop(context: Context) {
-            // Suppress callbacks from triggers requested before this stop.
-            requestEpoch.incrementAndGet()
+            // Suppress callbacks from triggers requested before this stop, and
+            // cancel queued immediate work. Do not cancel the periodic schedule
+            // or a queued library-update chain just because a trigger was pending.
             val appContext = context.applicationContext
             val wm = appContext.workManager
+            synchronized(requestLock) {
+                requestEpoch.incrementAndGet()
+                wm.cancelUniqueWork(TAG_AUTO_NOW)
+                wm.cancelUniqueWork(TAG_MANUAL)
+            }
             val query = WorkQuery.Builder.fromTags(listOf(TAG_JOB, TAG_MANUAL))
                 .addStates(listOf(WorkInfo.State.RUNNING))
                 .build()
