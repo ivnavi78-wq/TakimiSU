@@ -2,6 +2,7 @@ import mihon.buildlogic.Config
 import mihon.buildlogic.getBuildTime
 import mihon.buildlogic.getCommitCount
 import mihon.buildlogic.getGitSha
+import org.gradle.api.tasks.testing.Test
 
 plugins {
     id("mihon.android.application")
@@ -369,5 +370,20 @@ androidComponents {
 buildscript {
     dependencies {
         classpath(kotlinx.gradle)
+    }
+}
+
+// The opt-in backup benchmark reads environment variables, which otherwise are
+// invisible to Gradle's test task cache key. Never reuse timing measurements.
+val backupBenchmarkEnabled = providers.environmentVariable("TAKIMISU_BACKUP_BENCHMARK").orElse("0")
+val backupBenchmarkSize = providers.environmentVariable("TAKIMISU_BACKUP_BENCHMARK_SIZE").orElse("2000")
+val backupBenchmarkMode = providers.environmentVariable("TAKIMISU_BACKUP_BENCHMARK_MODE").orElse("batch")
+tasks.withType<Test>().configureEach {
+    inputs.property("takimiBackupBenchmarkEnabled", backupBenchmarkEnabled)
+    inputs.property("takimiBackupBenchmarkSize", backupBenchmarkSize)
+    inputs.property("takimiBackupBenchmarkMode", backupBenchmarkMode)
+    if (backupBenchmarkEnabled.get() == "1") {
+        outputs.upToDateWhen { false }
+        outputs.doNotCacheIf("Backup benchmark requires fresh measurements") { true }
     }
 }
