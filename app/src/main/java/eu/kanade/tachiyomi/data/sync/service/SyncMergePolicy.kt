@@ -28,6 +28,17 @@ internal object SyncMergePolicy {
             }
     }
 
+    fun remapCategoryOrders(
+        orders: List<Long>,
+        original: Map<Long, BackupCategory>,
+        merged: Map<String, BackupCategory>,
+    ): List<Long> = orders.mapNotNull { order ->
+        // Older snapshots could include the implicit system category (-1).
+        if (order == -1L && order !in original) return@mapNotNull null
+        val category = checkNotNull(original[order]) { "Unresolved sync category" }
+        checkNotNull(merged[category.name]) { "Unresolved merged category" }.order
+    }.distinct()
+
     fun remapCategoryPreferences(
         preferences: List<BackupPreference>,
         original: List<BackupCategory>,
