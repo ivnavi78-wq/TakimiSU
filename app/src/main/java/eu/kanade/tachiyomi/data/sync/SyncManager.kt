@@ -27,7 +27,7 @@ import logcat.LogPriority
 import logcat.logcat
 import eu.kanade.tachiyomi.data.backup.BackupPreferencePolicy
 import tachiyomi.core.common.util.system.logcat
-import tachiyomi.data.Chapters
+import tachiyomi.data.GetSyncChapterComparisonByMangaId
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.manga.MangaMapper.mapManga
 import tachiyomi.domain.category.interactor.GetCategories
@@ -130,7 +130,7 @@ class SyncManager(
         }
 
         val localState = readLocalState()
-        val databaseManga = getAllMangaThatNeedsSync()
+        val databaseManga = if (syncOptions.libraryEntries) getAllMangaThatNeedsSync() else emptyList()
         fun readCustomState(ids: List<Long>): Map<Long, CustomMangaInfo?> =
             ids.associateWith { getCustomMangaInfo.getStrict(it) }
         val customIds = if (syncOptions.libraryEntries && syncOptions.customInfo) databaseManga.map { it.id } else emptyList()
@@ -353,7 +353,7 @@ class SyncManager(
         currentCoroutineContext().ensureActive()
         // Apply explicit removals only after the other selected stages have completed.
         requireCurrentSelection()
-        if (syncOptions.libraryEntries) updateNonFavorites(nonFavorites, applyLocalManga)
+        if (syncOptions.libraryEntries && nonFavorites.isNotEmpty()) updateNonFavorites(nonFavorites, applyLocalManga)
         currentCoroutineContext().ensureActive()
         requireCurrentSelection()
         syncPreferences.lastSyncTimestamp().set(Date().time)
@@ -394,21 +394,12 @@ class SyncManager(
         return handler.awaitList { mangasQueries.getMangasWithFavoriteTimestamp(::mapManga) }
     }
 
-    private suspend fun isMangaDifferent(localManga: Manga, remoteManga: BackupManga, backupCategories: List<BackupCategory>, syncOptions: SyncSettings): Boolean {
-        val localChapters = handler.await {
-            chaptersQueries.getChaptersByMangaId(
-                localManga.id,
-                0,
-                // KMK -->
-                Manga.CHAPTER_SHOW_NOT_BOOKMARKED,
-                Manga.CHAPTER_SHOW_BOOKMARKED,
-                // KMK <--
-            ).executeAsList()
-        }
-        if (syncOptions.chapters && areChaptersDifferent(localChapters, remoteManga.chapters)) {
-            return true
-        }
-
+    private suspend fun isMangaDifferent(
+        localManga: Manga,
+        remoteManga: BackupManga,
+        categoriesByOrder: Map<Long, BackupCategory>,
+        syncOptions: SyncSettings,
+    ): Boolean {
         if (localManga.version != remoteManga.version) {
             return true
         }
@@ -422,8 +413,7 @@ class SyncManager(
 
         if (syncOptions.categories) {
             val localNames = getCategories.await(localManga.id).filterNot { it.isSystemCategory }.map { it.name }.toSet()
-            val byOrder = backupCategories.associateBy { it.order }
-            val remoteNames = remoteManga.categories.mapNotNull { byOrder[it]?.name }.toSet()
+            val remoteNames = remoteManga.categories.mapNotNull { categoriesByOrder[it]?.name }.toSet()
             if (localNames != remoteNames) return true
         }
 
@@ -436,10 +426,16 @@ class SyncManager(
         if (syncOptions.history && remoteManga.history.isNotEmpty()) return true
         if (syncOptions.tracking && remoteManga.tracking.isNotEmpty()) return true
 
-        return false
+        // Only inspect chapters when no cheaper condition already requires restore.
+        // MangaRestorer still validates chapter identity before writing selected chapters.
+        if (!syncOptions.chapters) return false
+        val localChapters = handler.await {
+            chaptersQueries.getSyncChapterComparisonByMangaId(localManga.id).executeAsList()
+        }
+        return areChaptersDifferent(localChapters, remoteManga.chapters)
     }
 
-    private fun areChaptersDifferent(localChapters: List<Chapters>, remoteChapters: List<BackupChapter>): Boolean {
+    private fun areChaptersDifferent(localChapters: List<GetSyncChapterComparisonByMangaId>, remoteChapters: List<BackupChapter>): Boolean {
         val localChapterMap = localChapters.associateBy { it.url }
         val remoteChapterMap = remoteChapters.associateBy { it.url }
         check(localChapterMap.size == localChapters.size && remoteChapterMap.size == remoteChapters.size) {
@@ -481,6 +477,7 @@ class SyncManager(
         val favorites = mutableListOf<BackupManga>()
         val nonFavorites = mutableListOf<BackupManga>()
         val logTag = "filterFavoritesAndNonFavorites"
+        val categoriesByOrder = backup.backupCategories.associateBy { it.order }
 
         val elapsedTimeMillis = measureTimeMillis {
             logcat(LogPriority.DEBUG, logTag) { "Starting to filter favorites and non-favorites from backup data." }
@@ -492,7 +489,7 @@ class SyncManager(
                 when {
                     // Checks if the manga is in favorites and needs updating or adding
                     remoteManga.favorite -> {
-                        if (localManga == null || isMangaDifferent(localManga, remoteManga, backup.backupCategories, syncOptions)) {
+                        if (localManga == null || isMangaDifferent(localManga, remoteManga, categoriesByOrder, syncOptions)) {
                             favorites.add(remoteManga)
                         }
                     }
