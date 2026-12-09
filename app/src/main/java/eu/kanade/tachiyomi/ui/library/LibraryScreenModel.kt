@@ -911,11 +911,15 @@ class LibraryScreenModel(
             getLibraryItemPreferencesFlow(),
             downloadCache.changes,
         ) { libraryManga, preferences, _ ->
+            val sources = mutableMapOf<Long, Source>()
+            val badgeSources = mutableMapOf<Long, DomainSource>()
             libraryManga.map { manga ->
-                // Display mode based on user preference: take it from global library setting or category
-                // KMK -->
-                val source = sourceManager.getOrStub(manga.manga.source)
-                // KMK <--
+                val sourceId = manga.manga.source
+                val source = if (preferences.languageBadge || preferences.sourceBadge) {
+                    sources.getOrPut(sourceId) { sourceManager.getOrStub(sourceId) }
+                } else {
+                    null
+                }
                 LibraryItem(
                     libraryManga = manga,
                     downloadCount = if (preferences.downloadBadge) {
@@ -942,21 +946,19 @@ class LibraryScreenModel(
                     } else {
                         false
                     },
-                    sourceLanguage = if (preferences.languageBadge) {
-                        sourceManager.getOrStub(manga.manga.source).lang
-                    } else {
-                        ""
-                    },
+                    sourceLanguage = if (preferences.languageBadge) source?.lang.orEmpty() else "",
                     // KMK -->
                     useLangIcon = preferences.useLangIcon,
-                    source = if (preferences.sourceBadge) {
-                        DomainSource(
-                            source.id,
-                            source.lang,
-                            source.name,
-                            supportsLatest = false,
-                            isStub = source is StubSource,
-                        )
+                    source = if (preferences.sourceBadge && source != null) {
+                        badgeSources.getOrPut(sourceId) {
+                            DomainSource(
+                                source.id,
+                                source.lang,
+                                source.name,
+                                supportsLatest = false,
+                                isStub = source is StubSource,
+                            )
+                        }
                     } else {
                         null
                     },
