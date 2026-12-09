@@ -21,7 +21,13 @@ class BackupDecoder(
     /**
      * Decode a potentially-gzipped backup.
      */
-    fun decode(uri: Uri, checkCancelled: () -> Unit = {}): Backup {
+    fun decode(uri: Uri, checkCancelled: () -> Unit = {}): Backup =
+        decodeInternal(uri, null, checkCancelled)
+
+    internal fun decodeWritten(uri: Uri, expectedPayload: ByteArray, checkCancelled: () -> Unit = {}): Backup =
+        decodeInternal(uri, expectedPayload, checkCancelled)
+
+    private fun decodeInternal(uri: Uri, expectedPayload: ByteArray?, checkCancelled: () -> Unit): Backup {
         checkCancelled()
         val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Backup input unavailable")
         return input.use { inputStream ->
@@ -40,6 +46,9 @@ class BackupDecoder(
             }.use { BoundedBackupPayload.read(it, checkCancelled = checkCancelled) }
 
             checkCancelled()
+            if (expectedPayload != null && !backupString.contentEquals(expectedPayload)) {
+                throw IOException("Backup readback mismatch")
+            }
             try {
                 parser.decodeFromByteArray(Backup.serializer(), backupString).also { checkCancelled() }
             } catch (_: SerializationException) {
