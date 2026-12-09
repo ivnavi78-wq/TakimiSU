@@ -1,5 +1,6 @@
 package mihon.domain.migration.usecases
 
+import kotlinx.serialization.decodeFromString
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -61,5 +62,30 @@ class TakimiMigrationJournalTest {
             bridge.copy(bridgeMangaId = 0), bridge.copy(bridgeUrl = " "))) {
             assertFalse(TakimiMigrationJournal.validEntries(listOf(entry.copy(originalBridge = invalid))))
         }
+    }
+    @Test
+    fun `new operation requires complete snapshots and unique operation identifier`() {
+        val first = entry(1, 2).copy(
+            operationId = "operation-a",
+            destinationFavoriteBefore = false,
+            destinationDateAddedBefore = 0,
+            destinationDateAddedAfter = 1,
+        )
+        assertTrue(TakimiMigrationJournal.validEntries(listOf(first)))
+        assertFalse(TakimiMigrationJournal.validEntries(listOf(first.copy(destinationDateAddedAfter = null))))
+        assertFalse(TakimiMigrationJournal.validEntries(listOf(first.copy(destinationDateAddedBefore = -1))))
+        assertFalse(TakimiMigrationJournal.validEntries(listOf(first, entry(3, 4).copy(
+            operationId = first.operationId, destinationFavoriteBefore = true,
+            destinationDateAddedBefore = 1, destinationDateAddedAfter = 1,
+        ))))
+    }
+
+    @Test
+    fun `legacy journal decodes without new snapshot fields`() {
+        val raw = """[{"original":{"id":1,"source":1,"url":"/original"},"destination":{"id":2,"source":2,"url":"/destination"},"replace":true,"flags":0,"originalDateAdded":1,"originalFavorite":true}]"""
+        val entries = kotlinx.serialization.json.Json.decodeFromString<List<TakimiMigrationJournal.Entry>>(raw)
+        assertTrue(TakimiMigrationJournal.validEntries(entries))
+        assertTrue(entries.single().operationId.isEmpty())
+        assertTrue(entries.single().destinationDateAddedAfter == null)
     }
 }
