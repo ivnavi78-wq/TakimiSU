@@ -5,6 +5,7 @@ import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
+import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -17,6 +18,7 @@ import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
 import eu.kanade.tachiyomi.data.sync.service.SyncData
 import eu.kanade.tachiyomi.data.sync.service.SyncSnapshotPolicy
+import eu.kanade.tachiyomi.data.sync.service.SyncApplyPolicy
 import eu.kanade.tachiyomi.data.sync.service.SyncYomiSyncService
 import eu.kanade.tachiyomi.data.sync.service.WebDavSyncService
 import kotlinx.serialization.json.Json
@@ -208,10 +210,24 @@ class SyncManager(
         }
 
         // The merged snapshot must be applied locally, even on a first sync or settings-only sync.
+        val applyLocalManga = if (syncOptions.libraryEntries) {
+            getAllMangaFromDB().groupBy { it.source to it.url }
+        } else {
+            emptyMap()
+        }
         val (filteredFavorites, nonFavorites) = if (syncOptions.libraryEntries) {
-            filterFavoritesAndNonFavorites(remoteBackup, syncOptions)
+            filterFavoritesAndNonFavorites(remoteBackup, syncOptions, applyLocalManga)
         } else {
             emptyList<BackupManga>() to emptyList()
+        }
+
+        val expectedCategoryLinks = mutableMapOf<Long, List<Long>>()
+        if (syncOptions.categories) {
+            for (incoming in filteredFavorites) {
+                currentCoroutineContext().ensureActive()
+                val local = SyncSnapshotPolicy.uniqueMatch(applyLocalManga[incoming.source to incoming.url]) ?: continue
+                expectedCategoryLinks[local.id] = getCategories.await(local.id).map { it.id }
+            }
         }
 
         val newSyncData = backup.copy(
@@ -238,8 +254,22 @@ class SyncManager(
             // KMK <--
         )
 
-        requireCurrentSelection()
-        val failures = BackupRestorer(context, BackupNotifier(context), isSync = true).restore(
+        requireUnchangedLocalState()
+        val guardedMangaRestorer = MangaRestorer(isSync = true, beforeRestore = { incoming, actual ->
+            currentCoroutineContext().ensureActive()
+            requireCurrentSelection()
+            val expected = SyncSnapshotPolicy.uniqueMatch(applyLocalManga[incoming.source to incoming.url])
+            SyncApplyPolicy.requireUnchanged(expected, actual)
+            if (actual != null && syncOptions.categories) {
+                SyncApplyPolicy.requireUnchangedCategories(
+                    requireNotNull(expectedCategoryLinks[actual.id]),
+                    getCategories.await(actual.id).map { it.id },
+                )
+            }
+        })
+        val failures = BackupRestorer(
+            context, BackupNotifier(context), isSync = true, mangaRestorer = guardedMangaRestorer,
+        ).restore(
             newSyncData,
             RestoreOptions(
                 libraryEntries = syncOptions.libraryEntries,
@@ -255,7 +285,7 @@ class SyncManager(
         currentCoroutineContext().ensureActive()
         // Apply explicit removals only after the other selected stages have completed.
         requireCurrentSelection()
-        if (syncOptions.libraryEntries) updateNonFavorites(nonFavorites)
+        if (syncOptions.libraryEntries) updateNonFavorites(nonFavorites, applyLocalManga)
         currentCoroutineContext().ensureActive()
         requireCurrentSelection()
         syncPreferences.lastSyncTimestamp().set(Date().time)
@@ -371,17 +401,16 @@ class SyncManager(
      * @return a Pair of lists, where the first list contains different favorite manga
      * and the second list contains non-favorite manga.
      */
-    private suspend fun filterFavoritesAndNonFavorites(backup: Backup, syncOptions: SyncSettings): Pair<List<BackupManga>, List<BackupManga>> {
+    private suspend fun filterFavoritesAndNonFavorites(
+        backup: Backup,
+        syncOptions: SyncSettings,
+        localMangaMap: Map<Pair<Long, String>, List<Manga>>,
+    ): Pair<List<BackupManga>, List<BackupManga>> {
         val favorites = mutableListOf<BackupManga>()
         val nonFavorites = mutableListOf<BackupManga>()
         val logTag = "filterFavoritesAndNonFavorites"
 
         val elapsedTimeMillis = measureTimeMillis {
-            val databaseManga = getAllMangaFromDB()
-            val localMangaMap = databaseManga.groupBy {
-                Pair(it.source, it.url)
-            }
-
             logcat(LogPriority.DEBUG, logTag) { "Starting to filter favorites and non-favorites from backup data." }
 
             backup.backupManga.forEach { remoteManga ->
@@ -417,7 +446,10 @@ class SyncManager(
      * Updates the non-favorite manga in the local database with their favorite status from the backup.
      * @param nonFavorites the list of non-favorite BackupManga objects from the backup.
      */
-    private suspend fun updateNonFavorites(nonFavorites: List<BackupManga>) {
+    private suspend fun updateNonFavorites(
+        nonFavorites: List<BackupManga>,
+        expectedManga: Map<Pair<Long, String>, List<Manga>>,
+    ) {
         // Re-read inside the transaction, after the other restore stages.
         handler.await(inTransaction = true) {
             val localMangaMap = mangasQueries.getAllManga(::mapManga).executeAsList()
@@ -425,6 +457,10 @@ class SyncManager(
             nonFavorites.forEach { remote ->
                 val local = SyncSnapshotPolicy.uniqueMatch(localMangaMap[remote.source to remote.url]) ?: return@forEach
                 if (!local.favorite || remote.favorite) return@forEach
+                currentCoroutineContext().ensureActive()
+                SyncApplyPolicy.requireUnchanged(
+                    SyncSnapshotPolicy.uniqueMatch(expectedManga[remote.source to remote.url]), local,
+                )
                 check(canApplyRemoteRemoval(local.favoriteModifiedAt, remote.favoriteModifiedAt)) {
                     "Remote removal conflicts with local library state"
                 }
