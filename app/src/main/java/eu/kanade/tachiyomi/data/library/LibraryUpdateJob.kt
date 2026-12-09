@@ -1229,9 +1229,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         suspend fun reconcilePeriodicTask(context: Context): Boolean = scheduleReconcileMutex.withLock {
             val interval = Injekt.get<LibraryPreferences>().autoUpdateInterval().get()
             val scheduled = isPeriodicUpdateScheduled(context)
-            if ((interval > 0) != scheduled) {
-                setupTask(context).result.await()
-            }
+            if ((interval > 0) == scheduled) return@withLock scheduled
+
+            setupTask(context).result.await()
             isPeriodicUpdateScheduled(context)
         }
 
