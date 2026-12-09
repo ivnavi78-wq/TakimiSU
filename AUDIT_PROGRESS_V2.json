@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #14 green, 498 JVM/34 SQLite; simplicity policy and initial upstream comparison recorded, no production change. Next SIMPLE-01/02/03.",
+  "snapshot": "Verify #14 green; first SIMPLE-01/02/03 implementation through be99473dadc2ffd0634b0cc292eedfe5aea6dc14; new targeted test authored, grouped verification pending.",
   "phases": [
     "audit",
     "implementation",
@@ -4091,7 +4091,7 @@
           {
             "task": "Review durable renamed-file reconciliation, same-ID reuse, alias-safe delete and provider semantics",
             "state": "partial",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/8aa32e8da2f683c87f0e2ecb0dea80e0c581e632...70cbdb97a896004291423d183d506bbabb2fff03 Reviewed pre-commit name change, old artifact capture, alias/queue guards, journal and retry. Actual SAF and same-ID/path reuse unresolved."
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/8aa32e8da2f683c87f0e2ecb0dea80e0c581e632...70cbdb97a896004291423d183d506bbabb2fff03 Reviewed pre-commit name change, old artifact capture, alias/queue guards, journal and retry. Actual SAF and same-ID/path reuse unresolved.; SIMPLE-01/02/03 first simplification review https://github.com/ivnavi78-wq/TakimiSU/compare/84b8c270337ace4abfb267c9c1478004ec98eac2...be99473dadc2ffd0634b0cc292eedfe5aea6dc14. Integration and actual cost/need of journal open."
           }
         ],
         "implementation": [
@@ -4112,7 +4112,8 @@
           },
           {
             "task": "Complete ambiguous/abandoned rename resolution, confirmed reader availability during deferral, process-death fsync/commit, same-path reuse, cross-store/provider races, explicit delete and manual redownload",
-            "state": "open"
+            "state": "open",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/84b8c270337ace4abfb267c9c1478004ec98eac2...be99473dadc2ffd0634b0cc292eedfe5aea6dc14 First simplification implemented; full compatibility/reader/provider/explicit delete unresolved."
           },
           {
             "task": "Non-destructive restore, serialized queue mutation, preserve unresolved records and atomic visible reorder editor",
@@ -4143,6 +4144,11 @@
             "task": "Serialize same-title refresh intent and chapter DB commit using bounded striped mutexes; retire demonstrably uncommitted intents when old DB metadata and artifact survive; share exact artifact matching policy",
             "state": "done",
             "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/0c779dc62219d537a964d7cad6b4c98e40af681a...d205cff3edb06ae1bdd2ae44557c368ebb3452fd"
+          },
+          {
+            "task": "Simplify existing rename protection by removing redundant global replay mutex, narrowing pending/queue scope and sharing folder ownership checks; avoid repeated name generation",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/84b8c270337ace4abfb267c9c1478004ec98eac2...be99473dadc2ffd0634b0cc292eedfe5aea6dc14"
           }
         ],
         "tests": [
@@ -4169,6 +4175,11 @@
             "task": "Author two artifact identity/type mismatch tests",
             "state": "done",
             "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/806d113b7eb379b38c0e5635d9d978b95f6c5b3e; not run."
+          },
+          {
+            "task": "Author targeted regression for pending rename protecting chapter ID and old/target aliases but not independent chapters",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/be99473dadc2ffd0634b0cc292eedfe5aea6dc14; authored, not executed."
           }
         ],
         "ci": [
@@ -4191,6 +4202,10 @@
             "task": "Verify deferred reader resolution, refresh gate and artifact identity tests",
             "state": "done",
             "evidence": "Verification Only #14 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48356903518, job 148492514527, checkout 954b1582bdaa16fbf0634001ee23cfad8e3ad674: all steps successful, Spotless, audit ledger, SQLite 34/34, synthetic benchmark, 498 JVM PASSED lines including FetchIntervalTest 16/16, DownloadStoreTest 4/4, DownloadRenameJournalTest 6/6; no APK/device/SAF/integration acceptance. Compiled source and targeted JVM fixtures; actual crash, reader/worker and provider scenarios remain open under integration."
+          },
+          {
+            "task": "Verify first SIMPLE-01/02/03 download protection simplification and regression",
+            "state": "open"
           }
         ],
         "integration": [

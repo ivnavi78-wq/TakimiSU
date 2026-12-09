@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: deferred download reader resolution and verified prior failure corrections
+# Control checkpoint: first minimal-protection download simplification
 
 on:
   push:
