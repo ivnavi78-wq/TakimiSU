@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.sync.service
 
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -38,6 +39,17 @@ class SyncSnapshotPolicyTest {
         assertThrows(IllegalStateException::class.java) {
             SyncSnapshotPolicy.validate(Backup(listOf(manga)))
         }
+    }
+
+    @Test
+    fun `first upload rejects missing category references`() {
+        val manga = BackupManga(source = 1, url = "/fixture", categories = listOf(7L))
+        assertThrows(IllegalStateException::class.java) {
+            SyncSnapshotPolicy.validate(Backup(listOf(manga)))
+        }
+        SyncSnapshotPolicy.validate(Backup(listOf(manga), backupCategories = listOf(BackupCategory("Fixture", order = 7))))
+        manga.categories = listOf(-1L)
+        SyncSnapshotPolicy.validate(Backup(listOf(manga)))
     }
 
     @Test
