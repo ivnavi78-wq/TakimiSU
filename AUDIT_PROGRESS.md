@@ -266,3 +266,6 @@ Eight additional source commits [b449927](https://github.com/ivnavi78-wq/TakimiS
 
 ### Post-162 Radar failure provenance / identity follow-up
 [12 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/4ad119a3ca2c564f69d0b3744fd062c9349a7eed...354649878ba0a39f887701ebd74c8e97b854193c), seven new JVM methods (four probe, three synthetic title identity). Cumulative since 162: 38 source/test commits, 13 new JVM methods, uncompiled. Build 162 remains last successful. A/I/V/C 69/61/44/0 of 85 unchanged; no new CI/device evidence.
+
+### Post-162 chapter coverage continuation
+[6 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/27d6517aeb6a24a93b68e9ae0cb3d1a405f4e3bc...d13cb3a1f2e4321d8a652d5c7b910804c61699e9), five new JVM methods. Cumulative after Build 162: 44 source/test commits, 18 new JVM methods unexecuted. No new CI or device evidence; A/I/V/C 69/61/44/0 of 85 unchanged. Existing packages only.
