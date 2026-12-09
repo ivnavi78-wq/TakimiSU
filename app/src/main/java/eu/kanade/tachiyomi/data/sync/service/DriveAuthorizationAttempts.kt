@@ -58,6 +58,13 @@ internal class DriveAuthorizationAttempts(
         if (active === attempt) active = null
     }
 
+    /** Changing the selected service invalidates even an exchange already in flight. */
+    @Synchronized
+    fun invalidate() {
+        active = null
+        consumed = false
+    }
+
     private fun isFresh(attempt: Attempt): Boolean =
         elapsedMillis() - attempt.startedAt in 0L..600_000L
 
