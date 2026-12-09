@@ -117,10 +117,8 @@ class DownloadProvider(
         mangaTitle: String,
         source: Source,
     ): UniFile? {
-        val mangaDir = findMangaDir(mangaTitle, source)
-        return getValidChapterDirNames(chapterName, chapterScanlator, chapterUrl).asSequence()
-            .mapNotNull { mangaDir?.findFile(it) }
-            .firstOrNull()
+        val mangaDir = findMangaDir(mangaTitle, source) ?: return null
+        return findDownloadedChapter(mangaDir, chapterName, chapterScanlator, chapterUrl)
     }
 
     /**
@@ -145,11 +143,20 @@ class DownloadProvider(
                 }
             } else {
                 // KMK <--
-                getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url).asSequence()
-                    .mapNotNull { mangaDir.findFile(it) }
-                    .firstOrNull()
+                findDownloadedChapter(mangaDir, chapter.name, chapter.scanlator, chapter.url)
             }
         }
+    }
+
+    private fun findDownloadedChapter(
+        mangaDir: UniFile,
+        chapterName: String,
+        chapterScanlator: String?,
+        chapterUrl: String,
+    ): UniFile? {
+        return getValidChapterDirNames(chapterName, chapterScanlator, chapterUrl).asSequence()
+            .mapNotNull { mangaDir.findFile(it) }
+            .firstOrNull { it.isDirectory || (it.isFile && it.name?.endsWith(".cbz", ignoreCase = true) == true) }
     }
 
     // SY -->
