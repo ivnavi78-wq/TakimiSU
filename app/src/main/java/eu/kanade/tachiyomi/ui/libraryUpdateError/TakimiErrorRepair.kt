@@ -240,10 +240,9 @@ fun TakimiErrorRepairDialog(
                         if (target.id == current.id || target.source != cand.sourceId || target.url != cand.remoteUrl ||
                             getManga.awaitAllExact(cand.remoteUrl, cand.sourceId).singleOrNull()?.id != target.id
                         ) return@runCatching false
-                        migrateUseCase(
+                        migrateUseCase.migrateVerifiedRadar(
                             current = current,
                             target = target,
-                            replace = true,
                             presetFlags = MigrationFlag.entries.filterNot { it == MigrationFlag.REMOVE_DOWNLOAD }.toSet(),
                         )
                         val verified = getManga.awaitStrict(target.id)
