@@ -6,6 +6,7 @@ import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
+import eu.kanade.tachiyomi.data.backup.restore.restorers.CustomMetadataPolicy
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -31,6 +32,8 @@ import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.manga.MangaMapper.mapManga
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
+import tachiyomi.domain.manga.model.CustomMangaInfo
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.Date
@@ -51,6 +54,7 @@ class SyncManager(
         ignoreUnknownKeys = true
     },
     private val getCategories: GetCategories = Injekt.get(),
+    private val getCustomMangaInfo: GetCustomMangaInfo = Injekt.get(),
 ) {
     private val backupCreator: BackupCreator = BackupCreator(context, false)
     private val notifier: SyncNotifier = SyncNotifier(context)
@@ -111,15 +115,19 @@ class SyncManager(
         }
 
         val localState = readLocalState()
+        val databaseManga = getAllMangaThatNeedsSync()
+        fun readCustomState(ids: List<Long>): Map<Long, CustomMangaInfo?> =
+            ids.associateWith { getCustomMangaInfo.getStrict(it) }
+        val customIds = if (syncOptions.libraryEntries && syncOptions.customInfo) databaseManga.map { it.id } else emptyList()
+        val localCustomState = readCustomState(customIds)
         suspend fun requireUnchangedLocalState() {
             requireCurrentSelection()
             currentCoroutineContext().ensureActive()
             check(readLocalState() == localState) { "Local sync state changed; retry required" }
+            check(readCustomState(customIds) == localCustomState) { "Local custom metadata changed; retry required" }
             currentCoroutineContext().ensureActive()
             requireCurrentSelection()
         }
-
-        val databaseManga = getAllMangaThatNeedsSync()
 
         val backupOptions = BackupOptions(
             libraryEntries = syncOptions.libraryEntries,
@@ -221,6 +229,13 @@ class SyncManager(
             emptyList<BackupManga>() to emptyList()
         }
 
+        val expectedCustomInfo = if (syncOptions.customInfo) {
+            readCustomState(filteredFavorites.mapNotNull { incoming ->
+                SyncSnapshotPolicy.uniqueMatch(applyLocalManga[incoming.source to incoming.url])?.id
+            })
+        } else {
+            emptyMap()
+        }
         val expectedCategoryLinks = mutableMapOf<Long, List<Long>>()
         if (syncOptions.categories) {
             for (incoming in filteredFavorites) {
@@ -266,7 +281,12 @@ class SyncManager(
                     getCategories.await(actual.id).map { it.id },
                 )
             }
-        })
+            if (actual != null && syncOptions.customInfo) {
+                check(getCustomMangaInfo.getStrict(actual.id) == expectedCustomInfo[actual.id]) {
+                    "Local custom metadata changed during sync apply; retry required"
+                }
+            }
+        }, expectedCustomInfo = { id -> expectedCustomInfo[id] })
         val failures = BackupRestorer(
             context, BackupNotifier(context), isSync = true, mangaRestorer = guardedMangaRestorer,
         ).restore(
@@ -358,6 +378,10 @@ class SyncManager(
             val remoteNames = remoteManga.categories.mapNotNull { byOrder[it]?.name }.toSet()
             if (localNames != remoteNames) return true
         }
+
+        if (syncOptions.customInfo &&
+            getCustomMangaInfo.getStrict(localManga.id) != CustomMetadataPolicy.fromBackup(remoteManga, localManga.id)
+        ) return true
 
         // History/tracker data can change without bumping the manga/chapter version.
         // Reapply nonempty selected sections until a dedicated equality check is available.
