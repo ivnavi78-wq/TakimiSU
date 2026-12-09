@@ -25,6 +25,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.abs
 
@@ -149,19 +150,15 @@ object TakimiReleasePredictor {
         if (chapters.size < 3) return null
 
         // Берём реальные даты публикации (не из будущего), дедуплицируем пачки в один релизный день
-        val validDates = chapters
-            .mapNotNull { ch ->
-                val rawTs = ch.dateUpload
-                val ts = if (rawTs in 1L..9_999_999_999L) rawTs * 1000L else rawTs
-                ts.takeIf { it in 1L..nowMs }
-            }
-            .sorted()
-
-        if (validDates.size < 3) return null
-
-        val releaseTimestamps = validDates.groupBy { ts ->
-            Instant.ofEpochMilli(ts).atZone(zoneId).toLocalDate()
-        }.values.mapNotNull { it.maxOrNull() }.sorted()
+        val latestByDay = mutableMapOf<LocalDate, Long>()
+        for (chapter in chapters) {
+            val rawTs = chapter.dateUpload
+            val ts = if (rawTs in 1L..9_999_999_999L) rawTs * 1000L else rawTs
+            if (ts !in 1L..nowMs) continue
+            val date = Instant.ofEpochMilli(ts).atZone(zoneId).toLocalDate()
+            latestByDay[date] = maxOf(latestByDay[date] ?: ts, ts)
+        }
+        val releaseTimestamps = latestByDay.values.sorted()
 
         if (releaseTimestamps.size < 3) return null
         val recent = if (releaseTimestamps.size > 15) {
