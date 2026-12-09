@@ -633,22 +633,19 @@ object TakimiBackupManager {
         if (prefCount > 0) stats += "настроек: $prefCount"
 
         val getManga = Injekt.get<GetManga>()
-        val idByKey = HashMap<Pair<Long, String>, Long>(seedMangas.size + 16)
-        seedMangas.forEach { idByKey[it.source to it.url] = it.id }
-        val missedKeys = HashSet<Pair<Long, String>>()
-
+        // Favorites are not an identity index: a non-favorite duplicate may also exist.
+        val ambiguousKeys = HashSet<Pair<Long, String>>(seedMangas.size.coerceAtMost(64))
         suspend fun resolveMangaId(sourceId: Long, url: String): Long? {
             if (url.isBlank()) return null
             val key = sourceId to url
-            idByKey[key]?.let { return it }
-            if (key in missedKeys) return null
-            val found = getManga.await(url, sourceId)?.id
-            if (found != null && found > 0L) {
-                idByKey[key] = found
-                return found
+            val matches = getManga.awaitAllExact(url, sourceId)
+            if (matches.size > 1) {
+                ambiguousKeys += key
+                return null
             }
-            missedKeys += key
-            return null
+            return matches.singleOrNull()?.takeIf {
+                it.id > 0L && it.source == sourceId && it.url == url
+            }?.id
         }
 
         val notesMap = mutableMapOf<String, String>()
@@ -664,7 +661,13 @@ object TakimiBackupManager {
 
         var matchedCount = 0
         var unmatchedCount = 0
-        for (item in snapshot.mangaMeta) {
+        val metadataGroups = snapshot.mangaMeta.groupBy { it.sourceId to it.url }
+        for ((_, group) in metadataGroups) {
+            val item = group.distinct().singleOrNull()
+            if (item == null) {
+                unmatchedCount += group.size
+                continue
+            }
             val newId = resolveMangaId(item.sourceId, item.url)
             if (newId == null) {
                 unmatchedCount++
@@ -799,7 +802,12 @@ object TakimiBackupManager {
             val networkToLocal = Injekt.get<NetworkToLocalManga>()
             for (b in snapshot.bridges) {
                 val newPrimaryId = resolveMangaId(b.primarySourceId, b.primaryUrl) ?: continue
-                val donorId = resolveMangaId(b.bridgeSourceId, b.bridgeUrl) ?: runCatching {
+                val existingDonorId = resolveMangaId(b.bridgeSourceId, b.bridgeUrl)
+                val donorKey = b.bridgeSourceId to b.bridgeUrl
+                if (donorKey in ambiguousKeys || b.bridgeUrl.isBlank()) continue
+                val donorId = existingDonorId ?: runCatching {
+                    // Recheck true absence before creating a shadow donor.
+                    if (getManga.awaitAllExact(b.bridgeUrl, b.bridgeSourceId).isNotEmpty()) return@runCatching null
                     networkToLocal.invoke(
                         manga = Manga.create().copy(
                             source = b.bridgeSourceId,
@@ -809,7 +817,10 @@ object TakimiBackupManager {
                         updateInfo = false,
                     ).id
                 }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: continue
-                if (newPrimaryId == donorId) continue
+                if (newPrimaryId == donorId ||
+                    resolveMangaId(b.bridgeSourceId, b.bridgeUrl) != donorId ||
+                    resolveMangaId(b.primarySourceId, b.primaryUrl) != newPrimaryId
+                ) continue
                 val primary = getManga.awaitStrict(newPrimaryId) ?: continue
                 val donor = getManga.awaitStrict(donorId) ?: continue
                 if (primary.source != b.primarySourceId || primary.url != b.primaryUrl ||
@@ -942,6 +953,7 @@ object TakimiBackupManager {
         }
         if (restoredBridges != snapshot.bridges.size) warnings += "мостов $restoredBridges из ${snapshot.bridges.size}"
         if (unmatchedCount > 0) warnings += "несопоставленные тайтлы: $unmatchedCount"
+        if (ambiguousKeys.isNotEmpty()) warnings += "неоднозначные локальные тайтлы: ${ambiguousKeys.size}"
         TakimiBackupImportResult(
             success = warnings.isEmpty(),
             message = if (warnings.isEmpty()) finalMsg else "Частичное восстановление: $finalMsg; ${warnings.joinToString("; ")}",
