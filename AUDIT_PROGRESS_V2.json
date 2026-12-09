@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #11 Spotless failed; SQLite/benchmark passed, JVM pending; scheduler block through d9efffb3b235a169687175baa849cf9f4680bdf2; three authored JVM tests; no new verification until active CI completes.",
+  "snapshot": "Verify #11 JVM 489 passed, Spotless only failure; exact patch applied; combined scheduler/queue verification pending.",
   "phases": [
     "audit",
     "implementation",
@@ -4147,8 +4147,8 @@
           },
           {
             "task": "Verify current queue restoration, mutation and worker generation changes and queue store tests",
-            "state": "open",
-            "evidence": "Verification Only #11 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48351816585, job 148474150134, checkout 2217af541310b8be40977247eaf8e903f72f8f95: ledger, SQLite and benchmark stages succeeded; Spotless failed, diagnostic patch artifact 16306069988 uploaded successfully. JVM regression step still running at checkpoint; job logs unavailable (404 BlobNotFound). No full green verification or APK. Do not cancel this active job or overlap verification; inspect final logs and apply exact formatter patch against current files, then run one grouped verification."
+            "state": "partial",
+            "evidence": "Verification Only #11 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48351816585, job 148474150134, checkout 2217af541310b8be40977247eaf8e903f72f8f95: 489 JVM PASSED lines, all four DownloadStoreTest methods passed, SQLite/benchmark/ledger success; overall failure solely Spotless, exact one-line blank-line patch applied on unchanged Downloader.kt blob 6cd01113c8929301c1c124c9da101e946b7fba2a; current combined verification pending. No Android/device/crash acceptance."
           }
         ],
         "integration": [

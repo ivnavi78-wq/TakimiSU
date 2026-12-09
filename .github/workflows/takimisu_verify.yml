@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: persisted queue restoration, mutation and retiring downloader jobs
+# Control checkpoint: scheduler, disabled schedule and queue formatter correction
 
 on:
   push:
