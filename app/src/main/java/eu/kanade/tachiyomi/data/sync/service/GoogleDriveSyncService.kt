@@ -238,6 +238,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
 }
 
 class GoogleDriveService(private val context: Context) {
+    @Volatile
     var driveService: Drive? = null
     companion object {
         const val REDIRECT_URI = "eu.kanade.google.oauth:/oauth2redirect"
@@ -254,15 +255,11 @@ class GoogleDriveService(private val context: Context) {
      * and setting up the service using the obtained tokens.
      */
     private fun initGoogleDriveService() {
-        val accessToken = syncPreferences.googleDriveAccessToken().get()
-        val refreshToken = syncPreferences.googleDriveRefreshToken().get()
-
-        if (accessToken == "" || refreshToken == "") {
-            driveService = null
-            return
+        synchronized(authorizationAttempts) {
+            val accessToken = syncPreferences.googleDriveAccessToken().get()
+            val refreshToken = syncPreferences.googleDriveRefreshToken().get()
+            driveService = if (accessToken.isBlank() || refreshToken.isBlank()) null else buildGoogleDriveService(accessToken)
         }
-
-        setupGoogleDriveService(accessToken)
     }
 
     /**
@@ -272,7 +269,12 @@ class GoogleDriveService(private val context: Context) {
      * @return An Intent configured to launch a browser for Google Drive OAuth sign-in.
      */
     fun getSignInIntent(): Intent {
-        val attempt = authorizationAttempts.begin(syncPreferences.googleDriveRefreshToken().get())
+        val attempt = synchronized(authorizationAttempts) {
+            check(syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value) {
+                "Google Drive is not the selected sync service"
+            }
+            authorizationAttempts.begin(syncPreferences.googleDriveRefreshToken().get())
+        }
         val authorizationUrl = try {
             generateAuthorizationUrl(attempt)
         } catch (e: Exception) {
@@ -341,15 +343,18 @@ class GoogleDriveService(private val context: Context) {
             if (!credential.refreshToken()) throw IOException("Google Drive token refresh failed")
             val newAccessToken = credential.accessToken?.takeIf { it.isNotBlank() }
                 ?: throw IOException("Google Drive token refresh returned no access token")
-            currentCoroutineContext().ensureActive()
+            val updatedDrive = buildGoogleDriveService(newAccessToken)
+            val caller = currentCoroutineContext()
+            caller.ensureActive()
             // Serialize credential publication against a completed interactive login.
             // No network request is performed under this monitor.
             synchronized(authorizationAttempts) {
+                caller.ensureActive()
                 check(syncPreferences.googleDriveRefreshToken().get() == refreshToken) {
                     "Google Drive authorization changed during refresh"
                 }
                 syncPreferences.googleDriveAccessToken().set(newAccessToken)
-                setupGoogleDriveService(newAccessToken)
+                driveService = updatedDrive
             }
         } catch (e: TokenResponseException) {
             if (e.details?.error == "invalid_grant") {
@@ -365,10 +370,10 @@ class GoogleDriveService(private val context: Context) {
     }
 
     /**
-     * Sets up the Google Drive service using the provided access token and refresh token.
+     * Creates an access-token-only Drive client; refresh is explicitly coordinated.
      * @param accessToken The access token obtained from the SyncPreferences.
      */
-    private fun setupGoogleDriveService(accessToken: String) {
+    private fun buildGoogleDriveService(accessToken: String): Drive {
         val jsonFactory: GsonFactory = GsonFactory.getDefaultInstance()
         val secrets = context.assets.open("client_secrets.json").reader().use {
             GoogleClientSecrets.load(jsonFactory, it)
@@ -384,7 +389,7 @@ class GoogleDriveService(private val context: Context) {
         // Do not let an old Drive client automatically refresh after an account change.
         credential.accessToken = accessToken
 
-        driveService = Drive.Builder(
+        return Drive.Builder(
             NetHttpTransport(),
             jsonFactory,
             credential,
@@ -397,7 +402,7 @@ class GoogleDriveService(private val context: Context) {
      * Google Drive account.
      * It obtains the access token and refresh token using the authorization code, saves the tokens to the
      * SyncPreferences, sets up the Google Drive service using the obtained tokens, and initializes the service.
-     * @param authorizationCode The authorization code obtained from the OAuthCallbackServer.
+     * @param callback The complete callback URI, including the state and authorization result.
      * @param activity The current activity.
      * @param onSuccess A callback function to be called on successful authorization.
      * @param onFailure A callback function to be called on authorization failure.
@@ -442,15 +447,18 @@ class GoogleDriveService(private val context: Context) {
             val accessToken = requireNotNull(tokenResponse.accessToken).also { require(it.isNotBlank()) }
             val refreshToken = requireNotNull(tokenResponse.refreshToken).also { require(it.isNotBlank()) }
 
-            currentCoroutineContext().ensureActive()
+            val updatedDrive = buildGoogleDriveService(accessToken)
+            val caller = currentCoroutineContext()
+            caller.ensureActive()
             check(authorizationAttempts.complete(attempt) {
+                caller.ensureActive()
                 check(syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
                     syncPreferences.googleDriveRefreshToken().get() == attempt.previousRefreshToken) {
                     "Authorization configuration changed"
                 }
                 syncPreferences.googleDriveAccessToken().set(accessToken)
                 syncPreferences.googleDriveRefreshToken().set(refreshToken)
-                setupGoogleDriveService(accessToken, refreshToken)
+                driveService = updatedDrive
             }) { "Authorization attempt superseded" }
 
             activity.runOnUiThread {
