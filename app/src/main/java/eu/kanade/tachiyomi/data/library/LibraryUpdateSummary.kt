@@ -39,7 +39,11 @@ internal data class LibraryUpdateSummary(
     } else {
         deferredReasons.entries.sortedByDescending { it.value }.joinToString("\n") { (reason, count) ->
             val label = when (reason) {
-                "source_cooldown" -> "Активная пауза источника"
+                "source_cooldown" -> "Активная пауза источника (причина не уточнена)"
+                "rate_limit_cooldown" -> "Активная пауза HTTP 429"
+                "challenge_cooldown" -> "Активная пауза защиты сайта"
+                "host_cooldown" -> "Активная серверная пауза домена"
+                "server_retry_after" -> "Сервер запросил ожидание (Retry-After)"
                 "circuit_breaker" -> "Предохранитель сетевых ошибок"
                 "limiter_defer" -> "Ограничитель запросов / авторизации"
                 "rate_limit" -> "Лимит запросов"

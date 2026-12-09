@@ -667,9 +667,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                 val executeOne: suspend () -> Unit = executeOne@{
                                                     ensureActive()
                                                     // Recheck before execution; another worker may have tripped the circuit.
-                                                    val sourceCoolingDown = SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
-                                                    if (sourceCoolingDown || (cbEnabled && circuitTripped.get())) {
-                                                        recordDeferred(manga, if (sourceCoolingDown) "source_cooldown" else "circuit_breaker")
+                                                    val cooldownReason = SourceRateLimiter.activeCooldownReason(sourceId)
+                                                    if (cooldownReason != null || (cbEnabled && circuitTripped.get())) {
+                                                        recordDeferred(manga, cooldownReason ?: "circuit_breaker")
                                                         logcat { "Library update deferred by source protection" }
                                                         val done = progressCount.incrementAndFetch()
                                                         maybeShowProgressNotification(
@@ -759,7 +759,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             }
                                                             successfulCount.incrementAndGet()
                                                         } catch (e: SourceRateLimiter.SourceCooldownException) {
-                                                            recordDeferred(manga, "limiter_defer")
+                                                            recordDeferred(manga, e.reason)
                                                             logcat { "Library update deferred by cooldown" }
                                                         } catch (e: TimeoutCancellationException) {
                                                             ensureActive()
@@ -846,8 +846,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                     consecutiveFailures.incrementAndGet() >= cbThreshold
                                                                 ) {
                                                                     circuitTripped.set(true)
-                                                                } else if (signal.httpCode in setOf(404, 410, 451) && !isCbTrippable) {
-                                                                    // A title-specific HTTP response interrupts a transport-failure streak.
+                                                                } else if (!isCbTrippable && !signal.deferred) {
+                                                                    // Non-transport failures break a consecutive transport-error streak.
                                                                     consecutiveFailures.set(0)
                                                                 }
                                                             }

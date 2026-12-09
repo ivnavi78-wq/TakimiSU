@@ -18,12 +18,12 @@ internal data class SourceFailureSignal(
             deferred -> null
             rateLimited -> 429
             challenge -> 403
-            httpCode in setOf(401, 403, 502, 503, 504) -> httpCode
+            httpCode in setOf(502, 503, 504) -> httpCode
             else -> null
         }
 
     val sourceWideAccessDenied: Boolean
-        get() = challenge || (httpCode == 403 && !authentication)
+        get() = challenge
 
     companion object {
         private val explicitStatus = Regex("""\bhttp(?:\s+error|\s+status(?:\s+code)?)?\s*[:=]?\s*(\d{3})\b""")

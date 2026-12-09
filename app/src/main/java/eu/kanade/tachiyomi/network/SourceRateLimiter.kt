@@ -27,11 +27,11 @@ object SourceRateLimiter {
         val stateLock = Any()
         var nextAllowedElapsedMs: Long = 0L
         var cooldownUntilElapsedMs: Long = 0L
+        var cooldownReason: String = "source_cooldown"
 
         @Volatile
         var dynamicPenaltyMs: Long = 0L
         var successStreak: Int = 0
-        val backgroundAuth = BackgroundAuthBackoff()
         val activeReaderRequests = AtomicInteger(0)
     }
 
@@ -39,8 +39,25 @@ object SourceRateLimiter {
 
     private fun bucketFor(sourceId: Long): Bucket = buckets.computeIfAbsent(sourceId) { Bucket() }
 
-    class SourceCooldownException(val sourceId: Long, val remainingMillis: Long) :
-        Exception("Source is cooling down")
+    class SourceCooldownException(
+        val sourceId: Long,
+        val remainingMillis: Long,
+        val reason: String = "source_cooldown",
+    ) : Exception("Source is cooling down")
+
+    fun activeCooldownReason(sourceId: Long): String? {
+        val bucket = buckets[sourceId] ?: return null
+        return synchronized(bucket.stateLock) {
+            bucket.cooldownReason.takeIf { bucket.cooldownUntilElapsedMs > SystemClock.elapsedRealtime() }
+        }
+    }
+
+    private fun Bucket.extendCooldown(until: Long, reason: String) {
+        if (until > cooldownUntilElapsedMs) {
+            cooldownUntilElapsedMs = until
+            cooldownReason = reason
+        }
+    }
 
     fun remainingCooldownMillis(sourceId: Long): Long {
         val bucket = buckets[sourceId] ?: return 0L
@@ -80,11 +97,9 @@ object SourceRateLimiter {
                 currentCoroutineContext().ensureActive()
                 val waitMs = synchronized(bucket.stateLock) {
                     val now = SystemClock.elapsedRealtime()
-                    val serverWait = (bucket.cooldownUntilElapsedMs - now).coerceAtLeast(0L)
-                    val authWait = if (priority == SourceRequestPriority.BACKGROUND) bucket.backgroundAuth.remaining(now) else 0L
-                    val cooldownWait = maxOf(serverWait, authWait)
+                    val cooldownWait = (bucket.cooldownUntilElapsedMs - now).coerceAtLeast(0L)
                     if (cooldownWait > 0L) {
-                        if (deferOnCooldown) throw SourceCooldownException(sourceId, cooldownWait)
+                        if (deferOnCooldown) throw SourceCooldownException(sourceId, cooldownWait, bucket.cooldownReason)
                         cooldownWait
                     } else if (priority == SourceRequestPriority.BACKGROUND && bucket.activeReaderRequests.get() > 0 &&
                         now - queuedAt < BACKGROUND_PRIORITY_WAIT_MS
@@ -112,11 +127,7 @@ object SourceRateLimiter {
 
             currentCoroutineContext().ensureActive()
             try {
-                val result = block()
-                if (priority == SourceRequestPriority.BACKGROUND) {
-                    synchronized(bucket.stateLock) { bucket.backgroundAuth.success(SystemClock.elapsedRealtime()) }
-                }
-                return result
+                return block()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -125,13 +136,10 @@ object SourceRateLimiter {
                 }.take(8).filterIsInstance<HostCooldownException>().firstOrNull()
                 if (hostCooldown != null) {
                     synchronized(bucket.stateLock) {
-                        bucket.cooldownUntilElapsedMs = maxOf(
-                            bucket.cooldownUntilElapsedMs,
-                            hostCooldown.untilElapsedMillis,
-                        )
+                        bucket.extendCooldown(hostCooldown.untilElapsedMillis, "host_cooldown")
                     }
                     currentCoroutineContext().ensureActive()
-                    throw SourceCooldownException(sourceId, remainingCooldownMillis(sourceId))
+                    throw SourceCooldownException(sourceId, remainingCooldownMillis(sourceId), activeCooldownReason(sourceId) ?: "host_cooldown")
                 }
                 throw e
             }
@@ -145,15 +153,10 @@ object SourceRateLimiter {
     internal fun onRequestFailure(
         sourceId: Long,
         signal: SourceFailureSignal,
-        priority: SourceRequestPriority = SourceRequestPriority.BACKGROUND,
+        @Suppress("UNUSED_PARAMETER") priority: SourceRequestPriority = SourceRequestPriority.BACKGROUND,
     ) {
-        if (!signal.deferred && signal.authentication && !signal.challenge && !signal.rateLimited && !signal.sourceWideAccessDenied) {
-            if (priority == SourceRequestPriority.BACKGROUND) {
-                val bucket = bucketFor(sourceId)
-                synchronized(bucket.stateLock) { bucket.backgroundAuth.failure(SystemClock.elapsedRealtime()) }
-            }
-            return
-        }
+        // A title may require login while other titles remain public. Do not pause
+        // an entire source based on individual authorization failures.
         val code = signal.protectionCode ?: return
         onResponseCode(sourceId, code, sourceWideAccessDenied = signal.sourceWideAccessDenied)
     }
@@ -162,7 +165,7 @@ object SourceRateLimiter {
         sourceId: Long,
         httpCode: Int,
         retryAfterMillis: Long? = null,
-        sourceWideAccessDenied: Boolean = httpCode == 403,
+        sourceWideAccessDenied: Boolean = false,
     ) {
         val bucket = bucketFor(sourceId)
         synchronized(bucket.stateLock) {
@@ -174,30 +177,27 @@ object SourceRateLimiter {
                     } else {
                         (bucket.dynamicPenaltyMs * 2L).coerceAtMost(MAX_INTERVAL_MS)
                     }
-                    bucket.cooldownUntilElapsedMs = maxOf(
-                        bucket.cooldownUntilElapsedMs,
+                    bucket.extendCooldown(
                         SystemClock.elapsedRealtime() + maxOf(RATE_LIMIT_COOLDOWN_MS, retryAfterMillis?.coerceIn(0L, Long.MAX_VALUE / 2) ?: 0L),
+                        "rate_limit_cooldown",
                     )
                 }
                 401, 403 -> {
-                    bucket.successStreak = 0
                     if (sourceWideAccessDenied) {
-                        bucket.cooldownUntilElapsedMs = maxOf(
-                            bucket.cooldownUntilElapsedMs,
+                        bucket.successStreak = 0
+                        bucket.extendCooldown(
                             SystemClock.elapsedRealtime() + ACCESS_DENIED_COOLDOWN_MS,
+                            "challenge_cooldown",
                         )
-                    } else {
-                        // Authentication failure is not proof that every title is blocked.
-                        bucket.dynamicPenaltyMs = (bucket.dynamicPenaltyMs + 500L).coerceAtMost(MAX_INTERVAL_MS)
                     }
                 }
                 503, 502, 504 -> {
                     bucket.successStreak = 0
                     bucket.dynamicPenaltyMs = (bucket.dynamicPenaltyMs + 500L).coerceAtMost(MAX_INTERVAL_MS)
                     if (retryAfterMillis != null && retryAfterMillis > 0) {
-                        bucket.cooldownUntilElapsedMs = maxOf(
-                            bucket.cooldownUntilElapsedMs,
+                        bucket.extendCooldown(
                             SystemClock.elapsedRealtime() + retryAfterMillis.coerceAtMost(Long.MAX_VALUE / 2),
+                            "server_retry_after",
                         )
                     }
                 }

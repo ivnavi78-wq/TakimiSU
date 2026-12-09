@@ -12,7 +12,7 @@ import java.net.SocketTimeoutException
 class RadarHealthPolicyTest {
     @Test
     fun `wrapped title errors do not count as source outages`() {
-        for (message in listOf("HTTP 404", "HTTP 410", "HTTP 451", "No chapters", "Source not installed", "Login required")) {
+        for (message in listOf("HTTP 403", "HTTP 404", "HTTP 410", "HTTP 451", "No chapters", "Source not installed", "Login required")) {
             assertFalse(RadarHealthPolicy.shouldRecord(IOException("wrapper", IOException(message))), message)
         }
     }
@@ -32,6 +32,7 @@ class RadarHealthPolicyTest {
         assertTrue(RadarHealthPolicy.shouldRecord(null, 503))
         assertFalse(RadarHealthPolicy.shouldRecord(null, 401))
         assertFalse(RadarHealthPolicy.shouldRecord(null, 404))
+        assertFalse(RadarHealthPolicy.shouldRecord(null, 403))
     }
 
     @Test

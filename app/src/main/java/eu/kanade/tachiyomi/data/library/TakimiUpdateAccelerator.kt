@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.library
 
+import eu.kanade.tachiyomi.network.SourceFailureSignal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import tachiyomi.core.common.preference.PreferenceStore
@@ -47,17 +48,10 @@ object TakimiUpdateAccelerator {
         return preferenceStore.getBoolean(SMART_WINDOW_ENABLED_KEY, false).get()
     }
 
-    fun isRateLimitOrCloudflareError(e: Throwable, message: String?): Boolean {
+    fun isRateLimitOrCloudflareError(e: Throwable, @Suppress("UNUSED_PARAMETER") message: String?): Boolean {
         if (e is CancellationException) return false
-        val msg = (message ?: e.message).orEmpty().lowercase()
-        return Regex("""\b429\b""").containsMatchIn(msg) ||
-            "too many requests" in msg ||
-            "rate limit" in msg ||
-            "cloudflare" in msg ||
-            "just a moment" in msg ||
-            "challenge" in msg ||
-            "ddos" in msg ||
-            "captcha" in msg
+        val signal = SourceFailureSignal.from(e)
+        return !signal.deferred && (signal.rateLimited || signal.challenge)
     }
 
     /**
@@ -68,7 +62,11 @@ object TakimiUpdateAccelerator {
     fun isCircuitBreakerTrippableError(e: Throwable, message: String?): Boolean {
         if (e is NoChaptersException || e is SourceNotInstalledException) return false
         if (e is CancellationException && e !is TimeoutCancellationException) return false
-        if (isRateLimitOrCloudflareError(e, message)) return true
+        val signal = SourceFailureSignal.from(e)
+        if (signal.deferred) return false
+        if (signal.rateLimited || signal.challenge) return true
+        if (signal.authentication || signal.httpCode in setOf(401, 403, 404, 410, 451)) return false
+        if (signal.httpCode?.let { it in 500..599 } == true) return true
         val msg = (message ?: e.message).orEmpty().lowercase()
         if (
             Regex("""\b(?:401|403|404|410|451)\b""").containsMatchIn(msg) ||
@@ -90,18 +88,7 @@ object TakimiUpdateAccelerator {
         ) {
             return true
         }
-        return "502" in msg ||
-            "503" in msg ||
-            "504" in msg ||
-            "520" in msg ||
-            "521" in msg ||
-            "522" in msg ||
-            "523" in msg ||
-            "524" in msg ||
-            "525" in msg ||
-            "526" in msg ||
-            "500" in msg ||
-            "bad gateway" in msg ||
+        return "bad gateway" in msg ||
             "gateway timeout" in msg ||
             "service unavailable" in msg ||
             "timed out" in msg ||

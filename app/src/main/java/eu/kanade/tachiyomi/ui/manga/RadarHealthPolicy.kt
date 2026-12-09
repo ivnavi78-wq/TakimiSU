@@ -22,9 +22,10 @@ internal object RadarHealthPolicy {
         }
         val signal = error?.let(SourceFailureSignal::from)
         if (signal?.deferred == true) return false
-        if (httpCode in setOf(401, 404, 410, 451)) return false
+        if (signal?.rateLimited == true || signal?.challenge == true) return true
+        if (httpCode in setOf(401, 403, 404, 410, 451)) return false
         if (signal?.authentication == true && !signal.rateLimited && !signal.challenge) return false
-        if (signal?.httpCode in setOf(401, 404, 410, 451) && signal?.rateLimited != true && signal?.challenge != true) {
+        if (signal?.httpCode in setOf(401, 403, 404, 410, 451) && signal?.rateLimited != true && signal?.challenge != true) {
             return false
         }
         return causes.none {

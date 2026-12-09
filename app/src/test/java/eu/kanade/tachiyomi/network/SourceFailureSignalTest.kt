@@ -23,17 +23,21 @@ class SourceFailureSignalTest {
             assertTrue(signal.authentication)
             assertTrue(signal.stopImmediateRetry)
             assertFalse(signal.sourceWideAccessDenied)
+            assertNull(signal.protectionCode)
         }
     }
 
     @Test
-    fun `generic forbidden and challenge retain conservative protection`() {
-        for (message in listOf("HTTP error 403", "Cloudflare challenge failed")) {
-            val signal = SourceFailureSignal.from(IllegalStateException(message))
-            assertTrue(signal.sourceWideAccessDenied)
-            assertEquals(403, signal.protectionCode)
-            assertTrue(signal.stopImmediateRetry)
-        }
+    fun `generic forbidden is title local but an actual challenge keeps protection`() {
+        val forbidden = SourceFailureSignal.from(IllegalStateException("HTTP error 403"))
+        assertFalse(forbidden.sourceWideAccessDenied)
+        assertNull(forbidden.protectionCode)
+        assertTrue(forbidden.stopImmediateRetry)
+
+        val challenge = SourceFailureSignal.from(IllegalStateException("Cloudflare challenge failed"))
+        assertTrue(challenge.sourceWideAccessDenied)
+        assertEquals(403, challenge.protectionCode)
+        assertTrue(challenge.stopImmediateRetry)
     }
 
     @Test
