@@ -554,6 +554,7 @@ object TakimiV21Coordinator {
                     evidence != null && (match.target.id !in trackedIds || evidence.allRead)
                 }
                 if (covered &&
+                    mihon.domain.migration.usecases.TakimiMigrationJournal.permitsBridgeChange(primaryMangaId, donor.id) &&
                     uniqueLiveManga(primaryManga) != null && uniqueLiveManga(donor) != null &&
                     getChapters.awaitStrict(primaryMangaId, applyFilter = false) == primary &&
                     getChapters.awaitStrict(donor.id, applyFilter = false) == donorChapters
@@ -742,6 +743,11 @@ object TakimiV21Coordinator {
             .associateBy { it.chapterId }
         val keepHistoryByChapterId = getHistory.await(keepMangaId).associateBy { it.chapterId }
 
+        val mergedDateAdded = when {
+            keepManga.dateAdded > 0L && dropManga.dateAdded > 0L -> minOf(keepManga.dateAdded, dropManga.dateAdded)
+            keepManga.dateAdded <= 0L && dropManga.dateAdded > 0L -> dropManga.dateAdded
+            else -> null
+        }
         val journal = mihon.domain.migration.usecases.TakimiMigrationJournal
         var checkpoint = mihon.domain.migration.usecases.TakimiMigrationJournal.Entry(
             original = mihon.domain.migration.usecases.TakimiMigrationJournal.Identity(dropMangaId, dropManga.source, dropManga.url),
@@ -751,6 +757,10 @@ object TakimiV21Coordinator {
             originalDateAdded = dropManga.dateAdded,
             originalFavorite = true,
             originalBridge = dropBridgeLink,
+            operationId = java.util.UUID.randomUUID().toString(),
+            destinationFavoriteBefore = keepManga.favorite,
+            destinationDateAddedBefore = keepManga.dateAdded,
+            destinationDateAddedAfter = mergedDateAdded ?: keepManga.dateAdded,
         )
         if (!journal.begin(checkpoint)) return@withIOContext false
         fun advance(stage: mihon.domain.migration.usecases.TakimiMigrationJournal.Stage): Boolean {
@@ -884,11 +894,7 @@ object TakimiV21Coordinator {
             keepNotes.contains(dropNotes) -> null
             else -> "$keepNotes\n$dropNotes"
         }
-        val mergedDateAdded = when {
-            keepManga.dateAdded > 0L && dropManga.dateAdded > 0L -> minOf(keepManga.dateAdded, dropManga.dateAdded)
-            keepManga.dateAdded <= 0L && dropManga.dateAdded > 0L -> dropManga.dateAdded
-            else -> null
-        }
+
 
         val mangaUpdates = buildList {
             if (mergedNotes != null || mergedDateAdded != null) {
@@ -936,7 +942,6 @@ object TakimiV21Coordinator {
                 "Chapter bridge changed during duplicate merge"
             }
             check(advance(mihon.domain.migration.usecases.TakimiMigrationJournal.Stage.BRIDGE_SAVED))
-            reconcileBridgeForPrimary(keepMangaId)
             SourceRadar.clearCacheForManga(keepMangaId)
             TakimiReleasePredictor.invalidateManga(keepMangaId)
             TakimiReleasePredictor.invalidateManga(dropMangaId)
@@ -981,6 +986,7 @@ object TakimiV21Coordinator {
 
         if (!advance(mihon.domain.migration.usecases.TakimiMigrationJournal.Stage.ORIGINAL_REMOVED)) return@withIOContext false
         if (!journal.finish(checkpoint)) return@withIOContext false
+        runBridgeCatching { reconcileBridgeForPrimary(keepMangaId) }
 
         cachedDuplicatesList = cachedDuplicatesList?.filterNot {
             it.pair.firstMangaId == dropMangaId || it.pair.secondMangaId == dropMangaId
@@ -1210,6 +1216,10 @@ object TakimiV21Coordinator {
                 ?: chapters.filter(::eligible).minByOrNull { it.chapterNumber }
                 ?: return@withIOContext null
             mihon.domain.migration.usecases.MigrateMangaUseCase.migrationLock.withLock {
+                if (!mihon.domain.migration.usecases.TakimiMigrationJournal.permitsBridgeChange(
+                        primaryMangaId, donorManga.id, expectedBridge?.bridgeMangaId ?: -1L,
+                    )
+                ) return@withLock null
                 if (runBridgeCatching { uniqueLiveManga(donorManga) }.getOrNull() == null) return@withLock null
                 if (primary != null && runBridgeCatching { uniqueLiveManga(primary) }.getOrNull() == null) return@withLock null
                 if (getChapters.awaitStrict(donorManga.id, applyFilter = false) != chapters) return@withLock null
@@ -1440,6 +1450,10 @@ object TakimiV21Coordinator {
                                         return@withIOContext null
                                     }
                                     val committed = mihon.domain.migration.usecases.MigrateMangaUseCase.migrationLock.withLock {
+                                        if (!mihon.domain.migration.usecases.TakimiMigrationJournal.permitsBridgeChange(
+                                                link.primaryMangaId, donor.id, repairedDonor.id,
+                                            )
+                                        ) return@withLock false
                                         if (primaryManga == null || !primaryManga.favorite ||
                                             runBridgeCatching { uniqueLiveManga(primaryManga) }.getOrNull() == null ||
                                             runBridgeCatching { uniqueLiveManga(donor) }.getOrNull() == null ||
@@ -1668,6 +1682,10 @@ object TakimiV21Coordinator {
 
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val committed = mihon.domain.migration.usecases.MigrateMangaUseCase.migrationLock.withLock {
+                    if (!mihon.domain.migration.usecases.TakimiMigrationJournal.permitsBridgeChange(
+                            effectivePrimaryId, currentManga.id, donorManga.id, expectedBridge?.bridgeMangaId ?: -1L,
+                        )
+                    ) return@withLock false
                     if (runBridgeCatching { uniqueLiveManga(currentManga) }.getOrNull() == null ||
                         runBridgeCatching { uniqueLiveManga(primaryManga) }.getOrNull() == null ||
                         runBridgeCatching { uniqueLiveManga(donorManga) }.getOrNull() == null ||
