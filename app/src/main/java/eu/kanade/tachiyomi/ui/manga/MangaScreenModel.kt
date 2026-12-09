@@ -279,6 +279,7 @@ class MangaScreenModel(
         get() = successState?.hasLoggedInTrackers == true && trackPreferences.trackOnAddingToLibrary().get()
 
     // TakimiSU -->
+    private val radarUiLock = kotlinx.coroutines.sync.Mutex()
     private val sourceRadar by lazy {
         SourceRadar(
             preferenceStore = preferenceStore,
@@ -2149,10 +2150,9 @@ class MangaScreenModel(
                     "Найдено несколько локальных записей назначения"
                 }
                 val migrateUseCase = Injekt.get<mihon.domain.migration.usecases.MigrateMangaUseCase>()
-                migrateUseCase(
+                migrateUseCase.migrateVerifiedRadar(
                     current = original,
                     target = targetManga,
-                    replace = true,
                     presetFlags = mihon.domain.migration.models.MigrationFlag.entries
                         .filterNot { it == mihon.domain.migration.models.MigrationFlag.REMOVE_DOWNLOAD }.toSet(),
                 )
@@ -2177,7 +2177,6 @@ class MangaScreenModel(
         }
     }
 
-    private val radarUiLock = kotlinx.coroutines.sync.Mutex()
 
     private suspend fun runRadarScan(manga: Manga, force: Boolean) {
         if (!radarUiLock.tryLock()) return
