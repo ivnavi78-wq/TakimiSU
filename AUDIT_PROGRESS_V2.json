@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Formatting committed c8ddc46; one-shot format/publish/independent Spotless passed, JVM pending observation; migration ownership guard 9058b5ad0fd56c6666b98ac42fffcc0071413622 authored after checkout, standalone 12/12 with stub, full Gradle pending; P-022 decomposed.",
+  "snapshot": "Clean one-shot CI on c8ddc46 (460 JVM, 30 SQLite, Spotless); new migration stamp 9058b5a + prepared refresh 63c037e4961840edc7add3b66cf2ed8f2aecd629, 8 authored tests pending; retire one-shot, routine verify requested; no APK",
   "phases": [
     "audit",
     "implementation",
@@ -3263,7 +3263,8 @@
         "ci": [
           {
             "task": "Verify new Radar cache tests and actual storage integration",
-            "state": "open"
+            "state": "partial",
+            "evidence": "One-shot verify job 148416717434 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48335271247, checkout c8ddc46fddf460d687185200d8be4b7850d9bf41: all stages succeeded; SQLite 30/30, 460 JVM PASSED, RadarCachePolicyTest 2/2, benchmarks and Spotless. Actual storage/call-site/device scenarios pending."
           }
         ],
         "integration": [
@@ -3511,6 +3512,15 @@
           {
             "task": "Complete duplicate merge, cross-store recovery, same-second ABA and durable revision policy",
             "state": "open"
+          },
+          {
+            "task": "Separate source refresh preparation and guarded host apply without releasing the mutation gate",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/63c037e4961840edc7add3b66cf2ed8f2aecd629: extract fetchRemote/applyRemote from existing source refresh; migration prepares and validates exact target/source/chapter snapshot before apply, original and destination ownership rechecked before/after; strict metadata update result before chapter sync. Five mocked JVM methods authored, not run. Gate remains held."
+          },
+          {
+            "task": "Prove network-only preparation and shorten global gate safely including merged and tracker paths",
+            "state": "open"
           }
         ],
         "tests": [
@@ -3526,6 +3536,15 @@
           },
           {
             "task": "Actual concurrent mutation, rollback, external metadata and duplicate merge fixtures",
+            "state": "open"
+          },
+          {
+            "task": "Author refresh preparation no-write, stale target/chapters/source and failed metadata write tests",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/63c037e4961840edc7add3b66cf2ed8f2aecd629: extract fetchRemote/applyRemote from existing source refresh; migration prepares and validates exact target/source/chapter snapshot before apply, original and destination ownership rechecked before/after; strict metadata update result before chapter sync. Five mocked JVM methods authored, not run. Gate remains held."
+          },
+          {
+            "task": "Cancellation, merged-source and concurrent real DB refresh/apply fixtures",
             "state": "open"
           }
         ],

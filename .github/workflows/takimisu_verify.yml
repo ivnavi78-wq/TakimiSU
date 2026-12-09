@@ -1,4 +1,5 @@
 name: TakimiSU Verification Only
+# Control checkpoint: migration ownership and prepared refresh
 
 on:
   push:
