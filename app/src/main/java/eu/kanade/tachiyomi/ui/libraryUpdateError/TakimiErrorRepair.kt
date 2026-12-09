@@ -147,7 +147,7 @@ fun TakimiErrorRepairDialog(
 
             for ((errItem, _, cat) in targetsToScan) {
                 if (!isActive) break
-                val manga = withIOContext { getManga.await(errItem.error.mangaId) }
+                val manga = withIOContext { getManga.awaitStrict(errItem.error.mangaId) }
                 if (manga == null || !manga.favorite) {
                     progressDone++
                     continue
@@ -221,8 +221,11 @@ fun TakimiErrorRepairDialog(
                 currentTitle = row.manga.title
                 val migrated = withIOContext {
                     runCatching {
-                        val current = getManga.await(row.manga.id) ?: return@runCatching false
-                        if (!current.favorite || current.source != row.manga.source || current.url != row.manga.url) return@runCatching false
+                        val current = getManga.awaitStrict(row.manga.id) ?: return@runCatching false
+                        if (!current.favorite || current.source != row.manga.source || current.url != row.manga.url ||
+                            getManga.awaitAllExact(current.url, current.source).singleOrNull()?.id != current.id
+                        ) return@runCatching false
+                        if (getManga.awaitAllExact(cand.remoteUrl, cand.sourceId).size > 1) return@runCatching false
                         if (SourceRateLimiter.remainingCooldownMillis(cand.sourceId) > 0L) return@runCatching false
                         if (!radar.verifyReplacementIdentity(current, cand.sourceId, cand.remoteUrl, cand.remoteTitle)) return@runCatching false
                         val target = networkToLocal.invoke(
@@ -234,16 +237,19 @@ fun TakimiErrorRepairDialog(
                             ),
                             updateInfo = false,
                         )
-                        if (target.id == current.id) return@runCatching false
+                        if (target.id == current.id || target.source != cand.sourceId || target.url != cand.remoteUrl ||
+                            getManga.awaitAllExact(cand.remoteUrl, cand.sourceId).singleOrNull()?.id != target.id
+                        ) return@runCatching false
                         migrateUseCase(
                             current = current,
                             target = target,
                             replace = true,
                             presetFlags = MigrationFlag.entries.filterNot { it == MigrationFlag.REMOVE_DOWNLOAD }.toSet(),
                         )
-                        val verified = getManga.await(target.id)
-                        val oldAfter = getManga.await(row.manga.id)
-                        verified?.favorite == true && oldAfter?.favorite == false
+                        val verified = getManga.awaitStrict(target.id)
+                        val oldAfter = getManga.awaitStrict(row.manga.id)
+                        verified?.favorite == true && verified.source == cand.sourceId && verified.url == cand.remoteUrl &&
+                            oldAfter?.favorite == false && oldAfter.source == current.source && oldAfter.url == current.url
                     }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
                 }
                 if (migrated) {
