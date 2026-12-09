@@ -124,6 +124,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
 
     private suspend fun pushSyncData(drive: Drive, syncData: SyncData, remote: RemoteSnapshot?, beforeUpload: suspend () -> Unit) {
         val caller = currentCoroutineContext()
+        val writeValidator = remote?.let { DriveRevisionPolicy.requireWriteValidator(it.etag) }
         val bytes = protoBuf.encodeToByteArray(Backup.serializer(), requireNotNull(syncData.backup))
         BoundedBackupPayload.checkEncodedSize(bytes)
         // No producer coroutine or pipe: a failed upload cannot strand a writer.
@@ -149,6 +150,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
             appProperties = mapOf("deviceId" to syncData.deviceId)
         }
         beforeUpload()
+        DriveRevisionPolicy.requireUnchanged(remote?.revision, currentRevision(drive))
         requireUnchangedSyncSettings()
         caller.ensureActive()
         val uploaded = if (remote != null) {
@@ -157,7 +159,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
             // Direct upload sends the precondition with the write, rather than
             // only at resumable session initiation. Live server CAS is unverified.
             request.mediaHttpUploader.setDirectUploadEnabled(true)
-            remote.etag?.let { request.requestHeaders.setIfMatch(it) }
+            request.requestHeaders.setIfMatch(checkNotNull(writeValidator))
             request.execute()
         } else {
             metadata.parents = listOf("appDataFolder")
