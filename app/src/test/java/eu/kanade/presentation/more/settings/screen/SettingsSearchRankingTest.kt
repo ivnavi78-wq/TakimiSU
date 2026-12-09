@@ -18,4 +18,28 @@ class SettingsSearchRankingTest {
         assertNull(settingsSearchRank("   ", "Радар", "Источники"))
         assertNull(settingsSearchRank("автоскролл", "Бэкап", "Экспорт конфигурации"))
     }
+
+    @Test
+    fun `search accepts Russian spelling and common hyphen variants`() {
+        assertEquals(0, settingsSearchRank("черный список", "Чёрный список", ""))
+        assertEquals(1, settingsSearchRank("автозаморозка", "Авто-заморозка онгоингов", ""))
+        assertEquals(2, settingsSearchRank("Wi Fi", "Докачивать только по Wi-Fi", ""))
+        assertNull(settingsSearchRank(" — ", "Радар", ""))
+    }
+
+    @Test
+    fun `unordered terms can match a title and its group without outranking direct matches`() {
+        assertEquals(2, settingsSearchRank("громкости скорость", "Скорость кнопками громкости", ""))
+        assertEquals(4, settingsSearchRank("радар лимит", "Лимит источников", "Радар и источники"))
+        assertNull(settingsSearchRank("радар звук", "Лимит источников", "Радар и источники"))
+    }
+
+    @Test
+    fun `indexed Takimi titles identify distinct preference destinations`() {
+        val settings = TakimiSetting.entries
+        assertEquals(settings.size, settings.map { it.title }.distinct().size)
+        assertEquals(TakimiSettingsGroup.LIBRARY_BADGES, TakimiSetting.BADGE_PIN.group)
+        assertEquals(TakimiSettingsGroup.READER_ENGINE, TakimiSetting.READER_CRUISE.group)
+        assertEquals(0, settingsSearchRank("бейдж закрепления (📌)", TakimiSetting.BADGE_PIN.title, ""))
+    }
 }
