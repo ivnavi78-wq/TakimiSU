@@ -1195,7 +1195,7 @@ object SettingsTakimiBackupScreen : Screen() {
                 isBusy = true
                 scope.launch {
                     try {
-                        val ok = withIOContext {
+                        val msg = withIOContext {
                             try {
                                 val caller = currentCoroutineContext()
                                 val payload = TakimiBackupManager.exportPortableJson(prefStore).toByteArray(Charsets.UTF_8)
@@ -1218,14 +1218,15 @@ object SettingsTakimiBackupScreen : Screen() {
                                 input.source().use { source ->
                                     BoundedBackupPayload.verifyWritten(source, payload) { caller.ensureActive() }
                                 }
-                                true
+                                "Переносимый бэкап v3 сохранён и проверен"
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
-                            } catch (e: Exception) {
-                                false
+                            } catch (e: eu.kanade.tachiyomi.ui.manga.PortableSnapshotPolicy.IncompleteExport) {
+                                "Бэкап не записан: потерянных или неоднозначных связей — ${e.missingReferences}. Данные не удалены."
+                            } catch (_: Exception) {
+                                "Не удалось сохранить или проверить файл. Он может быть неполным."
                             }
                         }
-                        val msg = if (ok) "Переносимый бэкап v3 сохранён и проверен" else "Не удалось сохранить или проверить файл. Он может быть неполным."
                         statusText = msg
                         context.toast(msg)
                     } finally {
