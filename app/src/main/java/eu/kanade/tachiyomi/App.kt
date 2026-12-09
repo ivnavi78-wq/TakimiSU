@@ -130,7 +130,11 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         // SY -->
         Injekt.importModule(SYPreferenceModule(this))
         Injekt.importModule(SYDomainModule())
-        val initialization = TakimiTimings.begin(TakimiTimings.Metric.APP_INITIALIZATION, initializationStarted)
+        val initialization = if (process == packageName) {
+            TakimiTimings.begin(TakimiTimings.Metric.APP_INITIALIZATION, initializationStarted)
+        } else {
+            null
+        }
         if (process == packageName) registerActivityLifecycleCallbacks(TakimiActivityTimings())
 
         // Remove summaries written by older builds before explicit consent existed.

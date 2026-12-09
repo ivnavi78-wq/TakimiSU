@@ -44,6 +44,8 @@ internal object TakimiTimings {
         val outcome: String,
         val foregroundAtStart: Boolean,
         val units: Int? = null,
+        val javaUsedBytes: Long? = null,
+        val nativeAllocatedBytes: Long? = null,
     )
 
     @Serializable
@@ -94,7 +96,15 @@ internal object TakimiTimings {
         try {
             LibraryUpdateSummary.withConsent(token.store, token.consent) {
                 val previous = read(token.store, token.metric) ?: Bucket(BuildConfig.VERSION_CODE)
-                val sample = Sample(elapsed, outcome, token.foregroundAtStart, units ?: token.units)
+                val runtime = Runtime.getRuntime()
+                val sample = Sample(
+                    elapsed,
+                    outcome,
+                    token.foregroundAtStart,
+                    units ?: token.units,
+                    runtime.totalMemory() - runtime.freeMemory(),
+                    android.os.Debug.getNativeHeapAllocatedSize(),
+                )
                 val updated = previous.copy(
                     count = previous.count + 1,
                     samples = (previous.samples + sample).takeLast(SAMPLE_LIMIT),

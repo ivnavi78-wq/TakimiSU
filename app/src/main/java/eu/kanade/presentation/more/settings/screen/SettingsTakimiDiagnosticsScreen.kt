@@ -41,6 +41,7 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
+import eu.kanade.tachiyomi.data.library.TakimiTimings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -70,32 +71,29 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         SYNC("Синхронизация", "На тестовых данных проверить обмен и конфликт. Не перезаписывать основную библиотеку; не включать токены и имена в отчёт."),
         ARCHIVE("Архивы и локальные главы", "Открыть CBZ/ZIP/EPUB, сменить главу во время загрузки, проверить отмену и повторное открытие."),
         NETWORK("Сеть и ошибки", "Отключить сеть на одной операции, восстановить связь и проверить понятность ошибок и повтор. Не провоцировать лимиты запросов."),
-        STARTUP("Запуск и фон", "Закрыть и снова открыть приложение, проверить обновление в фоне и возвращение в читалку. Таймер не переживает завершение процесса."),
+        STARTUP("Запуск и фон", "Закрыть и снова открыть приложение, проверить обновление в фоне и возвращение в читалку. Время запуска и возврата измеряется автоматически. Закрытие процесса не считается временем в фоне."),
     }
 
-    private data class Observation(val result: String, val elapsedMs: Long?)
-    private data class Active(val check: Check, val started: Long)
+    private data class Observation(val result: String)
     private data class LibraryProbe(val elapsedMs: Long, val titles: Int, val chapters: Long)
     private data class MemoryProbe(val javaUsedBytes: Long, val nativeAllocatedBytes: Long, val pssKb: Int)
 
     // Deliberately process-local. No raw logs, titles, URLs, IDs or reading history are retained.
     private var observations by mutableStateOf<Map<Check, Observation>>(emptyMap())
-    private var active by mutableStateOf<Active?>(null)
     private var libraryProbe by mutableStateOf<LibraryProbe?>(null)
     private var memoryProbe by mutableStateOf<MemoryProbe?>(null)
     private var sessionConsent by mutableStateOf("")
 
     private fun resetSession(consent: String) {
         observations = emptyMap()
-        active = null
         libraryProbe = null
         memoryProbe = null
         sessionConsent = consent
     }
 
-    private fun report(summary: LibraryUpdateSummary?): String {
+    private fun report(summary: LibraryUpdateSummary?, timings: Map<TakimiTimings.Metric, TakimiTimings.Bucket>): String {
         val json = JSONObject()
-            .put("schema", 1)
+            .put("schema", 2)
             .put("app_version", BuildConfig.VERSION_NAME)
             .put("version_code", BuildConfig.VERSION_CODE)
             .put("android_api", Build.VERSION.SDK_INT)
@@ -139,13 +137,36 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                     .put("pss_kb", it.pssKb),
             )
         }
+        val automatic = JSONArray()
+        for ((metric, bucket) in timings) {
+            val samples = JSONArray()
+            for (sample in bucket.samples) {
+                samples.put(
+                    JSONObject()
+                        .put("elapsed_ms", sample.elapsedMs)
+                        .put("outcome", sample.outcome)
+                        .put("foreground_at_start", sample.foregroundAtStart)
+                        .put("units", sample.units ?: JSONObject.NULL)
+                        .put("java_used_bytes", sample.javaUsedBytes ?: JSONObject.NULL)
+                        .put("native_allocated_bytes", sample.nativeAllocatedBytes ?: JSONObject.NULL),
+                )
+            }
+            automatic.put(
+                JSONObject()
+                    .put("metric", metric.name)
+                    .put("version_code", bucket.versionCode)
+                    .put("total_count", bucket.count)
+                    .put("recent_samples", samples),
+            )
+        }
+        json.put("automatic_timings", automatic)
         val checks = JSONArray()
         for ((check, observation) in observations) {
             checks.put(
                 JSONObject()
                     .put("check", check.name)
                     .put("result", observation.result)
-                    .put("manual_elapsed_ms", observation.elapsedMs ?: JSONObject.NULL),
+                    .put("manual_elapsed_ms", JSONObject.NULL),
             )
         }
         json.put("manual_checks", checks)
@@ -167,8 +188,10 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         val summary = remember(summaryRaw, enabled) {
             if (enabled) LibraryUpdateSummary.decode(summaryRaw) else null
         }
+        var timings by remember { mutableStateOf<Map<TakimiTimings.Metric, TakimiTimings.Bucket>>(emptyMap()) }
         LaunchedEffect(consent) {
             if (sessionConsent != consent) resetSession(consent)
+            timings = withIOContext { TakimiTimings.snapshot(store, consent) }
         }
         var busy by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf("") }
@@ -217,10 +240,11 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text("Локальная проверка", style = MaterialTheme.typography.titleLarge)
-                        Text("По умолчанию выключена. Сохраняется только последний агрегат обновления. Остальные замеры и отметки живут в памяти до завершения процесса. Экспорт только вручную после просмотра; названия, ссылки, идентификаторы, история и сырые ошибки не собираются.")
+                        Text("По умолчанию выключена. Автоматические замеры сохраняются между перезапусками: до 24 последних результатов каждого типа для текущей версии. Ручные отметки остаются в памяти. Экспорт только вручную после просмотра; названия, ссылки, идентификаторы, история и сырые ошибки не собираются.")
                         Button(onClick = {
                             LibraryUpdateSummary.setEnabled(store, !enabled)
                             resetSession(consentPreference.get())
+                            timings = emptyMap()
                             preview = null
                             stagedExport = null
                         }) {
@@ -236,6 +260,30 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             summary?.let {
                                 Text("Источников: ${it.sourceCount ?: "—"} · параллельность: ${it.concurrentSources ?: "—"} × ${it.perSourceConcurrency ?: "—"}")
                             }
+                        }
+                    }
+                    item {
+                        DiagnosticCard("Автоматические замеры") {
+                            Text("Пользуйся приложением как обычно. Время измеряется по завершению операций, без ручного таймера. Подготовка кадра не равна фактической отрисовке; первый декодированный кадр может быть предзагруженным.")
+                            Text("Фоновый интервал — время между событиями жизненного цикла процесса, а не время запуска. Замеры очередей включают ожидания внутри задачи, но не ожидание её запуска системой.")
+                            OutlinedButton(onClick = {
+                                scope.launch {
+                                    val latest = withIOContext { TakimiTimings.snapshot(store, consent) }
+                                    if (consentPreference.get() == consent) timings = latest
+                                }
+                            }) { Text("Обновить показания") }
+                            if (timings.isEmpty()) Text("Замеров ещё нет. Открой библиотеку, статистику, главу или перезапусти приложение.")
+                            for ((metric, bucket) in timings) {
+                                val returned = bucket.samples.filter { it.outcome == "returned" }.map { it.elapsedMs }.sorted()
+                                val median = if (returned.isEmpty()) null else returned[returned.size / 2]
+                                Text(metric.label, style = MaterialTheme.typography.titleSmall)
+                                Text("Всего: ${bucket.count} · в выборке: ${bucket.samples.size} · медиана завершённых: ${median?.let { "$it мс" } ?: "—"}")
+                                val last = bucket.samples.lastOrNull()
+                                if (last != null) {
+                                    Text("Последний: ${last.elapsedMs} мс · ${last.outcome}")
+                                }
+                            }
+                            Text("Память в автоматическом отчёте — снимок Java/native после операции, не пиковая память и не PSS.")
                         }
                     }
                     item {
@@ -289,33 +337,20 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                     item {
                         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                             Text("Проверка на устройстве", style = MaterialTheme.typography.titleMedium)
-                            Text("Для сценария можно включить ручной таймер, уйти на нужный экран и вернуться. Время включает навигацию и действия пользователя; это не внутренний бенчмарк.")
-                            active?.let { Text("Таймер: ${it.check.label}") }
+                            Text("Отмечай только корректность работы и видимые проблемы. Время операций собирается автоматически.")
                         }
                     }
                     items(Check.entries, key = { it.name }) { check ->
                         DiagnosticCard(check.label) {
                             Text(check.instructions)
                             observations[check]?.let {
-                                Text("Результат: ${it.result} · ${it.elapsedMs?.let { ms -> "${ms / 1000} с" } ?: "без замера"}")
-                            }
-                            if (active?.check == check) {
-                                TextButton(onClick = { active = null }) { Text("Отменить таймер") }
-                            } else {
-                                OutlinedButton(
-                                    enabled = active == null,
-                                    onClick = { active = Active(check, SystemClock.elapsedRealtime()) },
-                                ) { Text("Начать замер") }
+                                Text("Результат: ${it.result}")
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 for ((result, label) in listOf("pass" to "ОК", "fail" to "Проблема", "skip" to "Пропуск")) {
                                     TextButton(
                                         onClick = {
-                                            val elapsed = active?.takeIf { it.check == check }?.let {
-                                                SystemClock.elapsedRealtime() - it.started
-                                            }
-                                            observations = observations + (check to Observation(result, elapsed))
-                                            if (active?.check == check) active = null
+                                            observations = observations + (check to Observation(result))
                                         },
                                     ) { Text(label) }
                                 }
@@ -328,13 +363,19 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Button(onClick = {
-                                if (consentPreference.get() == consent && sessionConsent == consent) {
-                                    preview = consent to report(summary)
+                                scope.launch {
+                                    val latest = withIOContext { TakimiTimings.snapshot(store, consent) }
+                                    if (consentPreference.get() == consent && sessionConsent == consent) {
+                                        timings = latest
+                                        val lastSummary = LibraryUpdateSummary.decode(summaryPreference.get())
+                                        preview = consent to report(lastSummary, latest)
+                                    }
                                 }
                             }) { Text("Просмотреть отчёт JSON") }
                             OutlinedButton(onClick = {
                                 LibraryUpdateSummary.clear(store)
                                 resetSession(consentPreference.get())
+                                timings = emptyMap()
                                 preview = null
                                 stagedExport = null
                                 message = "Локальные результаты очищены"
