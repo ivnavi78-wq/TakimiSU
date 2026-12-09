@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "After CI86 failed; SQL/benchmark successful; retry source 5c56829695ec43df4de4ce1ff3beb928dd9881dc",
+  "snapshot": "After successful CI87 / Build169; c6a2881ed6b502293253bb6de4bab8ba572f3b87; Android/provider integration pending",
   "phases": [
     "audit",
     "implementation",
@@ -92,7 +92,8 @@
           },
           {
             "task": "Current JVM/APK retry",
-            "state": "open"
+            "state": "done",
+            "evidence": "CI87 / Build169: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48295473111; job 148273610122, checkout c6a2881ed6b502293253bb6de4bab8ba572f3b87; regression, DevRelease APK, signature and upload successful; publication skipped"
           }
         ],
         "integration": [
@@ -1513,7 +1514,8 @@
           },
           {
             "task": "Loopback and remaining key coverage",
-            "state": "open"
+            "state": "partial",
+            "evidence": "CI87 / Build169: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48295473111; job 148273610122, checkout c6a2881ed6b502293253bb6de4bab8ba572f3b87; excluded private keys loopback passed; full allow/deny inventory still open"
           }
         ],
         "integration": [
@@ -1669,7 +1671,8 @@
           },
           {
             "task": "Verify seven new authorization tests in retry CI",
-            "state": "open"
+            "state": "done",
+            "evidence": "CI87 / Build169: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48295473111; job 148273610122, checkout c6a2881ed6b502293253bb6de4bab8ba572f3b87; DriveAuthorizationAttemptsTest 7/7 passed"
           }
         ],
         "integration": [
@@ -2185,7 +2188,8 @@
           },
           {
             "task": "Loopback suite compile and execution (CI86 failed test compilation)",
-            "state": "open"
+            "state": "done",
+            "evidence": "CI87 / Build169: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48295473111; job 148273610122, checkout c6a2881ed6b502293253bb6de4bab8ba572f3b87; SyncHttpIntegrationTest 8/8 passed"
           },
           {
             "task": "Remaining transport checks",
