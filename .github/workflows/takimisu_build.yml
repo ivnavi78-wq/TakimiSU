@@ -184,3 +184,4 @@ jobs:
 # Audit retry: replace unavailable JDK HTTP server with version-aligned JVM MockWebServer and calculate v2 progress; control CI only.
 # Audit checkpoint: combined encrypted credentials, account lifecycle and cloud transport regression.
 # Audit checkpoint: kitsune branding, statistics, local diagnostics and device acceptance (user-requested test update).
+# Audit retry: approved brand artwork and Runtime heap benchmark compile repair after CI 89.
