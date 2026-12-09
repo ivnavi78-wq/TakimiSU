@@ -182,6 +182,39 @@ class RestoreSqlTest(unittest.TestCase):
         migration = ROOT / "data/src/main/sqldelight/tachiyomi/migrations/49.sqm"
         self.db.executescript(migration.read_text(encoding="utf-8"))
 
+    def test_batch_backup_chapters_and_owners_match_unfiltered_reads(self):
+        self.db.executescript(schema("excluded_scanlators", "insert"))
+        self.db.execute("UPDATE chapters SET scanlator='fixture', bookmark=1 WHERE _id=1")
+        self.db.execute("INSERT INTO excluded_scanlators VALUES(1,'fixture')")
+        self.db.execute("""INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,
+                        chapter_number,source_order,date_fetch,date_upload)
+                        VALUES(3,1,'/chapter','duplicate',1,0,5,2,2,0,0)""")
+        chapters = query("chapters", "getBackupChaptersByMangaIds").replace(":mangaIds", "(?,?)")
+        owners = query("mangas", "getBackupMangasByIds").replace(":ids", "(?,?)")
+        expected_chapters = []
+        expected_owners = []
+        for manga_id in (1, 2):
+            expected_chapters.extend(self.db.execute(query("chapters", "getChaptersByMangaId"),
+                                     dict(mangaId=manga_id, applyFilter=0, bookmarkUnmask=1, bookmarkMask=2)).fetchall())
+            expected_owners.extend(self.db.execute(query("mangas", "getMangaById"), {"id": manga_id}).fetchall())
+        self.assertCountEqual(self.db.execute(chapters, (1, 2)).fetchall(), expected_chapters)
+        self.assertCountEqual(self.db.execute(owners, (1, 2)).fetchall(), expected_owners)
+        self.assertEqual(self.db.execute(owners, (1, 999)).fetchall(), expected_owners[:1])
+
+    def test_batch_backup_category_orders_and_scanlators_keep_owner_and_duplicates(self):
+        self.db.executescript(schema("categories", "getCategory"))
+        self.db.executescript(schema("mangas_categories", "insert"))
+        self.db.executescript(schema("excluded_scanlators", "insert"))
+        self.db.execute("INSERT INTO categories(_id,name,sort,flags,manga_order) VALUES(1,'a',7,0,''),(2,'b',7,0,'')")
+        self.db.executemany("INSERT INTO mangas_categories(manga_id,category_id) VALUES(?,?)",
+                            [(1, 0), (1, 1), (1, 2), (2, 2)])
+        self.db.executemany("INSERT INTO excluded_scanlators VALUES(?,?)",
+                            [(1, 'a'), (1, 'a'), (2, 'b')])
+        categories = query("categories", "getBackupCategoryOrdersByMangaIds").replace(":mangaIds", "(?,?)")
+        scanlators = query("excluded_scanlators", "getBackupExcludedScanlatorsByMangaIds").replace(":mangaIds", "(?,?)")
+        self.assertEqual(self.db.execute(categories, (1, 2)).fetchall(), [(1, 7), (1, 7), (2, 7)])
+        self.assertEqual(self.db.execute(scanlators, (1, 2)).fetchall(), [(1, 'a'), (1, 'a'), (2, 'b')])
+
     def test_history_export_keeps_manga_identity_when_urls_overlap(self):
         self.init_history()
         self.db.executemany("INSERT INTO history(chapter_id,last_read,time_read) VALUES(?,?,?)",
