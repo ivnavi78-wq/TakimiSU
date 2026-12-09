@@ -251,3 +251,6 @@ Eight additional source commits [b449927](https://github.com/ivnavi78-wq/TakimiS
 
 ### Pending before Build 162 — identity, preflight and strict export
 19 additional source/test commits between [768f185](https://github.com/ivnavi78-wq/TakimiSU/commit/768f185) and [fe59f71](https://github.com/ivnavi78-wq/TakimiSU/commit/fe59f71); detailed links in TODO/FIX_QUEUE. Four new JVM methods + one SQLite fixture. Cumulative since Build 161: 40 code/test commits, 7 new JVM methods + 1 SQLite fixture, unexecuted. Existing packages only; A/I/V/C remains 69/61/44/0 of 85. No new CI/device evidence. User explicitly requested more linked blocks before next build; no trigger.
+
+### Final linked backup checkpoint before Build 162
+[31 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/f5be38457f264a233d409d36904554b0d6d7951e...784f232bbbe0bfd17d9df7cd5fa9d4d177550363), seven new JVM methods (unexecuted). Cumulative since Build 161: 71 source/test commits, 14 new JVM methods and one SQLite fixture, none executed. A/I/V/C 69/61/44/0 of 85 unchanged. No new CI/device evidence; candidate ready for non-publishing Build 162, not full acceptance. Full export may refuse stale references, local-ID metadata excluded from sync/native raw transfer; user decision to finish linked block before build recorded. See TODO/FIX_QUEUE for specific compatibility/runtime gaps.
