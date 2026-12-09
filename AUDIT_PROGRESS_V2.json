@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #19 attempt 2 green; R7A two legacy blocks and installer size fix authored; grouped Verify #20 requested.",
+  "snapshot": "Verify #20 in progress (prior R7A checkout 9517768); P-051 settings discovery first block authored, next grouped CI pending.",
   "phases": [
     "audit",
     "implementation",
@@ -5919,13 +5919,15 @@
           },
           {
             "task": "Complete task-based settings and screen/accessibility inventory",
-            "state": "open"
+            "state": "partial",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/95177688950c351bc1e7883171d41b5f8c8ba955...49b26aa240754f62756f719798e8a1bdb0dca768 Inspected main/search/preference rendering and six TakimiSU destination screens; full inventory/accessibility open."
           }
         ],
         "implementation": [
           {
             "task": "Index TakimiSU settings in search",
-            "state": "open"
+            "state": "partial",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/95177688950c351bc1e7883171d41b5f8c8ba955...49b26aa240754f62756f719798e8a1bdb0dca768 Section shortcuts with curated keywords, ranking and navigation fixes; exact custom preference indexing/localization and device checks open."
           },
           {
             "task": "Reorganize settings with stable keys and routes",
@@ -5943,7 +5945,8 @@
         "tests": [
           {
             "task": "Settings search/routes and UI regression fixtures",
-            "state": "open"
+            "state": "partial",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/49b26aa240754f62756f719798e8a1bdb0dca768; two rank tests authored, not executed; route/UI cases pending."
           }
         ],
         "ci": [
