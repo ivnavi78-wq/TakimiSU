@@ -78,13 +78,13 @@ class SyncYomiSyncService(
         SYNC_CANCELLED,
     }
 
-    override suspend fun doSync(syncData: SyncData): Backup? {
+    override suspend fun doSync(syncData: SyncData, beforeUpload: suspend () -> Unit): Backup? {
         requireUnchangedSyncSettings()
         reportSyncEvent(SyncEventStatus.SYNC_STARTED)
         try {
             val (remoteData, etag) = pullSyncData()
             val merged = if (remoteData != null) mergeSyncData(syncData, remoteData) else syncData
-            if (!pushSyncData(merged, etag)) {
+            if (!pushSyncData(merged, etag, beforeUpload)) {
                 throw SyncYomiException("Sync upload failed or conflicted")
             }
             // This event describes the server exchange, not local restore completion.
@@ -121,7 +121,7 @@ class SyncYomiSyncService(
     /**
      * Return true if update success
      */
-    private suspend fun pushSyncData(syncData: SyncData, eTag: String): Boolean {
+    private suspend fun pushSyncData(syncData: SyncData, eTag: String, beforeUpload: suspend () -> Unit): Boolean {
         val backup = requireNotNull(syncData.backup)
 
         val uploadUrl = "$host/api/sync/content"
@@ -148,6 +148,7 @@ class SyncYomiSyncService(
             body = body,
         )
 
+        beforeUpload()
         requireUnchangedSyncSettings()
         currentCoroutineContext().ensureActive()
         client.newCall(uploadRequest).await()
