@@ -264,6 +264,11 @@ object TakimiBannerFilterStore {
 
     fun exportEntries(): List<BannerHashEntry> = _entries.value
 
+    fun exportEntriesStrict(): List<BannerHashEntry> = synchronized(lock) {
+        check(loaded) { "Backup store unavailable" }
+        _entries.value.toList()
+    }
+
     fun importEntries(entries: List<BannerHashEntry>) {
         importEntriesChecked(entries)
     }
