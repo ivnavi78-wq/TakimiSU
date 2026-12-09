@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: first minimal-protection download simplification
+# Control checkpoint: ordinary migration preparation and local Radar publication
 
 on:
   push:

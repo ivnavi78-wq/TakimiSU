@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #15 ledger/SQLite/benchmark/Spotless passed, JVM in progress; first SIMPLE-04 through 9d0b4e0621f0b2882c9b68f3ea0136168a54c911; no new verification until #15 ends.",
+  "snapshot": "Verify #15 green; SIMPLE-04 grouped verification requested after #15 completion.",
   "phases": [
     "audit",
     "implementation",
@@ -4224,7 +4224,8 @@
           },
           {
             "task": "Verify first SIMPLE-01/02/03 download protection simplification and regression",
-            "state": "open"
+            "state": "done",
+            "evidence": "Verification Only #15 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48361022736, job 148507277550, checkout ab800fa974d1f67302b2f495c69f92a37e35e6b2: all stages successful, 499 JVM PASSED, SQLite 34/34, Spotless, benchmark and ledger; DownloadProviderTest 3/3 including pending rename independent chapters. Does not include SIMPLE-04. No APK or device integration."
           }
         ],
         "integration": [
