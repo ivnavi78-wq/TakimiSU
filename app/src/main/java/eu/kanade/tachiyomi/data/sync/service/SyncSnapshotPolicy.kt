@@ -23,6 +23,10 @@ internal object SyncSnapshotPolicy {
             backup.backupCategories.distinctBy { it.order }.size == backup.backupCategories.size) {
             "Ambiguous category mapping in sync snapshot"
         }
+        val categoryOrders = backup.backupCategories.map { it.order }.toHashSet()
+        check(backup.backupManga.all { manga -> manga.categories.all { it == -1L || it in categoryOrders } }) {
+            "Unresolved category reference in sync snapshot"
+        }
         check(backup.backupExtensionStores.groupBy { it.indexUrl }.values.all { copies ->
             copies.map { it.signingKey }.distinct().size == 1
         }) { "Conflicting extension repository signing keys" }
