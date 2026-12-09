@@ -258,13 +258,14 @@ class SourceRadar(
         localChapters: List<Chapter>,
         force: Boolean = false,
         replacementMode: Boolean = false,
+        automatic: Boolean = !force,
     ): RadarMatch? = scanLocks[(manga.id.hashCode() and Int.MAX_VALUE) % scanLocks.size].withLock {
-        scanUnlocked(manga, force, replacementMode)
+        scanUnlocked(manga, force, replacementMode, automatic)
     }
 
-    private suspend fun scanUnlocked(manga: Manga, force: Boolean, replacementMode: Boolean): RadarMatch? = withIOContext {
+    private suspend fun scanUnlocked(manga: Manga, force: Boolean, replacementMode: Boolean, automatic: Boolean): RadarMatch? = withIOContext {
         if (manga.isLocal() || manga.source == MERGED_SOURCE_ID) return@withIOContext null
-        if (!force && (!isAutoScanEnabled() || isMangaIgnored(manga.id))) return@withIOContext null
+        if ((automatic && !isAutoScanEnabled()) || (!force && isMangaIgnored(manga.id))) return@withIOContext null
         val detectedErrMsg = detectUpdateErrorForManga(manga.id)
         val detectedCategory = detectedErrMsg?.let { classifyErrorMessage(it) }
         val effectiveReplacement = replacementMode ||
@@ -314,7 +315,7 @@ class SourceRadar(
                 current.title != manga.title || current.ogTitle != manga.ogTitle ||
                 current.status != manga.status || current.author != manga.author ||
                 current.artist != manga.artist || current.description != manga.description ||
-                (!force && (!isAutoScanEnabled() || isMangaIgnored(manga.id)))
+                (automatic && !isAutoScanEnabled()) || (!force && isMangaIgnored(manga.id))
             ) return false
             return signature(Injekt.get<GetChaptersByMangaId>().awaitStrict(manga.id, applyFilter = false)) == initialSignature
         }
@@ -477,7 +478,7 @@ class SourceRadar(
                 if (allNonPriority) break
             }
             if (!force && batchIndex > 0) delay(RADAR_REQUEST_DELAY_MILLIS)
-            val batchResults = LibraryUpdateJob.withRadarNetworkAccess(automatic = !force) {
+            val batchResults = LibraryUpdateJob.withRadarNetworkAccess(automatic = automatic) {
                 if (!snapshotStillCurrent()) return@withRadarNetworkAccess null
                 coroutineScope {
                     batch.map { candidateSource ->
@@ -685,7 +686,7 @@ class SourceRadar(
             setStatus(manga.id, fullStatus)
         }
 
-        LibraryUpdateJob.withRadarNetworkAccess(automatic = !force) {
+        LibraryUpdateJob.withRadarNetworkAccess(automatic = automatic) {
             if (!snapshotStillCurrent()) {
                 setStatus(manga.id, "Список глав изменился; результат проверки устарел")
                 null
@@ -2023,10 +2024,13 @@ class SourceRadar(
         }
 
         @Synchronized
-        fun startBatchScan(): Boolean {
+        fun startBatchScan(automatic: Boolean = false): Boolean {
             if (batchJob?.isCompleted == false) return false
             batchJob = batchScope.launch {
                 val preferenceStore: PreferenceStore = Injekt.get()
+                if (automatic && (!preferenceStore.getBoolean(AUTO_SCAN_PREF_KEY, true).get() ||
+                        !preferenceStore.getBoolean(AUTO_AFTER_UPDATE_PREF_KEY, false).get())
+                ) return@launch
                 val sourcePreferences: SourcePreferences = Injekt.get()
                 val sourceManager: SourceManager = Injekt.get()
                 val getLibraryManga: GetLibraryManga = Injekt.get()
@@ -2070,6 +2074,10 @@ class SourceRadar(
                 val foundLines = mutableListOf<String>()
                 try {
                     for ((index, libManga) in candidates.withIndex()) {
+                        currentCoroutineContext().ensureActive()
+                        if (automatic && (!radar.isAutoScanEnabled() ||
+                                !preferenceStore.getBoolean(AUTO_AFTER_UPDATE_PREF_KEY, false).get())
+                        ) break
                         val chapters = runCatching {
                             getChaptersByMangaId.awaitStrict(libManga.manga.id)
                         }.onFailure {
@@ -2083,6 +2091,7 @@ class SourceRadar(
                                 manga = libManga.manga,
                                 localChapters = chapters,
                                 force = false,
+                                automatic = automatic,
                             )
                         }.onFailure {
                             if (it is CancellationException || it !is Exception) throw it
