@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #13 format and test compile failure, exact fixes applied; reader fallback/refresh gate through d205cff3edb06ae1bdd2ae44557c368ebb3452fd; two new tests authored; grouped verification pending.",
+  "snapshot": "Verify #14 green, 498 JVM/34 SQLite; simplicity policy and initial upstream comparison recorded, no production change. Next SIMPLE-01/02/03.",
   "phases": [
     "audit",
     "implementation",
@@ -3972,8 +3972,8 @@
           },
           {
             "task": "Verify this scheduler block, new resources, future date and disabled interval fixtures",
-            "state": "partial",
-            "evidence": "Verification Only #12 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48353368452, job 148479742640, checkout 8aa32e8da2f683c87f0e2ecb0dea80e0c581e632: ledger, SQLite 34/34, synthetic benchmark and Spotless succeeded; JVM stage failed at FetchIntervalTest.kt:55 (141 domain tests, one failure; 160 PASSED lines total), all three new future date/disabled tests passed. Old helper added an absolute timestamp to the base date twice, creating future fixtures; corrected relative offset in b356dc6, no change to production date filter. App regression suite not confirmed. No APK."
+            "state": "done",
+            "evidence": "Verification Only #14 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48356903518, job 148492514527, checkout 954b1582bdaa16fbf0634001ee23cfad8e3ad674: all steps successful, Spotless, audit ledger, SQLite 34/34, synthetic benchmark, 498 JVM PASSED lines including FetchIntervalTest 16/16, DownloadStoreTest 4/4, DownloadRenameJournalTest 6/6; no APK/device/SAF/integration acceptance. Compiled source and targeted JVM fixtures; actual crash, reader/worker and provider scenarios remain open under integration."
           }
         ],
         "integration": [
@@ -4179,17 +4179,18 @@
           },
           {
             "task": "Verify current queue restoration, mutation and worker generation changes and queue store tests",
-            "state": "partial",
-            "evidence": "Verification Only #11 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48351816585, job 148474150134, checkout 2217af541310b8be40977247eaf8e903f72f8f95: 489 JVM PASSED lines, all four DownloadStoreTest methods passed, SQLite/benchmark/ledger success; overall failure solely Spotless, exact one-line blank-line patch applied on unchanged Downloader.kt blob 6cd01113c8929301c1c124c9da101e946b7fba2a; current combined verification pending. No Android/device/crash acceptance."
+            "state": "done",
+            "evidence": "Verification Only #14 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48356903518, job 148492514527, checkout 954b1582bdaa16fbf0634001ee23cfad8e3ad674: all steps successful, Spotless, audit ledger, SQLite 34/34, synthetic benchmark, 498 JVM PASSED lines including FetchIntervalTest 16/16, DownloadStoreTest 4/4, DownloadRenameJournalTest 6/6; no APK/device/SAF/integration acceptance. Compiled source and targeted JVM fixtures; actual crash, reader/worker and provider scenarios remain open under integration."
           },
           {
             "task": "Verify write-ahead rename code and targeted journal tests",
-            "state": "open",
-            "evidence": "Verification Only #13 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48355507636, job 148487481246, checkout 0c779dc62219d537a964d7cad6b4c98e40af681a: ledger, SQLite 34/34 and benchmark succeeded; Spotless failed on DownloadProvider.kt expression layout (exact hunk applied d205cff); JVM failed to compile FetchIntervalTest.kt:50 because the preceding test-only fix renamed only one call and not declaration/second call; both remaining names corrected ab43dc4. No app tests or new rename tests confirmed, 20 PASSED lines before failure. No APK."
+            "state": "done",
+            "evidence": "Verification Only #14 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48356903518, job 148492514527, checkout 954b1582bdaa16fbf0634001ee23cfad8e3ad674: all steps successful, Spotless, audit ledger, SQLite 34/34, synthetic benchmark, 498 JVM PASSED lines including FetchIntervalTest 16/16, DownloadStoreTest 4/4, DownloadRenameJournalTest 6/6; no APK/device/SAF/integration acceptance. Compiled source and targeted JVM fixtures; actual crash, reader/worker and provider scenarios remain open under integration."
           },
           {
             "task": "Verify deferred reader resolution, refresh gate and artifact identity tests",
-            "state": "open"
+            "state": "done",
+            "evidence": "Verification Only #14 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48356903518, job 148492514527, checkout 954b1582bdaa16fbf0634001ee23cfad8e3ad674: all steps successful, Spotless, audit ledger, SQLite 34/34, synthetic benchmark, 498 JVM PASSED lines including FetchIntervalTest 16/16, DownloadStoreTest 4/4, DownloadRenameJournalTest 6/6; no APK/device/SAF/integration acceptance. Compiled source and targeted JVM fixtures; actual crash, reader/worker and provider scenarios remain open under integration."
           }
         ],
         "integration": [
