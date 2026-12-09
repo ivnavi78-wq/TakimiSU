@@ -183,3 +183,4 @@ jobs:
 # Audit checkpoint: OAuth lifecycle, loopback protocol fixtures, sync comparison performance and test inventory; control CI only.
 # Audit retry: replace unavailable JDK HTTP server with version-aligned JVM MockWebServer and calculate v2 progress; control CI only.
 # Audit checkpoint: combined encrypted credentials, account lifecycle and cloud transport regression.
+# Audit checkpoint: kitsune branding, statistics, local diagnostics and device acceptance (user-requested test update).
