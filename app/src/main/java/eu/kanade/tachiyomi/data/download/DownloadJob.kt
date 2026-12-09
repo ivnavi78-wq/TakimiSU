@@ -12,6 +12,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.NetworkState
@@ -55,7 +56,13 @@ class DownloadJob(private val context: Context, workerParams: WorkerParameters) 
         )
     }
 
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = TakimiTimings.measureWorker(
+        TakimiTimings.Metric.DOWNLOAD_WORKER,
+    ) {
+        runMeasuredWork()
+    }
+
+    private suspend fun runMeasuredWork(): Result {
         if (!workerMutex.tryLock()) return Result.retry()
         try {
             if (!checkNetworkState(applicationContext.activeNetworkState(), downloadPreferences.downloadOnlyOverWifi().get())) {

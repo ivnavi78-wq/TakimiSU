@@ -177,7 +177,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     private val progressNotifMutex = Mutex()
     private val updatesBadgeMutex = Mutex()
 
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = TakimiTimings.measureWorker(
+        if (WORK_NAME_AUTO in tags) TakimiTimings.Metric.LIBRARY_UPDATE_AUTO else TakimiTimings.Metric.LIBRARY_UPDATE_MANUAL,
+    ) {
+        runMeasuredWork()
+    }
+
+    private suspend fun runMeasuredWork(): Result {
         val automatic = WORK_NAME_AUTO in tags
         if (automatic) {
             if (libraryPreferences.autoUpdateInterval().get() <= 0) return Result.success()

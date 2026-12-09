@@ -15,6 +15,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.hippo.unifile.UniFile
+import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
@@ -39,7 +40,13 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
 
     private val notifier = BackupNotifier(context)
 
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = TakimiTimings.measureWorker(
+        TakimiTimings.Metric.BACKUP_CREATE,
+    ) {
+        runMeasuredWork()
+    }
+
+    private suspend fun runMeasuredWork(): Result {
         val isAutoBackup = inputData.getBoolean(IS_AUTO_BACKUP_KEY, true)
 
         // Never reinterpret a malformed manual request as a default automatic export.

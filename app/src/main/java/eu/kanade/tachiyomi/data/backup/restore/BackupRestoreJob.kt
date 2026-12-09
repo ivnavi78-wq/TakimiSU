@@ -11,6 +11,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.BackupRestoreStatus
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.notification.Notifications
@@ -39,7 +40,13 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
     private val backupRestoreStatus: BackupRestoreStatus = Injekt.get()
     // KMK <--
 
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = TakimiTimings.measureWorker(
+        TakimiTimings.Metric.BACKUP_RESTORE,
+    ) {
+        runMeasuredWork()
+    }
+
+    private suspend fun runMeasuredWork(): Result {
         val uri = inputData.getString(LOCATION_URI_KEY)?.toUri()
         val options = try {
             inputData.getBooleanArray(OPTIONS_KEY)?.let { RestoreOptions.fromBooleanArray(it) }

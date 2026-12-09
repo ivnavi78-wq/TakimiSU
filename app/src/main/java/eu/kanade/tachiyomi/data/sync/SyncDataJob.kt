@@ -11,6 +11,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
+import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.domain.sync.SyncConnectionGeneration
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.SyncStatus
@@ -45,7 +46,13 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
     private val syncStatus: SyncStatus = Injekt.get()
     // KMK <--
 
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = TakimiTimings.measureWorker(
+        TakimiTimings.Metric.SYNC,
+    ) {
+        runMeasuredWork()
+    }
+
+    private suspend fun runMeasuredWork(): Result {
         if (!Injekt.get<SyncPreferences>().isSyncEnabled()) return Result.success()
         if (tags.contains(TAG_AUTO)) {
             if (!context.isOnline()) {
