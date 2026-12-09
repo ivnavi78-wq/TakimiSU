@@ -69,8 +69,11 @@ open class ReaderPageImageView @JvmOverloads constructor(
     private var pageView: View? = null
     private var pendingImageRequest: coil3.request.Disposable? = null
     private var imageGeneration = 0L
+    internal var diagnosticImageReady = false
+        private set
 
     private fun invalidateImageRequest() {
+        diagnosticImageReady = false
         imageGeneration++
         pendingImageRequest?.dispose()
         pendingImageRequest = null
@@ -90,12 +93,14 @@ open class ReaderPageImageView @JvmOverloads constructor(
 
     @CallSuper
     open fun onImageLoaded() {
+        diagnosticImageReady = true
         onImageLoaded?.invoke()
         background = pageBackground
     }
 
     @CallSuper
     open fun onImageLoadError(error: Throwable?) {
+        diagnosticImageReady = false
         onImageLoadError?.invoke(error)
     }
 

@@ -30,6 +30,7 @@ internal object TakimiTimings {
         READER_CREATE_PREDRAW("Читалка: создание → подготовка кадра"),
         READER_RESUME_PREDRAW("Читалка: возврат → подготовка кадра"),
         READER_FIRST_IMAGE("Читалка: до первого декодированного изображения"),
+        READER_SELECTED_IMAGE("Читалка: выбранная страница → готовность изображения"),
         PROCESS_BACKGROUND("Время приложения в фоне"),
         LIBRARY_FILTER_SEARCH("Фильтрация и поиск библиотеки (старый показатель)"),
         LIBRARY_FILTER("Фильтрация библиотеки без запроса"),

@@ -465,9 +465,14 @@ class PagerPageHolder(
         showErrorLayout(error)
     }
 
+    internal fun reportDiagnosticReady() {
+        if (diagnosticImageReady && isShown) viewer.activity.onDiagnosticSelectedImageReady(page)
+    }
+
     override fun onImageLoaded() {
         super.onImageLoaded()
         viewer.activity.onDiagnosticImageDecoded()
+        reportDiagnosticReady()
         progressIndicator?.hide()
     }
 

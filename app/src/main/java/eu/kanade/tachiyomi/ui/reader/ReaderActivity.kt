@@ -228,6 +228,22 @@ class ReaderActivity : BaseActivity() {
      */
     private var firstImageTiming: eu.kanade.tachiyomi.data.library.TakimiTimings.Token? = null
 
+    private var selectedImagePage: ReaderPage? = null
+    private var selectedImageTiming: eu.kanade.tachiyomi.data.library.TakimiTimings.Token? = null
+
+    private fun clearSelectedImageTiming() {
+        eu.kanade.tachiyomi.data.library.TakimiTimings.finish(selectedImageTiming, "superseded_or_no_callback")
+        selectedImageTiming = null
+        selectedImagePage = null
+    }
+
+    internal fun onDiagnosticSelectedImageReady(page: ReaderPage) {
+        if (selectedImagePage !== page) return
+        val timing = selectedImageTiming ?: return
+        selectedImageTiming = null
+        eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing)
+    }
+
     internal fun onDiagnosticImageDecoded() {
         val timing = firstImageTiming ?: return
         firstImageTiming = null
@@ -659,6 +675,7 @@ class ReaderActivity : BaseActivity() {
      * Called when the activity is destroyed. Cleans up the viewer, configuration and any view.
      */
     override fun onDestroy() {
+        clearSelectedImageTiming()
         firstImageTiming = null
         super.onDestroy()
         viewModel.state.value.viewer?.destroy()
@@ -668,6 +685,7 @@ class ReaderActivity : BaseActivity() {
     }
 
     override fun onPause() {
+        clearSelectedImageTiming()
         firstImageTiming = null
         TakimiReaderSession.onUserTouchUp()
         val session = viewModel.pauseReadTimer()
@@ -1338,6 +1356,13 @@ class ReaderActivity : BaseActivity() {
      * bottom menu and delegates the change to the presenter.
      */
     fun onPageSelected(page: ReaderPage, hasExtraPage: Boolean = false) {
+        if (selectedImagePage !== page) {
+            clearSelectedImageTiming()
+            selectedImagePage = page
+            selectedImageTiming = eu.kanade.tachiyomi.data.library.TakimiTimings.begin(
+                eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.READER_SELECTED_IMAGE,
+            )
+        }
         // SY -->
         val currentPageText = if (hasExtraPage) {
             val invertDoublePage = (viewModel.state.value.viewer as? PagerViewer)?.config?.invertDoublePages ?: false

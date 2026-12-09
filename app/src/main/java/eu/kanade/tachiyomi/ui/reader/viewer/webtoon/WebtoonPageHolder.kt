@@ -400,8 +400,15 @@ class WebtoonPageHolder(
     /**
      * Called when the image is decoded and going to be displayed.
      */
+    internal fun reportDiagnosticReady() {
+        if (frame.diagnosticImageReady && frame.isShown) {
+            page?.let(viewer.activity::onDiagnosticSelectedImageReady)
+        }
+    }
+
     private fun onImageDecoded() {
         viewer.activity.onDiagnosticImageDecoded()
+        reportDiagnosticReady()
         progressContainer.isVisible = false
         removeErrorLayout()
     }

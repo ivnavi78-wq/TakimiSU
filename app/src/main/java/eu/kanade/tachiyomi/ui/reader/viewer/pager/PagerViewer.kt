@@ -250,7 +250,10 @@ abstract class PagerViewer(
         activity.onPageSelected(page, hasExtraPage)
 
         // Notify holder of page change
-        getPageHolder(page)?.onPageSelected(forward)
+        getPageHolder(page)?.let { holder ->
+            holder.onPageSelected(forward)
+            holder.reportDiagnosticReady()
+        }
 
         // Skip preload on inserts it causes unwanted page jumping
         if (page is InsertPage) {
