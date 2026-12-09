@@ -186,6 +186,7 @@ private fun SearchResult(
                 }
         }
         .plus(takimiSearchSections)
+        .plus(takimiSearchGroupResults(isLtr))
         .mapNotNull { item ->
             settingsSearchRank(searchKey, item.title, "${item.breadcrumbs} ${item.searchDescription}")?.let { it to item }
         }
@@ -330,6 +331,47 @@ private val takimiSearchSections = listOf(
         searchDescription = "Очередь чтения, плейлист, на вечер, мосты, журнал миграций, безопасный повтор",
     ),
 )
+
+private val takimiSearchGroups = mapOf<VoyagerScreen, List<String>>(
+    SettingsTakimiRadarScreen to listOf(
+        TakimiSettingsGroup.RADAR_SCAN,
+        TakimiSettingsGroup.RADAR_CACHE,
+    ),
+    SettingsTakimiLibraryScreen to listOf(
+        TakimiSettingsGroup.LIBRARY_UPDATE,
+        TakimiSettingsGroup.LIBRARY_RULES,
+        TakimiSettingsGroup.LIBRARY_FREEZE,
+        TakimiSettingsGroup.LIBRARY_BADGES,
+    ),
+    SettingsTakimiReaderScreen to listOf(
+        TakimiSettingsGroup.READER_ENGINE,
+        TakimiSettingsGroup.READER_SCANS,
+        TakimiSettingsGroup.READER_SCROLL,
+    ),
+    SettingsTakimiNetworkScreen to listOf(
+        TakimiSettingsGroup.NETWORK_SCHEDULE,
+        TakimiSettingsGroup.NETWORK_READER,
+        TakimiSettingsGroup.NETWORK_DOWNLOAD,
+        TakimiSettingsGroup.NETWORK_CLEANUP,
+    ),
+    SettingsTakimiBackupScreen to listOf(
+        TakimiSettingsGroup.BACKUP_NATIVE,
+        TakimiSettingsGroup.BACKUP_PORTABLE,
+    ),
+)
+
+private fun takimiSearchGroupResults(isLtr: Boolean): Sequence<SearchResultItem> =
+    takimiSearchSections.asSequence().flatMap { section ->
+        takimiSearchGroups[section.route].orEmpty().asSequence().map { group ->
+            SearchResultItem(
+                route = section.route,
+                title = group,
+                breadcrumbs = getLocalizedBreadcrumb(section.breadcrumbs, section.title, isLtr),
+                highlightKey = group,
+                searchDescription = "",
+            )
+        }
+    }
 
 private data class SettingsData(
     val title: String,
