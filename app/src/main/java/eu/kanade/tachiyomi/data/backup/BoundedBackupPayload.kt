@@ -50,6 +50,10 @@ internal object BoundedBackupPayload {
         checkCancelled()
     }
 
+    fun requireExactDecodedPayload(actual: ByteArray, expected: ByteArray) {
+        if (!actual.contentEquals(expected)) throw IOException("Backup readback mismatch")
+    }
+
     fun checkEncodedSize(bytes: ByteArray) {
         if (bytes.isEmpty() || bytes.size.toLong() > MAX_BYTES) {
             throw IOException("Backup payload size outside supported limit")
