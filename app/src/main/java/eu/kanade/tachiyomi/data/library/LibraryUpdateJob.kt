@@ -269,7 +269,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         if (isGlobalChapterUpdate &&
                             prefStore.getBoolean(SourceRadar.AUTO_AFTER_UPDATE_PREF_KEY, false).get()
                         ) {
-                            SourceRadar.startBatchScan()
+                            SourceRadar.startBatchScan(automatic = true)
                         }
                     }
                     // TakimiSU <--
