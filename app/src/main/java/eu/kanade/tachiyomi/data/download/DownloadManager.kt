@@ -1018,6 +1018,9 @@ class DownloadManager(
         val getChapter = Injekt.get<tachiyomi.domain.chapter.interactor.GetChapter>()
         val allChapters = Injekt.get<tachiyomi.domain.chapter.interactor.GetChaptersByMangaId>()
             .await(current.id, applyFilter = false)
+        val namesByChapter by lazy {
+            allChapters.map { it.id to provider.getValidChapterDirNames(it.name, it.scanlator, it.url) }
+        }
         val protected = protectedRenameIds(current.id, chapters)
         val deleted = mutableSetOf<Long>()
         for (snapshot in chapters) {
@@ -1034,10 +1037,8 @@ class DownloadManager(
             val file = provider.findChapterDir(chapter.name, chapter.scanlator, chapter.url, current.ogTitle, source)
                 ?: continue
             val name = file.name ?: continue
-            if (allChapters.any { other ->
-                    other.id != chapter.id &&
-                        provider.getValidChapterDirNames(other.name, other.scanlator, other.url)
-                            .any { it.equals(name, ignoreCase = true) }
+            if (namesByChapter.any { (id, names) ->
+                    id != chapter.id && names.any { it.equals(name, ignoreCase = true) }
                 }
             ) {
                 continue

@@ -215,11 +215,13 @@ class DownloadProvider(
         val protectedIds = pending.map { it.chapterId }.toSet()
         val protectedNames = pending.flatMap {
             getValidChapterDirNames(it.nextName, it.nextScanlator, it.chapterUrl) + it.artifactName
-        }.map(MigrationDownloadCleanupPolicy::nameKey).toSet()
+        }.toSet()
+        val protectedKeys = protectedNames.map(MigrationDownloadCleanupPolicy::nameKey).toSet()
         return chapters.filter { chapter ->
             chapter.id in protectedIds ||
-                getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url).any {
-                    MigrationDownloadCleanupPolicy.nameKey(it) in protectedNames
+                getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url).any { name ->
+                    MigrationDownloadCleanupPolicy.nameKey(name) in protectedKeys ||
+                        protectedNames.any { it.equals(name, ignoreCase = true) }
                 }
         }.map { it.id }.toSet()
     }
