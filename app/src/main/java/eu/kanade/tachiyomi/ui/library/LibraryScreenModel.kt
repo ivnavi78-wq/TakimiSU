@@ -1360,6 +1360,20 @@ class LibraryScreenModel(
                 }
             }
             // AZ <--
+            // Exact ID/source filters do not need tracker, tag or source metadata queries.
+            if (query.startsWith("id:", true)) {
+                val id = query.substringAfter("id:").toLongOrNull()
+                return unfiltered.asFlow().cancellable().filter { it.id == id }.toList()
+            }
+            if (query.startsWith("src:", true)) {
+                val value = query.substringAfter("src:")
+                val sourceId = if (value.equals(LOCAL_SOURCE_ID_ALIAS, ignoreCase = true)) {
+                    LocalSource.ID
+                } else {
+                    value.toLongOrNull()
+                }
+                return unfiltered.asFlow().cancellable().filter { it.libraryManga.manga.source == sourceId }.toList()
+            }
             // Prepare filter object
             val parsedQuery = searchEngine.parseQuery(query)
             val mangaWithMetaIds = getIdsOfFavoriteMangaWithMetadata.await()
@@ -1374,18 +1388,7 @@ class LibraryScreenModel(
                 .associateBy { it.id }
             unfiltered.asFlow().cancellable().filter { item ->
                 val mangaId = item.libraryManga.manga.id
-                if (query.startsWith("id:", true)) {
-                    return@filter mangaId == query.substringAfter("id:").toLongOrNull()
-                }
                 val sourceId = item.libraryManga.manga.source
-                if (query.startsWith("src:", true)) {
-                    val querySource = query.substringAfter("src:")
-                    return@filter if (querySource.equals(LOCAL_SOURCE_ID_ALIAS, ignoreCase = true)) {
-                        sourceId == LocalSource.ID
-                    } else {
-                        sourceId == querySource.toLongOrNull()
-                    }
-                }
                 if (isMetadataSource(sourceId) && mangaWithMetaIds.binarySearch(mangaId) >= 0) {
                     val tags = getSearchTags.await(mangaId)
                     val titles = getSearchTitles.await(mangaId)
