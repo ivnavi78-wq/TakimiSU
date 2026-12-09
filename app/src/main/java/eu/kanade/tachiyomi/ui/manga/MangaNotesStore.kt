@@ -60,18 +60,23 @@ object MangaNotesStore {
     }
 
     fun importMap(map: Map<String, String>, preferenceStore: PreferenceStore = Injekt.get()) {
+        importMapChecked(map, preferenceStore)
+    }
+
+    fun importMapChecked(map: Map<String, String>, preferenceStore: PreferenceStore = Injekt.get()): Boolean {
         ensureLoaded(preferenceStore)
         synchronized(lock) {
-            if (!loaded) return
+            if (!loaded || map.any { (key, value) -> (key.toLongOrNull() ?: 0L) <= 0L || value.isBlank() }) return false
             val merged = _notesMap.value.toMutableMap()
-            map.forEach { (k, v) ->
-                val id = k.toLongOrNull() ?: return@forEach
-                val trimmed = v.trim()
-                if (trimmed.isNotEmpty()) merged[id] = trimmed
+            map.forEach { (k, v) -> merged[k.toLong()] = v.trim() }
+            val serialized = json.encodeToString(merged.mapKeys { it.key.toString() })
+            val pref = preferenceStore.getString(NOTES_PREF_KEY, "{}")
+            if (pref !is AndroidPreference<String> || !pref.setCommitted(serialized)) {
+                loaded = false
+                return false
             }
             _notesMap.value = merged
-            val serialized = json.encodeToString(merged.mapKeys { it.key.toString() })
-            preferenceStore.getString(NOTES_PREF_KEY, "{}").set(serialized)
+            return true
         }
     }
 
