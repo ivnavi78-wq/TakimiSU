@@ -171,8 +171,33 @@ class Tester {
             Injekt.addSingletonFactory {
                 GetCustomMangaInfo(
                     object : CustomMangaRepository {
-                        override fun get(mangaId: Long) = null
-                        override fun set(mangaInfo: CustomMangaInfo) = Unit
+                        private val edits = mutableMapOf<Long, CustomMangaInfo>()
+
+                        override fun get(mangaId: Long): CustomMangaInfo? =
+                            synchronized(edits) { edits[mangaId] }
+
+                        override fun getStrict(mangaId: Long): CustomMangaInfo? = get(mangaId)
+
+                        override fun compareAndSet(expected: CustomMangaInfo?, replacement: CustomMangaInfo): Boolean =
+                            synchronized(edits) {
+                                if (edits[replacement.id] != expected) return@synchronized false
+                                set(replacement)
+                                true
+                            }
+
+                        override fun set(mangaInfo: CustomMangaInfo) {
+                            synchronized(edits) {
+                                with(mangaInfo) {
+                                    if (title == null && author == null && artist == null && thumbnailUrl == null &&
+                                        description == null && genre == null && status == null
+                                    ) {
+                                        edits.remove(id)
+                                    } else {
+                                        edits[id] = mangaInfo
+                                    }
+                                }
+                            }
+                        }
                     },
                 )
             }
