@@ -1,7 +1,11 @@
 package eu.kanade.tachiyomi.data.sync.service
 
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.Headers
+import okio.Buffer
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.models.Backup
@@ -22,7 +26,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
-import java.net.InetSocketAddress
+import java.net.InetAddress
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** Real OkHttp requests over loopback; never contacts a provider or reads user data. */
@@ -47,39 +51,50 @@ class SyncHttpIntegrationTest {
         val body: ByteArray,
     )
 
-    private class Server(
-        private val respond: (HttpExchange) -> Unit,
-    ) : AutoCloseable {
-        val seen = CopyOnWriteArrayList<Seen>()
-        private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
-            createContext("/") { exchange ->
-                try {
-                    val headers = exchange.requestHeaders
-                    seen += Seen(
-                        exchange.requestMethod,
-                        exchange.requestURI.path,
-                        headers.getFirst("If-Match"),
-                        headers.getFirst("If-None-Match"),
-                        headers.getFirst("Cache-Control"),
-                        headers.getFirst("X-API-Token") == "fixture-token" ||
-                            headers.getFirst("Authorization") == "Basic Zml4dHVyZTpwYXNz",
-                        exchange.requestBody.use { it.readBytes() },
-                    )
-                    respond(exchange)
-                } finally {
-                    exchange.close()
-                }
-            }
-            start()
-        }
-        val url: String get() = "http://127.0.0.1:${server.address.port}"
+    private class Exchange(request: RecordedRequest) {
+        val requestMethod = request.method
+        val responseHeaders = Headers.Builder()
+        var response: MockResponse? = null
+            private set
 
-        override fun close() = server.stop(0)
+        fun reply(code: Int, body: ByteArray = byteArrayOf()) {
+            check(response == null)
+            response = MockResponse.Builder()
+                .code(code)
+                .headers(responseHeaders.build())
+                .apply {
+                    if (body.isNotEmpty()) body(Buffer().write(body))
+                }
+                .build()
+        }
     }
 
-    private fun HttpExchange.reply(code: Int, body: ByteArray = byteArrayOf()) {
-        sendResponseHeaders(code, if (body.isEmpty()) -1L else body.size.toLong())
-        if (body.isNotEmpty()) responseBody.use { it.write(body) }
+    private class Server(respond: (Exchange) -> Unit) : AutoCloseable {
+        val seen = CopyOnWriteArrayList<Seen>()
+        private val server = MockWebServer().apply {
+            dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val headers = request.headers
+                    seen += Seen(
+                        request.method,
+                        request.url.encodedPath,
+                        headers["If-Match"],
+                        headers["If-None-Match"],
+                        headers["Cache-Control"],
+                        headers["X-API-Token"] == "fixture-token" ||
+                            headers["Authorization"] == "Basic Zml4dHVyZTpwYXNz",
+                        request.body?.toByteArray() ?: byteArrayOf(),
+                    )
+                    val exchange = Exchange(request)
+                    respond(exchange)
+                    return checkNotNull(exchange.response)
+                }
+            }
+            start(InetAddress.getByName("127.0.0.1"), 0)
+        }
+        val url: String get() = "http://127.0.0.1:${server.port}"
+
+        override fun close() = server.close()
     }
 
     private fun service(backend: Backend, url: String, folder: String = ""): Pair<SyncService, InMemoryPreference<Int>> {
