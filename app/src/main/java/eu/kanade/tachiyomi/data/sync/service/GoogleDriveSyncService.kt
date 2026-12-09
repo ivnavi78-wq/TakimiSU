@@ -262,7 +262,7 @@ class GoogleDriveService(private val context: Context) {
             return
         }
 
-        setupGoogleDriveService(accessToken, refreshToken)
+        setupGoogleDriveService(accessToken)
     }
 
     /**
@@ -342,12 +342,15 @@ class GoogleDriveService(private val context: Context) {
             val newAccessToken = credential.accessToken?.takeIf { it.isNotBlank() }
                 ?: throw IOException("Google Drive token refresh returned no access token")
             currentCoroutineContext().ensureActive()
-            check(syncPreferences.googleDriveRefreshToken().get() == refreshToken) {
-                "Google Drive authorization changed during refresh"
+            // Serialize credential publication against a completed interactive login.
+            // No network request is performed under this monitor.
+            synchronized(authorizationAttempts) {
+                check(syncPreferences.googleDriveRefreshToken().get() == refreshToken) {
+                    "Google Drive authorization changed during refresh"
+                }
+                syncPreferences.googleDriveAccessToken().set(newAccessToken)
+                setupGoogleDriveService(newAccessToken)
             }
-            // Save the new access token
-            syncPreferences.googleDriveAccessToken().set(newAccessToken)
-            setupGoogleDriveService(newAccessToken, credential.refreshToken)
         } catch (e: TokenResponseException) {
             if (e.details?.error == "invalid_grant") {
                 logcat(LogPriority.ERROR) { "Google Drive authorization expired" }
@@ -364,9 +367,8 @@ class GoogleDriveService(private val context: Context) {
     /**
      * Sets up the Google Drive service using the provided access token and refresh token.
      * @param accessToken The access token obtained from the SyncPreferences.
-     * @param refreshToken The refresh token obtained from the SyncPreferences.
      */
-    private fun setupGoogleDriveService(accessToken: String, refreshToken: String) {
+    private fun setupGoogleDriveService(accessToken: String) {
         val jsonFactory: GsonFactory = GsonFactory.getDefaultInstance()
         val secrets = context.assets.open("client_secrets.json").reader().use {
             GoogleClientSecrets.load(jsonFactory, it)
@@ -378,8 +380,9 @@ class GoogleDriveService(private val context: Context) {
             .setClientSecrets(secrets)
             .build()
 
+        // All sync and deletion operations explicitly refresh before use.
+        // Do not let an old Drive client automatically refresh after an account change.
         credential.accessToken = accessToken
-        credential.refreshToken = refreshToken
 
         driveService = Drive.Builder(
             NetHttpTransport(),
