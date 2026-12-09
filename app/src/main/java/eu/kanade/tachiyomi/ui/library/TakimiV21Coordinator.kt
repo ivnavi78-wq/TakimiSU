@@ -1489,6 +1489,11 @@ object TakimiV21Coordinator {
                 currentManga
             }
             val effectivePrimaryId = primaryManga.id
+            // Capture the bridge before network lookup; even absence is an expected state.
+            val expectedBridge = TakimiChapterBridgeStore.getLinkForPrimary(effectivePrimaryId)
+            if (existingBridgeAsDonor != null && expectedBridge != existingBridgeAsDonor) {
+                return@withIOContext null
+            }
             val probeManga = primaryManga.copy(source = currentManga.source, url = currentManga.url)
 
             val detectedErr = SourceRadar.detectUpdateErrorForManga(currentManga.id)
@@ -1592,6 +1597,22 @@ object TakimiV21Coordinator {
                     ChapterCoverage.Mode.WHOLE_COVERS_PART -> null
                 } ?: continue
 
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val liveCurrent = runBridgeCatching { getManga.awaitStrict(currentManga.id) }.getOrNull()
+                    ?: return@withIOContext null
+                val livePrimary = runBridgeCatching { getManga.awaitStrict(effectivePrimaryId) }.getOrNull()
+                    ?: return@withIOContext null
+                val liveDonor = runBridgeCatching { getManga.awaitStrict(donorManga.id) }.getOrNull()
+                    ?: continue
+                if (liveCurrent.source != currentManga.source || liveCurrent.url != currentManga.url ||
+                    livePrimary.source != primaryManga.source || livePrimary.url != primaryManga.url ||
+                    livePrimary.favorite != primaryManga.favorite ||
+                    TakimiChapterBridgeStore.getLinkForBridge(mangaId) != existingBridgeAsDonor ||
+                    TakimiChapterBridgeStore.getLinkForPrimary(effectivePrimaryId) != expectedBridge
+                ) return@withIOContext null
+                if (liveDonor.source != candidate.sourceId || liveDonor.url != candidate.remoteUrl) continue
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+
                 if (effectivePrimaryId > 0L && effectivePrimaryId != donorManga.id) {
                     val cursorPos = if (targetChNum > 0.0) (targetChNum - 1.0).coerceAtLeast(0.0) else 0.0
                     if (!TakimiChapterBridgeStore.registerBridge(
@@ -1601,7 +1622,9 @@ object TakimiV21Coordinator {
                         bridgeSourceName = candidate.sourceName,
                         bridgeUrl = candidate.remoteUrl,
                         initialReadChapter = cursorPos,
-                    )) continue
+                        expectedExisting = expectedBridge,
+                        requireExpectedExisting = true,
+                    )) return@withIOContext null
                     val registered = TakimiChapterBridgeStore.getLinkForPrimary(effectivePrimaryId)
                     if (registered?.bridgeMangaId != donorManga.id ||
                         registered.bridgeSourceId != candidate.sourceId ||
