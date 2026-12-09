@@ -81,6 +81,13 @@ class SyncManager(
         }
 
         val syncOptions = syncPreferences.getSyncSettings()
+        val selectedService = syncPreferences.syncService().get()
+        fun requireCurrentSelection() {
+            check(syncPreferences.getSyncSettings() == syncOptions &&
+                syncPreferences.syncService().get() == selectedService) {
+                "Sync settings changed; retry required"
+            }
+        }
         val databaseManga = getAllMangaThatNeedsSync()
 
         val backupOptions = BackupOptions(
@@ -130,7 +137,7 @@ class SyncManager(
         )
 
         // Handle sync based on the selected service
-        val syncService = when (val syncService = SyncService.fromInt(syncPreferences.syncService().get())) {
+        val syncService = when (val syncService = SyncService.fromInt(selectedService)) {
             SyncService.SYNCYOMI -> {
                 SyncYomiSyncService(
                     context,
@@ -156,10 +163,12 @@ class SyncManager(
             }
         }
 
+        requireCurrentSelection()
         val remoteBackup = syncService?.doSync(syncData)
 
         checkNotNull(remoteBackup) { "Sync exchange did not complete" }
         currentCoroutineContext().ensureActive()
+        requireCurrentSelection()
 
         if (remoteBackup === syncData.backup) {
             // nothing changed
@@ -200,6 +209,7 @@ class SyncManager(
             // KMK <--
         )
 
+        requireCurrentSelection()
         val failures = BackupRestorer(context, BackupNotifier(context), isSync = true).restore(
             newSyncData,
             RestoreOptions(
@@ -215,8 +225,10 @@ class SyncManager(
         check(failures == 0) { "Local sync restore incomplete" }
         currentCoroutineContext().ensureActive()
         // Apply explicit removals only after the other selected stages have completed.
+        requireCurrentSelection()
         if (syncOptions.libraryEntries) updateNonFavorites(nonFavorites)
         currentCoroutineContext().ensureActive()
+        requireCurrentSelection()
         syncPreferences.lastSyncTimestamp().set(Date().time)
         notifier.showSyncSuccess("Sync completed successfully")
     }
