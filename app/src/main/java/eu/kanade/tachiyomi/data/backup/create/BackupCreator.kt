@@ -100,7 +100,9 @@ class BackupCreator(
 
             // Preserve the native .tachibk key and format without publishing the payload to preferences.
             val backupAppPrefs = backupAppPreferences(options).let { preferences ->
-                if (!options.appSettings) preferences else preferences + BackupPreference(
+                if (!options.appSettings) preferences else preferences.filterNot {
+                    TakimiBackupManager.isRegisteredPortablePreference(it.key)
+                } + BackupPreference(
                     TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY,
                     StringPreferenceValue(TakimiBackupManager.encodePortableSnapshotForTachibk(allMangasForBackup)),
                 )
