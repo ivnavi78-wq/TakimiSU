@@ -43,6 +43,27 @@ class SyncMergePolicyTest {
     }
 
     @Test
+    fun `newer explicit bookmark removal survives merge in either direction`() {
+        val older = BackupChapter("fixture", "Chapter", bookmark = true, version = 2)
+        val newer = BackupChapter("fixture", "Chapter", bookmark = false, version = 3)
+        assertFalse(SyncMergePolicy.mergeChapter(older, newer, false).bookmark)
+        assertFalse(SyncMergePolicy.mergeChapter(newer, older, false).bookmark)
+    }
+
+    @Test
+    fun `category remapping rejects dangling orders but permits implicit system category`() {
+        val original = mapOf(7L to BackupCategory("Fixture", order = 7))
+        val merged = mapOf("Fixture" to BackupCategory("Fixture", order = 1))
+        assertEquals(listOf(1L), SyncMergePolicy.remapCategoryOrders(listOf(-1L, 7L, 7L), original, merged))
+        assertThrows(IllegalStateException::class.java) {
+            SyncMergePolicy.remapCategoryOrders(listOf(7L, 8L), original, merged)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            SyncMergePolicy.remapCategoryOrders(listOf(7L), original, emptyMap())
+        }
+    }
+
+    @Test
     fun `history snapshots use max duration and union of session IDs`() {
         val a = BackupReadingSession("a", 100, 20)
         val b = BackupReadingSession("b", 200, 30)
