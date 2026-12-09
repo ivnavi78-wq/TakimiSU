@@ -69,7 +69,6 @@ class DownloadManager(
      */
     private val pendingDeleter = DownloadPendingDeleter(context)
     private val renameJournal get() = provider.renameJournal
-    private val renameRecoveryMutex = Mutex()
     private val chapterRefreshGates = List(64) { Mutex() }
 
     /** Serializes the metadata commit and its rename intent for the same title. */
@@ -826,46 +825,44 @@ class DownloadManager(
         }
     }
 
-    /** Retry only intents whose DB metadata was actually committed. */
+    /** Called under the existing per-title chapter refresh gate. */
     internal suspend fun recoverChapterRenames(manga: Manga, source: Source, before: List<Chapter>) = withIOContext {
         if (source.isLocal()) return@withIOContext
-        if (!hasPendingRenames(manga.id)) return@withIOContext
-        renameRecoveryMutex.withLock {
-            val pending = renameJournal.forManga(manga.id) ?: return@withLock
-            val chapterRepository = Injekt.get<ChapterRepository>()
-            for (entry in pending) {
-                currentCoroutineContext().ensureActive()
-                if (!entry.matchesOwner(manga)) continue
-                try {
-                    val saved = chapterRepository.getChapterById(entry.chapterId) ?: continue
-                    if (entry.matchesPrevious(saved)) {
-                        // A previous refresh may have failed before its database commit.
-                        // The per-title refresh gate prevents another refresh from
-                        // committing this intent while it is being reconciled.
-                        val owner = Injekt.get<MangaRepository>().getMangaByIdOrNull(manga.id) ?: continue
-                        if (!entry.matchesOwner(owner) || sourceManager.get(source.id) !== source ||
-                            downloader.hasQueuedDownloads(owner.id)
-                        ) {
-                            continue
-                        }
-                        val inventory = provider.inventoryForRename(owner, source) ?: continue
-                        val artifact = provider.findObservedRenameArtifact(inventory, entry) ?: continue
-                        val oldNames = provider.getValidChapterDirNames(saved.name, saved.scanlator, saved.url)
-                        if (artifact.name !in oldNames) continue
-                        val latest = chapterRepository.getChapterById(entry.chapterId) ?: continue
-                        if (entry.matchesPrevious(latest)) renameJournal.finish(entry)
+        val pending = renameJournal.forManga(manga.id) ?: return@withIOContext
+        if (pending.isEmpty()) return@withIOContext
+        val chapterRepository = Injekt.get<ChapterRepository>()
+        for (entry in pending) {
+            currentCoroutineContext().ensureActive()
+            if (!entry.matchesOwner(manga)) continue
+            try {
+                val saved = chapterRepository.getChapterById(entry.chapterId) ?: continue
+                if (entry.matchesPrevious(saved)) {
+                    // A previous refresh may have failed before its database commit.
+                    // The per-title refresh gate prevents another refresh from
+                    // committing this intent while it is being reconciled.
+                    val owner = Injekt.get<MangaRepository>().getMangaByIdOrNull(manga.id) ?: continue
+                    if (!entry.matchesOwner(owner) || sourceManager.get(source.id) !== source ||
+                        downloader.hasQueuedDownloads(owner.id)
+                    ) {
                         continue
                     }
-                    if (!entry.matchesNext(saved)) continue
-                    val previous = saved.copy(name = entry.previousName, scanlator = entry.previousScanlator)
-                    if (renameChapterAfterRefresh(source, manga, previous, saved, before, entry)) {
-                        renameJournal.finish(entry)
-                    }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    logcat(LogPriority.WARN) { "Downloaded chapter rename recovery deferred" }
+                    val inventory = provider.inventoryForRename(owner, source) ?: continue
+                    val artifact = provider.findObservedRenameArtifact(inventory, entry) ?: continue
+                    val oldNames = provider.getValidChapterDirNames(saved.name, saved.scanlator, saved.url)
+                    if (artifact.name !in oldNames) continue
+                    val latest = chapterRepository.getChapterById(entry.chapterId) ?: continue
+                    if (entry.matchesPrevious(latest)) renameJournal.finish(entry)
+                    continue
                 }
+                if (!entry.matchesNext(saved)) continue
+                val previous = saved.copy(name = entry.previousName, scanlator = entry.previousScanlator)
+                if (renameChapterAfterRefresh(source, manga, previous, saved, before, entry)) {
+                    renameJournal.finish(entry)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                logcat(LogPriority.WARN) { "Downloaded chapter rename recovery deferred" }
             }
         }
     }
@@ -889,7 +886,7 @@ class DownloadManager(
         ) {
             return@withIOContext false
         }
-        fun idle() = !downloader.isRunning && !downloader.hasQueuedDownloads()
+        fun idle() = !downloader.hasQueuedDownloads(manga.id)
         if (!idle() || sourceManager.get(source.id) !== source) return@withIOContext false
         val mangaRepository = Injekt.get<MangaRepository>()
         val chapterRepository = Injekt.get<ChapterRepository>()
