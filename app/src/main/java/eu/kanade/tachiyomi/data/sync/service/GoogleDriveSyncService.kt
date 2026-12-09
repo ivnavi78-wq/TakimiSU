@@ -294,8 +294,13 @@ class GoogleDriveService(private val context: Context) {
         credential.refreshToken = refreshToken
 
         try {
-            credential.refreshToken()
-            val newAccessToken = credential.accessToken
+            if (!credential.refreshToken()) throw IOException("Google Drive token refresh failed")
+            val newAccessToken = credential.accessToken?.takeIf { it.isNotBlank() }
+                ?: throw IOException("Google Drive token refresh returned no access token")
+            currentCoroutineContext().ensureActive()
+            check(syncPreferences.googleDriveRefreshToken().get() == refreshToken) {
+                "Google Drive authorization changed during refresh"
+            }
             // Save the new access token
             syncPreferences.googleDriveAccessToken().set(newAccessToken)
             setupGoogleDriveService(newAccessToken, credential.refreshToken)
