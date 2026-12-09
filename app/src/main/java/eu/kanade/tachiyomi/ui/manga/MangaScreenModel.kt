@@ -530,7 +530,7 @@ class MangaScreenModel(
                 launch { fetchRelatedMangasFromSource() }
                 // KMK <--
                 // TakimiSU -->
-                launch { triggerRadarIfNearEnd(manga, chapters) }
+                launch { triggerRadarIfNeeded(manga) }
                 // TakimiSU <--
             }
 
@@ -2034,37 +2034,11 @@ class MangaScreenModel(
     // KMK <--
 
     // TakimiSU -->
-    private suspend fun triggerRadarIfNearEnd(manga: Manga, chapters: List<ChapterList.Item>) {
-        if (!manga.favorite) return
-        val cached = sourceRadar.getCachedMatch(manga.id)
-        if (cached != null) {
-            val localMaxForCache = chapters
-                .asSequence()
-                .map { it.chapter }
-                .filter { it.isRecognizedNumber && it.chapterNumber > 0.0 }
-                .maxOfOrNull { it.chapterNumber } ?: 0.0
-            val caughtUp = cached.aheadBy > 0 && localMaxForCache >= cached.remoteMaxChapter - 0.001
-            if (caughtUp) {
-                SourceRadar.clearCacheForManga(manga.id)
-            } else {
-                updateSuccessState {
-                    it.copy(
-                        radarMatch = cached,
-                        isRadarChecking = false,
-                        radarCheckedEmpty = false,
-                    )
-                }
-                return
-            }
-        }
-        if (!sourceRadar.isAutoScanEnabled()) return
-        val unreadCount = chapters.count { !it.chapter.read }
-        val isCompleted = manga.status.toInt() == SManga.COMPLETED ||
-            manga.status.toInt() == SManga.PUBLISHING_FINISHED
-        if (isCompleted && unreadCount == 0) return
-        if (unreadCount <= 1) {
-            runRadarScan(manga = manga, force = false)
-        }
+    private suspend fun triggerRadarIfNeeded(manga: Manga) {
+        if (!manga.favorite || !sourceRadar.isAutoScanEnabled() || sourceRadar.isMangaIgnored(manga.id)) return
+        // Radar owns demand and cache validation against strict unfiltered chapters.
+        // The screen's filtered chapter list cannot establish absence of gaps.
+        runRadarScan(manga = manga, force = false)
     }
 
     fun checkSourceRadarManually() {
@@ -2150,7 +2124,12 @@ class MangaScreenModel(
         }
         screenModelScope.launchIO {
             try {
-                check(sourceRadar.verifyReplacementIdentity(currentManga, match.sourceId, match.remoteUrl, match.remoteTitle.ifBlank { match.queryTitle })) {
+                val original = getManga.awaitStrict(currentManga.id)
+                check(original != null && original.favorite && original.source == currentManga.source &&
+                    original.url == currentManga.url &&
+                    getManga.awaitAllExact(original.url, original.source).singleOrNull()?.id == original.id
+                ) { "Исходный тайтл изменился или неоднозначен" }
+                check(sourceRadar.verifyReplacementIdentity(original, match.sourceId, match.remoteUrl, match.remoteTitle.ifBlank { match.queryTitle })) {
                     "Не удалось подтвердить совпадение тайтлов. Используйте ручной поиск."
                 }
                 val networkToLocalManga = Injekt.get<NetworkToLocalManga>()
@@ -2166,9 +2145,12 @@ class MangaScreenModel(
                 check(targetManga.source == match.sourceId && targetManga.url == match.remoteUrl) {
                     "Результат поиска изменился. Выполните проверку Радара заново."
                 }
+                check(getManga.awaitAllExact(match.remoteUrl, match.sourceId).singleOrNull()?.id == targetManga.id) {
+                    "Найдено несколько локальных записей назначения"
+                }
                 val migrateUseCase = Injekt.get<mihon.domain.migration.usecases.MigrateMangaUseCase>()
                 migrateUseCase(
-                    current = currentManga,
+                    current = original,
                     target = targetManga,
                     replace = true,
                     presetFlags = mihon.domain.migration.models.MigrationFlag.entries
@@ -2195,33 +2177,47 @@ class MangaScreenModel(
         }
     }
 
+    private val radarUiLock = kotlinx.coroutines.sync.Mutex()
+
     private suspend fun runRadarScan(manga: Manga, force: Boolean) {
-        val current = successState ?: return
-        if (current.isRadarChecking) return
-        updateSuccessState { it.copy(isRadarChecking = true, radarCheckedEmpty = false) }
+        if (!radarUiLock.tryLock()) return
+        fun sameIdentity(state: State.Success): Boolean =
+            state.manga.id == manga.id && state.manga.source == manga.source && state.manga.url == manga.url
         try {
+            val current = successState ?: return
+            if (!sameIdentity(current)) return
+            updateSuccessState { if (sameIdentity(it)) it.copy(isRadarChecking = true, radarCheckedEmpty = false) else it }
             val rawChapters = if (manga.source == MERGED_SOURCE_ID) {
                 getMergedChaptersByMangaId.await(manga.id, applyFilter = false)
             } else {
-                getMangaAndChapters.awaitChapters(manga.id, applyFilter = false)
+                Injekt.get<tachiyomi.domain.chapter.interactor.GetChaptersByMangaId>().awaitStrict(manga.id, applyFilter = false)
             }
             val match = sourceRadar.scanIfNeeded(
                 manga = manga,
                 localChapters = rawChapters,
                 force = force,
             )
+            val live = getManga.awaitStrict(manga.id)
+            if (live == null || live.source != manga.source || live.url != manga.url ||
+                (!force && (!live.favorite || !sourceRadar.isAutoScanEnabled() || sourceRadar.isMangaIgnored(manga.id)))
+            ) return
             updateSuccessState {
-                it.copy(
+                if (!sameIdentity(it)) it else it.copy(
                     radarMatch = match,
-                    isRadarChecking = false,
                     radarCheckedEmpty = force && match == null,
                 )
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (e: Exception) {
-            SourceRadar.setStatus(manga.id, "Ошибка проверки: ${e.message ?: e::class.simpleName}")
-            updateSuccessState { it.copy(isRadarChecking = false, radarCheckedEmpty = false) }
+        } catch (_: Exception) {
+            SourceRadar.setStatus(manga.id, "Не удалось проверить источник")
+            updateSuccessState { if (sameIdentity(it)) it.copy(radarCheckedEmpty = false) else it }
+        } finally {
+            try {
+                updateSuccessState { if (sameIdentity(it)) it.copy(isRadarChecking = false) else it }
+            } finally {
+                radarUiLock.unlock()
+            }
         }
     }
     // TakimiSU <--
