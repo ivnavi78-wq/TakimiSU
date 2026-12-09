@@ -4,6 +4,8 @@ import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupHistory
+import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -50,6 +52,54 @@ class SyncSnapshotPolicyTest {
         SyncSnapshotPolicy.validate(Backup(listOf(manga), backupCategories = listOf(BackupCategory("Fixture", order = 7))))
         manga.categories = listOf(-1L)
         SyncSnapshotPolicy.validate(Backup(listOf(manga)))
+    }
+
+    @Test
+    fun `session IDs cannot refer to different manga or sources`() {
+        val session = BackupReadingSession("fixture-session", 100, 20)
+        val history = BackupHistory("/chapter", 100, 20, listOf(session))
+        val local = BackupManga(source = 1, url = "/first", history = listOf(history))
+        val other = BackupManga(source = 2, url = "/first", history = listOf(history))
+        assertThrows(IllegalStateException::class.java) {
+            SyncSnapshotPolicy.validate(Backup(listOf(local, other)))
+        }
+        other.source = 1
+        other.url = "/second"
+        assertThrows(IllegalStateException::class.java) {
+            SyncSnapshotPolicy.validate(Backup(listOf(local, other)))
+        }
+    }
+
+    @Test
+    fun `identical session repeats are valid but conflicting payloads and chapter owners fail`() {
+        val session = BackupReadingSession("fixture-session", 100, 20)
+        val history = BackupHistory("/chapter", 100, 20, listOf(session))
+        val manga = BackupManga(source = 1, url = "/fixture", history = listOf(history, history.copy()))
+        SyncSnapshotPolicy.validate(Backup(listOf(manga)))
+        manga.history = listOf(history, history.copy(url = "/other"))
+        assertThrows(IllegalStateException::class.java) {
+            SyncSnapshotPolicy.validate(Backup(listOf(manga)))
+        }
+        manga.history = listOf(history, history.copy(readingSessions = listOf(session.copy(durationMillis = 30))))
+        assertThrows(IllegalStateException::class.java) {
+            SyncSnapshotPolicy.validate(Backup(listOf(manga)))
+        }
+    }
+
+    @Test
+    fun `invalid sessions are rejected even in one-sided history-only snapshots`() {
+        val manga = BackupManga(source = 1, url = "/fixture")
+        for (session in listOf(
+            BackupReadingSession("", 100, 20),
+            BackupReadingSession("fixture", 0, 1),
+            BackupReadingSession("fixture", 100, 0),
+            BackupReadingSession("fixture", 100, 101),
+        )) {
+            manga.history = listOf(BackupHistory("/chapter", 100, 20, listOf(session)))
+            assertThrows(IllegalArgumentException::class.java) {
+                SyncSnapshotPolicy.validate(Backup(listOf(manga)))
+            }
+        }
     }
 
     @Test
