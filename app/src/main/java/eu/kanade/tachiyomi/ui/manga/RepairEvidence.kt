@@ -37,7 +37,11 @@ internal class RepairEvidence(private val maxEntries: Int = 1000) {
     @Synchronized
     fun commitIfCurrent(lease: Lease, commit: () -> Boolean): Boolean {
         if (!isCurrent(lease)) return false
-        return commit().also { lease.valid = false }
+        return try {
+            commit()
+        } finally {
+            lease.valid = false
+        }
     }
 
     @Synchronized
