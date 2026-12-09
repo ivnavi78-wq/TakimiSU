@@ -30,6 +30,29 @@ internal object PortableSnapshotPolicy {
         require(prefs.floats.values.all { it.isFinite() }) { "Non-finite backup preference" }
     }
 
+    /** Bounds taken from the corresponding runtime consumers, not just current UI choices. */
+    fun acceptSettingValue(key: String, value: Any?): Boolean = when (key) {
+        SourceRadar.MAX_SOURCES_PREF_KEY -> value is Int && value in 1..30
+        "takimisu_reader_night_start_hour_v1", "takimisu_reader_night_end_hour_v1" ->
+            value is Int && value in 0..23
+        "takimisu_reader_auto_retry_count_v1" -> value is Int && value in 0..20
+        "takimisu_update_concurrent_sources_v1" -> value is Int && value in 3..16
+        "takimisu_update_per_source_concurrency_v1" -> value is Int && value in 1..4
+        "takimisu_update_manga_timeout_sec_v1" -> value is Int && (value == 0 || value in 8..120)
+        "takimisu_update_cb_threshold_v1" -> value is Int && value in 2..10
+        "takimisu_autoscroll_text_cruise_strength_v1" -> value is Int && value in 0..2
+        "takimisu_audit_stale_days_v1" -> value is Int && value in 14..730
+        "takimisu_download_cleanup_keep_last_v1" -> value is Int && value in 0..20
+        "takimisu_reader_autoscroll_speed_v1", "takimisu_autoscroll_slot_1_v1",
+        "takimisu_autoscroll_slot_2_v1", "takimisu_autoscroll_slot_3_v1" ->
+            value is Float && value in 0.4f..6.0f
+        "takimisu_reader_night_alpha_v1" -> value is Float && value in 0.05f..0.65f
+        "takimisu_scan_manual_contrast_v1" -> value is Float && value in 0.70f..1.50f
+        "takimisu_scan_manual_saturation_v1" -> value is Float && value in 0f..1.80f
+        "takimisu_scan_manual_warmth_v1" -> value is Float && value in -30f..30f
+        else -> value !is Float || value.isFinite()
+    }
+
     /** Stable, count-only diagnostics; never put titles, URLs or local IDs in notifications. */
     class IncompleteExport(val missingReferences: Int) :
         IllegalStateException("Portable backup contains unresolved references")
