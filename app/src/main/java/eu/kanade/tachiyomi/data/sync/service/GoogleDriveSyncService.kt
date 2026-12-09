@@ -65,7 +65,14 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
 
     private val remoteFileName = "${appName}_sync.proto.gz"
 
+    private val expectedRefreshToken = syncPreferences.googleDriveRefreshToken().get()
     private val googleDriveService = GoogleDriveService(context)
+
+    override fun requireCurrentConnection() {
+        check(syncPreferences.googleDriveRefreshToken().get() == expectedRefreshToken) {
+            "Google Drive authorization changed; retry required"
+        }
+    }
 
     private val protoBuf: ProtoBuf = Injekt.get()
 
@@ -73,7 +80,8 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
 
     override suspend fun doSync(syncData: SyncData): Backup? {
         requireUnchangedSyncSettings()
-        googleDriveService.refreshToken()
+        googleDriveService.refreshToken(expectedRefreshToken)
+        requireUnchangedSyncSettings()
         return withIOContext {
             val drive = googleDriveService.driveService
                 ?: throw IOException("Google Drive not signed in")
@@ -187,13 +195,16 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         // Do not race a local sync with explicit deletion of its remote data.
         if (!RestoreMutationGate.mutex.tryLock()) return DeleteSyncDataStatus.ERROR
         try {
-            googleDriveService.refreshToken()
+            requireCurrentConnection()
+            googleDriveService.refreshToken(expectedRefreshToken)
+            requireCurrentConnection()
             return withIOContext {
                 val drive = googleDriveService.driveService ?: return@withIOContext DeleteSyncDataStatus.NOT_INITIALIZED
                 val files = getAppDataFileList(drive)
                 if (files.isEmpty()) return@withIOContext DeleteSyncDataStatus.NO_FILES
                 for (file in files) {
                     currentCoroutineContext().ensureActive()
+                    requireCurrentConnection()
                     drive.files().delete(file.id).execute()
                 }
                 DeleteSyncDataStatus.SUCCESS
@@ -276,8 +287,11 @@ class GoogleDriveService(private val context: Context) {
             .setApprovalPrompt("force")
             .build()
     }
-    internal suspend fun refreshToken() = withIOContext {
-        val refreshToken = syncPreferences.googleDriveRefreshToken().get()
+    internal suspend fun refreshToken(expectedRefreshToken: String = syncPreferences.googleDriveRefreshToken().get()) = withIOContext {
+        val refreshToken = expectedRefreshToken
+        check(syncPreferences.googleDriveRefreshToken().get() == refreshToken) {
+            "Google Drive authorization changed before refresh"
+        }
 
         val jsonFactory: GsonFactory = GsonFactory.getDefaultInstance()
         val secrets = context.assets.open("client_secrets.json").reader().use {
