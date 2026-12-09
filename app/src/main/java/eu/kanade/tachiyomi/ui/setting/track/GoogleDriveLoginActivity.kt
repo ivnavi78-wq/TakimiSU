@@ -13,42 +13,33 @@ import uy.kohesive.injekt.api.get
 class GoogleDriveLoginActivity : BaseOAuthLoginActivity() {
     private val googleDriveService = Injekt.get<GoogleDriveService>()
     override fun handleResult(uri: Uri) {
-        val code = uri.getQueryParameter("code")
-        val error = uri.getQueryParameter("error")
-        if (code != null) {
-            lifecycleScope.launchIO {
-                googleDriveService.handleAuthorizationCode(
-                    code,
-                    this@GoogleDriveLoginActivity,
-                    onSuccess = {
+        lifecycleScope.launchIO {
+            // Validate and consume the entire callback in the service. Never display
+            // arbitrary provider error text, authorization codes, or state values.
+            googleDriveService.handleAuthorizationCode(
+                uri,
+                this@GoogleDriveLoginActivity,
+                onSuccess = {
+                    if (!isFinishing && !isDestroyed) {
                         Toast.makeText(
                             this@GoogleDriveLoginActivity,
                             stringResource(SYMR.strings.google_drive_login_success),
                             Toast.LENGTH_LONG,
                         ).show()
-
                         returnToSettings()
-                    },
-                    onFailure = { error ->
+                    }
+                },
+                onFailure = { error ->
+                    if (!isFinishing && !isDestroyed) {
                         Toast.makeText(
                             this@GoogleDriveLoginActivity,
                             stringResource(SYMR.strings.google_drive_login_failed, error),
                             Toast.LENGTH_LONG,
                         ).show()
                         returnToSettings()
-                    },
-                )
-            }
-        } else if (error != null) {
-            Toast.makeText(
-                this@GoogleDriveLoginActivity,
-                stringResource(SYMR.strings.google_drive_login_failed, error),
-                Toast.LENGTH_LONG,
-            ).show()
-
-            returnToSettings()
-        } else {
-            returnToSettings()
+                    }
+                },
+            )
         }
     }
 }
