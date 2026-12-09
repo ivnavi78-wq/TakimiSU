@@ -83,6 +83,12 @@ WHERE url = :url
 AND source = :source
 LIMIT 1;
 
+getAllByUrlAndSource:
+SELECT *
+FROM mangas
+WHERE url = :url
+AND source = :source;
+
 getFavorites:
 SELECT *
 FROM mangas
