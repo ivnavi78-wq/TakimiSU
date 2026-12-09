@@ -1285,6 +1285,7 @@ object TakimiV21Coordinator {
                 ?: return@withIOContext null
 
             var donorFetchError: Throwable? = null
+            var extensionFetchError: Throwable? = null
             var donorSourceMissing = false
             val repairPreferences = Injekt.get<PreferenceStore>()
             var repairCategory: RadarErrorCategory? = null
@@ -1303,12 +1304,10 @@ object TakimiV21Coordinator {
                         val fetchRes = runBridgeCatching {
                             eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
                                 SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.USER_ACTION) {
-                                    updateFromRemote(
+                                    updateFromRemote.probeDonorChapters(
                                         source = source,
                                         manga = donor,
-                                        fetchDetails = false,
-                                        fetchChapters = true,
-                                        manualFetch = true,
+                                        onSourceFailure = { extensionFetchError = it },
                                     ).getOrThrow()
                                 }
                             }
@@ -1324,7 +1323,7 @@ object TakimiV21Coordinator {
                     val automaticEnabled = repairPreferences.getBoolean(SourceRadar.AUTO_SCAN_PREF_KEY, true).get()
                     val ignored = repairPreferences.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).get()
                     repairCategory = eu.kanade.tachiyomi.ui.manga.AutomaticRepairPolicy.category(
-                        error = donorFetchError,
+                        error = extensionFetchError,
                         sourceMissing = donorSourceMissing,
                         coolingDown = SourceRateLimiter.remainingCooldownMillis(link.bridgeSourceId) > 0L,
                     ).takeIf {
@@ -1506,7 +1505,7 @@ object TakimiV21Coordinator {
                 val shortErr = if (donorSourceMissing) {
                     "источник не найден"
                 } else {
-                    donorFetchError?.message.orEmpty().ifBlank { "ошибка" }.take(60)
+                    "не удалось обновить главы"
                 }
                 withUIContext {
                     context.toast("Донор Моста (${link.bridgeSourceName}) недоступен: $shortErr")
