@@ -40,6 +40,9 @@ internal object TakimiTimings {
         STATS_ANALYTICS("Расчёт расширенной статистики"),
         STATS_SCANLATORS("Статистика: подсчёт переводчиков"),
         CHAPTER_LOAD("Подготовка списка страниц главы"),
+        READER_IMAGE_CACHE("Изображение: локальный кэш"),
+        READER_IMAGE_SOURCE("Изображение: обращение к источнику"),
+        READER_IMAGE_FAILURE("Изображение: незавершённая загрузка"),
         RADAR_SINGLE("Радар: одиночный запрос"),
         RADAR_SCREEN_MANUAL("Радар: ручная проверка с экрана тайтла"),
         RADAR_SCREEN_AUTO("Радар: автоматическая проверка с экрана тайтла"),
@@ -219,7 +222,7 @@ internal object TakimiTimings {
         }
     }
 
-    fun finish(token: Token?, outcome: String = "returned", units: Int? = null, dataPath: String? = null) {
+    fun finish(token: Token?, outcome: String = "returned", units: Int? = null, dataPath: String? = null, metric: Metric? = null) {
         if (token == null) return
         val elapsed = (SystemClock.elapsedRealtime() - token.started).coerceAtLeast(0L)
         try {
@@ -235,7 +238,7 @@ internal object TakimiTimings {
                 conditionsAgeMs = token.conditionsAgeMs,
                 dataPath = dataPath,
             )
-            record(token.store, token.consent, token.metric, sample)
+            record(token.store, token.consent, metric ?: token.metric, sample)
         } catch (_: Exception) {
             // Diagnostics are best-effort; never alter the measured operation's result.
         }

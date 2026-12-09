@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.reader.loader
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.database.models.toDomainChapter
+import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.network.SourceFailureSignal
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
@@ -269,90 +270,122 @@ internal class HttpPageLoader(
         val maxRetries = prefStore.getInt(TakimiReaderSession.AUTO_RETRY_COUNT_PREF_KEY, 2).get().coerceIn(0, 3)
         val useLimiter = prefStore.getBoolean(TakimiReaderSession.RATE_LIMITER_ENABLED_PREF_KEY, true).get()
 
+        val started = android.os.SystemClock.elapsedRealtime()
+        val timing = TakimiTimings.begin(TakimiTimings.Metric.READER_IMAGE_CACHE, started)
+        var requestedSource = false
+        var completed = false
+        var outcome = "unfinished"
         var refreshedImageUrl = false
-        for (attempt in 0..maxRetries) {
-            currentCoroutineContext().ensureActive()
-            try {
-                if (page.imageUrl.isNullOrEmpty()) {
-                    page.status = Page.State.LoadPage
-                    page.imageUrl = if (useLimiter) {
-                        SourceRateLimiter.withPermitOrDefer(source.id, priority) {
+        try {
+            for (attempt in 0..maxRetries) {
+                currentCoroutineContext().ensureActive()
+                try {
+                    if (page.imageUrl.isNullOrEmpty()) {
+                        requestedSource = true
+                        page.status = Page.State.LoadPage
+                        page.imageUrl = if (useLimiter) {
+                            SourceRateLimiter.withPermitOrDefer(source.id, priority) {
+                                source.getImageUrl(page)
+                            }
+                        } else {
                             source.getImageUrl(page)
                         }
-                    } else {
-                        source.getImageUrl(page)
                     }
-                }
-                val imageUrl = page.imageUrl!!
+                    val imageUrl = page.imageUrl!!
 
-                var fetchedImage = false
-                val cachedFile = chapterCache.getImageFile(imageUrl)
-                if (forceRefresh || !chapterCache.isImageInCache(imageUrl) || !cachedFile.exists() || cachedFile.length() == 0L) {
-                    page.status = Page.State.DownloadImage
-                    val loadContext = currentCoroutineContext()
-                    fetchedImage = if (useLimiter) {
-                        SourceRateLimiter.withPermitOrDefer(source.id, priority) {
+                    var fetchedImage = false
+                    val cachedFile = chapterCache.getImageFile(imageUrl)
+                    if (forceRefresh || !chapterCache.isImageInCache(imageUrl) || !cachedFile.exists() || cachedFile.length() == 0L) {
+                        requestedSource = true
+                        page.status = Page.State.DownloadImage
+                        val loadContext = currentCoroutineContext()
+                        fetchedImage = if (useLimiter) {
+                            SourceRateLimiter.withPermitOrDefer(source.id, priority) {
+                                chapterCache.putImageToCache(imageUrl, source.getImage(page, dataSaver)) {
+                                    loadContext.ensureActive()
+                                }
+                            }
+                        } else {
                             chapterCache.putImageToCache(imageUrl, source.getImage(page, dataSaver)) {
                                 loadContext.ensureActive()
                             }
                         }
-                    } else {
-                        chapterCache.putImageToCache(imageUrl, source.getImage(page, dataSaver)) {
-                            loadContext.ensureActive()
+                        if (forceRefresh && !fetchedImage) {
+                            throw java.io.IOException("Image cache entry is busy")
                         }
                     }
-                    if (forceRefresh && !fetchedImage) {
-                        throw java.io.IOException("Image cache entry is busy")
+
+                    if (!cachedFile.exists() || cachedFile.length() == 0L) {
+                        throw java.io.IOException("Cache file missing after write")
                     }
-                }
 
-                if (!cachedFile.exists() || cachedFile.length() == 0L) {
-                    throw java.io.IOException("Cache file missing after write")
-                }
-
-                if (useLimiter && fetchedImage) {
-                    SourceRateLimiter.onResponseCode(source.id, 200)
-                }
-                currentCoroutineContext().ensureActive()
-                page.stream = { cachedFile.inputStream() }
-                page.status = Page.State.Ready
-                return
-            } catch (e: CancellationException) {
-                page.status = Page.State.Queue
-                throw e
-            } catch (e: Exception) {
-                currentCoroutineContext().ensureActive()
-                val cooldown = generateSequence<Throwable>(e) { cause ->
-                    cause.cause?.takeUnless { it === cause }
-                }.take(8).any {
-                    it is SourceRateLimiter.SourceCooldownException || it is HostCooldownException
-                }
-                if (cooldown) {
-                    page.status = Page.State.Error(e)
+                    if (useLimiter && fetchedImage) {
+                        SourceRateLimiter.onResponseCode(source.id, 200)
+                    }
+                    currentCoroutineContext().ensureActive()
+                    page.stream = { cachedFile.inputStream() }
+                    page.status = Page.State.Ready
+                    completed = true
+                    outcome = "returned"
                     return
+                } catch (e: CancellationException) {
+                    outcome = "cancelled"
+                    page.status = Page.State.Queue
+                    throw e
+                } catch (e: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    val cooldown = generateSequence<Throwable>(e) { cause ->
+                        cause.cause?.takeUnless { it === cause }
+                    }.take(8).any {
+                        it is SourceRateLimiter.SourceCooldownException || it is HostCooldownException
+                    }
+                    if (cooldown) {
+                        outcome = "deferred"
+                        page.status = Page.State.Error(e)
+                        return
+                    }
+                    val signal = SourceFailureSignal.from(e)
+                    val detectedCode = signal.httpCode
+                    if (useLimiter) {
+                        SourceRateLimiter.onRequestFailure(source.id, signal, priority)
+                    }
+                    val isExpiredCdn = (detectedCode == 404 || detectedCode == 410) &&
+                        !refreshedImageUrl &&
+                        page.url.isNotBlank() &&
+                        !page.imageUrl.isNullOrEmpty() &&
+                        page.url != page.imageUrl
+                    if (isExpiredCdn && attempt < maxRetries) {
+                        refreshedImageUrl = true
+                        page.imageUrl = null
+                        delay(400L)
+                        continue
+                    }
+                    if (signal.stopImmediateRetry || attempt >= maxRetries) {
+                        outcome = "failed"
+                        page.status = Page.State.Error(e)
+                        return
+                    }
+                    delay(600L * (1L shl attempt))
                 }
-                val signal = SourceFailureSignal.from(e)
-                val detectedCode = signal.httpCode
-                if (useLimiter) {
-                    SourceRateLimiter.onRequestFailure(source.id, signal, priority)
-                }
-                val isExpiredCdn = (detectedCode == 404 || detectedCode == 410) &&
-                    !refreshedImageUrl &&
-                    page.url.isNotBlank() &&
-                    !page.imageUrl.isNullOrEmpty() &&
-                    page.url != page.imageUrl
-                if (isExpiredCdn && attempt < maxRetries) {
-                    refreshedImageUrl = true
-                    page.imageUrl = null
-                    delay(400L)
-                    continue
-                }
-                if (signal.stopImmediateRetry || attempt >= maxRetries) {
-                    page.status = Page.State.Error(e)
-                    return
-                }
-                delay(600L * (1L shl attempt))
             }
+        } catch (e: CancellationException) {
+            outcome = "cancelled"
+            throw e
+        } catch (e: Throwable) {
+            outcome = "threw"
+            throw e
+        } finally {
+            val metric = when {
+                !completed -> TakimiTimings.Metric.READER_IMAGE_FAILURE
+                requestedSource -> TakimiTimings.Metric.READER_IMAGE_SOURCE
+                else -> TakimiTimings.Metric.READER_IMAGE_CACHE
+            }
+            TakimiTimings.finish(
+                timing,
+                outcome,
+                dataPath = if (requestedSource) "source_fetch" else "image_cache_path",
+                metric = metric,
+            )
         }
     }
 
