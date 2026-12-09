@@ -165,7 +165,19 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         .put("missed_deadlines", sample.missedDeadlines ?: JSONObject.NULL)
                         .put("dropped_callbacks", sample.droppedCallbacks ?: JSONObject.NULL)
                         .put("frame_total_ns", sample.frameTotalNs ?: JSONObject.NULL)
-                        .put("frame_max_ns", sample.frameMaxNs ?: JSONObject.NULL),
+                        .put("frame_max_ns", sample.frameMaxNs ?: JSONObject.NULL)
+                        .put("data_path", sample.dataPath ?: JSONObject.NULL)
+                        .put("conditions_age_ms", sample.conditionsAgeMs ?: JSONObject.NULL)
+                        .put("conditions", sample.conditions?.let { conditions ->
+                            JSONObject()
+                                .put("thermal_status", conditions.thermalStatus ?: JSONObject.NULL)
+                                .put("battery_temperature_tenths_c", conditions.batteryTemperatureTenthsC ?: JSONObject.NULL)
+                                .put("power_save", conditions.powerSave ?: JSONObject.NULL)
+                                .put("charging", conditions.charging ?: JSONObject.NULL)
+                                .put("transport", conditions.transport ?: JSONObject.NULL)
+                                .put("validated", conditions.validated ?: JSONObject.NULL)
+                                .put("metered", conditions.metered ?: JSONObject.NULL)
+                        } ?: JSONObject.NULL),
                 )
             }
             automatic.put(
@@ -342,6 +354,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 Text("Без замеров: ${missing.size}", style = MaterialTheme.typography.titleSmall)
                                 Text(missing.joinToString("\n") { it.label }, style = MaterialTheme.typography.bodySmall)
                             }
+                            Text("Условия: тип сети, зарядка, энергосбережение, температура батареи и системный тепловой статус. Это периодический снимок, а не точное состояние в течение всей операции.")
                             Text("Java/native и PSS измеряются периодически; максимумы — только среди снимков, не абсолютный пик. Кадры: последние окна наблюдения, не FPS дисплея. Первый кадр новой разметки исключён.")
                         }
                     }

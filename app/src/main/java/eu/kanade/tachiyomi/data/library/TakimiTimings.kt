@@ -74,6 +74,9 @@ internal object TakimiTimings {
         val droppedCallbacks: Int? = null,
         val frameTotalNs: Long? = null,
         val frameMaxNs: Long? = null,
+        val conditions: Conditions? = null,
+        val conditionsAgeMs: Long? = null,
+        val dataPath: String? = null,
     )
 
     @Serializable
@@ -85,6 +88,55 @@ internal object TakimiTimings {
         val maxSampledPssKb: Long? = null,
     )
 
+    @Serializable
+    data class Conditions(
+        val thermalStatus: Int? = null,
+        val batteryTemperatureTenthsC: Int? = null,
+        val powerSave: Boolean? = null,
+        val charging: Boolean? = null,
+        val transport: String? = null,
+        val validated: Boolean? = null,
+        val metered: Boolean? = null,
+    )
+
+    private data class ConditionsSnapshot(val consent: String, val sampledAt: Long, val value: Conditions)
+
+    @Volatile
+    private var conditionsSnapshot: ConditionsSnapshot? = null
+
+    // Reuse the existing memory sampling loop; no per-operation system service queries.
+    fun sampleConditions(context: android.content.Context, consent: String) {
+        try {
+            val power = context.getSystemService(android.os.PowerManager::class.java)
+            val battery = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+            val network = context.getSystemService(android.net.ConnectivityManager::class.java)
+            val capabilities = network?.activeNetwork?.let { network.getNetworkCapabilities(it) }
+            val transport = when {
+                capabilities == null -> "unavailable"
+                capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
+                capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+                capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                else -> "other"
+            }
+            conditionsSnapshot = ConditionsSnapshot(
+                consent,
+                SystemClock.elapsedRealtime(),
+                Conditions(
+                    thermalStatus = power?.currentThermalStatus,
+                    batteryTemperatureTenthsC = battery?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)?.takeUnless { it == Int.MIN_VALUE },
+                    powerSave = power?.isPowerSaveMode,
+                    charging = battery?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, -1)?.takeIf { it >= 0 }?.let { it != 0 },
+                    transport = transport,
+                    validated = capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                    metered = capabilities?.let { !it.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) },
+                ),
+            )
+        } catch (_: Exception) {
+            conditionsSnapshot = null
+        }
+    }
+
     class Token internal constructor(
         internal val store: PreferenceStore,
         internal val consent: String,
@@ -92,6 +144,8 @@ internal object TakimiTimings {
         internal val started: Long,
         internal val foregroundAtStart: Boolean,
         internal val units: Int?,
+        internal val conditions: Conditions?,
+        internal val conditionsAgeMs: Long?,
     )
 
     private const val SAMPLE_LIMIT = 24
@@ -103,6 +157,7 @@ internal object TakimiTimings {
         store.getString(Preference.appStateKey("takimisu_timing_v1_${metric.name.lowercase()}"), "")
 
     internal fun clear(store: PreferenceStore) {
+        conditionsSnapshot = null
         Metric.entries.forEach { preference(store, it).delete() }
     }
 
@@ -114,13 +169,15 @@ internal object TakimiTimings {
         return try {
             val store = Injekt.get<PreferenceStore>()
             val consent = LibraryUpdateSummary.consentPreference(store).get()
-            if (consent.isEmpty()) null else Token(store, consent, metric, started, foreground, units)
+            if (consent.isEmpty()) return null
+            val snapshot = conditionsSnapshot?.takeIf { it.consent == consent && it.sampledAt <= started && started - it.sampledAt <= 60_000L }
+            Token(store, consent, metric, started, foreground, units, snapshot?.value, snapshot?.let { started - it.sampledAt })
         } catch (_: Exception) {
             null
         }
     }
 
-    fun finish(token: Token?, outcome: String = "returned", units: Int? = null) {
+    fun finish(token: Token?, outcome: String = "returned", units: Int? = null, dataPath: String? = null) {
         if (token == null) return
         val elapsed = (SystemClock.elapsedRealtime() - token.started).coerceAtLeast(0L)
         try {
@@ -132,6 +189,9 @@ internal object TakimiTimings {
                 units ?: token.units,
                 runtime.totalMemory() - runtime.freeMemory(),
                 android.os.Debug.getNativeHeapAllocatedSize(),
+                conditions = token.conditions,
+                conditionsAgeMs = token.conditionsAgeMs,
+                dataPath = dataPath,
             )
             record(token.store, token.consent, token.metric, sample)
         } catch (_: Exception) {
@@ -166,6 +226,8 @@ internal object TakimiTimings {
                 javaUsedBytes = runtime.totalMemory() - runtime.freeMemory(),
                 nativeAllocatedBytes = android.os.Debug.getNativeHeapAllocatedSize(),
                 pssKb = info.totalPss.toLong(),
+                conditions = token.conditions,
+                conditionsAgeMs = token.conditionsAgeMs,
             ))
         } catch (_: Exception) {
             // Optional diagnostic only.
