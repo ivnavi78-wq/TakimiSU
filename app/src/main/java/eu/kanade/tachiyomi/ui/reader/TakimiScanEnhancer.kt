@@ -321,42 +321,51 @@ object TakimiScanEnhancer {
     }
 
     fun importPresets(map: Map<String, String>, preferenceStore: PreferenceStore = Injekt.get()) {
-        synchronized(stateLock) {
-            ensureLoaded(preferenceStore)
-            if (!loaded) return
-            val merged = _presetsMap.value.toMutableMap()
-            map.forEach { (k, v) ->
-                val id = k.toLongOrNull()?.takeIf { it > 0L } ?: return@forEach
-                val preset = ScanGpuPreset.entries.firstOrNull { it.code == v } ?: return@forEach
-                merged[id] = preset
-            }
-            _presetsMap.value = merged
-            val serialized = json.encodeToString(merged.mapKeys { it.key.toString() }.mapValues { it.value.code })
-            preferenceStore.getString(SCAN_PRESETS_MAP_KEY, "{}").set(serialized)
-            _activeGpuPreset.value = merged[currentMangaId] ?: _defaultGpuPreset.value
-        }
+        importPresetsChecked(map, preferenceStore)
     }
 
+    fun importPresetsChecked(map: Map<String, String>, preferenceStore: PreferenceStore = Injekt.get()): Boolean {
+        synchronized(stateLock) {
+            ensureLoaded(preferenceStore)
+            if (!loaded || map.any { (key, value) -> (key.toLongOrNull() ?: 0L) <= 0L || ScanGpuPreset.entries.none { it.code == value } }) return false
+            val merged = _presetsMap.value.toMutableMap()
+            map.forEach { (k, v) -> merged[k.toLong()] = ScanGpuPreset.entries.first { it.code == v } }
+            val serialized = json.encodeToString(merged.mapKeys { it.key.toString() }.mapValues { it.value.code })
+            val pref = preferenceStore.getString(SCAN_PRESETS_MAP_KEY, "{}")
+            if (pref !is AndroidPreference<String> || !pref.setCommitted(serialized)) {
+                loaded = false
+                return false
+            }
+            _presetsMap.value = merged
+            _activeGpuPreset.value = merged[currentMangaId] ?: _defaultGpuPreset.value
+            return true
+        }
+    }
     fun exportSpeeds(preferenceStore: PreferenceStore = Injekt.get()): Map<String, Float> {
         ensureLoaded(preferenceStore)
         return _mangaSpeedsMap.value.mapKeys { it.key.toString() }
     }
 
     fun importSpeeds(map: Map<String, Float>, preferenceStore: PreferenceStore = Injekt.get()) {
-        synchronized(stateLock) {
-            ensureLoaded(preferenceStore)
-            if (!loaded) return
-            val merged = _mangaSpeedsMap.value.toMutableMap()
-            map.forEach { (k, v) ->
-                val id = k.toLongOrNull()?.takeIf { it > 0L } ?: return@forEach
-                if (v in 0.4f..6.0f) merged[id] = v
-            }
-            _mangaSpeedsMap.value = merged
-            val serialized = json.encodeToString(merged.mapKeys { it.key.toString() })
-            preferenceStore.getString(MANGA_AUTOSCROLL_SPEEDS_KEY, "{}").set(serialized)
-        }
+        importSpeedsChecked(map, preferenceStore)
     }
 
+    fun importSpeedsChecked(map: Map<String, Float>, preferenceStore: PreferenceStore = Injekt.get()): Boolean {
+        synchronized(stateLock) {
+            ensureLoaded(preferenceStore)
+            if (!loaded || map.any { (key, value) -> (key.toLongOrNull() ?: 0L) <= 0L || value !in 0.4f..6.0f }) return false
+            val merged = _mangaSpeedsMap.value.toMutableMap()
+            map.forEach { (k, v) -> merged[k.toLong()] = v }
+            val serialized = json.encodeToString(merged.mapKeys { it.key.toString() })
+            val pref = preferenceStore.getString(MANGA_AUTOSCROLL_SPEEDS_KEY, "{}")
+            if (pref !is AndroidPreference<String> || !pref.setCommitted(serialized)) {
+                loaded = false
+                return false
+            }
+            _mangaSpeedsMap.value = merged
+            return true
+        }
+    }
     fun buildColorMatrix(preset: ScanGpuPreset): ColorMatrix? = when (preset) {
         ScanGpuPreset.OFF -> null
         ScanGpuPreset.CRISP_BW -> ColorMatrix(
