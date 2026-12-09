@@ -20,6 +20,42 @@ internal class RepairEvidence(private val maxEntries: Int = 1000) {
     }
     private val active = mutableMapOf<Long, Lease>()
 
+    class Probe internal constructor(
+        internal val mangaId: Long,
+        internal val sourceId: Long,
+        internal val url: String,
+        internal val startedAt: Long,
+    ) {
+        internal var valid = true
+    }
+    private val probes = mutableMapOf<Long, Probe>()
+
+    /** A probe belongs to one actual source lookup/fetch, not a cached error message. */
+    @Synchronized
+    fun startProbe(mangaId: Long, sourceId: Long, url: String, now: Long): Probe? {
+        if (mangaId <= 0L || url.isBlank() || now < 0L || mangaId in probes || mangaId in active) return null
+        return Probe(mangaId, sourceId, url, now).also { probes[mangaId] = it }
+    }
+
+    @Synchronized
+    fun completeProbe(probe: Probe, category: RadarErrorCategory?, now: Long): Lease? {
+        if (probes[probe.mangaId] !== probe) return null
+        probes.remove(probe.mangaId)
+        if (!probe.valid || now < probe.startedAt) return null
+        val previous = failures[Triple(probe.mangaId, probe.sourceId, probe.url)]
+        // The second request must START after the minimum interval from the first result.
+        if (category != null && previous?.category == category &&
+            probe.startedAt - previous.firstElapsed in 0 until 60_000L
+        ) return null
+        return begin(probe.mangaId, probe.sourceId, probe.url, category, now)
+    }
+
+    @Synchronized
+    fun abandonProbe(probe: Probe) {
+        if (probes[probe.mangaId] === probe) probes.remove(probe.mangaId)
+    }
+
+
     @Synchronized
     fun begin(mangaId: Long, sourceId: Long, url: String, category: RadarErrorCategory?, now: Long): Lease? {
         active[mangaId]?.let {
@@ -82,6 +118,7 @@ internal class RepairEvidence(private val maxEntries: Int = 1000) {
     @Synchronized
     fun clear(mangaId: Long) {
         active[mangaId]?.valid = false
+        probes[mangaId]?.valid = false
         failures.keys.removeAll { it.first == mangaId }
     }
 }
