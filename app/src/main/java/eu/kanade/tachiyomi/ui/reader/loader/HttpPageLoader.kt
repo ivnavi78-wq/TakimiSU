@@ -95,16 +95,22 @@ internal class HttpPageLoader(
 
     override var isLocal: Boolean = false
 
+    internal var diagnosticPageListPath: String? = null
+        private set
+
     /**
      * Returns the page list for a chapter. It tries to return the page list from the local cache,
      * otherwise fallbacks to network.
      */
     override suspend fun getPages(): List<ReaderPage> {
         val pages = try {
-            chapterCache.getPageListFromCache(checkNotNull(cacheChapter))
+            chapterCache.getPageListFromCache(checkNotNull(cacheChapter)).also {
+                diagnosticPageListPath = "page_list_cache"
+            }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             currentCoroutineContext().ensureActive()
+            diagnosticPageListPath = "source_fetch"
             val useLimiter = Injekt.get<PreferenceStore>()
                 .getBoolean(TakimiReaderSession.RATE_LIMITER_ENABLED_PREF_KEY, true).get()
             if (useLimiter) {

@@ -79,7 +79,15 @@ class ChapterLoader(
                     if (!chapter.finishLoad(attempt, loader, pages, startPage)) {
                         throw CancellationException("Chapter load retired")
                     }
-                    TakimiTimings.finish(timing, units = pages.size)
+                    val dataPath = when (loader) {
+                        is HttpPageLoader -> loader.diagnosticPageListPath
+                        is DownloadPageLoader -> "download"
+                        is ArchivePageLoader -> "local_archive"
+                        is EpubPageLoader -> "local_epub"
+                        is DirectoryPageLoader -> "local_directory"
+                        else -> null
+                    }
+                    TakimiTimings.finish(timing, units = pages.size, dataPath = dataPath)
                 } catch (e: Throwable) {
                     TakimiTimings.finish(timing, if (e is CancellationException) "cancelled" else "threw")
                     chapter.failLoad(attempt, e)
