@@ -206,6 +206,10 @@ class StatsScreenModel(
         val day7Cutoff = todayDate.minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli()
         val day30Cutoff = todayDate.minusDays(29).atStartOfDay(zone).toInstant().toEpochMilli()
 
+        val heatmapStart = todayDate
+            .minusWeeks(11)
+            .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val heatmapStartDay = heatmapStart.toEpochDay()
         val activeDays = HashSet<Long>()
         val dailyChapters = HashMap<Long, MutableSet<Long>>()
         val chapters7Ids = HashSet<Long>()
@@ -242,24 +246,22 @@ class StatsScreenModel(
                 val day = Instant.ofEpochMilli(cursor).atZone(zone).toLocalDate()
                 val epochDay = day.toEpochDay()
                 activeDays += epochDay
-                dailyChapters.getOrPut(epochDay) { HashSet() }.add(session.chapterId)
+                if (epochDay >= heatmapStartDay) {
+                    dailyChapters.getOrPut(epochDay) { HashSet() }.add(session.chapterId)
+                }
                 val next = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
                 if (next <= cursor) break
                 cursor = minOf(end, next)
             }
         }
-        val dailyCounts = dailyChapters.mapValues { it.value.size }
         val chapters7 = chapters7Ids.size
         val chapters30 = chapters30Ids.size
         val scopedHistoryCount = scopedChapterIds.size
 
         // 12-недельная тепловая карта (Пн..Вс, 84 ячейки; будущие дни текущей недели = -1)
-        val heatmapStart = todayDate
-            .minusWeeks(11)
-            .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val heatmapDays = List(84) { offset ->
-            val d = heatmapStart.plusDays(offset.toLong())
-            if (d.isAfter(todayDate)) -1 else (dailyCounts[d.toEpochDay()] ?: 0)
+            val day = heatmapStartDay + offset
+            if (day > todayDay) -1 else (dailyChapters[day]?.size ?: 0)
         }
 
         var currentStreak = 0
