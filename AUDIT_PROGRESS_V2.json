@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "After Build170 CI88; post-170 sync/restore and backup code through 629b93e53f4772392014b14b13cacc1e020cc357; isolated retention/category policies 14/14 with copied classes and model stubs; Gradle/Android pending; 6 backup seed packages decomposed; larger build target 25.5-26.5%",
+  "snapshot": "Post-170 portable identity and bookmark export/restore source through a88ba9d3283c57b7d03d78de7c0af7b8f05b9652; copied SQL 8/8, full repository tests pending. Separate test-only CI added; no APK build. Long-term target 80%, not an assertion of completion or mandatory APK gate.",
   "phases": [
     "audit",
     "implementation",
@@ -1638,6 +1638,11 @@
           {
             "task": "Cross-store snapshot consistency and object heap limits",
             "state": "open"
+          },
+          {
+            "task": "Batch portable metadata owner lookups and project only bookmarked chapter identities; index unique chapter URLs on restore",
+            "state": "done",
+            "evidence": "Source commits https://github.com/ivnavi78-wq/TakimiSU/commit/16504083db8559bb03e62103537a00b8bde629a6 and https://github.com/ivnavi78-wq/TakimiSU/commit/a88ba9d3283c57b7d03d78de7c0af7b8f05b9652; copied SQL on minimal synthetic SQLite 3.46.1 schema passed 8/8; full repository SQL and Gradle pending"
           }
         ],
         "tests": [
@@ -1649,6 +1654,11 @@
           {
             "task": "Synthetic large-library memory measurements and format compatibility across versions",
             "state": "open"
+          },
+          {
+            "task": "Author portable owner and bookmark duplicate/missing identity SQL cases and reusable index JVM fixture",
+            "state": "done",
+            "evidence": "Source commits https://github.com/ivnavi78-wq/TakimiSU/commit/16504083db8559bb03e62103537a00b8bde629a6 and https://github.com/ivnavi78-wq/TakimiSU/commit/a88ba9d3283c57b7d03d78de7c0af7b8f05b9652; copied SQL on minimal synthetic SQLite 3.46.1 schema passed 8/8; full repository SQL and Gradle pending"
           }
         ],
         "ci": [
