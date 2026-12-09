@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.sync.service
 
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.restore.restorers.ReadingSessionRestorePolicy
 import eu.kanade.tachiyomi.data.backup.restore.restorers.TrackerRestorePolicy
 
 internal object SyncSnapshotPolicy {
@@ -15,6 +16,7 @@ internal object SyncSnapshotPolicy {
         check(backup.backupManga.distinctBy { it.source to it.url }.size == backup.backupManga.size) {
             "Duplicate manga identity in sync snapshot"
         }
+        ReadingSessionRestorePolicy.validateSnapshot(backup.backupManga)
         for (manga in backup.backupManga) {
             TrackerRestorePolicy.validate(manga.tracking)
             check(manga.chapters.distinctBy { it.url }.size == manga.chapters.size) {
