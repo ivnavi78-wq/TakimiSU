@@ -66,6 +66,7 @@ class DownloadManager(
      * Queue to delay the deletion of a list of chapters until triggered.
      */
     private val pendingDeleter = DownloadPendingDeleter(context)
+    private val renameJournal = DownloadRenameJournal(context)
 
     val queueState
         get() = downloader.queueState
@@ -621,6 +622,109 @@ class DownloadManager(
         } catch (_: Exception) {
             logcat(LogPriority.WARN) { "Missing chapter ownership inventory failed; retaining chapters" }
             allIds
+        }
+    }
+
+    /**
+     * Before committing a changed chapter filename, record the observed old
+     * artifact. If its ownership or journal is uncertain, keep the old DB name.
+     * Only changed names are inspected, with a single inventory per title.
+     */
+    internal suspend fun prepareChapterRenames(
+        manga: Manga,
+        source: Source,
+        before: List<Chapter>,
+        candidates: List<Pair<Chapter, Chapter>>,
+    ): Set<Long> = withIOContext {
+        if (candidates.isEmpty() || source.isLocal()) return@withIOContext emptySet()
+        val all = candidates.map { it.first.id }.toSet()
+        if (source !is HttpSource || source is MergedSource || source.id != manga.source ||
+            sourceManager.get(source.id) !== source || !sourceManager.isInitialized.value ||
+            downloader.hasQueuedDownloads(manga.id)
+        ) {
+            return@withIOContext all
+        }
+        try {
+            val pending = renameJournal.forManga(manga.id) ?: return@withIOContext all
+            val inventory = provider.inventoryForRename(manga, source) ?: return@withIOContext all
+            val additions = mutableListOf<DownloadRenameJournal.Entry>()
+            val blocked = mutableSetOf<Long>()
+            val existing = pending.associateBy { it.chapterId }
+            fun names(chapter: Chapter) = provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url)
+            val ownersByName = before.flatMap { chapter ->
+                names(chapter).map { MigrationDownloadCleanupPolicy.nameKey(it) to chapter.id }
+            }.groupBy({ it.first }, { it.second })
+            val filesByName = inventory.files.groupBy { MigrationDownloadCleanupPolicy.nameKey(checkNotNull(it.name)) }
+            for ((previous, next) in candidates) {
+                currentCoroutineContext().ensureActive()
+                val entry = existing[previous.id]
+                if (entry != null) {
+                    if (!entry.matchesOwner(manga) || !entry.matchesPrevious(previous) || !entry.matchesNext(next)) {
+                        blocked += previous.id
+                    }
+                    continue
+                }
+                val oldNames = names(previous).toSet()
+                val oldKeys = oldNames.map(MigrationDownloadCleanupPolicy::nameKey).toSet()
+                val matches = oldKeys.flatMap { filesByName[it].orEmpty() }.distinctBy { it.uri }
+                val temporary = oldNames.any {
+                    MigrationDownloadCleanupPolicy.nameKey(it.removeSuffix(".cbz") + Downloader.TMP_DIR_SUFFIX) in filesByName
+                }
+                if (temporary) {
+                    blocked += previous.id
+                    continue
+                }
+                if (matches.isEmpty()) continue
+                val artifact = matches.singleOrNull()
+                val artifactName = artifact?.name
+                val directory = inventory.directory
+                if (artifact == null || artifactName == null || directory == null || artifactName !in oldNames ||
+                    (!artifact.isDirectory && (!artifact.isFile || !artifactName.endsWith(".cbz", ignoreCase = true))) ||
+                    ownersByName[MigrationDownloadCleanupPolicy.nameKey(artifactName)].orEmpty().any { it != previous.id }
+                ) {
+                    blocked += previous.id
+                    continue
+                }
+                if (artifactName in names(next)) continue
+                additions += DownloadRenameJournal.Entry(
+                    mangaId = manga.id,
+                    sourceId = manga.source,
+                    mangaUrl = manga.url,
+                    mangaTitle = manga.ogTitle,
+                    chapterId = previous.id,
+                    chapterUrl = previous.url,
+                    previousName = previous.name,
+                    previousScanlator = previous.scanlator,
+                    nextName = next.name,
+                    nextScanlator = next.scanlator,
+                    directoryUri = directory.uri.toString(),
+                    artifactUri = artifact.uri.toString(),
+                    artifactName = artifactName,
+                )
+            }
+            if (additions.isNotEmpty()) {
+                val exclusiveSource = MigrationDownloadCleanupPolicy.hasExclusiveName(
+                    provider.getSourceDirName(source),
+                    (sourceManager.getAll() + sourceManager.getStubSources())
+                        .filter { it.id != source.id && !it.isLocal() }
+                        .map(provider::getSourceDirName),
+                )
+                val exclusiveManga = MigrationDownloadCleanupPolicy.hasExclusiveName(
+                    provider.getMangaDirName(manga.ogTitle),
+                    Injekt.get<MangaRepository>().getMangaBySourceId(manga.source)
+                        .filter { it.id != manga.id }
+                        .map { provider.getMangaDirName(it.ogTitle) },
+                )
+                if (!exclusiveSource || !exclusiveManga || !renameJournal.record(additions)) {
+                    blocked += additions.map { it.chapterId }
+                }
+            }
+            blocked
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            logcat(LogPriority.WARN) { "Could not prepare downloaded chapter rename; retaining old metadata" }
+            all
         }
     }
 
