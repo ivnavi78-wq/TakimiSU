@@ -34,6 +34,19 @@ class DriveRevisionPolicyTest {
     }
 
     @Test
+    fun `single strong validator rejects duplicate headers wildcard and lists`() {
+        val tag = "\"fixture\""
+        assertEquals(tag, DriveRevisionPolicy.singleStrongEtag(listOf(tag)))
+        assertEquals("\"a,b\"", DriveRevisionPolicy.singleStrongEtag(listOf("\"a,b\"")))
+        assertNull(DriveRevisionPolicy.singleStrongEtag(emptyList()))
+        assertNull(DriveRevisionPolicy.singleStrongEtag(listOf(tag, tag)))
+        assertNull(DriveRevisionPolicy.singleStrongEtag(listOf(tag, "\"other\"")))
+        assertNull(DriveRevisionPolicy.singleStrongEtag(listOf("*")))
+        assertNull(DriveRevisionPolicy.singleStrongEtag(listOf("\"a\", \"b\"")))
+        assertNull(DriveRevisionPolicy.singleStrongEtag(listOf("W/$tag")))
+    }
+
+    @Test
     fun `only syntactically strong quoted ETags are accepted`() {
         assertTrue(DriveRevisionPolicy.isStrongEtag("\"fixture\""))
         for (invalid in listOf("", "fixture", "W/\"fixture\"", "*", "\"a b\"", "\"a\n\"")) {
