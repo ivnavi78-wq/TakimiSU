@@ -33,6 +33,14 @@ internal object BoundedBackupPayload {
         return buffer.readByteArray()
     }
 
+    /** Bound the accumulated protobuf fragments before accepting another segment. */
+    fun appendEncoded(buffer: Buffer, bytes: ByteArray) {
+        if (bytes.size.toLong() > MAX_BYTES - buffer.size) {
+            throw IOException("Backup exceeds encoded size limit")
+        }
+        buffer.write(bytes)
+    }
+
     /** Feed compression/output in bounded chunks and observe cancellation between writes. */
     fun write(sink: BufferedSink, bytes: ByteArray, checkCancelled: () -> Unit = {}) {
         checkEncodedSize(bytes)
