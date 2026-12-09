@@ -203,3 +203,6 @@
 Каждый блок: список коммитов со ссылками и назначением, что исправлено, что только исследовано, тесты (фактически запущенные отдельно от написанных), результат CI/артефакт/публикация, ограничения, следующий шаг. «Доверяй, но проверяй»: ссылки не являются заявлением о криптографической подписи коммитов. Перед закрытием задачи сверить код и критерий; если CI прошёл лишь частичный фикс, оставить остаток открытым.
 
 При новом чате: не восстанавливать прогресс по памяти и не считать этот файл неизменяемым. Сверить актуальные три документа, ветку, HEAD и CI; последний результат пользователя записать как пользовательскую проверку, отдельно от результатов CI. Если нужный экспорт или артефакт недоступен, указать это и не заявлять, что он изучен. Обновить точку продолжения и действовать до следующего оправданного контрольного билда.
+
+### Continuation after Build 161 (pending CI)
+Reader bridge caller checks [d6fbd93](https://github.com/ivnavi78-wq/TakimiSU/commit/d6fbd932adab89cd84bade610fab23773cbc2fdc) and [778fb3d](https://github.com/ivnavi78-wq/TakimiSU/commit/778fb3d647f12325484dcc1ec0c4d9e6f82dcb10) implemented, not compiled. Next: caller preference/trigger inventory, concurrency and actual failure fixtures, bookmark write-result callers and SAF staging. A/I/V/C unchanged 69/61/44/0. Accumulate related changes before control CI; no publishing.
