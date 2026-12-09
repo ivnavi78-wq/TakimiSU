@@ -27,6 +27,16 @@ abstract class SyncService(
     val json: Json,
     val syncPreferences: SyncPreferences,
 ) {
+    private val exchangeSettings = syncPreferences.getSyncSettings()
+    private val exchangeService = syncPreferences.syncService().get()
+
+    protected fun requireUnchangedSyncSettings() {
+        check(syncPreferences.getSyncSettings() == exchangeSettings &&
+            syncPreferences.syncService().get() == exchangeService) {
+            "Sync settings changed during exchange; retry required"
+        }
+    }
+
     abstract suspend fun doSync(syncData: SyncData): Backup?
 
     /**
@@ -74,7 +84,7 @@ abstract class SyncService(
         check(stores.values.all { copies -> copies.map { it.signingKey }.distinct().size == 1 }) {
             "Conflicting extension repository signing keys"
         }
-        val includePrivate = syncPreferences.getSyncSettings().privateSettings
+        val includePrivate = exchangeSettings.privateSettings
         val mergedBackup = Backup(
             backupManga = mergedMangaList,
             backupCategories = mergedCategoriesList,
@@ -143,7 +153,7 @@ abstract class SyncService(
                 original[order]?.let { mergedCategoriesMapByName[it.name]?.order }
             }.distinct()
 
-        val syncCategories = syncPreferences.getSyncSettings().categories
+        val syncCategories = exchangeSettings.categories
         val mergedList = (localMangaMap.keys + remoteMangaMap.keys).map { key ->
             val local = localMangaMap[key]
             val remote = remoteMangaMap[key]
