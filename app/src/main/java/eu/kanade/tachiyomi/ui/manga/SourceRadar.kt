@@ -1394,11 +1394,13 @@ class SourceRadar(
         private val repairEvidence = RepairEvidence()
 
         // Deliberately forget evidence on process restart; never trust old DB messages alone.
-        fun confirmRepairFailure(mangaId: Long, sourceId: Long, url: String, category: RadarErrorCategory?): Boolean =
-            repairEvidence.observe(mangaId, sourceId, url, category, android.os.SystemClock.elapsedRealtime())
+        internal fun startRepairProbe(mangaId: Long, sourceId: Long, url: String): RepairEvidence.Probe? =
+            repairEvidence.startProbe(mangaId, sourceId, url, android.os.SystemClock.elapsedRealtime())
 
-        internal fun beginAutomaticRepair(mangaId: Long, sourceId: Long, url: String, category: RadarErrorCategory?): RepairEvidence.Lease? =
-            repairEvidence.begin(mangaId, sourceId, url, category, android.os.SystemClock.elapsedRealtime())
+        internal fun completeRepairProbe(probe: RepairEvidence.Probe, category: RadarErrorCategory?): RepairEvidence.Lease? =
+            repairEvidence.completeProbe(probe, category, android.os.SystemClock.elapsedRealtime())
+
+        internal fun abandonRepairProbe(probe: RepairEvidence.Probe) = repairEvidence.abandonProbe(probe)
 
         internal fun isAutomaticRepairCurrent(lease: RepairEvidence.Lease): Boolean = repairEvidence.isCurrent(lease)
 
