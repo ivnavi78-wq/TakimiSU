@@ -29,8 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.NonRestartableComposable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -160,61 +158,44 @@ private fun SearchResult(
     contentPadding: PaddingValues = PaddingValues(),
     onItemClick: (SearchResultItem) -> Unit,
 ) {
-    if (searchKey.isEmpty()) return
+    if (searchKey.isBlank()) return
 
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
-
     val index = getIndex()
-    val result by produceState<List<SearchResultItem>?>(initialValue = null, searchKey) {
-        value = index.asSequence()
-            .flatMap { settingsData ->
-                settingsData.contents.asSequence()
-                    // Only search from enabled prefs and one with valid title
-                    .filter { it.enabled && it.title.isNotBlank() }
-                    // Flatten items contained inside *enabled* PreferenceGroup
-                    .flatMap { p ->
-                        when (p) {
-                            is Preference.PreferenceGroup -> {
-                                if (p.enabled) {
-                                    p.preferenceItems.asSequence()
-                                        .filter { it.enabled && it.title.isNotBlank() }
-                                        .map { p.title to it }
-                                } else {
-                                    emptySequence()
-                                }
-                            }
-                            is Preference.PreferenceItem<*, *> -> sequenceOf(null to p)
-                        }
+    val result = index.asSequence()
+        .flatMap { settingsData ->
+            settingsData.contents.asSequence()
+                .filter { it.enabled && it.title.isNotBlank() }
+                .flatMap { preference ->
+                    when (preference) {
+                        is Preference.PreferenceGroup -> preference.preferenceItems.asSequence()
+                            .filter { it.enabled && it.title.isNotBlank() }
+                            .map { preference.title to it }
+                        is Preference.PreferenceItem<*, *> -> sequenceOf(null to preference)
                     }
-                    // Don't show info preference
-                    .filterNot { it.second is Preference.PreferenceItem.InfoPreference }
-                    // Filter by search query
-                    .filter { (_, p) ->
-                        val inTitle = p.title.contains(searchKey, true)
-                        val inSummary = p.subtitle?.contains(searchKey, true) ?: false
-                        inTitle || inSummary
-                    }
-                    // Map result data
-                    .map { (categoryTitle, p) ->
-                        SearchResultItem(
-                            route = settingsData.route,
-                            title = p.title,
-                            breadcrumbs = getLocalizedBreadcrumb(
-                                path = settingsData.title,
-                                node = categoryTitle,
-                                isLtr = isLtr,
-                            ),
-                            highlightKey = p.title,
-                        )
-                    }
-            }
-            .take(10) // Just take top 10 result for quicker result
-            .toList()
-    }
+                }
+                .filterNot { it.second is Preference.PreferenceItem.InfoPreference }
+                .map { (categoryTitle, preference) ->
+                    SearchResultItem(
+                        route = settingsData.route,
+                        title = preference.title,
+                        breadcrumbs = getLocalizedBreadcrumb(settingsData.title, categoryTitle, isLtr),
+                        highlightKey = preference.title,
+                        searchDescription = preference.subtitle.orEmpty().toString(),
+                    )
+                }
+        }
+        .plus(takimiSearchSections)
+        .mapNotNull { item ->
+            settingsSearchRank(searchKey, item.title, "${item.breadcrumbs} ${item.searchDescription}")?.let { it to item }
+        }
+        .sortedBy { it.first }
+        .map { it.second }
+        .distinctBy { Triple(it.route, it.title, it.breadcrumbs) }
+        .toList()
 
     Crossfade(targetState = result) {
         when {
-            it == null -> {}
             it.isEmpty() -> {
                 EmptyScreen(stringResource(MR.strings.no_results_found))
             }
@@ -227,7 +208,6 @@ private fun SearchResult(
                 ) {
                     items(
                         items = it,
-                        key = { i -> "settings-search-${i.hashCode()}" },
                     ) { item ->
                         Column(
                             modifier = Modifier
@@ -314,5 +294,6 @@ private data class SearchResultItem(
     val route: VoyagerScreen,
     val title: String,
     val breadcrumbs: String,
-    val highlightKey: String,
+    val highlightKey: String?,
+    val searchDescription: String,
 )
