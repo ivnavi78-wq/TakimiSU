@@ -76,6 +76,7 @@ class BackupRestorer(
         startTime: Long = SystemClock.elapsedRealtime(),
         notifyCompletion: Boolean = true,
     ): Int {
+        RestoreMutationGate.requireNoPendingMigration()
         restoreAmount = 0
         restoreProgress = 0
         errors.clear()
