@@ -1,0 +1,34 @@
+package eu.kanade.tachiyomi.data.backup.restore.restorers
+
+import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
+
+/** Session IDs are globally unique in SQLite, not just within one manga. */
+internal object ReadingSessionRestorePolicy {
+    private data class Owner(
+        val source: Long,
+        val mangaUrl: String,
+        val chapterUrl: String,
+        val session: BackupReadingSession,
+    )
+
+    fun validateSession(session: BackupReadingSession) {
+        require(session.id.isNotBlank() && session.endedAtMillis > 0L &&
+            session.durationMillis in 1L..session.endedAtMillis) { "Invalid reading session" }
+    }
+
+    /** Identical repeats are idempotent; conflicting owners or payloads are not. */
+    fun validateSnapshot(manga: List<BackupManga>) {
+        val owners = mutableMapOf<String, Owner>()
+        for (entry in manga) {
+            for (history in entry.history) {
+                for (session in history.readingSessions) {
+                    validateSession(session)
+                    val owner = Owner(entry.source, entry.url, history.url, session)
+                    val previous = owners.putIfAbsent(session.id, owner)
+                    check(previous == null || previous == owner) { "Conflicting reading session identity" }
+                }
+            }
+        }
+    }
+}
