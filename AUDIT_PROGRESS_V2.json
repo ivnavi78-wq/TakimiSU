@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #23 third consecutive Maven 429; ARCH-02 API36 image/unlock cleanup authored, no new CI or score.",
+  "snapshot": "P-006 collection allocation measurement and opt-in native benchmark authored; Verify #24 requested after independent blocks; score unchanged.",
   "phases": [
     "audit",
     "implementation",
@@ -1632,7 +1632,8 @@
           },
           {
             "task": "Profile object heap for 1813+ synthetic titles, all stores and backup encoder/decoder",
-            "state": "open"
+            "state": "open",
+            "evidence": "Collection-only local benchmark 100/100 equivalence, 10000 input 817080 -> 703568 allocated bytes; full heap profile open. https://github.com/ivnavi78-wq/TakimiSU/commit/2b3f7d9df2cfec4b5c64b16740f3dcce1e82e73f"
           }
         ],
         "implementation": [
@@ -1674,7 +1675,8 @@
           },
           {
             "task": "Synthetic large-library memory measurements and format compatibility across versions",
-            "state": "open"
+            "state": "open",
+            "evidence": "Opt-in NativeBackupMemoryBenchmarkTest authored (not compiled/run); full serialization/compatibility/device evidence open. https://github.com/ivnavi78-wq/TakimiSU/commit/08f178ffc679eceeada7b4793a4c36dd0252d730"
           },
           {
             "task": "Author portable owner and bookmark duplicate/missing identity SQL cases and reusable index JVM fixture",
