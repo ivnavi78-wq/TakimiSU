@@ -493,6 +493,11 @@ object TakimiLibraryAudit {
 
     fun exportFrozenRecords(): List<FrozenMangaRecord> = _frozenByMangaId.value.values.toList()
 
+    fun exportFrozenRecordsStrict(): List<FrozenMangaRecord> = synchronized(lock) {
+        check(loaded) { "Backup store unavailable" }
+        _frozenByMangaId.value.values.toList()
+    }
+
     fun importFrozenRecords(records: List<FrozenMangaRecord>): Boolean {
         if (records.isEmpty()) return true
         synchronized(lock) {
@@ -514,6 +519,11 @@ object TakimiLibraryAudit {
 
     fun exportExemptIds(): Set<Long> = _exemptIds.value
 
+    fun exportExemptIdsStrict(): Set<Long> = synchronized(lock) {
+        check(loaded) { "Backup store unavailable" }
+        _exemptIds.value.toSet()
+    }
+
     fun importExemptIds(ids: Collection<Long>) {
         importExemptIdsChecked(ids)
     }
@@ -526,6 +536,11 @@ object TakimiLibraryAudit {
     }
 
     fun exportDismissedDuplicatePairs(): Set<String> = _dismissedDuplicatePairs.value
+
+    fun exportDismissedDuplicatePairsStrict(): Set<String> = synchronized(lock) {
+        check(loaded) { "Backup store unavailable" }
+        _dismissedDuplicatePairs.value.toSet()
+    }
 
     fun importDismissedDuplicatePairs(pairs: Collection<Pair<Long, Long>>) {
         importDismissedDuplicatePairsChecked(pairs)
