@@ -127,7 +127,9 @@ class BackupCreator(
                         .orEmpty()
                         .filter { it.isFile && it.uri != fileUri }
                         .distinctBy { it.uri }
-                        .sortedWith(compareByDescending<UniFile> { it.lastModified() }.thenByDescending { it.name })
+                        .map { Triple(it, it.lastModified(), it.name) }
+                        .sortedWith(compareByDescending<Triple<UniFile, Long, String?>> { it.second }.thenByDescending { it.third })
+                        .map { it.first }
                     val decoder = BackupDecoder(context, parser)
                     val removable = BackupRetentionPolicy.removable(
                         candidates,
