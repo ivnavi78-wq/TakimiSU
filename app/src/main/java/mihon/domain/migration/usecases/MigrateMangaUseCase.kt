@@ -221,7 +221,16 @@ class MigrateMangaUseCase(
         val freshDestination = getManga.awaitStrict(target.id) ?: error("Migration destination is missing")
         val originalIdentity = TakimiMigrationJournal.Identity(current.id, current.source, current.url)
         val destinationIdentity = TakimiMigrationJournal.Identity(target.id, target.source, target.url)
-        check(originalIdentity.matches(freshOriginal) && destinationIdentity.matches(freshDestination)) { "Migration identity changed" }
+        // KMK -->
+        val originalStamp = current.migrationLibraryStamp()
+        val destinationStamp = target.migrationLibraryStamp()
+        fun requireUnstagedLibrary(from: Manga, to: Manga) {
+            check(originalStamp == from.migrationLibraryStamp() && destinationStamp == to.migrationLibraryStamp() && from.favorite) {
+                "Library state changed during migration; retry"
+            }
+        }
+        requireUnstagedLibrary(freshOriginal, freshDestination)
+        // KMK <--
         val stagedDateAdded = when {
             freshDestination.favorite && freshDestination.dateAdded > 0L && replace && freshOriginal.dateAdded > 0L ->
                 minOf(freshDestination.dateAdded, freshOriginal.dateAdded)
@@ -266,6 +275,15 @@ class MigrateMangaUseCase(
                 throttleFunc = throttleFunc,
                 // SY <--
             ).getOrThrow()
+
+            // KMK -->
+            // The remote refresh is not read-only; keep the operation gate held.
+            // Reject edits observed while waiting on the source before copying progress.
+            requireUnstagedLibrary(
+                checkNotNull(getManga.awaitStrict(current.id)),
+                checkNotNull(getManga.awaitStrict(target.id)),
+            )
+            // KMK <--
 
             if (retiringBridge != null) {
                 check(MigrationFlag.CHAPTER in flags) { "Donor promotion requires chapter migration" }
@@ -345,6 +363,12 @@ class MigrateMangaUseCase(
                     ChapterMigrationPlan.progressUpdate(previous, expected, copyDateFetch = true)
                 }
                 Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                    // KMK -->
+                    requireUnstagedLibrary(
+                        checkNotNull(getManga.awaitStrict(current.id)),
+                        checkNotNull(getManga.awaitStrict(target.id)),
+                    )
+                    // KMK <--
                     check(
                         getChaptersByMangaId.awaitStrict(current.id, applyFilter = false) == prevMangaChapters &&
                             getChaptersByMangaId.awaitStrict(target.id, applyFilter = false) == mangaChapters,
@@ -381,10 +405,9 @@ class MigrateMangaUseCase(
                 Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                     val liveSource = checkNotNull(getManga.awaitStrict(current.id))
                     val liveTarget = checkNotNull(getManga.awaitStrict(target.id))
-                    check(
-                        originalIdentity.matches(liveSource) && destinationIdentity.matches(liveTarget) &&
-                            liveSource.favorite && liveTarget.favorite == target.favorite,
-                    ) { "Library identity changed during migration" }
+                    // KMK -->
+                    requireUnstagedLibrary(liveSource, liveTarget)
+                    // KMK <--
                     val sourceIds = getCategories.await(current.id).map { it.id }.filter { it > 0L }.toSet()
                     val targetIds = getCategories.await(target.id).map { it.id }.filter { it > 0L }.toSet()
                     val categoryIds = sourceIds + targetIds
@@ -446,10 +469,9 @@ class MigrateMangaUseCase(
                 Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                     val liveSource = checkNotNull(getManga.awaitStrict(current.id))
                     val liveTarget = checkNotNull(getManga.awaitStrict(target.id))
-                    check(
-                        originalIdentity.matches(liveSource) && destinationIdentity.matches(liveTarget) &&
-                            liveSource.favorite && liveTarget.favorite == target.favorite,
-                    ) { "Library identity changed during migration" }
+                    // KMK -->
+                    requireUnstagedLibrary(liveSource, liveTarget)
+                    // KMK <--
                     check(
                         trackRepository.getTracksByMangaId(current.id).associateBy { it.trackerId } == originalTracks &&
                             trackRepository.getTracksByMangaId(target.id).associateBy { it.trackerId } == destinationTracks,
@@ -533,14 +555,14 @@ class MigrateMangaUseCase(
                 },
             ) { "Chapter bridge changed during migration" }
             // Stage the destination first. Keep the original in the library until the bridge and metadata are saved.
-            Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+            // KMK -->
+            val stagedDestinationStamp = Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                // KMK <--
                 val liveSource = checkNotNull(getManga.awaitStrict(current.id))
                 val liveTarget = checkNotNull(getManga.awaitStrict(target.id))
-                check(
-                    originalIdentity.matches(liveSource) && destinationIdentity.matches(liveTarget) &&
-                        liveSource.favorite && liveTarget.favorite == target.favorite &&
-                        liveSource.dateAdded == current.dateAdded && liveTarget.dateAdded == target.dateAdded,
-                ) { "Library state changed during migration" }
+                // KMK -->
+                requireUnstagedLibrary(liveSource, liveTarget)
+                // KMK <--
                 if (MigrationFlag.NOTES in flags) {
                     check(liveSource.notes == current.notes && liveTarget.notes == target.notes) {
                         "Notes changed during migration; retry"
@@ -563,6 +585,9 @@ class MigrateMangaUseCase(
                         (targetMangaUpdate.chapterFlags == null || savedTarget.chapterFlags == targetMangaUpdate.chapterFlags) &&
                         (targetMangaUpdate.viewerFlags == null || savedTarget.viewerFlags == targetMangaUpdate.viewerFlags),
                 ) { "Migration destination metadata was not saved" }
+                // KMK -->
+                savedTarget.migrationLibraryStamp()
+                // KMK <--
             }
             advance(TakimiMigrationJournal.Stage.DESTINATION_SAVED)
             // TakimiSU -->
@@ -613,10 +638,13 @@ class MigrateMangaUseCase(
                 Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                     val original = checkNotNull(mangasQueries.getMangaById(current.id, MangaMapper::mapManga).executeAsOneOrNull())
                     val destination = checkNotNull(mangasQueries.getMangaById(target.id, MangaMapper::mapManga).executeAsOneOrNull())
+                    // KMK -->
                     check(
-                        originalIdentity.matches(original) && destinationIdentity.matches(destination) &&
+                        originalStamp == original.migrationLibraryStamp() &&
+                            stagedDestinationStamp == destination.migrationLibraryStamp() &&
                             original.favorite && destination.favorite,
                     ) { "Library identity or favorite state changed during migration" }
+                    // KMK <--
                     if (requireUniqueIdentity) {
                         val exactOriginal = mangasQueries.getAllByUrlAndSource(current.url, current.source, MangaMapper::mapManga).executeAsList()
                         val exactDestination = mangasQueries.getAllByUrlAndSource(target.url, target.source, MangaMapper::mapManga).executeAsList()
