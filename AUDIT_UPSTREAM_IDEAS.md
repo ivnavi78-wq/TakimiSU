@@ -1,0 +1,48 @@
+# TakimiSU — полезные upstream-идеи и решения о переносе
+
+Согласовано пользователем 2026-12-09. Ветка `fix/full-audit`. Связанные документы: [AUDIT_HANDOFF.md](AUDIT_HANDOFF.md#33-обязательный-принцип-обоснованность-всего-проекта-и-реестр-upstream-идей-подтверждено-пользователем-2026-12-09), [AUDIT_SIMPLICITY.md](AUDIT_SIMPLICITY.md), [AUDIT_ROADMAP.md](AUDIT_ROADMAP.md).
+
+## Как пользоваться
+
+Это накопительный реестр полезных находок из Mihon, Komikku, TachiyomiSY и других релевантных проектов, а не обещание перенести всё. Добавлять даже отложенные идеи при чтении реального исходного кода. Каждая запись имеет стабильный ID, upstream SHA/путь, отличие, ожидаемую пользу, затраты и риски, приоритет и связанный рабочий пакет, условия проверки, статус. При реализации проверить актуальность, лицензию и требования атрибуции; не копировать код без проверки. Для найденных только по описаниям идей использовать статус TO_RESEARCH, не выдавать их за проверенные. Статусы: TO_RESEARCH, CANDIDATE, PLANNED, IN_PROGRESS, IMPLEMENTED_UNVERIFIED, VERIFIED, DEFERRED, REJECTED, KEEP_LOCAL. При изменении статуса записывать основания, фактические коммиты и тесты/CI. Ссылаться на существующие пакеты, не считать идею новым выполненным критерием аудита.
+
+## Начальные находки из уже проведённых сравнений
+
+### UP-001 — Потоковый экспорт protobuf-бэкапа
+- Статус: CANDIDATE; приоритет высокий (производительность большой библиотеки); P-006 / ARCH-01 / SIMPLE-06.
+- Источники: [Mihon BackupCreator.kt](https://github.com/mihonapp/mihon/blob/f7f294511bd6ffaf67cd9bd4dec5f643888c8346/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupCreator.kt), [TachiyomiSY BackupCreator.kt](https://github.com/jobobby04/TachiyomiSY/blob/c66aa229944b015a28a0a8b92579be8c36178fe1/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupCreator.kt). Оба собирают Flow манги и пишут protobuf в gzip потоком; [Komikku](https://github.com/komikku-app/komikku/blob/fe08057440d1cab4e400e3a1919cfbe7bbbd8cbb/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupCreator.kt) использует целый массив байтов.
+- Отличие: TakimiSU ограничивает размер и записывает/сверяет байты порциями, но ещё формирует целый объект и массив protobuf. Потенциал: уменьшить peak heap и риск OOM. Не обещать численного ускорения.
+- Условия: совместимость native .tachibk и portable snapshot, полный набор настроек/истории/сессий, cancellation, предел размера, эквивалентная проверка записанного файла до ротации, старые версии и реальные SAF. Сравнить синтетические 100/2000/10000 тайтлов по памяти, времени и результату восстановления. Лицензия/атрибуция и конкретный способ переноса ещё не проверены.
+
+### UP-002 — Пакетное получение данных при экспорте
+- Статус: CANDIDATE; приоритет высокий; P-006 / ARCH-01 / SIMPLE-06.
+- Источники: [Mihon MangaBackupCreator.kt](https://github.com/mihonapp/mihon/blob/f7f294511bd6ffaf67cd9bd4dec5f643888c8346/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/creators/MangaBackupCreator.kt), [TachiyomiSY MangaBackupCreator.kt](https://github.com/jobobby04/TachiyomiSY/blob/c66aa229944b015a28a0a8b92579be8c36178fe1/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/creators/MangaBackupCreator.kt). Наблюдалась порционная обработка; в SY явно читаются главы и треки по набору ID.
+- Отличие: TakimiSU экспортирует по тайтлу внутри транзакции; потенциально много отдельных запросов. Рассмотреть ограниченные батчи глав/истории/трекеров и остальных секций, но не утверждать, что все секции уже пакетные в upstream.
+- Условия: точная идентичность source/url/ID, прежние опции экспорта, порядок и содержимое записей, сессии, custom metadata вне БД, предел SQL параметров, отмена и согласованность снимка; сравнить число запросов и peak heap. Лицензия/атрибуция ещё не проверены.
+
+### UP-003 — ReleaseSchedule нового поколения
+- Статус: DEFERRED; приоритет средний; P-025 / SIMPLE-05.
+- Источники: [Mihon FetchInterval.kt](https://github.com/mihonapp/mihon/blob/f7f294511bd6ffaf67cd9bd4dec5f643888c8346/domain/src/main/java/tachiyomi/domain/manga/interactor/FetchInterval.kt), [TachiyomiSY FetchInterval.kt](https://github.com/jobobby04/TachiyomiSY/blob/c66aa229944b015a28a0a8b92579be8c36178fe1/domain/src/main/java/tachiyomi/domain/manga/interactor/FetchInterval.kt). Используют ReleaseSchedule и различают найденный релиз/ожидание релиза.
+- Отличие: TakimiSU сохраняет текущий estimator, ручные интервалы, disabled sentinel и собственное умное окно. Потенциал: более ясная модель расчёта следующей проверки; точность не измерена.
+- Условия: прочитать сам ReleaseSchedule и его тесты, сравнить результаты на одинаковых фикстурах, DST/пустые и будущие даты/новые главы/ручной disable, не ломать настройки и восстановление. Не переносить целиком только ради новизны. Лицензия/атрибуция ещё не проверены.
+
+### UP-004 — Неблокирующее управление WorkManager
+- Статус: CANDIDATE; приоритет средний; P-025 / SIMPLE-05 / P-043.
+- Источники: [Mihon LibraryUpdateWorker.kt](https://github.com/mihonapp/mihon/blob/f7f294511bd6ffaf67cd9bd4dec5f643888c8346/app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateWorker.kt), [Komikku LibraryUpdateJob.kt](https://github.com/komikku-app/komikku/blob/fe08057440d1cab4e400e3a1919cfbe7bbbd8cbb/app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateJob.kt), [TachiyomiSY LibraryUpdateWorker.kt](https://github.com/jobobby04/TachiyomiSY/blob/c66aa229944b015a28a0a8b92579be8c36178fe1/app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateWorker.kt).
+- Отличие: у Mihon startNow suspend, Komikku/SY сохраняют цепочку sync-before-update. TakimiSU всё ещё имеет блокирующий startNow; часть запросов в worker/reconciliation уже переведена на await.
+- Условия: карта всех вызывающих мест, сохранение уникальных имён и sync chain, UI feedback, pending/running/stop, upgrade/restart, Android 16/17. Проверить, что перенос действительно убирает блокировку и не плодит обёртки. Лицензия/атрибуция ещё не проверены.
+
+### UP-005 — Прямое определение скачанной главы в читалке
+- Статус: KEEP_LOCAL; P-027 / SIMPLE-03. Реализовано ранее в TakimiSU; не новый перенос и не основание для увеличения индекса.
+- Источники: [Mihon ChapterLoader.kt](https://github.com/mihonapp/mihon/blob/f7f294511bd6ffaf67cd9bd4dec5f643888c8346/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt), [TachiyomiSY ChapterLoader.kt](https://github.com/jobobby04/TachiyomiSY/blob/c66aa229944b015a28a0a8b92579be8c36178fe1/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt); основной путь использует дисковый lookup.
+- Решение: сохранить уже реализованный actual-file lookup; не требовать совпадения stale cache и диска. Реальные SAF/reader/rename сценарии остаются открытыми; см. SIMPLE-03.
+
+### UP-006 — Упрощение переименования и восстановления очереди
+- Статус: KEEP_LOCAL для non-destructive restore, DEFERRED для дальнейшей ревизии rename; P-027 / SIMPLE-01/02/03.
+- Источники: закреплённые DownloadStore.kt, SyncChaptersWithSource.kt всех трёх форков в [AUDIT_SIMPLICITY.md](AUDIT_SIMPLICITY.md#первое-сравнение-исходников-2026-12-09).
+- Решение: прямой upstream rename проще, но не доказывает атомарность DB/SAF; очистка очереди перед восстановлением имеет окно потери. Не копировать эти варианты автоматически. Искать проще реализуемую совместимую альтернативу для pending rename при подтверждении пользы и сценариев отказа.
+
+## Дальнейшее исследование
+
+Приоритетно продолжить UP-001/002, затем по необходимости UP-003/004. По мере полного аудита расширять реестр на читалку, сеть, архитектуру, UI/UX, функции библиотеки, статистику, источники, загрузки и Android API. Другие форки (Yokai, TachiyomiJ2K, Neko, Kotatsu и т.д.) пока кандидаты на изучение, не считать их проверенными. Не добавлять пункт только ради количества.
+
