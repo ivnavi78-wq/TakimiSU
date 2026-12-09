@@ -105,6 +105,7 @@ class DownloadStore(
                 } ?: continue
                 val source = sourceManager.get(manga.source) as? HttpSource ?: continue
                 val chapter = runBlocking { getChapter.await(chapterId) } ?: continue
+                if (chapter.mangaId != manga.id) continue
                 downloads.add(Download(source, manga, chapter))
             }
         }
