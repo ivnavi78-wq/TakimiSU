@@ -1,5 +1,7 @@
 # TakimiSU — дорожная карта разработки и полного аудита
 
+**Входная точка для нового чата:** [AUDIT_HANDOFF.md](AUDIT_HANDOFF.md). Сначала сверить актуальные HEAD и CI по инструкции передачи; исторические срезы ниже не считать текущим состоянием без проверки.
+
 Актуальность: 2026-12-08. Ветка: `fix/full-audit`. Последний подтверждённый контрольный билд: 160 ([CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026)); все настроенные этапы CI прошли, публикация пропущена, проверка на устройстве открыта. Последняя опубликованная тестовая версия: 139. Не считать более новые контрольные APK опубликованными или установленными.
 
 [CI #79 / Build 161](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48160036900), SHA aa6137897f85270c215ccfeea6e8f702adbbe159, job 147809813298: VerifiedPayloadWriterTest 6/6 and PortableBookmarkPolicyTest 3/3 explicitly PASSED; SQLite, benchmark, regression, APK, signature and upload success; publication skipped. JVM protocol/identity tests only, not Android AtomicFile/DB/process death or UI integration.
