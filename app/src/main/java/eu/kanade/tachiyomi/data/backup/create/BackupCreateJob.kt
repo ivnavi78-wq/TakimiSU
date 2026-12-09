@@ -11,10 +11,12 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.Operation
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.hippo.unifile.UniFile
+import eu.kanade.tachiyomi.data.AutomaticWorkPolicy
 import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
@@ -27,6 +29,9 @@ import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import exh.util.WorkerUtil
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.backup.service.BackupPreferences
@@ -49,6 +54,15 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
     private suspend fun runMeasuredWork(): Result {
         val failureTiming = TakimiTimings.begin(TakimiTimings.Metric.BACKUP_FAILURE)
         val isAutoBackup = inputData.getBoolean(IS_AUTO_BACKUP_KEY, true)
+        val preferences = Injekt.get<BackupPreferences>()
+        fun skipAutomatic(): Boolean = isAutoBackup && (
+            preferences.backupInterval().get() <= 0 ||
+                AutomaticWorkPolicy.recentAttempt(
+                    maxOf(preferences.lastBackupAttemptTimestamp().get(), preferences.lastAutoBackupTimestamp().get()),
+                    System.currentTimeMillis(),
+                )
+            )
+        if (skipAutomatic()) return Result.success()
 
         // Never reinterpret a malformed manual request as a default automatic export.
         val requestedLocation = inputData.getString(LOCATION_URI_KEY)
@@ -71,7 +85,11 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
         }
 
         if (!RestoreMutationGate.mutex.tryLock()) return Result.retry()
+        var attempted = false
         return try {
+            if (skipAutomatic()) return Result.success()
+            preferences.lastBackupAttemptTimestamp().set(System.currentTimeMillis())
+            attempted = true
             setForegroundSafely()
             val location = BackupCreator(context, isAutoBackup).backup(uri, options)
             if (!isAutoBackup) {
@@ -109,6 +127,7 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
             Result.failure()
         } finally {
             try {
+                if (attempted) preferences.lastBackupAttemptTimestamp().set(System.currentTimeMillis())
                 context.cancelNotification(Notifications.ID_BACKUP_PROGRESS)
             } finally {
                 RestoreMutationGate.mutex.unlock()
@@ -134,10 +153,20 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
             return context.workManager.isRunning(TAG_MANUAL)
         }
 
-        fun setupTask(context: Context, prefInterval: Int? = null) {
+        private val scheduleReconcileMutex = Mutex()
+
+        suspend fun reconcilePeriodicTask(context: Context): Boolean = scheduleReconcileMutex.withLock {
+            val interval = Injekt.get<BackupPreferences>().backupInterval().get()
+            val scheduled = isPeriodicBackupScheduled(context)
+            if ((interval > 0) == scheduled) return@withLock scheduled
+            setupTask(context).result.await()
+            isPeriodicBackupScheduled(context)
+        }
+
+        fun setupTask(context: Context, prefInterval: Int? = null): Operation {
             val backupPreferences = Injekt.get<BackupPreferences>()
             val interval = prefInterval ?: backupPreferences.backupInterval().get()
-            if (interval > 0) {
+            return if (interval > 0) {
                 val constraints = Constraints(
                     requiresBatteryNotLow = true,
                 )
@@ -148,6 +177,7 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
                     10,
                     TimeUnit.MINUTES,
                 )
+                    .setInitialDelay(interval.toLong(), TimeUnit.HOURS)
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.MINUTES)
                     .addTag(TAG_AUTO)
                     .setConstraints(constraints)

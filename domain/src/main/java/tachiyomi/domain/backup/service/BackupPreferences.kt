@@ -9,6 +9,9 @@ class BackupPreferences(
 
     fun backupInterval() = preferenceStore.getInt("backup_interval", 12)
 
+    // Includes failed/manual attempts; separate from the last verified automatic backup.
+    fun lastBackupAttemptTimestamp() = preferenceStore.getLong(Preference.appStateKey("last_backup_attempt_timestamp"), 0L)
+
     fun lastAutoBackupTimestamp() = preferenceStore.getLong(Preference.appStateKey("last_auto_backup_timestamp"), 0L)
 
     // KMK -->

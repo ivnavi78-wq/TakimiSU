@@ -510,11 +510,11 @@ class MainActivity : BaseActivity() {
         val context = LocalContext.current
 
         LaunchedEffect(Unit) {
-            launchIO {
+            withContext(Dispatchers.IO) {
                 try {
-                    if (!LibraryUpdateJob.isPeriodicUpdateScheduled(context)) {
-                        LibraryUpdateJob.setupTask(context)
-                    }
+                    LibraryUpdateJob.reconcilePeriodicTask(context)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     logcat(LogPriority.ERROR, e)
                     withContext(Dispatchers.Main) {
@@ -526,9 +526,9 @@ class MainActivity : BaseActivity() {
                     }
                 }
                 try {
-                    if (!BackupCreateJob.isPeriodicBackupScheduled(context)) {
-                        BackupCreateJob.setupTask(context)
-                    }
+                    BackupCreateJob.reconcilePeriodicTask(context)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     logcat(LogPriority.ERROR, e)
                     withContext(Dispatchers.Main) {

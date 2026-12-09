@@ -23,6 +23,7 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.track.model.toDbTrack
 import eu.kanade.domain.track.model.toDomainTrack
+import eu.kanade.tachiyomi.data.AutomaticWorkPolicy
 import eu.kanade.tachiyomi.data.LibraryUpdateStatus
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.notification.Notifications
@@ -197,7 +198,11 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         try {
             return radarNetworkGate.withLock {
                 // Settings may have changed while the worker waited for Radar.
-                if (automatic && libraryPreferences.autoUpdateInterval().get() <= 0) return@withLock Result.success()
+                if (automatic && (
+                        libraryPreferences.autoUpdateInterval().get() <= 0 ||
+                            AutomaticWorkPolicy.recentAttempt(libraryPreferences.lastUpdatedTimestamp().get(), System.currentTimeMillis())
+                        )
+                ) return@withLock Result.success()
                 try {
                     runUpdate()
                 } finally {
@@ -1327,6 +1332,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                     10,
                     TimeUnit.MINUTES,
                 )
+                    .setInitialDelay(interval.toLong(), TimeUnit.HOURS)
                     .addTag(TAG)
                     .addTag(WORK_NAME_AUTO)
                     .setConstraints(constraints)

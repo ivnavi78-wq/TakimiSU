@@ -2,6 +2,7 @@ package mihon.core.migration.migrations
 
 import android.app.Application
 import eu.kanade.tachiyomi.data.backup.create.BackupCreateJob
+import kotlinx.coroutines.guava.await
 import mihon.core.migration.Migration
 import mihon.core.migration.MigrationContext
 
@@ -10,7 +11,7 @@ class SetupBackupCreateMigration : Migration {
 
     override suspend fun invoke(migrationContext: MigrationContext): Boolean {
         val context = migrationContext.get<Application>() ?: return false
-        BackupCreateJob.setupTask(context)
+        BackupCreateJob.setupTask(context).result.await()
         return true
     }
 }
