@@ -915,9 +915,13 @@ fun TakimiMangaV21Chips(
                     ) { Text("Донор") }
                     TextButton(
                         onClick = {
-                            TakimiChapterBridgeStore.removeBridge(mangaId)
                             showBridgeDialog = false
-                            context.toast("Мост закрыт")
+                            TakimiV21Coordinator.actionScope.launch {
+                                val closed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    TakimiChapterBridgeStore.removeBridgeChecked(bridge)
+                                }
+                                context.toast(if (closed) "Мост закрыт" else "Мост изменился, занят миграцией или недоступен")
+                            }
                         },
                     ) { Text("Закрыть") }
                 }
