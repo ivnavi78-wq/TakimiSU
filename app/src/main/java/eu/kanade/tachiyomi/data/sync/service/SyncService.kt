@@ -37,6 +37,8 @@ abstract class SyncService(
      * @return The JSON string containing the merged sync data.
      */
     protected fun mergeSyncData(localSyncData: SyncData, remoteSyncData: SyncData): SyncData {
+        SyncSnapshotPolicy.validate(requireNotNull(localSyncData.backup))
+        SyncSnapshotPolicy.validate(requireNotNull(remoteSyncData.backup))
         val mergedCategoriesList =
             mergeCategoriesLists(localSyncData.backup?.backupCategories, remoteSyncData.backup?.backupCategories)
 
@@ -90,6 +92,7 @@ abstract class SyncService(
             // SY <--
         )
 
+        SyncSnapshotPolicy.validate(mergedBackup)
         // Create the merged SData object
         return SyncData(
             deviceId = syncPreferences.uniqueDeviceID(),
