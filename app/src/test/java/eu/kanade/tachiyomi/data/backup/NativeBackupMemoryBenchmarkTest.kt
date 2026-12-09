@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.ReadingSessionRestorePo
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import okio.Buffer
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
@@ -60,8 +61,7 @@ class NativeBackupMemoryBenchmarkTest {
 
         val decoded = measure("decode") { ProtoBuf.decodeFromByteArray(Backup.serializer(), bytes) }
         assertEquals(size, decoded.backupManga.size)
-        assertEquals(metadata.backupCategories, decoded.backupCategories)
-        assertEquals(metadata.backupSources, decoded.backupSources)
+        assertArrayEquals(encode(metadata), encode(decoded.copy(backupManga = emptyList())))
         for ((index, manga) in decoded.backupManga.withIndex()) {
             assertEquals("/fixture/${index + 1}", manga.url)
             assertEquals(32, manga.chapters.size)
@@ -98,7 +98,7 @@ class NativeBackupMemoryBenchmarkTest {
         url = "/fixture/$id",
         title = "Synthetic title $id",
         chapters = (1..32).map { chapter ->
-            BackupChapter("/chapter/$chapter", "Synthetic chapter $chapter", bookmark = chapter == 1, lastPageRead = chapter % 5)
+            BackupChapter("/chapter/$chapter", "Synthetic chapter $chapter", bookmark = chapter == 1, lastPageRead = (chapter % 5).toLong())
         },
         categories = listOf(7L),
         history = listOf(BackupHistory("/chapter/1", 100, 20, listOf(BackupReadingSession("session-$id", 100, 20)))),
