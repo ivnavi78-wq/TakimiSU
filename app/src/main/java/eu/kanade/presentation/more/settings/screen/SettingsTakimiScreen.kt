@@ -1175,6 +1175,8 @@ object SettingsTakimiNetworkScreen : Screen() {
 }
 
 object SettingsTakimiBackupScreen : Screen() {
+    private const val MAX_CLIPBOARD_CHARS = 128 * 1024
+
     @Suppress("unused")
     private fun readResolve(): Any = SettingsTakimiBackupScreen
 
@@ -1188,18 +1190,33 @@ object SettingsTakimiBackupScreen : Screen() {
         var statusText by rememberSaveable { mutableStateOf<String?>(null) }
         var isBusy by remember { mutableStateOf(false) }
 
+        // Keep the prepared snapshot only in process memory, never in saved-state or clipboard.
+        var stagedExport by remember { mutableStateOf<ByteArray?>(null) }
         val exportLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("application/json"),
         ) { uri ->
-            if (uri != null && !isBusy) {
+            val payload = stagedExport
+            stagedExport = null
+            if (uri == null) {
+                isBusy = false
+            } else if (payload == null) {
+                isBusy = false
+                val msg = "Подготовленный бэкап недоступен. Повторите экспорт."
+                statusText = msg
+                context.toast(msg)
+            } else {
                 isBusy = true
                 scope.launch {
                     try {
                         val msg = withIOContext {
                             try {
                                 val caller = currentCoroutineContext()
-                                val payload = TakimiBackupManager.exportPortableJson(prefStore).toByteArray(Charsets.UTF_8)
-                                BoundedBackupPayload.checkEncodedSize(payload)
+                                caller.ensureActive()
+                                val existing = context.contentResolver.openInputStream(uri)
+                                    ?: throw IOException("Backup destination cannot be inspected")
+                                existing.use {
+                                    if (it.read() != -1) throw IOException("Backup destination is not empty")
+                                }
                                 caller.ensureActive()
                                 val stream = context.contentResolver.openOutputStream(uri, "wt")
                                     ?: throw IOException("Backup destination unavailable")
@@ -1221,10 +1238,8 @@ object SettingsTakimiBackupScreen : Screen() {
                                 "Переносимый бэкап v3 сохранён и проверен"
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
-                            } catch (e: eu.kanade.tachiyomi.ui.manga.PortableSnapshotPolicy.IncompleteExport) {
-                                "Бэкап не записан: потерянных или неоднозначных связей — ${e.missingReferences}. Данные не удалены."
                             } catch (_: Exception) {
-                                "Не удалось сохранить или проверить файл. Он может быть неполным."
+                                "Не удалось записать или проверить новый файл. Существующий непустой файл не перезаписывается."
                             }
                         }
                         statusText = msg
@@ -1291,12 +1306,41 @@ object SettingsTakimiBackupScreen : Screen() {
                             title = "Сохранить переносимый конфиг в файл (.json)",
                             subtitle = statusText ?: "Все сторы TakimiSU по (sourceId, url) — работает и на новом телефоне после восстановления .tachibk",
                             onClick = {
-                                if (!isBusy) exportLauncher.launch("takimisu_backup_v3.json")
+                                if (isBusy) return@TextPreference
+                                isBusy = true
+                                scope.launch {
+                                    var pickerLaunched = false
+                                    try {
+                                        val payload = withIOContext {
+                                            TakimiBackupManager.exportPortableJson(prefStore).toByteArray(Charsets.UTF_8)
+                                                .also(BoundedBackupPayload::checkEncodedSize)
+                                        }
+                                        currentCoroutineContext().ensureActive()
+                                        stagedExport = payload
+                                        exportLauncher.launch("takimisu_backup_v3.json")
+                                        pickerLaunched = true
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (e: eu.kanade.tachiyomi.ui.manga.PortableSnapshotPolicy.IncompleteExport) {
+                                        val msg = "Бэкап не подготовлен: потерянных или неоднозначных связей — ${e.missingReferences}. Данные не удалены."
+                                        statusText = msg
+                                        context.toast(msg)
+                                    } catch (_: Exception) {
+                                        val msg = "Не удалось подготовить бэкап. Проверьте состояние хранилищ."
+                                        statusText = msg
+                                        context.toast(msg)
+                                    } finally {
+                                        if (!pickerLaunched) {
+                                            stagedExport = null
+                                            isBusy = false
+                                        }
+                                    }
+                                }
                             },
                         ),
                         Preference.PreferenceItem.TextPreference(
                             title = "Восстановить конфиг из файла (.json)",
-                            subtitle = statusText ?: "Поддерживает переносимый v3 и старые форматы v2 / v1.x",
+                            subtitle = statusText ?: "Переносимый v3; старые форматы с локальными ID — только для исходной базы",
                             onClick = {
                                 if (!isBusy) importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                             },
@@ -1319,7 +1363,7 @@ object SettingsTakimiBackupScreen : Screen() {
                                             context.toast(msg)
                                             return@launch
                                         }
-                                        val copied = runCatching {
+                                        val copied = json.length <= MAX_CLIPBOARD_CHARS && runCatching {
                                             clipboardManager.setText(AnnotatedString(json))
                                             true
                                         }.getOrDefault(false)
@@ -1338,16 +1382,26 @@ object SettingsTakimiBackupScreen : Screen() {
                         ),
                         Preference.PreferenceItem.TextPreference(
                             title = "Восстановить конфиг из буфера обмена",
-                            subtitle = "Импортировать переносимый JSON v3/v2/v1 из буфера",
+                            subtitle = "Переносимый JSON; старые локальные ID подходят только для исходной базы",
                             onClick = {
                                 if (isBusy) return@TextPreference
                                 isBusy = true
                                 scope.launch {
                                     try {
-                                        val raw = clipboardManager.getText()?.text.orEmpty()
-                                        val res = TakimiBackupManager.importPortableJson(raw, prefStore)
-                                        statusText = res.message
-                                        context.toast(res.message)
+                                        val msg = try {
+                                            val raw = clipboardManager.getText()?.text.orEmpty()
+                                            if (raw.length > MAX_CLIPBOARD_CHARS) {
+                                                "Конфиг слишком большой для буфера обмена. Используйте файл .json."
+                                            } else {
+                                                TakimiBackupManager.importPortableJson(raw, prefStore).message
+                                            }
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            "Не удалось прочитать или восстановить конфиг. Возможен частичный импорт."
+                                        }
+                                        statusText = msg
+                                        context.toast(msg)
                                     } finally {
                                         isBusy = false
                                     }
