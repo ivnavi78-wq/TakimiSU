@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #14 green; first SIMPLE-01/02/03 implementation through be99473dadc2ffd0634b0cc292eedfe5aea6dc14; new targeted test authored, grouped verification pending.",
+  "snapshot": "Verify #15 ledger/SQLite/benchmark/Spotless passed, JVM in progress; first SIMPLE-04 through 9d0b4e0621f0b2882c9b68f3ea0136168a54c911; no new verification until #15 ends.",
   "phases": [
     "audit",
     "implementation",
@@ -3247,6 +3247,11 @@
           {
             "task": "Complete restart/TTL UI expiry, failed clear/ignore persistence, configuration ABA and storage recovery",
             "state": "open"
+          },
+          {
+            "task": "Publish local Radar result without network gate reacquisition and avoid copying read-only cache map",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/ab800fa974d1f67302b2f495c69f92a37e35e6b2...9d0b4e0621f0b2882c9b68f3ea0136168a54c911"
           }
         ],
         "tests": [
@@ -3265,6 +3270,10 @@
             "task": "Verify new Radar cache tests and actual storage integration",
             "state": "partial",
             "evidence": "One-shot verify job 148416717434 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48335271247, checkout c8ddc46fddf460d687185200d8be4b7850d9bf41: all stages succeeded; SQLite 30/30, 460 JVM PASSED, RadarCachePolicyTest 2/2, benchmarks and Spotless. Actual storage/call-site/device scenarios pending."
+          },
+          {
+            "task": "Verify SIMPLE-04 local Radar cache publication and retained stale result checks",
+            "state": "open"
           }
         ],
         "integration": [
@@ -3547,7 +3556,8 @@
           },
           {
             "task": "Prove network-only preparation and shorten global gate safely including merged and tracker paths",
-            "state": "open"
+            "state": "partial",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/ab800fa974d1f67302b2f495c69f92a37e35e6b2...9d0b4e0621f0b2882c9b68f3ea0136168a54c911 Ordinary HTTP source preparation outside gate when recovery journal available and empty, exact target/source and original library stamp checked again; full chapter validation on apply. Special/merged/tracker network paths and actual concurrency remain open."
           },
           {
             "task": "Replace migration delayed folder deletion with guarded optional synchronous cleanup",
@@ -3643,6 +3653,11 @@
           {
             "task": "Actual SQLDelight relink integration, concurrent reader and external reference safety, ambiguous and partial source responses",
             "state": "open"
+          },
+          {
+            "task": "Author cancellation-before-apply regression for prepared migration refresh",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/9d0b4e0621f0b2882c9b68f3ea0136168a54c911; authored, not executed."
           }
         ],
         "ci": [
@@ -3670,6 +3685,10 @@
             "task": "Verify conservative history relink and rename policies and SQL fixtures; actual provider/transaction tests pending",
             "state": "partial",
             "evidence": "Verification Only #8 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48344738462, job 148448579555, checkout 8478be47dbeb35f8f94247443a0e0a9ff1f4381c: all stages succeeded, 480 JVM PASSED lines, SQLite 34/34, Spotless and benchmarks passed; ChapterHistoryRelinkPolicyTest 3/3, MigrationDownloadCleanupPolicyTest 4/4 incl rename, three relink SQL fixtures, FetchIntervalTest 10/10 historical. Does not include any new source in this block."
+          },
+          {
+            "task": "Verify SIMPLE-04 ordinary HTTP migration preparation outside global gate and cancellation regression",
+            "state": "open"
           }
         ],
         "integration": [
