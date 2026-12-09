@@ -39,8 +39,16 @@ class MangaBackupCreator(
     // SY <--
 ) {
 
-    suspend operator fun invoke(mangas: List<Manga>, options: BackupOptions): List<BackupManga> {
-        return mangas.distinctBy { it.id }.chunked(32).flatMap { batch ->
+    suspend operator fun invoke(mangas: List<Manga>, options: BackupOptions): List<BackupManga> = buildList {
+        forEachBatch(mangas, options) { addAll(it) }
+    }
+
+    internal suspend fun forEachBatch(
+        mangas: List<Manga>,
+        options: BackupOptions,
+        consume: suspend (List<BackupManga>) -> Unit,
+    ) {
+        for (batch in mangas.distinctBy { it.id }.chunked(32)) {
             currentCoroutineContext().ensureActive()
             // Custom edits live outside SQLite; do not claim atomicity across the two stores.
             val customInfo = if (options.customInfo) {
@@ -48,7 +56,7 @@ class MangaBackupCreator(
             } else {
                 emptyMap()
             }
-            handler.await(inTransaction = true) {
+            val entries = handler.await(inTransaction = true) {
                 val ids = batch.map { it.id }
                 val owners = mangasQueries.getBackupMangasByIds(ids, MangaMapper::mapManga).executeAsList().associateBy { it.id }
                 val excludedScanlators = excluded_scanlatorsQueries.getBackupExcludedScanlatorsByMangaIds(ids).executeAsList()
@@ -112,6 +120,8 @@ class MangaBackupCreator(
                     }
                 }
             }
+            currentCoroutineContext().ensureActive()
+            consume(entries)
         }
     }
 
