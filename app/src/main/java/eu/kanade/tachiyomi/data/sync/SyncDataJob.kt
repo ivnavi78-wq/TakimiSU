@@ -52,6 +52,10 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
 
         if (!RestoreMutationGate.mutex.tryLock()) return Result.retry()
         try {
+            if (!RestoreMutationGate.canRestore(mihon.domain.migration.usecases.TakimiMigrationJournal.recoveryStatus())) {
+                notifier.showSyncError("Синхронизация отложена: завершите восстановление миграции в настройках TakimiSU")
+                return Result.failure()
+            }
             syncStatus.start()
             return try {
                 setForegroundSafely()
