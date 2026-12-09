@@ -320,6 +320,12 @@ object TakimiScanEnhancer {
         return _presetsMap.value.mapKeys { it.key.toString() }.mapValues { it.value.code }
     }
 
+    fun exportPresetsStrict(preferenceStore: PreferenceStore = Injekt.get()): Map<String, String> = synchronized(stateLock) {
+        ensureLoaded(preferenceStore)
+        check(loaded) { "Backup preference store unavailable" }
+        _presetsMap.value.mapKeys { it.key.toString() }.mapValues { it.value.code }
+    }
+
     fun importPresets(map: Map<String, String>, preferenceStore: PreferenceStore = Injekt.get()) {
         importPresetsChecked(map, preferenceStore)
     }
@@ -344,6 +350,12 @@ object TakimiScanEnhancer {
     fun exportSpeeds(preferenceStore: PreferenceStore = Injekt.get()): Map<String, Float> {
         ensureLoaded(preferenceStore)
         return _mangaSpeedsMap.value.mapKeys { it.key.toString() }
+    }
+
+    fun exportSpeedsStrict(preferenceStore: PreferenceStore = Injekt.get()): Map<String, Float> = synchronized(stateLock) {
+        ensureLoaded(preferenceStore)
+        check(loaded) { "Backup preference store unavailable" }
+        _mangaSpeedsMap.value.mapKeys { it.key.toString() }
     }
 
     fun importSpeeds(map: Map<String, Float>, preferenceStore: PreferenceStore = Injekt.get()) {
