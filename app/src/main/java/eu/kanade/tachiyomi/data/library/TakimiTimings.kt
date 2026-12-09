@@ -156,14 +156,23 @@ internal object TakimiTimings {
     private fun preference(store: PreferenceStore, metric: Metric) =
         store.getString(Preference.appStateKey("takimisu_timing_v1_${metric.name.lowercase()}"), "")
 
+    private fun historyPreference(store: PreferenceStore, metric: Metric) =
+        store.getString(Preference.appStateKey("takimisu_timing_history_v1_${metric.name.lowercase()}"), "")
+
+    private fun readHistory(store: PreferenceStore, metric: Metric): List<Bucket> =
+        runCatching { Json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(Bucket.serializer()), historyPreference(store, metric).get()) }.getOrDefault(emptyList())
+
     internal fun clear(store: PreferenceStore) {
         conditionsSnapshot = null
-        Metric.entries.forEach { preference(store, it).delete() }
+        Metric.entries.forEach {
+            preference(store, it).delete()
+            historyPreference(store, it).delete()
+        }
     }
 
     private fun read(store: PreferenceStore, metric: Metric): Bucket? =
         runCatching { Json.decodeFromString(Bucket.serializer(), preference(store, metric).get()) }
-            .getOrNull()?.takeIf { it.versionCode == BuildConfig.VERSION_CODE }
+            .getOrNull()
 
     fun begin(metric: Metric, started: Long = SystemClock.elapsedRealtime(), units: Int? = null): Token? {
         return try {
@@ -201,7 +210,13 @@ internal object TakimiTimings {
 
     internal fun record(store: PreferenceStore, consent: String, metric: Metric, sample: Sample) {
         LibraryUpdateSummary.withConsent(store, consent) {
-            val previous = read(store, metric) ?: Bucket(BuildConfig.VERSION_CODE)
+            val stored = read(store, metric)
+            if (stored != null && stored.versionCode != BuildConfig.VERSION_CODE) {
+                val history = (readHistory(store, metric) + stored)
+                    .distinctBy { it.versionCode }.sortedByDescending { it.versionCode }.take(2)
+                historyPreference(store, metric).set(Json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Bucket.serializer()), history))
+            }
+            val previous = stored?.takeIf { it.versionCode == BuildConfig.VERSION_CODE } ?: Bucket(BuildConfig.VERSION_CODE)
             val updated = previous.copy(
                 count = previous.count + 1,
                 samples = (previous.samples + sample).takeLast(SAMPLE_LIMIT),
@@ -237,7 +252,20 @@ internal object TakimiTimings {
     fun snapshot(store: PreferenceStore, consent: String): Map<Metric, Bucket> {
         var result = emptyMap<Metric, Bucket>()
         LibraryUpdateSummary.withConsent(store, consent) {
-            result = Metric.entries.mapNotNull { metric -> read(store, metric)?.let { metric to it } }.toMap()
+            result = Metric.entries.mapNotNull { metric -> read(store, metric)?.takeIf { it.versionCode == BuildConfig.VERSION_CODE }?.let { metric to it } }.toMap()
+        }
+        return result
+    }
+
+    fun history(store: PreferenceStore, consent: String): List<Pair<Metric, Bucket>> {
+        var result = emptyList<Pair<Metric, Bucket>>()
+        LibraryUpdateSummary.withConsent(store, consent) {
+            result = Metric.entries.flatMap { metric ->
+                (readHistory(store, metric) + listOfNotNull(read(store, metric)))
+                    .filter { it.versionCode != BuildConfig.VERSION_CODE }
+                    .distinctBy { it.versionCode }.sortedByDescending { it.versionCode }.take(2)
+                    .map { metric to it }
+            }
         }
         return result
     }

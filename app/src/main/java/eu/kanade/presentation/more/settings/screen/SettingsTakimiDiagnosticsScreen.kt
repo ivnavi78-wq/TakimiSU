@@ -91,16 +91,18 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         sessionConsent = consent
     }
 
-    private fun report(summary: LibraryUpdateSummary?, timings: Map<TakimiTimings.Metric, TakimiTimings.Bucket>): String {
+    private fun report(
+        summary: LibraryUpdateSummary?,
+        timings: Map<TakimiTimings.Metric, TakimiTimings.Bucket>,
+        history: List<Pair<TakimiTimings.Metric, TakimiTimings.Bucket>>,
+        updateHistory: List<LibraryUpdateSummary>,
+    ): String {
         val json = JSONObject()
-            .put("schema", 2)
+            .put("schema", 3)
             .put("app_version", BuildConfig.VERSION_NAME)
             .put("version_code", BuildConfig.VERSION_CODE)
             .put("android_api", Build.VERSION.SDK_INT)
-        summary?.let {
-            json.put(
-                "library_update",
-                JSONObject()
+        fun updateJson(it: LibraryUpdateSummary): JSONObject = JSONObject()
                     .put("scope", "chapter_update_phase")
                     .put("elapsed_ms", it.elapsedMillis)
                     .put("queued", it.queued)
@@ -126,9 +128,9 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         it.sourceDeferrals.forEach { source ->
                             put(JSONObject().put("queued", source.queued).put("reasons", JSONObject(source.reasons)))
                         }
-                    }),
-            )
-        }
+                    })
+        summary?.let { json.put("library_update", updateJson(it)) }
+        json.put("historical_library_updates", JSONArray(updateHistory.map { updateJson(it) }))
         libraryProbe?.let {
             json.put(
                 "library_read_probe",
@@ -148,7 +150,8 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             )
         }
         val automatic = JSONArray()
-        for ((metric, bucket) in timings) {
+        val historical = JSONArray()
+        for ((metric, bucket) in timings.toList() + history) {
             val samples = JSONArray()
             for (sample in bucket.samples) {
                 samples.put(
@@ -180,7 +183,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         } ?: JSONObject.NULL),
                 )
             }
-            automatic.put(
+            (if (bucket.versionCode == BuildConfig.VERSION_CODE) automatic else historical).put(
                 JSONObject()
                     .put("metric", metric.name)
                     .put("version_code", bucket.versionCode)
@@ -191,6 +194,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             )
         }
         json.put("automatic_timings", automatic)
+        json.put("historical_timings", historical)
         json.put("metrics_without_samples", JSONArray(TakimiTimings.Metric.entries.filterNot { it in timings || it == TakimiTimings.Metric.LIBRARY_FILTER_SEARCH }.map { it.name }))
         val checks = JSONArray()
         for ((check, observation) in observations) {
@@ -222,10 +226,15 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             if (enabled) LibraryUpdateSummary.decode(summaryRaw) else null
         }
         var timings by remember { mutableStateOf<Map<TakimiTimings.Metric, TakimiTimings.Bucket>>(emptyMap()) }
+        var history by remember { mutableStateOf<List<Pair<TakimiTimings.Metric, TakimiTimings.Bucket>>>(emptyList()) }
         LaunchedEffect(consent) {
             if (sessionConsent != consent) resetSession(consent)
             diagnosticApp?.refreshDiagnosticFrames()
-            timings = withIOContext { TakimiTimings.snapshot(store, consent) }
+            val (current, archived) = withIOContext { TakimiTimings.snapshot(store, consent) to TakimiTimings.history(store, consent) }
+            if (consentPreference.get() == consent) {
+                timings = current
+                history = archived
+            }
         }
         var busy by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf("") }
@@ -274,12 +283,13 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text("Локальная проверка", style = MaterialTheme.typography.titleLarge)
-                        Text("По умолчанию выключена. Автоматические замеры сохраняются между перезапусками: до 24 последних результатов каждого типа для текущей версии. Ручные отметки остаются в памяти. Экспорт только вручную после просмотра; названия, ссылки, идентификаторы, история и сырые ошибки не собираются.")
+                        Text("По умолчанию выключена. Автоматические замеры сохраняются между перезапусками: до 24 последних результатов каждого типа для текущей и до двух предыдущих версий каждого показателя. Ручные отметки остаются в памяти. Экспорт только вручную после просмотра; названия, ссылки, идентификаторы, история и сырые ошибки не собираются.")
                         Button(onClick = {
                             LibraryUpdateSummary.setEnabled(store, !enabled)
                             diagnosticApp?.refreshDiagnosticFrames()
                             resetSession(consentPreference.get())
                             timings = emptyMap()
+                            history = emptyList()
                             preview = null
                             stagedExport = null
                         }) {
@@ -321,8 +331,11 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             OutlinedButton(onClick = {
                                 scope.launch {
                                     diagnosticApp?.refreshDiagnosticFrames()
-                                    val latest = withIOContext { TakimiTimings.snapshot(store, consent) }
-                                    if (consentPreference.get() == consent) timings = latest
+                                    val (latest, archived) = withIOContext { TakimiTimings.snapshot(store, consent) to TakimiTimings.history(store, consent) }
+                                    if (consentPreference.get() == consent) {
+                                        timings = latest
+                                        history = archived
+                                    }
                                 }
                             }) { Text("Обновить показания") }
                             if (timings.isEmpty()) Text("Замеров ещё нет. Открой библиотеку, статистику, главу или перезапусти приложение.")
@@ -356,6 +369,28 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             }
                             Text("Условия: тип сети, зарядка, энергосбережение, температура батареи и системный тепловой статус. Это периодический снимок, а не точное состояние в течение всей операции.")
                             Text("Java/native и PSS измеряются периодически; максимумы — только среди снимков, не абсолютный пик. Кадры: последние окна наблюдения, не FPS дисплея. Первый кадр новой разметки исключён.")
+                        }
+                    }
+                    if (history.isNotEmpty()) {
+                        item {
+                            DiagnosticCard("История версий") {
+                                Text("Сравнивай одинаковые операции и условия. Выборки могут различаться; проценты ускорения автоматически не рассчитываются.")
+                                val versions = history.groupBy { it.second.versionCode }.toSortedMap(compareByDescending { it })
+                                for ((version, entries) in versions) {
+                                    Text("Build $version · ${entries.size} показателей", style = MaterialTheme.typography.titleSmall)
+                                    for ((metric, old) in entries) {
+                                        val current = timings[metric] ?: continue
+                                        fun median(bucket: TakimiTimings.Bucket): Double? {
+                                            val values = bucket.samples.filter { it.outcome == "returned" }.map { it.elapsedMs }.sorted()
+                                            if (values.isEmpty()) return null
+                                            return values[(values.size - 1) / 2] / 2.0 + values[values.size / 2] / 2.0
+                                        }
+                                        val before = median(old) ?: continue
+                                        val after = median(current) ?: continue
+                                        Text("${metric.label}: $before → $after мс (завершившиеся: ${old.samples.count { it.outcome == "returned" }} / ${current.samples.count { it.outcome == "returned" }})")
+                                    }
+                                }
+                            }
                         }
                     }
                     item {
@@ -437,11 +472,14 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             Button(onClick = {
                                 scope.launch {
                                     diagnosticApp?.refreshDiagnosticFrames()
-                                    val latest = withIOContext { TakimiTimings.snapshot(store, consent) }
+                                    val (latest, archived, updates) = withIOContext {
+                                        Triple(TakimiTimings.snapshot(store, consent), TakimiTimings.history(store, consent), LibraryUpdateSummary.history(store, consent))
+                                    }
                                     if (consentPreference.get() == consent && sessionConsent == consent) {
+                                        history = archived
                                         timings = latest
                                         val lastSummary = LibraryUpdateSummary.decode(summaryPreference.get())
-                                        preview = consent to report(lastSummary, latest)
+                                        preview = consent to report(lastSummary, latest, archived, updates)
                                     }
                                 }
                             }) { Text("Просмотреть отчёт JSON") }
@@ -450,6 +488,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 diagnosticApp?.refreshDiagnosticFrames()
                                 resetSession(consentPreference.get())
                                 timings = emptyMap()
+                                history = emptyList()
                                 preview = null
                                 stagedExport = null
                                 message = "Локальные результаты очищены"

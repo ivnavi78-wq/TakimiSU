@@ -67,6 +67,17 @@ internal data class LibraryUpdateSummary(
 
         fun preference(store: PreferenceStore) = store.getString(key, "")
 
+        private fun historyPreference(store: PreferenceStore) = store.getString(Preference.appStateKey("takimisu_update_history_v1"), "")
+        private val historySerializer = kotlinx.serialization.builtins.ListSerializer(serializer())
+        private fun readHistory(store: PreferenceStore) = runCatching {
+            Json.decodeFromString(historySerializer, historyPreference(store).get())
+        }.getOrDefault(emptyList())
+
+        fun history(store: PreferenceStore, consent: String): List<LibraryUpdateSummary> = synchronized(lock) {
+            if (consent.isEmpty() || consentPreference(store).get() != consent) return@synchronized emptyList()
+            readHistory(store)
+        }
+
         fun decode(raw: String): LibraryUpdateSummary? =
             runCatching { Json.decodeFromString(serializer(), raw) }.getOrNull()
 
@@ -79,6 +90,7 @@ internal data class LibraryUpdateSummary(
 
         fun setEnabled(store: PreferenceStore, enabled: Boolean) = synchronized(lock) {
             preference(store).delete()
+            historyPreference(store).delete()
             TakimiTimings.clear(store)
             if (enabled) {
                 consentPreference(store).set(UUID.randomUUID().toString())
@@ -89,6 +101,7 @@ internal data class LibraryUpdateSummary(
 
         fun clear(store: PreferenceStore) = synchronized(lock) {
             preference(store).delete()
+            historyPreference(store).delete()
             TakimiTimings.clear(store)
             if (consentPreference(store).get().isNotEmpty()) {
                 consentPreference(store).set(UUID.randomUUID().toString())
@@ -107,6 +120,11 @@ internal data class LibraryUpdateSummary(
 
         fun save(store: PreferenceStore, token: String, summary: LibraryUpdateSummary) = synchronized(lock) {
             if (token.isNotEmpty() && consentPreference(store).get() == token) {
+                val previous = decode(preference(store).get())
+                if (previous != null && previous.versionCode != summary.versionCode) {
+                    val archive = (listOf(previous) + readHistory(store)).distinctBy { it.versionCode }.take(2)
+                    historyPreference(store).set(Json.encodeToString(historySerializer, archive))
+                }
                 preference(store).set(Json.encodeToString(serializer(), summary))
             }
         }
