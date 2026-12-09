@@ -25,7 +25,11 @@ internal data class LibraryUpdateSummary(
     val deferredReasons: Map<String, Int> = emptyMap(),
     val circuitBreakerEnabled: Boolean? = null,
     val circuitBreakerThreshold: Int? = null,
+    val sourceDeferrals: List<SourceDeferral> = emptyList(),
 ) {
+    @Serializable
+    data class SourceDeferral(val queued: Int, val reasons: Map<String, Int>)
+
     val unfinished: Int get() = (queued - successful - deferred - skipped - failed).coerceAtLeast(0)
 
     fun deferredReasonText(): String = if (deferredReasons.isEmpty()) {

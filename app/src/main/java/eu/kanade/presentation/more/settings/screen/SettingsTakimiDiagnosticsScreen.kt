@@ -119,7 +119,12 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                     .put("title_timeout_ms", it.titleTimeoutMillis ?: JSONObject.NULL)
                     .put("circuit_breaker_enabled", it.circuitBreakerEnabled ?: JSONObject.NULL)
                     .put("circuit_breaker_threshold", it.circuitBreakerThreshold ?: JSONObject.NULL)
-                    .put("deferred_reasons", JSONObject(it.deferredReasons)),
+                    .put("deferred_reasons", JSONObject(it.deferredReasons))
+                    .put("source_deferrals", JSONArray().apply {
+                        it.sourceDeferrals.forEach { source ->
+                            put(JSONObject().put("queued", source.queued).put("reasons", JSONObject(source.reasons)))
+                        }
+                    }),
             )
         }
         libraryProbe?.let {
@@ -265,6 +270,12 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 if (it.deferred > 0) {
                                     Text("Почему отложено", style = MaterialTheme.typography.titleSmall)
                                     Text(it.deferredReasonText())
+                                    if (it.sourceDeferrals.isNotEmpty()) {
+                                        Text("По источникам (без названий)", style = MaterialTheme.typography.titleSmall)
+                                        it.sourceDeferrals.forEachIndexed { index, source ->
+                                            Text("Источник ${index + 1}: ${source.reasons.values.sum()} из ${source.queued} отложено")
+                                        }
+                                    }
                                 }
                             }
                         }

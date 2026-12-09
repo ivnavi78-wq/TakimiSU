@@ -579,10 +579,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val successfulCount = AtomicInteger(0)
         val deferredCount = AtomicInteger(0)
         val deferredReasons = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
-        fun recordDeferred(mangaId: Long, reason: String) {
-            markDeferred(mangaId)
+        val sourceDeferrals = java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>>()
+        fun recordDeferred(manga: Manga, reason: String) {
+            markDeferred(manga.id)
             deferredCount.incrementAndGet()
             deferredReasons.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
+            sourceDeferrals.computeIfAbsent(manga.source) { java.util.concurrent.ConcurrentHashMap() }
+                .computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
         }
         val skippedCount = AtomicInteger(0)
         var summaryStatus = "failed"
@@ -662,7 +665,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     // Recheck before execution; another worker may have tripped the circuit.
                                                     val sourceCoolingDown = SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
                                                     if (sourceCoolingDown || (cbEnabled && circuitTripped.get())) {
-                                                        recordDeferred(manga.id, if (sourceCoolingDown) "source_cooldown" else "circuit_breaker")
+                                                        recordDeferred(manga, if (sourceCoolingDown) "source_cooldown" else "circuit_breaker")
                                                         logcat { "Library update deferred by source protection" }
                                                         val done = progressCount.incrementAndFetch()
                                                         maybeShowProgressNotification(
@@ -752,7 +755,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             }
                                                             successfulCount.incrementAndGet()
                                                         } catch (e: SourceRateLimiter.SourceCooldownException) {
-                                                            recordDeferred(manga.id, "limiter_defer")
+                                                            recordDeferred(manga, "limiter_defer")
                                                             logcat { "Library update deferred by cooldown" }
                                                         } catch (e: TimeoutCancellationException) {
                                                             ensureActive()
@@ -793,7 +796,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                     )
                                                             if (isTemporaryRestriction) {
                                                                 recordDeferred(
-                                                                    manga.id,
+                                                                    manga,
                                                                     when {
                                                                         signal.rateLimited -> "rate_limit"
                                                                         signal.challenge -> "challenge"
@@ -885,6 +888,12 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             deferredReasons = deferredReasons.mapValues { it.value.get() },
                             circuitBreakerEnabled = cbEnabled,
                             circuitBreakerThreshold = cbThreshold,
+                            sourceDeferrals = mangaToUpdate.groupingBy { it.manga.source }.eachCount()
+                                .mapNotNull { (sourceId, queued) ->
+                                    sourceDeferrals[sourceId]?.let { reasons ->
+                                        LibraryUpdateSummary.SourceDeferral(queued, reasons.mapValues { it.value.get() })
+                                    }
+                                }.sortedWith(compareByDescending<LibraryUpdateSummary.SourceDeferral> { it.reasons.values.sum() }.thenByDescending { it.queued }),
                         ),
                     )
                 }
