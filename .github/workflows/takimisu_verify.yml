@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: Verify 24 - accumulated Android 36 and backup memory changes
+# Control checkpoint: Verify 25 - cache-only while Maven Central throttles
 
 on:
   push:
@@ -7,6 +7,11 @@ on:
     paths:
       - '.github/workflows/takimisu_verify.yml'
   workflow_dispatch:
+    inputs:
+      online:
+        description: Allow Gradle dependency downloads (after Maven access recovers)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,6 +24,8 @@ jobs:
   verify:
     if: github.ref == 'refs/heads/fix/full-audit'
     runs-on: ubuntu-24.04
+    env:
+      GRADLE_NETWORK_ARG: ${{ inputs.online != true && '--offline' || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,13 +48,13 @@ jobs:
       - name: Formatting check
         id: formatting
         if: success() || failure()
-        run: ./gradlew spotlessCheck --continue --no-daemon
+        run: ./gradlew spotlessCheck --continue --no-daemon $GRADLE_NETWORK_ARG
       - name: Collect formatting patch (diagnostic only)
         if: always() && steps.formatting.outcome == 'failure'
         run: |
           trap 'git restore --worktree -- .' EXIT
           format_status=0
-          ./gradlew spotlessApply --continue --no-daemon || format_status=$?
+          ./gradlew spotlessApply --continue --no-daemon $GRADLE_NETWORK_ARG || format_status=$?
           git diff --binary > "$RUNNER_TEMP/spotless-fixes.patch"
           git diff --stat
           cat "$RUNNER_TEMP/spotless-fixes.patch"
@@ -61,7 +68,7 @@ jobs:
           if-no-files-found: warn
       - name: JVM regression tests (no APK)
         if: success() || failure()
-        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --no-daemon
+        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --continue --no-daemon $GRADLE_NETWORK_ARG
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
