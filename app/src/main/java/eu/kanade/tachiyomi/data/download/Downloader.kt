@@ -843,27 +843,51 @@ class Downloader(
         _queueState.value = emptyList()
     }
 
+    /**
+     * A drag/sort request is a snapshot of the visible queue. Ignore removed
+     * entries and keep downloads added since the UI took that snapshot.
+     */
     @Synchronized
-    fun updateQueue(downloads: List<Download>) {
-        val wasRunning = isRunning
-
-        if (downloads.isEmpty()) {
-            clearQueue()
-            stop()
-            return
-        }
-
+    fun reorderQueue(downloads: List<Download>) {
         val current = queueState.value
-        val next = downloads.distinctBy { it.chapter.id }
+        val byId = current.associateBy { it.chapter.id }
+        val reordered = downloads.mapNotNull { byId[it.chapter.id]?.takeIf { live -> live === it } }
+            .distinctBy { it.chapter.id }
+        val ids = reordered.map { it.chapter.id }.toSet()
+        replaceQueue(current, reordered + current.filter { it.chapter.id !in ids })
+    }
+
+    /** Explicitly enqueue or promote downloads, rather than treating a UI snapshot as new work. */
+    @Synchronized
+    fun prioritizeDownloads(downloads: List<Download>) {
+        val current = queueState.value
+        val byId = current.associateBy { it.chapter.id }
+        val promoted = downloads.filter { it.chapter.mangaId == it.manga.id && it.source.id == it.manga.source }
+            .distinctBy { it.chapter.id }
+            .mapNotNull { requested ->
+                val live = byId[requested.chapter.id]
+                if (live == null) {
+                    requested.takeIf { sourceManager.get(it.manga.source) === it.source }
+                } else {
+                    live.takeIf { it.manga.id == requested.manga.id && it.chapter.url == requested.chapter.url }
+                }
+            }
+        if (promoted.isEmpty()) return
+        promoted.forEach { it.smartAheadOrigin = false }
+        SmartAheadDownloadPlanner.unmarkAutoDownloaded(promoted.map { it.chapter.id })
+        val ids = promoted.map { it.chapter.id }.toSet()
+        replaceQueue(current, promoted + current.filter { it.chapter.id !in ids })
+    }
+
+    private fun replaceQueue(current: List<Download>, next: List<Download>) {
+        if (current.size == next.size && current.indices.all { current[it] === next[it] }) return
+        val wasRunning = isRunning
         pause()
         store.replaceVisible(current, next)
         current.forEach(::markRemoved)
         next.forEach { it.status = Download.State.QUEUE }
         _queueState.value = next
-
-        if (wasRunning) {
-            start()
-        }
+        if (wasRunning) start()
     }
 
     companion object {

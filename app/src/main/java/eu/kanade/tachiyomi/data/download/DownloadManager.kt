@@ -120,13 +120,7 @@ class DownloadManager(
         val existingDownload = getQueuedDownloadOrNull(chapterId)
         // If not in queue try to start a new download
         val toAdd = existingDownload ?: runBlocking { Download.fromChapterId(chapterId) } ?: return
-        toAdd.smartAheadOrigin = false
-        SmartAheadDownloadPlanner.unmarkAutoDownloaded(listOf(chapterId))
-        queueState.value.toMutableList().apply {
-            existingDownload?.let { remove(it) }
-            add(0, toAdd)
-            reorderQueue(this)
-        }
+        downloader.prioritizeDownloads(listOf(toAdd))
         startDownloads()
     }
 
@@ -136,7 +130,7 @@ class DownloadManager(
      * @param downloads value to set the download queue to
      */
     fun reorderQueue(downloads: List<Download>) {
-        downloader.updateQueue(downloads)
+        downloader.reorderQueue(downloads)
     }
 
     /**
@@ -161,14 +155,7 @@ class DownloadManager(
      */
     fun addDownloadsToStartOfQueue(downloads: List<Download>) {
         if (downloads.isEmpty()) return
-        val ids = downloads.map { it.chapter.id }.toSet()
-        downloads.forEach { it.smartAheadOrigin = false }
-        queueState.value.filter { it.chapter.id in ids }.forEach { it.smartAheadOrigin = false }
-        SmartAheadDownloadPlanner.unmarkAutoDownloaded(ids)
-        queueState.value.toMutableList().apply {
-            addAll(0, downloads)
-            reorderQueue(this)
-        }
+        downloader.prioritizeDownloads(downloads)
         if (!DownloadJob.isRunning(context)) startDownloads()
     }
 
