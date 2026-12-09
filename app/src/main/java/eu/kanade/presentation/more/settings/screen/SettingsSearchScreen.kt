@@ -391,7 +391,7 @@ private fun takimiSearchResults(isLtr: Boolean): Sequence<SearchResultItem> = se
                         title = setting.title,
                         breadcrumbs = groupPath,
                         highlightKey = setting.title,
-                        searchDescription = "",
+                        searchDescription = setting.aliases,
                     ),
                 )
             }

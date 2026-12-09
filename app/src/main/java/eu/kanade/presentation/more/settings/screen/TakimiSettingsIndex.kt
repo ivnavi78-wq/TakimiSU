@@ -19,7 +19,7 @@ internal object TakimiSettingsGroup {
 }
 
 /** Shared static labels: search does not need to compose a destination screen. */
-internal enum class TakimiSetting(val group: String, val title: String) {
+internal enum class TakimiSetting(val group: String, val title: String, val aliases: String = "") {
     RADAR_AUTO_CARD(TakimiSettingsGroup.RADAR_SCAN, "Автоскан в карточке тайтла"),
     RADAR_SAME_LANGUAGE(TakimiSettingsGroup.RADAR_SCAN, "Только язык текущего источника"),
     RADAR_AFTER_UPDATE(TakimiSettingsGroup.RADAR_SCAN, "Автоскан после обновления библиотеки"),
@@ -45,10 +45,10 @@ internal enum class TakimiSetting(val group: String, val title: String) {
     LIBRARY_FREEZE_CLEAR_EXEMPT(TakimiSettingsGroup.LIBRARY_FREEZE, "Сбросить исключения заморозки"),
     LIBRARY_DUPLICATES(TakimiSettingsGroup.LIBRARY_FREEZE, "Найти скрытые дубли в библиотеке"),
     BADGE_PROGRESS(TakimiSettingsGroup.LIBRARY_BADGES, "Прогресс чтения на обложке"),
-    BADGE_RADAR(TakimiSettingsGroup.LIBRARY_BADGES, "Значок опережения Радара"),
-    BADGE_PIN(TakimiSettingsGroup.LIBRARY_BADGES, "Значок закреплённого тайтла"),
-    BADGE_RATING(TakimiSettingsGroup.LIBRARY_BADGES, "Значок личной оценки"),
-    BADGE_NOTE(TakimiSettingsGroup.LIBRARY_BADGES, "Значок заметки"),
+    BADGE_RADAR(TakimiSettingsGroup.LIBRARY_BADGES, "Значок опережения Радара", "бейдж опережения молния"),
+    BADGE_PIN(TakimiSettingsGroup.LIBRARY_BADGES, "Значок закреплённого тайтла", "бейдж закрепления (📌) закреп пин"),
+    BADGE_RATING(TakimiSettingsGroup.LIBRARY_BADGES, "Значок личной оценки", "бейдж рейтинга звезда"),
+    BADGE_NOTE(TakimiSettingsGroup.LIBRARY_BADGES, "Значок заметки", "бейдж заметок комментарий"),
     BADGE_COMPACT(TakimiSettingsGroup.LIBRARY_BADGES, "Объединять закрепление, оценку и заметку"),
     BADGE_RIGHT(TakimiSettingsGroup.LIBRARY_BADGES, "Закрепление, оценка и заметка в правом углу"),
     READER_CRUISE(TakimiSettingsGroup.READER_ENGINE, "Круиз-контроль автоскролла на тексте"),
