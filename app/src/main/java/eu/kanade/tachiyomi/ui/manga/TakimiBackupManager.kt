@@ -702,7 +702,9 @@ object TakimiBackupManager {
             val prevIgnored = preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).get()
             preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).set(prevIgnored + radarIgnoredIds)
         }
-        if (freezeExemptIds.isNotEmpty()) TakimiLibraryAudit.importExemptIds(freezeExemptIds)
+        if (freezeExemptIds.isNotEmpty() && !TakimiLibraryAudit.importExemptIdsChecked(freezeExemptIds)) {
+            warnings += "не удалось сохранить исключения заморозки"
+        }
         if (!TakimiCategoryRuleEngine.importManualLockedIds(categoryLockedIds)) warnings += "ручные блокировки не сохранены"
         if (matchedCount > 0) stats += "тайтлов: $matchedCount"
 
@@ -868,8 +870,14 @@ object TakimiBackupManager {
                 if (id1 != id2) id1 to id2 else null
             }
             if (remappedPairs.isNotEmpty()) {
-                TakimiLibraryAudit.importDismissedDuplicatePairs(remappedPairs)
-                stats += "не-дублей: ${remappedPairs.size}"
+                if (TakimiLibraryAudit.importDismissedDuplicatePairsChecked(remappedPairs)) {
+                    stats += "не-дублей: ${remappedPairs.size}"
+                } else {
+                    warnings += "не удалось сохранить исключения дублей"
+                }
+            }
+            if (remappedPairs.size != snapshot.dismissedDuplicatePairs.size) {
+                warnings += "не все исключения дублей сопоставлены"
             }
         }
 
@@ -879,8 +887,14 @@ object TakimiBackupManager {
                 resolveMangaId(ref.sourceId, ref.url)
             }
             if (remappedMarathon.isNotEmpty()) {
-                TakimiMarathonStore.importQueue(remappedMarathon)
-                stats += "марафон: ${remappedMarathon.size}"
+                if (TakimiMarathonStore.importQueueChecked(remappedMarathon)) {
+                    stats += "марафон: ${remappedMarathon.size}"
+                } else {
+                    warnings += "не удалось сохранить очередь марафона"
+                }
+            }
+            if (remappedMarathon.size != snapshot.marathonQueue.size) {
+                warnings += "не все тайтлы марафона сопоставлены"
             }
         }
 
