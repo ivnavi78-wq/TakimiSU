@@ -341,7 +341,7 @@ class DownloadManager(
             return@withIOContext false
         }
 
-        fun idle() = !downloader.isRunning && queueState.value.isEmpty()
+        fun idle() = !downloader.isRunning && !downloader.hasQueuedDownloads()
 
         fun sourceUnambiguous(): Boolean =
             sourceManager.isInitialized.value && sourceManager.get(source.id) === source &&
@@ -430,7 +430,7 @@ class DownloadManager(
         removeNonFavorite: Boolean,
     ): Int {
         if (source.isLocal() || source.id != manga.source) return 0
-        if (queueState.value.any { it.manga.id == manga.id }) return 0
+        if (downloader.hasQueuedDownloads(manga.id)) return 0
         val current = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>().await(manga.id) ?: return 0
         if (current.source != manga.source || current.url != manga.url || current.ogTitle != manga.ogTitle) return 0
         val mangaFolder = provider.findMangaDir(current.ogTitle, source) ?: return 0
@@ -608,6 +608,8 @@ class DownloadManager(
                 .filter { it.mangaId == manga.id }
                 .map { it.chapterId }
                 .toSet()
+            // Unresolved persisted downloads may still own files or chapter rows.
+            if (downloader.hasQueuedDownloads(manga.id)) return@withIOContext allIds
             val queued = queueState.value.map { it.chapter.id }.toSet()
             val dir = provider.findMangaDir(manga.ogTitle, source)
             val names = if (dir == null) {
@@ -652,7 +654,7 @@ class DownloadManager(
         ) {
             return@withIOContext false
         }
-        fun idle() = !downloader.isRunning && queueState.value.isEmpty()
+        fun idle() = !downloader.isRunning && !downloader.hasQueuedDownloads()
         if (!idle() || sourceManager.get(source.id) !== source) return@withIOContext false
         val mangaRepository = Injekt.get<MangaRepository>()
         val chapterRepository = Injekt.get<ChapterRepository>()
@@ -752,7 +754,7 @@ class DownloadManager(
         source: Source,
         readBeforeMillis: Long? = null,
     ): Set<Long> {
-        if (source.isLocal() || source.id != manga.source) return emptySet()
+        if (source.isLocal() || source.id != manga.source || downloader.hasQueuedDownloads(manga.id)) return emptySet()
         val current = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>().await(manga.id)
             ?: return emptySet()
         if (!current.favorite || current.source != manga.source || current.url != manga.url ||
@@ -796,7 +798,7 @@ class DownloadManager(
                     .firstOrNull { it.chapterId == chapter.id }?.readAt?.time ?: continue
                 if (latestRead !in 1L..readBeforeMillis) continue
             }
-            if (queueState.value.any { it.manga.id == current.id }) continue
+            if (downloader.hasQueuedDownloads(current.id)) continue
             SmartAheadDownloadPlanner.unmarkAutoDownloaded(listOf(chapter.id))
             if (file.delete()) {
                 cache.removeChapters(listOf(chapter), current)

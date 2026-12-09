@@ -133,7 +133,7 @@ class DownloadStore(
         preferences.edit {
             owners.forEach { (key, mangaId) ->
                 val entry = (current[key] as? String)?.let(::deserialize)
-                if (entry?.chapterId?.toString() == key && entry.mangaId == mangaId) {
+                if (entry != null && entry.chapterId.toString() == key && entry.mangaId == mangaId) {
                     remove(key)
                 }
             }
@@ -146,10 +146,21 @@ class DownloadStore(
         preferences.edit {
             current.forEach { (key, raw) ->
                 val entry = (raw as? String)?.let(::deserialize)
-                if (entry?.chapterId?.toString() == key && entry.mangaId == mangaId) {
+                if (entry != null && entry.chapterId.toString() == key && entry.mangaId == mangaId) {
                     remove(key)
                 }
             }
+        }
+    }
+
+    /** Include saved entries that are not yet represented in the visible queue. */
+    @Synchronized
+    fun hasDownloads(mangaId: Long?): Boolean {
+        val entries = preferences.all
+        if (mangaId == null) return entries.isNotEmpty()
+        return entries.any { (key, raw) ->
+            val entry = (raw as? String)?.let(::deserialize)
+            entry != null && entry.chapterId.toString() == key && entry.mangaId == mangaId
         }
     }
 

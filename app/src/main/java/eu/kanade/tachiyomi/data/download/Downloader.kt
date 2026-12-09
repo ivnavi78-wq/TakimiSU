@@ -107,7 +107,10 @@ class Downloader(
     private val notifier by lazy { DownloadNotifier(context) }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
     private var downloaderJob: Job? = null
+
+    private var queueReady = false
 
     /**
      * Whether the downloader is running.
@@ -124,6 +127,7 @@ class Downloader(
     init {
         scope.launch {
             try {
+                sourceManager.isInitialized.first { it }
                 val restored = store.restore()
                 synchronized(this@Downloader) {
                     val existing = queueState.value
@@ -131,6 +135,7 @@ class Downloader(
                     val downloads = store.currentEntries(restored).filter { it.chapter.id !in existingIds }
                     downloads.forEach { it.status = Download.State.QUEUE }
                     _queueState.value = downloads + existing
+                    queueReady = true
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -138,6 +143,13 @@ class Downloader(
                 logcat(LogPriority.ERROR, e) { "Failed to restore download queue" }
             }
         }
+    }
+
+    /** Destructive background operations must also consider the persisted queue. */
+    @Synchronized
+    fun hasQueuedDownloads(mangaId: Long? = null): Boolean {
+        if (!queueReady) return true
+        return queueState.value.any { mangaId == null || it.manga.id == mangaId } || store.hasDownloads(mangaId)
     }
 
     /**
