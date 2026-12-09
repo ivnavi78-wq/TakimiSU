@@ -60,17 +60,17 @@ data class TakimiBackupV2(
  * Адаптер подключения сторов, чтобы менеджер не зависел от внутренних полей других классов.
  */
 data class TakimiBackupAdapters(
-    val exportNotes: (PreferenceStore) -> Map<String, String> = { emptyMap() },
+    val exportNotes: (PreferenceStore) -> Map<String, String> = { error("Backup adapter unavailable") },
     val importNotes: (Map<String, String>, PreferenceStore) -> Boolean = { _, _ -> false },
-    val exportPinnedIds: (PreferenceStore) -> Set<String> = { emptySet() },
+    val exportPinnedIds: (PreferenceStore) -> Set<String> = { error("Backup adapter unavailable") },
     val importPinnedIds: (Set<String>, PreferenceStore) -> Boolean = { _, _ -> false },
-    val exportRatings: (PreferenceStore) -> Map<String, Int> = { emptyMap() },
+    val exportRatings: (PreferenceStore) -> Map<String, Int> = { error("Backup adapter unavailable") },
     val importRatings: (Map<String, Int>, PreferenceStore) -> Boolean = { _, _ -> false },
-    val exportRadarQueries: (PreferenceStore) -> Map<String, String> = { emptyMap() },
+    val exportRadarQueries: (PreferenceStore) -> Map<String, String> = { error("Backup adapter unavailable") },
     val importRadarQueries: (Map<String, String>, PreferenceStore) -> Boolean = { _, _ -> false },
-    val exportScanPresets: (PreferenceStore) -> Map<String, String> = { emptyMap() },
+    val exportScanPresets: (PreferenceStore) -> Map<String, String> = { error("Backup adapter unavailable") },
     val importScanPresets: (Map<String, String>, PreferenceStore) -> Boolean = { _, _ -> false },
-    val exportAutoScrollSpeeds: (PreferenceStore) -> Map<String, Float> = { emptyMap() },
+    val exportAutoScrollSpeeds: (PreferenceStore) -> Map<String, Float> = { error("Backup adapter unavailable") },
     val importAutoScrollSpeeds: (Map<String, Float>, PreferenceStore) -> Boolean = { _, _ -> false },
     val importLegacyV1: ((String, PreferenceStore) -> Boolean)? = null,
 )
@@ -720,8 +720,10 @@ object TakimiBackupManager {
             warnings += "не удалось сохранить закрепления переводчиков"
         }
         if (radarIgnoredIds.isNotEmpty()) {
-            val prevIgnored = preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).get()
-            preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).set(prevIgnored + radarIgnoredIds)
+            val pref = preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet())
+            if (!commitBackupPreference(pref, pref.get() + radarIgnoredIds)) {
+                warnings += "не удалось сохранить исключения Радара"
+            }
         }
         if (freezeExemptIds.isNotEmpty() && !TakimiLibraryAudit.importExemptIdsChecked(freezeExemptIds)) {
             warnings += "не удалось сохранить исключения заморозки"
@@ -753,14 +755,26 @@ object TakimiBackupManager {
             val remappedBatchCatIds = snapshot.radarBatchCategoryNames
                 .mapNotNull { catIdByLowerName[it.trim().lowercase()]?.toString() }
                 .toSet()
-            if (remappedBatchCatIds.isNotEmpty()) {
-                preferenceStore.getStringSet(SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY, emptySet())
-                    .set(remappedBatchCatIds)
+            if (remappedBatchCatIds.size != snapshot.radarBatchCategoryNames.size) {
+                warnings += "не все категории пакетного Радара сопоставлены"
+            } else if (!commitBackupPreference(
+                    preferenceStore.getStringSet(SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY, emptySet()),
+                    remappedBatchCatIds,
+                )
+            ) {
+                warnings += "не удалось сохранить категории пакетного Радара"
             }
         }
         if (snapshot.frozenCategoryName.isNotBlank()) {
-            catIdByLowerName[snapshot.frozenCategoryName.trim().lowercase()]?.let { newFrozenCatId ->
-                preferenceStore.getLong(TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1L).set(newFrozenCatId)
+            val newFrozenCatId = catIdByLowerName[snapshot.frozenCategoryName.trim().lowercase()]
+            if (newFrozenCatId == null) {
+                warnings += "категория заморозки не сопоставлена"
+            } else if (!commitBackupPreference(
+                    preferenceStore.getLong(TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1L),
+                    newFrozenCatId,
+                )
+            ) {
+                warnings += "не удалось сохранить категорию заморозки"
             }
         }
 
@@ -1053,7 +1067,7 @@ object TakimiBackupManager {
             scanPresets = currentAdapters.exportScanPresets(preferenceStore),
             mangaAutoScrollSpeeds = currentAdapters.exportAutoScrollSpeeds(preferenceStore),
             chapterBridges = TakimiChapterBridgeStore.exportLinksStrict(),
-            scanlatorPins = TakimiScanlatorPinStore.exportPins(),
+            scanlatorPins = TakimiScanlatorPinStore.exportPinsStrict(),
         )
         return prettyJson.encodeToString(payload)
     }
