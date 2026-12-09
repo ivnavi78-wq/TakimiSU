@@ -1191,6 +1191,12 @@ class SourceRadar(
     ): List<RadarRepairCandidate> = withIOContext {
         if (manga.isLocal() || manga.source == MERGED_SOURCE_ID) return@withIOContext emptyList()
 
+        fun permissionCurrent(): Boolean = !automatic || (isAutoScanEnabled() && !isMangaIgnored(manga.id))
+        fun sourceAllowed(id: Long): Boolean =
+            id.toString() !in ignoredSourcesPref.get() &&
+                id.toString() !in sourcePreferences.disabledSources().get() &&
+                !isSourceInCooldown(id) && sourceManager.get(id) != null
+        if (!permissionCurrent()) return@withIOContext emptyList()
         val currentMax = estimateMaxChapter(manga, localChapters)
         val customRadarQuery = TakimiMetadataStore.getRadarQuery(manga.id)
         val altTitles = buildList {
@@ -1217,7 +1223,7 @@ class SourceRadar(
         // Step 1: Try repairing broken URL on the SAME source first
         if (trySameSourceFirst) {
             val sameSource = sourceManager.get(manga.source) as? CatalogueSource
-            if (sameSource != null && !isSourceInCooldown(sameSource.id)) {
+            if (sameSource != null && sourceAllowed(sameSource.id)) {
                 val sameHit = LibraryUpdateJob.withRadarNetworkAccess(automatic) {
                     withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
                     runCatching {
@@ -1248,6 +1254,8 @@ class SourceRadar(
                         remoteMaxChapter = sameHit.first,
                         isSameSourceUrlFix = true,
                     )
+                    if (!permissionCurrent()) return@withIOContext emptyList()
+                    if (!sourceAllowed(sameSource.id)) return@withIOContext emptyList()
                     if (maxCandidates <= 1) {
                         return@withIOContext listOf(sameCandidate)
                     }
@@ -1292,9 +1300,13 @@ class SourceRadar(
             .toList()
 
         for (batch in candidates.chunked(2)) {
+            currentCoroutineContext().ensureActive()
+            if (!permissionCurrent()) return@withIOContext emptyList()
+            val eligibleBatch = batch.filter { sourceAllowed(it.id) }
+            if (eligibleBatch.isEmpty()) continue
             val batchHits = LibraryUpdateJob.withRadarNetworkAccess(automatic) {
                 coroutineScope {
-                batch.map { src ->
+                eligibleBatch.map { src ->
                     async {
                         val hit = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
                             runCatching {
@@ -1349,7 +1361,9 @@ class SourceRadar(
             }
         }
 
+        if (!permissionCurrent()) return@withIOContext emptyList()
         found
+            .filter { sourceAllowed(it.sourceId) }
             .distinctBy { it.sourceId to it.remoteUrl }
             .sortedWith(
                 compareByDescending<RadarRepairCandidate> { it.isSameSourceUrlFix }
@@ -1385,6 +1399,8 @@ class SourceRadar(
 
         internal fun beginAutomaticRepair(mangaId: Long, sourceId: Long, url: String, category: RadarErrorCategory?): RepairEvidence.Lease? =
             repairEvidence.begin(mangaId, sourceId, url, category, android.os.SystemClock.elapsedRealtime())
+
+        internal fun isAutomaticRepairCurrent(lease: RepairEvidence.Lease): Boolean = repairEvidence.isCurrent(lease)
 
         internal fun finishAutomaticRepair(lease: RepairEvidence.Lease) = repairEvidence.finish(lease)
 
