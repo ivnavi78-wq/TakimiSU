@@ -283,6 +283,11 @@ class SourceRadar(
                 digest.update(0.toByte())
                 digest.update(bytes)
             }
+            add("radar-identity-coverage-v2")
+            val bridge = TakimiChapterBridgeStore.getLinkForPrimary(manga.id)
+            add(bridge?.bridgeMangaId)
+            add(bridge?.bridgeSourceId)
+            add(bridge?.bridgeUrl)
             add(manga.source)
             add(manga.url)
             add(manga.title)
@@ -352,9 +357,12 @@ class SourceRadar(
             TakimiChapterBridgeStore.getLinkForPrimary(manga.id)
         } else null
         val knownDonor = knownLink?.let { link ->
-            Injekt.get<MangaRepository>().getMangaById(link.bridgeMangaId)?.takeIf {
+            val repository = Injekt.get<MangaRepository>()
+            val donor = repository.getMangaById(link.bridgeMangaId)
+            donor?.takeIf {
                 it.id != manga.id && it.source == link.bridgeSourceId &&
-                    it.url.isNotBlank() && it.url == link.bridgeUrl
+                    it.url.isNotBlank() && it.url == link.bridgeUrl &&
+                    repository.getAllByUrlAndSourceId(it.url, it.source).singleOrNull()?.id == it.id
             }
         }
         val remembered = if (!force && !effectiveReplacement && knownDonor == null) {
@@ -495,7 +503,18 @@ class SourceRadar(
                                             title = donor.ogTitle
                                             thumbnail_url = donor.thumbnailUrl
                                         }
-                                        fetchRemoteChapterHit(candidateSource, remote, donor.title, currentMax)
+                                        val detail = radarRequest(candidateSource.id) {
+                                            candidateSource.getMangaUpdate(
+                                                manga = remote, chapters = emptyList(),
+                                                fetchDetails = true, fetchChapters = false,
+                                            ).manga
+                                        }
+                                        if (detail.url == donor.url &&
+                                            confirmedIdentity(detail, candidateTitles, manga.author, manga.artist) &&
+                                            TakimiChapterBridgeStore.getLinkForPrimary(manga.id) == knownLink
+                                        ) {
+                                            fetchRemoteChapterHit(candidateSource, detail, donor.title, currentMax)
+                                        } else null
                                     } else if (remembered?.sourceId == candidateSource.id) {
                                         val remote = SManga.create().apply {
                                             url = remembered.url
