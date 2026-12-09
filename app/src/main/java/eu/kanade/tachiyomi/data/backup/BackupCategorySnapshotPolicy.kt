@@ -14,11 +14,14 @@ internal object BackupCategorySnapshotPolicy {
         categories.map(::definition).sortedWith(compareBy<Definition> { it.id }.thenBy { it.name }.thenBy { it.order })
 
     /** Exact duplicate definitions are harmless; conflicting names must not create duplicate rows. */
-    fun distinctDefinitions(categories: List<BackupCategory>): List<BackupCategory> =
-        categories.groupBy { it.name }.values.map { copies ->
-            check(copies.map(::definition).distinct().size == 1) { "Conflicting backup category definitions" }
-            copies.first()
+    fun distinctDefinitions(categories: List<BackupCategory>): List<BackupCategory> {
+        val byName = linkedMapOf<String, BackupCategory>()
+        for (category in categories) {
+            val previous = byName.putIfAbsent(category.name, category)
+            check(previous == null || definition(previous) == definition(category)) { "Conflicting backup category definitions" }
         }
+        return byName.values.toList()
+    }
 
     fun validateLinks(
         categories: List<BackupCategory>,
