@@ -272,3 +272,6 @@ Eight additional source commits [b449927](https://github.com/ivnavi78-wq/TakimiS
 
 ### Post-162 journal recovery continuation
 [12 source/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/eb5d9e01bd7297664197b6bd2ab2f5be9edcad1e...7d25f13828e2843efc770fbde4b13e78ad05b52c), nine JVM methods and two SQLite fixtures. Cumulative since Build 162: 56 code/test commits, 27 new JVM methods and two SQLite tests, unexecuted. No new CI/device evidence; existing packages only, A/I/V/C 69/61/44/0 of 85 unchanged. Last successful build 162.
+
+### Build 163 control checkpoint
+[16 new source/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/08a5d39c0b2d5ad0262c6c3780d3fbc7ee1bec55...13cafc5578b49e0c179614db641471ca9db2b678), five JVM methods. Cumulative post-162: 72 source/test commits, 32 new JVM methods and 2 SQLite tests unexecuted. A/I/V/C 69/61/44/0 of 85 unchanged; existing packages only. Build 162 remains last successful, new linked block ready for non-publishing control CI, not accepted. No trigger.
