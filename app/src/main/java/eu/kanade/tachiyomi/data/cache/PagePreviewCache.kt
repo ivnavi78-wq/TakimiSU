@@ -86,8 +86,8 @@ class PagePreviewCache(private val context: Context) {
         // Get the key for the manga.
         val key = DiskUtil.hashKeyForDisk(getKey(manga, chapterIds, page))
 
-        // Convert JSON string to list of objects. Throws an exception if snapshot is null
-        return diskCache.get(key).use {
+        val snapshot = diskCache.get(key) ?: throw IOException("Page preview cache miss")
+        return snapshot.use {
             json.decodeFromString(it.getString(0))
         }
     }
@@ -134,7 +134,7 @@ class PagePreviewCache(private val context: Context) {
      */
     fun isImageInCache(imageUrl: String): Boolean {
         return try {
-            diskCache.get(DiskUtil.hashKeyForDisk(imageUrl)) != null
+            diskCache.get(DiskUtil.hashKeyForDisk(imageUrl)).use { it != null }
         } catch (e: IOException) {
             false
         }
