@@ -171,3 +171,4 @@ jobs:
 # Audit checkpoint: verified reader and portable backup hardening; control CI only.
 # Audit checkpoint: Radar, migration recovery and concurrency; control CI only.
 # Audit checkpoint: sync snapshot integrity, tracker binding and optimistic local guards; control CI only.
+# Audit retry: align SyncService merge fixture with upload guard and connection identity after CI 82.
