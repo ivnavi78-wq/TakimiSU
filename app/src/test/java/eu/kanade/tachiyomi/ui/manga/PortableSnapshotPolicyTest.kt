@@ -1,5 +1,10 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
@@ -51,5 +56,65 @@ class PortableSnapshotPolicyTest {
                 PortableSnapshotPolicy.validate(TakimiPortableTachibkSnapshot(bridges = links))
             }
         }
+    }
+    @Test
+    fun `explicit malformed schema never falls back to v1`() {
+        fun root(raw: String) = Json.parseToJsonElement(raw) as JsonObject
+        assertEquals(1, PortableSnapshotPolicy.schemaVersion(root("{}")))
+        assertEquals(3, PortableSnapshotPolicy.schemaVersion(root("{}"), 3))
+        assertEquals(2, PortableSnapshotPolicy.schemaVersion(root("{\"schemaVersion\":2}")))
+        for (raw in listOf("null", "{}", "[]", "\"unknown\"", "0", "999", "2.5")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                PortableSnapshotPolicy.schemaVersion(root("{\"schemaVersion\":$raw}"))
+            }
+        }
+        PortableSnapshotPolicy.validateApp(root("{}"))
+        PortableSnapshotPolicy.validateApp(root("{\"app\":\"TakimiSU\"}"))
+        for (raw in listOf("null", "{}", "42", "\"Other\"")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                PortableSnapshotPolicy.validateApp(root("{\"app\":$raw}"))
+            }
+        }
+    }
+
+    @Test
+    fun `mixed preference types and non finite values are rejected`() {
+        PortableSnapshotPolicy.validatePrefs(TakimiPrefBundle(booleans = mapOf("a" to true), ints = mapOf("b" to 2)))
+        assertThrows(IllegalArgumentException::class.java) {
+            PortableSnapshotPolicy.validatePrefs(TakimiPrefBundle(booleans = mapOf("a" to true), ints = mapOf("a" to 1)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PortableSnapshotPolicy.validatePrefs(TakimiPrefBundle(floats = mapOf("a" to Float.NaN)))
+        }
+    }
+
+    @Test
+    fun `runtime setting ranges reject invalid values without changing valid boundaries`() {
+        assertTrue(PortableSnapshotPolicy.acceptSettingValue("takimisu_update_manga_timeout_sec_v1", 0))
+        assertTrue(PortableSnapshotPolicy.acceptSettingValue("takimisu_update_manga_timeout_sec_v1", 120))
+        assertFalse(PortableSnapshotPolicy.acceptSettingValue("takimisu_update_manga_timeout_sec_v1", -1))
+        assertFalse(PortableSnapshotPolicy.acceptSettingValue("takimisu_update_per_source_concurrency_v1", 100))
+        assertTrue(PortableSnapshotPolicy.acceptSettingValue("takimisu_reader_autoscroll_speed_v1", 0.4f))
+        assertFalse(PortableSnapshotPolicy.acceptSettingValue("takimisu_reader_autoscroll_speed_v1", Float.POSITIVE_INFINITY))
+        assertFalse(PortableSnapshotPolicy.acceptSettingValue("takimisu_reader_night_start_hour_v1", 24))
+    }
+
+    @Test
+    fun `bridge chain is rejected before restore can mutate first link`() {
+        val first = PortableBridgeLink(1L, "/a", 2L, "fixture", "/b", maxBridgedChapter = 1.0)
+        val second = PortableBridgeLink(2L, "/b", 3L, "fixture", "/c", maxBridgedChapter = 2.0)
+        assertThrows(IllegalArgumentException::class.java) {
+            PortableSnapshotPolicy.validate(TakimiPortableTachibkSnapshot(bridges = listOf(first, second)))
+        }
+    }
+
+    @Test
+    fun `incomplete export reports counts only`() {
+        PortableSnapshotPolicy.requireCompleteExport(0)
+        val error = assertThrows(PortableSnapshotPolicy.IncompleteExport::class.java) {
+            PortableSnapshotPolicy.requireCompleteExport(3)
+        }
+        assertEquals(3, error.missingReferences)
+        assertEquals("Portable backup contains unresolved references", error.message)
     }
 }
