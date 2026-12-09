@@ -66,6 +66,34 @@ class DriveAuthorizationAttemptsTest {
     }
 
     @Test
+    fun `connection invalidation cancels an unclaimed browser attempt`() {
+        val attempts = DriveAuthorizationAttempts({ 0 })
+        val epoch = attempts.connectionEpoch()
+        val attempt = attempts.begin("fixture")
+        assertEquals(epoch, attempts.connectionEpoch())
+        attempts.invalidate()
+        assertNotEquals(epoch, attempts.connectionEpoch())
+        assertNull(attempts.consume(attempt.state))
+        assertFalse(attempts.complete(attempt) { error("invalidated") })
+    }
+
+    @Test
+    fun `switching away and back cannot revive an in flight exchange`() {
+        val attempts = DriveAuthorizationAttempts({ 0 })
+        val originalEpoch = attempts.connectionEpoch()
+        val attempt = attempts.begin("fixture")
+        assertSame(attempt, attempts.consume(attempt.state))
+        attempts.invalidate()
+        attempts.invalidate()
+        assertNotEquals(originalEpoch, attempts.connectionEpoch())
+        assertFalse(attempts.complete(attempt) { error("stale exchange") })
+        val current = attempts.begin("fixture")
+        attempts.discard(attempt)
+        assertSame(current, attempts.consume(current.state))
+        assertTrue(attempts.complete(current) {})
+    }
+
+    @Test
     fun `discarded attempt cannot be replayed`() {
         val attempts = DriveAuthorizationAttempts({ 0 })
         val attempt = attempts.begin("")
