@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #5 470 PASSED/SQLite/benchmarks, Spotless single hunk fixed; optional migration download cleanup 4de24eb7617d69b7cbbd40c7b6a5ae1220bf911a, three new tests authored, copied name policy 8/8; current verification pending; no APK",
+  "snapshot": "Verify #6 green (473 JVM, 30 SQLite, Spotless); chapter URL index and atomic guarded refresh through 8fc4619fc91112b9b6e0965b8fad438066255aeb, 3 JVM and 1 SQL fixture authored, local copied helper and minimal SQL checked, full CI pending",
   "phases": [
     "audit",
     "implementation",
@@ -3557,6 +3557,15 @@
           {
             "task": "Complete physical folder ownership proof across providers and concurrent writers; surface skipped cleanup to UI",
             "state": "open"
+          },
+          {
+            "task": "Apply source chapter refresh delete/insert/update in one guarded database transaction",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/3e30a18c112d689ee224412127685d303b82099d + https://github.com/ivnavi78-wq/TakimiSU/commit/8fc4619fc91112b9b6e0965b8fad438066255aeb: strict chapter read, transaction owner source/url check, compare full live/expected chapter snapshots sorted by id, validate affected IDs and owners, chunk deletion by 400, insert/update in one transaction without swallowing exceptions, cancellation checked; legacy addAll/remove now rethrow cancellation. One repository SQL fixture authored; copied SQL on minimal synthetic SQLite 3.46.1 schema verified FK insert failure rolls back preceding delete (1/1). Actual SQLDelight/Gradle/Android pending."
+          },
+          {
+            "task": "Complete chapter refresh file rename ordering, schedule metadata result, history/progress preservation and concurrency tests",
+            "state": "open"
           }
         ],
         "tests": [
@@ -3591,6 +3600,15 @@
           {
             "task": "Actual SAF/file deletion, queue restoration and concurrent alias/re-add/failure scenarios",
             "state": "open"
+          },
+          {
+            "task": "Author SQL refresh delete rollback on explicit FK insert error",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/3e30a18c112d689ee224412127685d303b82099d + https://github.com/ivnavi78-wq/TakimiSU/commit/8fc4619fc91112b9b6e0965b8fad438066255aeb: strict chapter read, transaction owner source/url check, compare full live/expected chapter snapshots sorted by id, validate affected IDs and owners, chunk deletion by 400, insert/update in one transaction without swallowing exceptions, cancellation checked; legacy addAll/remove now rethrow cancellation. One repository SQL fixture authored; copied SQL on minimal synthetic SQLite 3.46.1 schema verified FK insert failure rolls back preceding delete (1/1). Actual SQLDelight/Gradle/Android pending."
+          },
+          {
+            "task": "Real SQLDelight transaction fault injection, cancellation, stale chapter/owner rejection and merged refresh fixtures",
+            "state": "open"
           }
         ],
         "ci": [
@@ -3603,6 +3621,11 @@
             "task": "Verify new stamp tests and complete metadata transaction scenarios",
             "state": "partial",
             "evidence": "Verification Only #5 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48339125954, job 148428345824, checkout 385ae69c1ebfc471e2209ac4e0d5def1630b82b2: 470 JVM PASSED lines, all JVM tasks success, SQLite 30/30 and synthetic benchmarks success, Spotless failed one multiline argument formatting hunk, overall run failure; diagnostic formatting patch applied in 4de24eb. MigrationLibraryStampTest 3/3, UpdateMangaFromRemoteTest 8/8 (5 new), MigrationRecoveryPolicyTest 7/7 (2 new). Not device tests.; real DB/storage/crash or integration cases pending"
+          },
+          {
+            "task": "Verify migration download cleanup name policy in Gradle and actual provider/queue scenarios",
+            "state": "partial",
+            "evidence": "Verification Only #6 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48340966017, job 148434979042, checkout 5b5fb1f11177e02a139a801fe22de7d337eed3ca: all stages successful, 473 JVM PASSED lines, MigrationDownloadCleanupPolicyTest 3/3, SQLite 30/30, Spotless and synthetic benchmarks passed. No device or SAF scenarios."
           }
         ],
         "integration": [
@@ -5485,6 +5508,11 @@
           {
             "task": "Measure Android startup, RAM, throughput, battery and jank; optimize by evidence",
             "state": "open"
+          },
+          {
+            "task": "Index source refresh exact chapter URLs instead of quadratic repeated scans",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/458e9abc4dd2f8ac3cf772b784bd1962e282665a: URL index preserves first-row and pre-callback removal semantics; cancellation per source chapter. Isolated copied Kotlin helper compiled, randomized old/new equivalence 100/100 plus 10000-row reversed case passed. Three JUnit methods authored, actual Gradle pending. Expected average linear matching, no measured app throughput claim."
           }
         ],
         "tests": [
@@ -5511,6 +5539,11 @@
             "task": "Author incoming identity and history chapter lookup benchmarks and equivalence cases",
             "state": "done",
             "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/compare/e0c14702da2bf6d97d50d9f76a94b8e6d40c2a8b...79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; full CI pending; isolated SQLite 9/9 checks using copied queries and minimal synthetic schema, not full suite"
+          },
+          {
+            "task": "Author legacy URL matching equivalence tests including duplicate URLs",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/458e9abc4dd2f8ac3cf772b784bd1962e282665a: URL index preserves first-row and pre-callback removal semantics; cancellation per source chapter. Isolated copied Kotlin helper compiled, randomized old/new equivalence 100/100 plus 10000-row reversed case passed. Three JUnit methods authored, actual Gradle pending. Expected average linear matching, no measured app throughput claim."
           }
         ],
         "ci": [

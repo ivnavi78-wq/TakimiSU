@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: guarded migration download cleanup
+# Control checkpoint: indexed atomic source chapter refresh
 
 on:
   push:
