@@ -175,6 +175,25 @@ class DownloadManager(
         if (!DownloadJob.isRunning(context)) startDownloads()
     }
 
+    private suspend fun hasExclusiveDownloadFolder(
+        manga: Manga,
+        source: Source,
+        sourceName: String = provider.getSourceDirName(source),
+        mangaName: String = provider.getMangaDirName(manga.ogTitle),
+    ): Boolean =
+        MigrationDownloadCleanupPolicy.hasExclusiveName(
+            sourceName,
+            (sourceManager.getAll() + sourceManager.getStubSources())
+                .filter { it.id != source.id && !it.isLocal() }
+                .map(provider::getSourceDirName),
+        ) &&
+            MigrationDownloadCleanupPolicy.hasExclusiveName(
+                mangaName,
+                Injekt.get<MangaRepository>().getMangaBySourceId(manga.source)
+                    .filter { it.id != manga.id }
+                    .map { provider.getMangaDirName(it.ogTitle) },
+            )
+
     /**
      * Reader-only fallback for a committed rename intent. Never infer old
      * ownership from a similar filename, and never rename or delete here.
@@ -198,21 +217,7 @@ class DownloadManager(
             ) {
                 return@withIOContext null
             }
-            if (!MigrationDownloadCleanupPolicy.hasExclusiveName(
-                    provider.getSourceDirName(source),
-                    (sourceManager.getAll() + sourceManager.getStubSources())
-                        .filter { it.id != source.id && !it.isLocal() }
-                        .map(provider::getSourceDirName),
-                ) ||
-                !MigrationDownloadCleanupPolicy.hasExclusiveName(
-                    provider.getMangaDirName(owner.ogTitle),
-                    mangaRepository.getMangaBySourceId(owner.source)
-                        .filter { it.id != owner.id }
-                        .map { provider.getMangaDirName(it.ogTitle) },
-                )
-            ) {
-                return@withIOContext null
-            }
+            if (!hasExclusiveDownloadFolder(owner, source)) return@withIOContext null
             val otherNames = chapterRepository.getChapterByMangaId(owner.id, false)
                 .filter { it.id != live.id }
                 .flatMap { provider.getValidChapterDirNames(it.name, it.scanlator, it.url) }
@@ -730,18 +735,23 @@ class DownloadManager(
         try {
             val pending = renameJournal.forManga(manga.id) ?: return@withIOContext all
             val inventory = provider.inventoryForRename(manga, source) ?: return@withIOContext all
+            if (inventory.files.isEmpty() && pending.isEmpty()) return@withIOContext emptySet()
             val additions = mutableListOf<DownloadRenameJournal.Entry>()
             val blocked = mutableSetOf<Long>()
             val existing = pending.associateBy { it.chapterId }
             fun names(chapter: Chapter) = provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url)
-            val ownersByName = before.flatMap { chapter ->
-                names(chapter).map { MigrationDownloadCleanupPolicy.nameKey(it) to chapter.id }
-            }.groupBy({ it.first }, { it.second })
+            val ownersByName by lazy {
+                before.flatMap { chapter ->
+                    names(chapter).map { MigrationDownloadCleanupPolicy.nameKey(it) to chapter.id }
+                }.groupBy({ it.first }, { it.second })
+            }
             val filesByName = inventory.files.groupBy { MigrationDownloadCleanupPolicy.nameKey(checkNotNull(it.name)) }
             val pendingOwners = pending.groupBy { MigrationDownloadCleanupPolicy.nameKey(it.artifactName) }
-            val nextOwners = candidates.flatMap { (_, next) ->
-                names(next).map { MigrationDownloadCleanupPolicy.nameKey(it) to next.id }
-            }.groupBy({ it.first }, { it.second })
+            val nextOwners by lazy {
+                candidates.flatMap { (_, next) ->
+                    names(next).map { MigrationDownloadCleanupPolicy.nameKey(it) to next.id }
+                }.groupBy({ it.first }, { it.second })
+            }
             for ((previous, next) in candidates) {
                 currentCoroutineContext().ensureActive()
                 val entry = existing[previous.id]
@@ -753,7 +763,8 @@ class DownloadManager(
                 }
                 val oldNames = names(previous).toSet()
                 val oldKeys = oldNames.map(MigrationDownloadCleanupPolicy::nameKey).toSet()
-                val nextKeys = names(next).map(MigrationDownloadCleanupPolicy::nameKey).toSet()
+                val nextNames = names(next).toSet()
+                val nextKeys = nextNames.map(MigrationDownloadCleanupPolicy::nameKey).toSet()
                 if ((oldKeys + nextKeys).any { key -> pendingOwners[key].orEmpty().any { it.chapterId != previous.id } }) {
                     blocked += previous.id
                     continue
@@ -790,7 +801,7 @@ class DownloadManager(
                     blocked += previous.id
                     continue
                 }
-                if (artifactName in names(next)) continue
+                if (artifactName in nextNames) continue
                 additions += DownloadRenameJournal.Entry(
                     mangaId = manga.id,
                     sourceId = manga.source,
@@ -809,19 +820,7 @@ class DownloadManager(
                 )
             }
             if (additions.isNotEmpty()) {
-                val exclusiveSource = MigrationDownloadCleanupPolicy.hasExclusiveName(
-                    provider.getSourceDirName(source),
-                    (sourceManager.getAll() + sourceManager.getStubSources())
-                        .filter { it.id != source.id && !it.isLocal() }
-                        .map(provider::getSourceDirName),
-                )
-                val exclusiveManga = MigrationDownloadCleanupPolicy.hasExclusiveName(
-                    provider.getMangaDirName(manga.ogTitle),
-                    Injekt.get<MangaRepository>().getMangaBySourceId(manga.source)
-                        .filter { it.id != manga.id }
-                        .map { provider.getMangaDirName(it.ogTitle) },
-                )
-                if (!exclusiveSource || !exclusiveManga || !renameJournal.record(additions)) {
+                if (!hasExclusiveDownloadFolder(manga, source) || !renameJournal.record(additions)) {
                     blocked += additions.map { it.chapterId }
                 }
             }
@@ -901,20 +900,7 @@ class DownloadManager(
         val chapterRepository = Injekt.get<ChapterRepository>()
         val sourceName = provider.getSourceDirName(source)
         val mangaName = provider.getMangaDirName(manga.ogTitle)
-        if (!sourceManager.isInitialized.value ||
-            !MigrationDownloadCleanupPolicy.hasExclusiveName(
-                sourceName,
-                (sourceManager.getAll() + sourceManager.getStubSources())
-                    .filter { it.id != source.id && !it.isLocal() }
-                    .map(provider::getSourceDirName),
-            ) ||
-            !MigrationDownloadCleanupPolicy.hasExclusiveName(
-                mangaName,
-                mangaRepository.getMangaBySourceId(manga.source)
-                    .filter { it.id != manga.id }
-                    .map { provider.getMangaDirName(it.ogTitle) },
-            )
-        ) {
+        if (!sourceManager.isInitialized.value || !hasExclusiveDownloadFolder(manga, source, sourceName, mangaName)) {
             return@withIOContext false
         }
 
