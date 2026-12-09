@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #6 green (473 JVM, 30 SQLite, Spotless); chapter URL index and atomic guarded refresh through 8fc4619fc91112b9b6e0965b8fad438066255aeb, 3 JVM and 1 SQL fixture authored, local copied helper and minimal SQL checked, full CI pending",
+  "snapshot": "Verification Only #7 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48342669876, job 148441133916, checkout 04009f4d6d6db83723a21574fa77dffbc84abb68: in_progress/pending; SQLite restore integrity: success; Synthetic database benchmark: success; Formatting check: success; post-commit guarded chapter rename through 6e443ca72e4db90198ed976f3c1d3d831e3fc992, pure copied policy 9/9, 1 new JVM test authored, full current verification pending; no APK",
   "phases": [
     "audit",
     "implementation",
@@ -3565,7 +3565,8 @@
           },
           {
             "task": "Complete chapter refresh file rename ordering, schedule metadata result, history/progress preservation and concurrency tests",
-            "state": "open"
+            "state": "partial",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/403023042e947ab611df30bd2ad692f021f7d6a3 and https://github.com/ivnavi78-wq/TakimiSU/commit/6e443ca72e4db90198ed976f3c1d3d831e3fc992: queue chapter rename requests in memory, execute only after successful guarded DB apply; conservative current source/owner/snapshot/queue and path/URI checks, exact single old candidate, no known source/title/chapter or sibling aliases, no existing target, no local/merged source, no directory creation. One new JUnit method authored; copied pure name policy compiled and executed locally 9/9 checks, no Gradle/provider tests yet.; scheduler metadata, file recovery and progress preservation still open"
           }
         ],
         "tests": [
@@ -3608,6 +3609,15 @@
           },
           {
             "task": "Real SQLDelight transaction fault injection, cancellation, stale chapter/owner rejection and merged refresh fixtures",
+            "state": "open"
+          },
+          {
+            "task": "Author guarded rename collision policy regression fixture",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/403023042e947ab611df30bd2ad692f021f7d6a3 and https://github.com/ivnavi78-wq/TakimiSU/commit/6e443ca72e4db90198ed976f3c1d3d831e3fc992: queue chapter rename requests in memory, execute only after successful guarded DB apply; conservative current source/owner/snapshot/queue and path/URI checks, exact single old candidate, no known source/title/chapter or sibling aliases, no existing target, no local/merged source, no directory creation. One new JUnit method authored; copied pure name policy compiled and executed locally 9/9 checks, no Gradle/provider tests yet."
+          },
+          {
+            "task": "Verify refresh rollback has no rename effect, real post-commit rename success/failure, restart reconciliation and provider/queue races",
             "state": "open"
           }
         ],
