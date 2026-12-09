@@ -68,6 +68,7 @@ def main():
             print(f"  baseline: {before[2]}")
             print(f"  migrated: {after[2]}")
         benchmark_sync_comparison(db)
+        benchmark_dependent_guards(db)
 
 
 def benchmark_sync_comparison(db, title_count=2000):
@@ -112,6 +113,60 @@ def benchmark_sync_comparison(db, title_count=2000):
               f"queries {elapsed[0][0]} -> {elapsed[1][0]}, "
               f"SQL-only wall seconds {elapsed[0][1]:.3f} -> {elapsed[1][1]:.3f}")
     print("Synthetic SQLite only; excludes Kotlin object conversion, device I/O, guards, network and restore.")
+
+
+def benchmark_dependent_guards(db, title_count=2000):
+    """Compare pre-restore dependent-row snapshots; individual restore rechecks remain."""
+    import time
+
+    db.executescript(schema("history", "getHistoryByMangaId"))
+    db.executescript((ROOT / "data/src/main/sqldelight/tachiyomi/migrations/49.sqm").read_text(encoding="utf-8"))
+    db.executescript(schema("manga_sync", "delete"))
+    db.executescript(schema("categories", "getCategory"))
+    db.executescript(schema("mangas_categories", "insert"))
+    db.executemany("INSERT INTO history(chapter_id,last_read,time_read) VALUES(?,100,10)",
+                   ((i * 100 - 99,) for i in range(1, title_count + 1)))
+    db.executemany("INSERT INTO reading_sessions(chapter_id,session_id,ended_at_millis,duration_millis) VALUES(?,?,100,10)",
+                   ((i * 100 - 99, f"session-{i}") for i in range(1, title_count + 1)))
+    db.executemany("""INSERT INTO manga_sync(manga_id,sync_id,remote_id,library_id,title,
+                   last_chapter_read,total_chapters,status,score,remote_url,start_date,finish_date)
+                   VALUES(?,1,42,10,'fixture',3,0,0,0,'fixture',0,0)""",
+                   ((i,) for i in range(1, title_count + 1)))
+    db.executemany("INSERT INTO mangas_categories(manga_id,category_id) VALUES(?,0)",
+                   ((i,) for i in range(1, title_count + 1)))
+    db.commit()
+    db.execute("ANALYZE")
+    cases = [
+        ("history", "getSyncHistoryByMangaIds", "getBackupHistoryByMangaId", 0, True),
+        ("history", "getSyncSessionsByMangaIds", "getReadingSessions", 0, True),
+        ("manga_sync", "getTracksByMangaIds", "getTracksByMangaId", 1, False),
+        ("categories", "getSyncCategoryIdsByMangaIds", "getCategoriesByMangaId", 0, True),
+    ]
+    old_count = new_count = 0
+    old_time = new_time = 0.0
+    ids = list(range(1, title_count + 1))
+    for table, batch, single, group_col, remove_group in cases:
+        before = {}
+        old_sql = query(table, single).replace(":mangaIds", "(?)")
+        started = time.perf_counter()
+        for manga_id in ids:
+            rows = db.execute(old_sql, (manga_id,)).fetchall()
+            before[manga_id] = [(row[0],) for row in rows] if table == "categories" else rows
+            old_count += 1
+        old_time += time.perf_counter() - started
+        after = {manga_id: [] for manga_id in ids}
+        started = time.perf_counter()
+        for offset in range(0, len(ids), 400):
+            chunk = ids[offset:offset + 400]
+            sql = query(table, batch).replace(":mangaIds", "(" + ",".join("?" for _ in chunk) + ")")
+            for row in db.execute(sql, chunk):
+                after[row[group_col]].append(row[1:] if remove_group else row)
+            new_count += 1
+        new_time += time.perf_counter() - started
+        assert all(sorted(before[i]) == sorted(after[i]) for i in ids), batch
+    print(f"Dependent guard baseline: {title_count} titles; queries {old_count} -> {new_count}; "
+          f"SQL and grouping seconds {old_time:.3f} -> {new_time:.3f}; equivalent rows")
+    print("Per-title transaction rechecks unchanged; synthetic workload, not Android timings.")
 
 
 if __name__ == "__main__":

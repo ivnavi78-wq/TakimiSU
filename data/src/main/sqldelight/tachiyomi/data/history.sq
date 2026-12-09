@@ -30,6 +30,16 @@ FROM history H
 JOIN chapters C ON H.chapter_id = C._id
 WHERE C.manga_id = :mangaId;
 
+-- KMK -->
+-- Batched restore guard includes local non-favorites, not just exported titles.
+getSyncHistoryByMangaIds:
+SELECT C.manga_id, H.chapter_id, C.url, H.last_read, H.time_read
+FROM history H
+JOIN chapters C ON H.chapter_id = C._id
+WHERE C.manga_id IN :mangaIds
+ORDER BY C.manga_id, H.chapter_id;
+-- KMK <--
+
 getHistoryByChapterUrl:
 SELECT
 H._id,
@@ -135,6 +145,15 @@ getReadingSessions:
 SELECT S.chapter_id, S.session_id, S.ended_at_millis, S.duration_millis
 FROM reading_sessions S JOIN chapters C ON C._id = S.chapter_id
 WHERE C.manga_id IN :mangaIds;
+
+-- KMK -->
+getSyncSessionsByMangaIds:
+SELECT C.manga_id, S.chapter_id, S.session_id, S.ended_at_millis, S.duration_millis
+FROM reading_sessions S
+JOIN chapters C ON C._id = S.chapter_id
+WHERE C.manga_id IN :mangaIds
+ORDER BY C.manga_id, S.session_id;
+-- KMK <--
 
 getAllReadingSessions:
 SELECT chapter_id, session_id, ended_at_millis, duration_millis

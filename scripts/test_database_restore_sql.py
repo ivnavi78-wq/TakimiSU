@@ -232,6 +232,48 @@ class RestoreSqlTest(unittest.TestCase):
         self.assertEqual(self.db.execute(sql).fetchall(), [])
         self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (7,))
 
+    def test_batched_dependent_guards_match_single_title_queries(self):
+        self.init_history()
+        self.db.executescript(schema("manga_sync", "delete"))
+        self.db.executescript(schema("categories", "getCategory"))
+        self.db.executescript(schema("mangas_categories", "insert"))
+        # A remote favorite may match a local non-favorite with no prior sync timestamp.
+        self.db.execute("UPDATE mangas SET favorite=0 WHERE _id=2")
+        self.db.execute("UPDATE mangas SET favorite_modified_at=NULL WHERE _id=2")
+        self.db.executemany("INSERT INTO history(chapter_id,last_read,time_read) VALUES(?,?,?)",
+                            [(1, 100, 10), (2, None, 20)])
+        self.db.execute("INSERT INTO reading_sessions(chapter_id,session_id,ended_at_millis,duration_millis) VALUES(1,'fixture',100,10)")
+        self.db.execute("""INSERT INTO manga_sync(manga_id,sync_id,remote_id,library_id,title,
+                        last_chapter_read,total_chapters,status,score,remote_url,start_date,finish_date)
+                        VALUES(2,1,42,10,'fixture',3,0,0,0,'fixture',0,0)""")
+        self.db.execute("INSERT INTO categories(_id,name,sort,flags,manga_order) VALUES(1,'fixture',0,0,'')")
+        self.db.executemany("INSERT INTO mangas_categories(manga_id,category_id) VALUES(?,?)",
+                            [(1, 0), (2, 1), (2, 1)])
+        cases = [
+            ("history", "getSyncHistoryByMangaIds", "getBackupHistoryByMangaId", 0, True),
+            ("history", "getSyncSessionsByMangaIds", "getReadingSessions", 0, True),
+            ("manga_sync", "getTracksByMangaIds", "getTracksByMangaId", 1, False),
+            ("categories", "getSyncCategoryIdsByMangaIds", "getCategoriesByMangaId", 0, True),
+        ]
+        for table, batch, single, group_col, remove_group in cases:
+            with self.subTest(batch=batch):
+                sql = query(table, batch)
+                rows = self.db.execute(sql.replace(":mangaIds", "(?,?)"), (1, 2)).fetchall()
+                for manga_id in (1, 2, 999):
+                    actual = [row[1:] if remove_group else row for row in rows if row[group_col] == manga_id]
+                    single_sql = query(table, single)
+                    if single == "getReadingSessions":
+                        expected = self.db.execute(single_sql.replace(":mangaIds", "(?)"), (manga_id,)).fetchall()
+                    else:
+                        expected = self.db.execute(single_sql, {"mangaId": manga_id}).fetchall()
+                    if table == "categories":
+                        expected = [(row[0],) for row in expected]
+                    self.assertCountEqual(actual, expected)
+        before = self.db.execute(query("history", "getSyncHistoryByMangaIds").replace(":mangaIds", "(?,?)"), (1, 2)).fetchall()
+        self.db.execute("UPDATE history SET time_read=99 WHERE chapter_id=2")
+        after = self.db.execute(query("history", "getSyncHistoryByMangaIds").replace(":mangaIds", "(?,?)"), (1, 2)).fetchall()
+        self.assertNotEqual(before, after)
+
     def test_null_description_updates_increment_version_once(self):
         self.clear_flags(1)
         for value, expected in [("fixture description", 8), ("fixture description", 8),

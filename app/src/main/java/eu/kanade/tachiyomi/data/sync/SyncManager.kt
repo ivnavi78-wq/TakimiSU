@@ -249,49 +249,58 @@ class SyncManager(
             emptyList<BackupManga>() to emptyList()
         }
 
+        // KMK -->
+        val existingRestoreIds = filteredFavorites.mapNotNull { incoming ->
+            SyncSnapshotPolicy.uniqueMatch(applyLocalManga[incoming.source to incoming.url])?.id
+        }.distinct()
         val expectedCustomInfo = if (syncOptions.customInfo) {
-            readCustomState(filteredFavorites.mapNotNull { incoming ->
-                SyncSnapshotPolicy.uniqueMatch(applyLocalManga[incoming.source to incoming.url])?.id
-            })
+            readCustomState(existingRestoreIds)
         } else {
             emptyMap()
         }
-        // Recheck selected dependent rows inside the individual restore transaction.
-        suspend fun readDependentState(mangaId: Long): List<List<*>> = handler.await(inTransaction = true) {
-            listOf(
-                if (syncOptions.history) {
-                    historyQueries.getBackupHistoryByMangaId(mangaId).executeAsList().sortedBy { it.chapter_id }
+        // Read the same selected dependent rows in bounded batches and in each
+        // individual restore transaction. Missing rows are explicit empty lists.
+        suspend fun readDependentState(mangaIds: List<Long>): Map<Long, List<List<*>>> =
+            handler.await(inTransaction = true) {
+                val history = if (syncOptions.history) {
+                    historyQueries.getSyncHistoryByMangaIds(mangaIds).executeAsList().groupBy { it.manga_id }
                 } else {
-                    emptyList()
-                },
-                if (syncOptions.history) {
-                    historyQueries.getReadingSessions(listOf(mangaId)).executeAsList().sortedBy { it.session_id }
+                    emptyMap()
+                }
+                val sessions = if (syncOptions.history) {
+                    historyQueries.getSyncSessionsByMangaIds(mangaIds).executeAsList().groupBy { it.manga_id }
                 } else {
-                    emptyList()
-                },
-                if (syncOptions.tracking) {
-                    manga_syncQueries.getTracksByMangaId(mangaId).executeAsList().sortedBy { it.sync_id }
+                    emptyMap()
+                }
+                val tracks = if (syncOptions.tracking) {
+                    manga_syncQueries.getTracksByMangaIds(mangaIds).executeAsList().groupBy { it.manga_id }
                 } else {
-                    emptyList()
-                },
-            )
-        }
+                    emptyMap()
+                }
+                val categories = if (syncOptions.categories) {
+                    categoriesQueries.getSyncCategoryIdsByMangaIds(mangaIds).executeAsList().groupBy { it.manga_id }
+                } else {
+                    emptyMap()
+                }
+                mangaIds.associateWith { id ->
+                    listOf(
+                        history[id].orEmpty().sortedBy { it.chapter_id },
+                        sessions[id].orEmpty().sortedBy { it.session_id },
+                        tracks[id].orEmpty().sortedBy { it.sync_id },
+                        categories[id].orEmpty().map { it.category_id }.sorted(),
+                    )
+                }
+            }
+        val guardDependentRows = syncOptions.history || syncOptions.tracking || syncOptions.categories
         val expectedDependentState = mutableMapOf<Long, List<List<*>>>()
-        if (syncOptions.history || syncOptions.tracking) {
-            for (incoming in filteredFavorites) {
+        if (guardDependentRows) {
+            // Stay well below the SQLite variable limit on older Android devices.
+            for (ids in existingRestoreIds.chunked(400)) {
                 currentCoroutineContext().ensureActive()
-                val local = SyncSnapshotPolicy.uniqueMatch(applyLocalManga[incoming.source to incoming.url]) ?: continue
-                expectedDependentState[local.id] = readDependentState(local.id)
+                expectedDependentState.putAll(readDependentState(ids))
             }
         }
-        val expectedCategoryLinks = mutableMapOf<Long, List<Long>>()
-        if (syncOptions.categories) {
-            for (incoming in filteredFavorites) {
-                currentCoroutineContext().ensureActive()
-                val local = SyncSnapshotPolicy.uniqueMatch(applyLocalManga[incoming.source to incoming.url]) ?: continue
-                expectedCategoryLinks[local.id] = getCategories.await(local.id).map { it.id }
-            }
-        }
+        // KMK <--
 
         val newSyncData = backup.copy(
             // KMK -->
@@ -323,17 +332,13 @@ class SyncManager(
             requireCurrentSelection()
             val expected = SyncSnapshotPolicy.uniqueMatch(applyLocalManga[incoming.source to incoming.url])
             SyncApplyPolicy.requireUnchanged(expected, actual)
-            if (actual != null && syncOptions.categories) {
-                SyncApplyPolicy.requireUnchangedCategories(
-                    requireNotNull(expectedCategoryLinks[actual.id]),
-                    getCategories.await(actual.id).map { it.id },
-                )
-            }
-            if (actual != null && (syncOptions.history || syncOptions.tracking)) {
-                check(readDependentState(actual.id) == requireNotNull(expectedDependentState[actual.id])) {
-                    "Local reading history or tracking changed during sync apply; retry required"
+            // KMK -->
+            if (actual != null && guardDependentRows) {
+                check(readDependentState(listOf(actual.id)).getValue(actual.id) == expectedDependentState.getValue(actual.id)) {
+                    "Local history, tracking or category links changed during sync apply; retry required"
                 }
             }
+            // KMK <--
             if (actual != null && syncOptions.customInfo) {
                 check(getCustomMangaInfo.getStrict(actual.id) == expectedCustomInfo[actual.id]) {
                     "Local custom metadata changed during sync apply; retry required"
