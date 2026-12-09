@@ -1,6 +1,9 @@
 package eu.kanade.tachiyomi.data.backup.restore.restorers
 
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.BackupCategorySnapshotPolicy
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -14,40 +17,34 @@ class CategoriesRestorer(
 ) {
 
     suspend operator fun invoke(backupCategories: List<BackupCategory>) {
-        if (backupCategories.isNotEmpty()) {
+        if (backupCategories.isEmpty()) return
+        // Resolve and insert all category definitions in the same DB transaction.
+        // A failed or cancelled insert must not leave half of the new categories.
+        val incoming = BackupCategorySnapshotPolicy.distinctDefinitions(backupCategories)
+        val categorized = handler.await(inTransaction = true) {
             val dbCategories = getCategories.await()
-            val dbCategoriesByName = dbCategories.associateBy { it.name }
+            val dbCategoriesByName = dbCategories.groupBy { it.name }
             var nextOrder = dbCategories.maxOfOrNull { it.order }?.plus(1) ?: 0
-
-            val categories = backupCategories
-                .sortedBy { it.order }
-                .map {
-                    val dbCategory = dbCategoriesByName[it.name]
-                    if (dbCategory != null) return@map dbCategory
+            val categories = incoming.sortedBy { it.order }.map { category ->
+                currentCoroutineContext().ensureActive()
+                val matches = dbCategoriesByName[category.name].orEmpty()
+                check(matches.size <= 1) { "Ambiguous local backup category" }
+                matches.singleOrNull() ?: run {
                     val order = nextOrder++
-                    handler.awaitOneExecutable(
-                        // KMK -->
-                        inTransaction = true,
-                        // KMK <--
-                    ) {
-                        categoriesQueries.insert(
-                            it.name,
-                            order,
-                            it.flags,
-                            // KMK -->
-                            hidden = if (it.hidden) 1L else 0L,
-                            // KMK <--
-                        )
-                        categoriesQueries.selectLastInsertedRowId()
-                    }
-                        .let { id -> it.toCategory(id).copy(order = order) }
+                    categoriesQueries.insert(
+                        category.name,
+                        order,
+                        category.flags,
+                        hidden = if (category.hidden) 1L else 0L,
+                    )
+                    val id = categoriesQueries.selectLastInsertedRowId().executeAsOne()
+                    category.toCategory(id).copy(order = order)
                 }
-
-            libraryPreferences.categorizedDisplaySettings().set(
-                (dbCategories + categories)
-                    .distinctBy { it.flags }
-                    .size > 1,
-            )
+            }
+            currentCoroutineContext().ensureActive()
+            (dbCategories + categories).distinctBy { it.flags }.size > 1
         }
+        currentCoroutineContext().ensureActive()
+        libraryPreferences.categorizedDisplaySettings().set(categorized)
     }
 }

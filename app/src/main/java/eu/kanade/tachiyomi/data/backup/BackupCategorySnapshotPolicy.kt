@@ -1,0 +1,38 @@
+package eu.kanade.tachiyomi.data.backup
+
+import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupManga
+
+/** Preserve native IDs and orders; never infer category identity from position. */
+internal object BackupCategorySnapshotPolicy {
+    data class Definition(val id: Long, val name: String, val order: Long, val flags: Long, val hidden: Boolean)
+
+    private fun definition(category: BackupCategory) =
+        Definition(category.id, category.name, category.order, category.flags, category.hidden)
+
+    fun stamp(categories: List<BackupCategory>): List<Definition> =
+        categories.map(::definition).sortedWith(compareBy<Definition> { it.id }.thenBy { it.name }.thenBy { it.order })
+
+    /** Exact duplicate definitions are harmless; conflicting names must not create duplicate rows. */
+    fun distinctDefinitions(categories: List<BackupCategory>): List<BackupCategory> =
+        categories.groupBy { it.name }.values.map { copies ->
+            check(copies.map(::definition).distinct().size == 1) { "Conflicting backup category definitions" }
+            copies.first()
+        }
+
+    fun validateLinks(
+        categories: List<BackupCategory>,
+        mangas: List<BackupManga>,
+        checkCancelled: () -> Unit = {},
+    ) {
+        val byOrder = distinctDefinitions(categories).groupBy { it.order }
+        for (manga in mangas) {
+            checkCancelled()
+            for (order in manga.categories) {
+                if (order == -1L && order !in byOrder) continue // implicit default
+                check(byOrder[order]?.size == 1) { "Unresolved or ambiguous backup category order" }
+            }
+        }
+        checkCancelled()
+    }
+}

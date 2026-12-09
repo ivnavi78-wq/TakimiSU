@@ -18,11 +18,14 @@ internal object ReadingSessionRestorePolicy {
     }
 
     /** Identical repeats are idempotent; conflicting owners or payloads are not. */
-    fun validateSnapshot(manga: List<BackupManga>) {
+    fun validateSnapshot(manga: List<BackupManga>, checkCancelled: () -> Unit = {}) {
         val owners = mutableMapOf<String, Owner>()
         for (entry in manga) {
+            checkCancelled()
             for (history in entry.history) {
+                checkCancelled()
                 for (session in history.readingSessions) {
+                    checkCancelled()
                     validateSession(session)
                     val owner = Owner(entry.source, entry.url, history.url, session)
                     val previous = owners.putIfAbsent(session.id, owner)
@@ -30,5 +33,6 @@ internal object ReadingSessionRestorePolicy {
                 }
             }
         }
+        checkCancelled()
     }
 }

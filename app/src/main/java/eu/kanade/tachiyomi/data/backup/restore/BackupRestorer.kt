@@ -6,6 +6,7 @@ import uy.kohesive.injekt.api.get
 import android.content.Context
 import android.os.SystemClock
 import eu.kanade.tachiyomi.data.backup.BackupPreferencePolicy
+import eu.kanade.tachiyomi.data.backup.BackupCategorySnapshotPolicy
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
@@ -82,7 +83,14 @@ class BackupRestorer(
         restoreProgress = 0
         errors.clear()
         currentCoroutineContext().ensureActive()
-        if (options.libraryEntries) ReadingSessionRestorePolicy.validateSnapshot(backup.backupManga)
+        val caller = currentCoroutineContext()
+        if (options.libraryEntries) {
+            ReadingSessionRestorePolicy.validateSnapshot(backup.backupManga) { caller.ensureActive() }
+        }
+        if (options.categories && options.libraryEntries && backup.backupCategories.isNotEmpty()) {
+            // Reject unresolved selected category links before any restore mutation.
+            BackupCategorySnapshotPolicy.validateLinks(backup.backupCategories, backup.backupManga) { caller.ensureActive() }
+        }
         val snapshot = if (options.appSettings && !isSync) {
             portablePayload(backup.backupPreferences)?.let(TakimiBackupManager::decodePortableSnapshot)
         } else {

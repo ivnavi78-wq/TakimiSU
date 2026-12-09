@@ -4,7 +4,8 @@ import android.content.Context
 import android.net.Uri
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.BuildConfig
-import eu.kanade.tachiyomi.data.backup.BackupFileValidator
+import eu.kanade.tachiyomi.data.backup.BackupCategorySnapshotPolicy
+import eu.kanade.tachiyomi.data.backup.restore.restorers.ReadingSessionRestorePolicy
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
 import eu.kanade.tachiyomi.data.backup.create.creators.CategoriesBackupCreator
@@ -115,7 +116,7 @@ class BackupCreator(
             val fileUri = destination.uri
 
             // Never prune previous good backups until the new file decodes to the exact prepared payload.
-            BackupFileValidator(context).validateWritten(fileUri, byteArray) { caller.ensureActive() }
+            BackupDecoder(context, parser).decodeWritten(fileUri, byteArray) { caller.ensureActive() }
             validated = true
 
             if (autoDirectory != null) {
@@ -166,13 +167,22 @@ class BackupCreator(
 
     /** Keep the export object graph outside the output/verification scope. */
     private suspend fun preparePayload(options: BackupOptions): ByteArray {
-        val nonFavoriteManga = if (options.readEntries) mangaRepository.getReadMangaNotInLibrary() else emptyList()
-        // SY -->
-        val mergedManga = getMergedManga.await()
-        // SY <--
-        val allMangasForBackup =
-            getFavorites.await() + nonFavoriteManga /* SY --> */ + mergedManga /* SY <-- */
+        // Portable app settings can reference manga/category IDs even when the
+        // library section is disabled. Otherwise avoid loading unused manga.
+        val allMangasForBackup = if (options.libraryEntries || options.appSettings) {
+            val nonFavoriteManga = if (options.readEntries) mangaRepository.getReadMangaNotInLibrary() else emptyList()
+            getFavorites.await() + nonFavoriteManga + getMergedManga.await()
+        } else {
+            emptyList()
+        }
+        val initialCategories = if (options.categories || options.appSettings) categoriesBackupCreator() else emptyList()
+        val categoryStamp = BackupCategorySnapshotPolicy.stamp(initialCategories)
         val backupManga = backupMangas(allMangasForBackup, options)
+        val caller = currentCoroutineContext()
+        ReadingSessionRestorePolicy.validateSnapshot(backupManga) { caller.ensureActive() }
+        if (options.categories && options.libraryEntries) {
+            BackupCategorySnapshotPolicy.validateLinks(initialCategories, backupManga) { caller.ensureActive() }
+        }
 
         // Preserve the native .tachibk key and format without publishing the payload to preferences.
         val backupAppPrefs = backupAppPreferences(options).let { preferences ->
@@ -186,7 +196,7 @@ class BackupCreator(
 
         val backup = Backup(
             backupManga = backupManga,
-            backupCategories = backupCategories(options),
+            backupCategories = initialCategories.takeIf { options.categories }.orEmpty(),
             backupSources = backupSources(backupManga),
             backupPreferences = backupAppPrefs,
             backupExtensionStores = backupExtensionStores(options),
@@ -201,6 +211,12 @@ class BackupCreator(
             // KMK <--
         )
 
+        if (options.categories || options.appSettings) {
+            check(BackupCategorySnapshotPolicy.stamp(categoriesBackupCreator()) == categoryStamp) {
+                "Categories changed during backup; retry required"
+            }
+        }
+        currentCoroutineContext().ensureActive()
         val byteArray = parser.encodeToByteArray(Backup.serializer(), backup)
         if (byteArray.isEmpty()) {
             throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))

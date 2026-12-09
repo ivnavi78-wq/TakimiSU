@@ -432,6 +432,11 @@ class MangaRestorer(
 
         if (mangaCategoriesToUpdate.isNotEmpty()) {
             handler.await(true) {
+                val current = categoriesQueries.getSyncCategoryIdsByMangaIds(listOf(manga.id)).executeAsList()
+                    .map { it.category_id }
+                if (current.size == mangaCategoriesToUpdate.size && current.toSet() == mangaCategoriesToUpdate.toSet()) {
+                    return@await
+                }
                 mangas_categoriesQueries.deleteMangaCategoryByMangaId(manga.id)
                 mangaCategoriesToUpdate.forEach { categoryId ->
                     mangas_categoriesQueries.insert(manga.id, categoryId)
