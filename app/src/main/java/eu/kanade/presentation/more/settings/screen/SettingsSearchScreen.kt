@@ -181,7 +181,7 @@ private fun SearchResult(
                         title = preference.title,
                         breadcrumbs = getLocalizedBreadcrumb(settingsData.title, categoryTitle, isLtr),
                         highlightKey = preference.title,
-                        searchDescription = preference.subtitle.orEmpty().toString(),
+                        searchDescription = preference.subtitle?.toString().orEmpty(),
                     )
                 }
         }
