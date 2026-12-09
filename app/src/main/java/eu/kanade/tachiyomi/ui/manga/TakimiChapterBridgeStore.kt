@@ -11,6 +11,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import mihon.domain.migration.usecases.TakimiMigrationJournal
 
 /** Raw donor metadata is retained so future matching rules can re-evaluate it. */
 @Serializable
@@ -134,39 +135,41 @@ object TakimiChapterBridgeStore {
         requireExpectedExisting: Boolean = false,
     ): Boolean {
         if (primaryMangaId <= 0L || bridgeMangaId <= 0L || primaryMangaId == bridgeMangaId) return false
-        synchronized(lock) {
-            if (!loaded || bridgeUrl.isBlank()) return false
-            val links = _linksByPrimary.value
-            if (primaryByBridge.containsKey(primaryMangaId) || links.containsKey(bridgeMangaId)) return false
-            if (primaryByBridge[bridgeMangaId]?.let { it != primaryMangaId } == true) return false
-            val existing = links[primaryMangaId]
-            if ((requireExpectedExisting || expectedExisting != null) && existing != expectedExisting) return false
-            if (existing?.bridgeMangaId == bridgeMangaId &&
-                (existing.bridgeSourceId != bridgeSourceId || existing.bridgeUrl != bridgeUrl)
-            ) return false
-            val mergedNumbers = buildList {
-                existing?.readChapterNumbers?.forEach { add(it) }
-                initialReadNumbers.filter { it.isFinite() && it >= 0.0 }.forEach { num ->
-                    if (none { abs(it - num) < EPS }) add(num)
-                }
-            }.sorted()
-            val maxFromNums = mergedNumbers.maxOrNull() ?: -1.0
-            val keptCursor = maxOf(existing?.maxBridgedChapter ?: -1.0, initialReadChapter.takeIf { it.isFinite() } ?: -1.0, maxFromNums)
-            val keptActualRead = maxOf(existing?.maxReadBridgedChapter ?: -1.0, initialActuallyReadChapter.takeIf { it.isFinite() } ?: -1.0, maxFromNums)
-            val link = ChapterBridgeLink(
-                primaryMangaId = primaryMangaId,
-                bridgeMangaId = bridgeMangaId,
-                bridgeSourceId = bridgeSourceId,
-                bridgeSourceName = bridgeSourceName,
-                bridgeUrl = bridgeUrl,
-                maxBridgedChapter = keptCursor,
-                maxReadBridgedChapter = keptActualRead,
-                readChapterNumbers = mergedNumbers,
-                readRecords = existing?.readRecords.orEmpty(),
-                pendingPortableReads = (existing?.pendingPortableReads.orEmpty() + initialPortableReads).distinct(),
-                updatedAtMillis = System.currentTimeMillis(),
-            )
-            return updateStateLocked(_linksByPrimary.value + (primaryMangaId to link))
+        return TakimiMigrationJournal.commitBridgeChangeIfPermitted(primaryMangaId, bridgeMangaId) {
+            synchronized(lock) {
+                if (!loaded || bridgeUrl.isBlank()) return@synchronized false
+                val links = _linksByPrimary.value
+                if (primaryByBridge.containsKey(primaryMangaId) || links.containsKey(bridgeMangaId)) return@synchronized false
+                if (primaryByBridge[bridgeMangaId]?.let { it != primaryMangaId } == true) return@synchronized false
+                val existing = links[primaryMangaId]
+                if ((requireExpectedExisting || expectedExisting != null) && existing != expectedExisting) return@synchronized false
+                if (existing?.bridgeMangaId == bridgeMangaId &&
+                    (existing.bridgeSourceId != bridgeSourceId || existing.bridgeUrl != bridgeUrl)
+                ) return@synchronized false
+                val mergedNumbers = buildList {
+                    existing?.readChapterNumbers?.forEach { add(it) }
+                    initialReadNumbers.filter { it.isFinite() && it >= 0.0 }.forEach { num ->
+                        if (none { abs(it - num) < EPS }) add(num)
+                    }
+                }.sorted()
+                val maxFromNums = mergedNumbers.maxOrNull() ?: -1.0
+                val keptCursor = maxOf(existing?.maxBridgedChapter ?: -1.0, initialReadChapter.takeIf { it.isFinite() } ?: -1.0, maxFromNums)
+                val keptActualRead = maxOf(existing?.maxReadBridgedChapter ?: -1.0, initialActuallyReadChapter.takeIf { it.isFinite() } ?: -1.0, maxFromNums)
+                val link = ChapterBridgeLink(
+                    primaryMangaId = primaryMangaId,
+                    bridgeMangaId = bridgeMangaId,
+                    bridgeSourceId = bridgeSourceId,
+                    bridgeSourceName = bridgeSourceName,
+                    bridgeUrl = bridgeUrl,
+                    maxBridgedChapter = keptCursor,
+                    maxReadBridgedChapter = keptActualRead,
+                    readChapterNumbers = mergedNumbers,
+                    readRecords = existing?.readRecords.orEmpty(),
+                    pendingPortableReads = (existing?.pendingPortableReads.orEmpty() + initialPortableReads).distinct(),
+                    updatedAtMillis = System.currentTimeMillis(),
+                )
+                updateStateLocked(_linksByPrimary.value + (primaryMangaId to link))
+            }
         }
     }
 
@@ -341,11 +344,17 @@ object TakimiChapterBridgeStore {
     }
 
     fun removeBridge(primaryMangaId: Long) {
-        synchronized(lock) {
-            if (!_linksByPrimary.value.containsKey(primaryMangaId)) return
-            updateStateLocked(_linksByPrimary.value - primaryMangaId)
-        }
+        getLinkForPrimary(primaryMangaId)?.let { removeBridgeChecked(it) }
     }
+
+    /** User confirmation applies only to the link displayed in the dialog. */
+    fun removeBridgeChecked(expected: ChapterBridgeLink): Boolean =
+        TakimiMigrationJournal.commitBridgeChangeIfPermitted(expected.primaryMangaId, expected.bridgeMangaId) {
+            synchronized(lock) {
+                if (!loaded || _linksByPrimary.value[expected.primaryMangaId] != expected) return@synchronized false
+                updateStateLocked(_linksByPrimary.value - expected.primaryMangaId)
+            }
+        }
 
     /** A donor may become the primary only when every recorded read survives in its local rows. */
     fun canRetireIntoDonor(
@@ -431,31 +440,34 @@ object TakimiChapterBridgeStore {
 
     fun importLinks(links: List<ChapterBridgeLink>): Boolean {
         if (links.isEmpty()) return true
-        synchronized(lock) {
-            if (!loaded || links.map { it.primaryMangaId }.distinct().size != links.size) return false
-            val merged = _linksByPrimary.value.toMutableMap()
-            for (link in links) {
-                if (link.primaryMangaId <= 0L || link.bridgeMangaId <= 0L ||
-                    link.primaryMangaId == link.bridgeMangaId || link.bridgeUrl.isBlank()
-                ) return false
-                val prev = merged[link.primaryMangaId]
-                if (prev != null && (prev.bridgeMangaId != link.bridgeMangaId ||
-                        prev.bridgeSourceId != link.bridgeSourceId || prev.bridgeUrl != link.bridgeUrl)
-                ) return false
-                if (prev == null) {
-                    merged[link.primaryMangaId] = link
-                } else {
-                    merged[link.primaryMangaId] = prev.copy(
-                        maxBridgedChapter = maxOf(prev.maxBridgedChapter, link.maxBridgedChapter),
-                        maxReadBridgedChapter = maxOf(prev.maxReadBridgedChapter, link.maxReadBridgedChapter),
-                        readChapterNumbers = (prev.readChapterNumbers + link.readChapterNumbers).distinct().sorted(),
-                        readRecords = (prev.readRecords + link.readRecords).distinct(),
-                        pendingPortableReads = (prev.pendingPortableReads + link.pendingPortableReads).distinct(),
-                        updatedAtMillis = maxOf(prev.updatedAtMillis, link.updatedAtMillis),
-                    )
+        val affected = links.flatMap { listOf(it.primaryMangaId, it.bridgeMangaId) }.distinct().toLongArray()
+        return TakimiMigrationJournal.commitBridgeChangeIfPermitted(*affected) {
+            synchronized(lock) {
+                if (!loaded || links.map { it.primaryMangaId }.distinct().size != links.size) return@synchronized false
+                val merged = _linksByPrimary.value.toMutableMap()
+                for (link in links) {
+                    if (link.primaryMangaId <= 0L || link.bridgeMangaId <= 0L ||
+                        link.primaryMangaId == link.bridgeMangaId || link.bridgeUrl.isBlank()
+                    ) return@synchronized false
+                    val prev = merged[link.primaryMangaId]
+                    if (prev != null && (prev.bridgeMangaId != link.bridgeMangaId ||
+                            prev.bridgeSourceId != link.bridgeSourceId || prev.bridgeUrl != link.bridgeUrl)
+                    ) return@synchronized false
+                    if (prev == null) {
+                        merged[link.primaryMangaId] = link
+                    } else {
+                        merged[link.primaryMangaId] = prev.copy(
+                            maxBridgedChapter = maxOf(prev.maxBridgedChapter, link.maxBridgedChapter),
+                            maxReadBridgedChapter = maxOf(prev.maxReadBridgedChapter, link.maxReadBridgedChapter),
+                            readChapterNumbers = (prev.readChapterNumbers + link.readChapterNumbers).distinct().sorted(),
+                            readRecords = (prev.readRecords + link.readRecords).distinct(),
+                            pendingPortableReads = (prev.pendingPortableReads + link.pendingPortableReads).distinct(),
+                            updatedAtMillis = maxOf(prev.updatedAtMillis, link.updatedAtMillis),
+                        )
+                    }
                 }
+                updateStateLocked(merged)
             }
-            return updateStateLocked(merged)
         }
     }
 
