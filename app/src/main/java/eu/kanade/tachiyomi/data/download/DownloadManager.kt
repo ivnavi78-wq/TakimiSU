@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.extension
@@ -67,6 +69,7 @@ class DownloadManager(
      */
     private val pendingDeleter = DownloadPendingDeleter(context)
     private val renameJournal get() = provider.renameJournal
+    private val renameRecoveryMutex = Mutex()
 
     private fun hasPendingRenames(mangaId: Long): Boolean = renameJournal.forManga(mangaId)?.isNotEmpty() != false
 
@@ -759,23 +762,25 @@ class DownloadManager(
     /** Retry only intents whose DB metadata was actually committed. */
     internal suspend fun recoverChapterRenames(manga: Manga, source: Source, before: List<Chapter>) = withIOContext {
         if (source.isLocal()) return@withIOContext
-        val pending = renameJournal.forManga(manga.id) ?: return@withIOContext
-        if (pending.isEmpty()) return@withIOContext
-        val chapterRepository = Injekt.get<ChapterRepository>()
-        for (entry in pending) {
-            currentCoroutineContext().ensureActive()
-            if (!entry.matchesOwner(manga)) continue
-            try {
-                val saved = chapterRepository.getChapterById(entry.chapterId) ?: continue
-                if (!entry.matchesNext(saved)) continue
-                val previous = saved.copy(name = entry.previousName, scanlator = entry.previousScanlator)
-                if (renameChapterAfterRefresh(source, manga, previous, saved, before, entry)) {
-                    renameJournal.finish(entry)
+        if (!hasPendingRenames(manga.id)) return@withIOContext
+        renameRecoveryMutex.withLock {
+            val pending = renameJournal.forManga(manga.id) ?: return@withLock
+            val chapterRepository = Injekt.get<ChapterRepository>()
+            for (entry in pending) {
+                currentCoroutineContext().ensureActive()
+                if (!entry.matchesOwner(manga)) continue
+                try {
+                    val saved = chapterRepository.getChapterById(entry.chapterId) ?: continue
+                    if (!entry.matchesNext(saved)) continue
+                    val previous = saved.copy(name = entry.previousName, scanlator = entry.previousScanlator)
+                    if (renameChapterAfterRefresh(source, manga, previous, saved, before, entry)) {
+                        renameJournal.finish(entry)
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    logcat(LogPriority.WARN) { "Downloaded chapter rename recovery deferred" }
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                logcat(LogPriority.WARN) { "Downloaded chapter rename recovery deferred" }
             }
         }
     }

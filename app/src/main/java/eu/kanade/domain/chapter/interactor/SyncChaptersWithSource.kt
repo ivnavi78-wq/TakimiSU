@@ -153,7 +153,7 @@ class SyncChaptersWithSource(
             }
         }
 
-        val blockedRenames = downloadManager.prepareChapterRenames(manga, source, dbChapters, pendingRenames)
+        val blockedRenames = downloadManager.prepareChapterRenames(manga, source, dbChapters + newChapters, pendingRenames)
         if (blockedRenames.isNotEmpty()) {
             val previousById = pendingRenames.associate { it.first.id to it.first }
             for (index in updatedChapters.indices) {
@@ -162,6 +162,7 @@ class SyncChaptersWithSource(
                 val previous = checkNotNull(previousById[updated.id])
                 updatedChapters[index] = updated.copy(name = previous.name, scanlator = previous.scanlator)
             }
+            updatedChapters.removeAll { updated -> previousById[updated.id] == updated }
         }
 
         // Return if there's nothing to add, delete, or update to avoid unnecessary db transactions.
