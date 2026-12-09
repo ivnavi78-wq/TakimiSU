@@ -264,6 +264,7 @@ class SourceRadar(
 
     private suspend fun scanUnlocked(manga: Manga, force: Boolean, replacementMode: Boolean): RadarMatch? = withIOContext {
         if (manga.isLocal() || manga.source == MERGED_SOURCE_ID) return@withIOContext null
+        if (!force && (!isAutoScanEnabled() || isMangaIgnored(manga.id))) return@withIOContext null
         val detectedErrMsg = detectUpdateErrorForManga(manga.id)
         val detectedCategory = detectedErrMsg?.let { classifyErrorMessage(it) }
         val effectiveReplacement = replacementMode ||
@@ -272,7 +273,7 @@ class SourceRadar(
         val allowSameSourceFix = detectedCategory == RadarErrorCategory.URL_OR_404
 
         // The UI and batch caller may supply scanlator-filtered or outdated chapters.
-        val initialChapters = Injekt.get<GetChaptersByMangaId>().await(manga.id, applyFilter = false)
+        val initialChapters = Injekt.get<GetChaptersByMangaId>().awaitStrict(manga.id, applyFilter = false)
         fun signature(chapters: List<Chapter>): String {
             val digest = java.security.MessageDigest.getInstance("SHA-256")
             fun add(value: Any?) {
@@ -313,9 +314,9 @@ class SourceRadar(
                 current.title != manga.title || current.ogTitle != manga.ogTitle ||
                 current.status != manga.status || current.author != manga.author ||
                 current.artist != manga.artist || current.description != manga.description ||
-                (!force && isMangaIgnored(manga.id))
+                (!force && (!isAutoScanEnabled() || isMangaIgnored(manga.id)))
             ) return false
-            return signature(Injekt.get<GetChaptersByMangaId>().await(manga.id, applyFilter = false)) == initialSignature
+            return signature(Injekt.get<GetChaptersByMangaId>().awaitStrict(manga.id, applyFilter = false)) == initialSignature
         }
 
         val isCompletedAndRead = (
@@ -1175,7 +1176,10 @@ class SourceRadar(
         trySameSourceFirst: Boolean,
         maxCandidates: Int = 3,
         automatic: Boolean = true,
-    ): List<RadarRepairCandidate> = findRepairCandidatesUnlocked(manga, localChapters, trySameSourceFirst, maxCandidates, automatic)
+    ): List<RadarRepairCandidate> = scanLocks[(manga.id.hashCode() and Int.MAX_VALUE) % scanLocks.size].withLock {
+        if (automatic && (!isAutoScanEnabled() || isMangaIgnored(manga.id))) return@withLock emptyList()
+        findRepairCandidatesUnlocked(manga, localChapters, trySameSourceFirst, maxCandidates, automatic)
+    }
 
     private suspend fun findRepairCandidatesUnlocked(
         manga: Manga,
@@ -1377,6 +1381,11 @@ class SourceRadar(
         // Deliberately forget evidence on process restart; never trust old DB messages alone.
         fun confirmRepairFailure(mangaId: Long, sourceId: Long, url: String, category: RadarErrorCategory?): Boolean =
             repairEvidence.observe(mangaId, sourceId, url, category, android.os.SystemClock.elapsedRealtime())
+
+        internal fun beginAutomaticRepair(mangaId: Long, sourceId: Long, url: String, category: RadarErrorCategory?): RepairEvidence.Lease? =
+            repairEvidence.begin(mangaId, sourceId, url, category, android.os.SystemClock.elapsedRealtime())
+
+        internal fun finishAutomaticRepair(lease: RepairEvidence.Lease) = repairEvidence.finish(lease)
 
         fun markBrokenError(mangaId: Long, message: String) {
             if (mangaId > 0L && message.isNotBlank()) {
