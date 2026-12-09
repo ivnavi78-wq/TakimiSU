@@ -85,6 +85,12 @@ class BackupRestorer(
             null
         }
 
+        if (options.appSettings && !isSync && snapshot == null &&
+            backup.backupPreferences.any { BackupPreferencePolicy.isLocalIdentityKey(it.key) }
+        ) {
+            errors.add(Date() to "TakimiSU: legacy local-ID metadata cannot be safely restored without a portable snapshot")
+        }
+
         currentCoroutineContext().ensureActive()
         restoreFromBackup(backup, options)
         if (snapshot != null) {
