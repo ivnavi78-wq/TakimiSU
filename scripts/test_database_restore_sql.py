@@ -236,6 +236,46 @@ class RestoreSqlTest(unittest.TestCase):
                          (None,))
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
+    def test_migration_final_removal_rolls_back_if_postcondition_fails(self):
+        # Destination was committed in an earlier stage. Use the same update
+        # query as the Android repository for the final original removal.
+        self.db.execute("UPDATE mangas SET date_added = 100 WHERE _id IN (1, 2)")
+        self.db.execute("UPDATE chapters SET read = 1 WHERE _id IN (1, 2)")
+        self.db.commit()
+        sql = query("mangas", "update")
+        args = dict.fromkeys(re.findall(r":(\w+)", sql))
+        args.update(mangaId=1, favorite=0, dateAdded=0)
+        with self.assertRaises(RuntimeError):
+            with self.db:
+                self.db.execute(sql, args)
+                self.assertEqual(self.db.execute(
+                    "SELECT favorite, date_added FROM mangas WHERE _id = 1"
+                ).fetchone(), (0, 0))
+                raise RuntimeError("injected verification failure")
+        self.assertEqual(self.db.execute(
+            "SELECT favorite, date_added FROM mangas ORDER BY _id"
+        ).fetchall(), [(1, 100), (1, 100)])
+        self.assertEqual(self.db.execute(
+            "SELECT read FROM chapters ORDER BY _id"
+        ).fetchall(), [(1,), (1,)])
+
+    def test_migration_original_removal_rejected_by_sqlite_retains_both_entries(self):
+        self.db.execute("UPDATE mangas SET date_added = 100 WHERE _id IN (1, 2)")
+        self.db.executescript("""
+            CREATE TRIGGER reject_migration_removal BEFORE UPDATE OF favorite ON mangas
+            WHEN OLD._id = 1 AND NEW.favorite = 0
+            BEGIN SELECT RAISE(ABORT, 'injected write failure'); END;
+        """)
+        sql = query("mangas", "update")
+        args = dict.fromkeys(re.findall(r":(\w+)", sql))
+        args.update(mangaId=1, favorite=0, dateAdded=0)
+        with self.assertRaises(sqlite3.IntegrityError):
+            with self.db:
+                self.db.execute(sql, args)
+        self.assertEqual(self.db.execute(
+            "SELECT favorite, date_added FROM mangas ORDER BY _id"
+        ).fetchall(), [(1, 100), (1, 100)])
+
     def test_rollback_restores_previous_flags_and_progress(self):
         self.db.execute("BEGIN")
         self.clear_flags(1)
