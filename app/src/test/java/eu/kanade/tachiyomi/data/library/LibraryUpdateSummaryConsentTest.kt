@@ -58,4 +58,33 @@ class LibraryUpdateSummaryConsentTest {
         LibraryUpdateSummary.save(store, requireNotNull(LibraryUpdateSummary.begin(store)), report)
         assertNotNull(LibraryUpdateSummary.decode(LibraryUpdateSummary.preference(store).get()))
     }
+
+    @Test
+    fun `automatic history is bounded and old consent cannot recreate erased samples`() {
+        val metric = TakimiTimings.Metric.STATISTICS
+        LibraryUpdateSummary.setEnabled(store, true)
+        val first = requireNotNull(LibraryUpdateSummary.begin(store))
+        repeat(30) { index ->
+            TakimiTimings.record(store, first, metric, TakimiTimings.Sample(index.toLong(), "returned", true))
+        }
+        val bucket = requireNotNull(TakimiTimings.snapshot(store, first)[metric])
+        assertEquals(30L, bucket.count)
+        assertEquals(24, bucket.samples.size)
+        assertEquals(6L, bucket.samples.first().elapsedMs)
+        assertEquals(29L, bucket.samples.last().elapsedMs)
+
+        LibraryUpdateSummary.clear(store)
+        val second = requireNotNull(LibraryUpdateSummary.begin(store))
+        TakimiTimings.record(store, first, metric, TakimiTimings.Sample(50L, "returned", false))
+        assertEquals(emptyMap<TakimiTimings.Metric, TakimiTimings.Bucket>(), TakimiTimings.snapshot(store, second))
+
+        TakimiTimings.record(store, second, metric, TakimiTimings.Sample(60L, "cancelled", false))
+        assertEquals(1L, TakimiTimings.snapshot(store, second)[metric]?.count)
+        LibraryUpdateSummary.setEnabled(store, false)
+        LibraryUpdateSummary.setEnabled(store, true)
+        val third = requireNotNull(LibraryUpdateSummary.begin(store))
+        TakimiTimings.record(store, second, metric, TakimiTimings.Sample(70L, "returned", true))
+        assertEquals(emptyMap<TakimiTimings.Metric, TakimiTimings.Bucket>(), TakimiTimings.snapshot(store, third))
+    }
+
 }

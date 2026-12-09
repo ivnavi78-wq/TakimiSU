@@ -94,25 +94,29 @@ internal object TakimiTimings {
         if (token == null) return
         val elapsed = (SystemClock.elapsedRealtime() - token.started).coerceAtLeast(0L)
         try {
-            LibraryUpdateSummary.withConsent(token.store, token.consent) {
-                val previous = read(token.store, token.metric) ?: Bucket(BuildConfig.VERSION_CODE)
-                val runtime = Runtime.getRuntime()
-                val sample = Sample(
-                    elapsed,
-                    outcome,
-                    token.foregroundAtStart,
-                    units ?: token.units,
-                    runtime.totalMemory() - runtime.freeMemory(),
-                    android.os.Debug.getNativeHeapAllocatedSize(),
-                )
-                val updated = previous.copy(
-                    count = previous.count + 1,
-                    samples = (previous.samples + sample).takeLast(SAMPLE_LIMIT),
-                )
-                preference(token.store, token.metric).set(Json.encodeToString(Bucket.serializer(), updated))
-            }
+            val runtime = Runtime.getRuntime()
+            val sample = Sample(
+                elapsed,
+                outcome,
+                token.foregroundAtStart,
+                units ?: token.units,
+                runtime.totalMemory() - runtime.freeMemory(),
+                android.os.Debug.getNativeHeapAllocatedSize(),
+            )
+            record(token.store, token.consent, token.metric, sample)
         } catch (_: Exception) {
             // Diagnostics are best-effort; never alter the measured operation's result.
+        }
+    }
+
+    internal fun record(store: PreferenceStore, consent: String, metric: Metric, sample: Sample) {
+        LibraryUpdateSummary.withConsent(store, consent) {
+            val previous = read(store, metric) ?: Bucket(BuildConfig.VERSION_CODE)
+            val updated = previous.copy(
+                count = previous.count + 1,
+                samples = (previous.samples + sample).takeLast(SAMPLE_LIMIT),
+            )
+            preference(store, metric).set(Json.encodeToString(Bucket.serializer(), updated))
         }
     }
 

@@ -275,7 +275,9 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             if (timings.isEmpty()) Text("Замеров ещё нет. Открой библиотеку, статистику, главу или перезапусти приложение.")
                             for ((metric, bucket) in timings) {
                                 val returned = bucket.samples.filter { it.outcome == "returned" }.map { it.elapsedMs }.sorted()
-                                val median = if (returned.isEmpty()) null else returned[returned.size / 2]
+                                val median = if (returned.isEmpty()) null else (
+                                    returned[(returned.size - 1) / 2] / 2.0 + returned[returned.size / 2] / 2.0
+                                    )
                                 Text(metric.label, style = MaterialTheme.typography.titleSmall)
                                 Text("Всего: ${bucket.count} · в выборке: ${bucket.samples.size} · медиана завершённых: ${median?.let { "$it мс" } ?: "—"}")
                                 val last = bucket.samples.lastOrNull()
