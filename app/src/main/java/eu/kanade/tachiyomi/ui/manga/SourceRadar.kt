@@ -211,9 +211,7 @@ class SourceRadar(
         }
     }
 
-    private fun readCache(): MutableMap<String, RadarCacheEntry> {
-        return readCacheEntries(preferenceStore).toMutableMap()
-    }
+    private fun readCache(): Map<String, RadarCacheEntry> = readCacheEntries(preferenceStore)
 
     private fun writeCache(map: Map<String, RadarCacheEntry>): Boolean {
         val pruned = map.entries
@@ -248,7 +246,7 @@ class SourceRadar(
         remember: Boolean,
     ): Boolean = synchronized(cacheIoLock) {
         if (cacheEpoch.get() != expectedEpoch) return@synchronized false
-        val cache = readCache()
+        val cache = readCache().toMutableMap()
         cache[manga.id.toString()] = RadarCacheEntry(
             checkedAtMillis = System.currentTimeMillis(),
             match = match,
@@ -755,22 +753,19 @@ class SourceRadar(
             setStatus(manga.id, fullStatus)
         }
 
-        LibraryUpdateJob.withRadarNetworkAccess(automatic = automatic) {
-            if (!snapshotStillCurrent()) {
-                setStatus(manga.id, "Список глав изменился; результат проверки устарел")
-                null
-            } else {
-                // A partial or failed scan is not proof that no donor exists.
-                // KMK -->
-                if (bestMatch != null || RadarCachePolicy.canCacheNegative(checkedSources, candidateSources.size, failedSources, deferredSources.size)) {
-                    if (!saveCache(manga, bestMatch, initialSignature, initialEpoch, remember = !effectiveReplacement)) {
-                        return@withRadarNetworkAccess null
-                    }
-                }
-                synchronized(cacheIoLock) { bestMatch.takeIf { cacheEpoch.get() == initialEpoch } }
-                // KMK <--
+        // Publication is local cache work, not another network request. Recheck
+        // the snapshot and epoch without waiting for the network quiet period.
+        if (!snapshotStillCurrent()) {
+            setStatus(manga.id, "Список глав изменился; результат проверки устарел")
+            return@withIOContext null
+        }
+        // A partial or failed scan is not proof that no donor exists.
+        if (bestMatch != null || RadarCachePolicy.canCacheNegative(checkedSources, candidateSources.size, failedSources, deferredSources.size)) {
+            if (!saveCache(manga, bestMatch, initialSignature, initialEpoch, remember = !effectiveReplacement)) {
+                return@withIOContext null
             }
         }
+        synchronized(cacheIoLock) { bestMatch.takeIf { cacheEpoch.get() == initialEpoch } }
     }
 
     private fun shortErrorLabel(e: Throwable): String {
