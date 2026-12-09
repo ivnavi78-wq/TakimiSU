@@ -156,6 +156,33 @@ class FetchIntervalTest {
         next shouldBe testTime.plusDays(1).toInstant().toEpochMilli()
     }
 
+    @Test
+    fun `future source dates do not replace observed release intervals`() {
+        val observed = (0..4).map { chapterWithTime(chapter, (it * 7).days) }
+        val future = (1..10).map { chapterWithTime(chapter, (100 + it).days) }
+        val now = testTime.plusDays(28).toInstant().toEpochMilli()
+        fetchInterval.calculateInterval(observed + future, testZoneId, now) shouldBe 7
+    }
+
+    @Test
+    fun `future fetch dates are excluded from fallback calculation`() {
+        val observed = (0..4).map { chapterWithTime(chapter, (it * 7).days).copy(dateUpload = 0L) }
+        val future = (1..10).map { chapterWithTime(chapter, (100 + it).days).copy(dateUpload = 0L) }
+        val now = testTime.plusDays(28).toInstant().toEpochMilli()
+        fetchInterval.calculateInterval(observed + future, testZoneId, now) shouldBe 7
+    }
+
+    @Test
+    fun `disabled interval does not preserve an old near term update date`() {
+        val manga = Manga.create().copy(
+            lastUpdate = testTime.toInstant().toEpochMilli(),
+            nextUpdate = testTime.toInstant().toEpochMilli(),
+            fetchInterval = -FetchInterval.MANUAL_DISABLE,
+        )
+        val next = fetchInterval.calculateNextUpdate(manga, manga.fetchInterval, testTime, fetchInterval.getWindow(testTime))
+        next shouldBe testTime.plusDays(FetchInterval.MANUAL_DISABLE.toLong()).toInstant().toEpochMilli()
+    }
+
     private fun chapterWithTime(chapter: Chapter, duration: Duration): Chapter {
         val newTime = testTime.plus(duration.toJavaDuration()).toEpochSecond() * 1000
         return chapter.copy(dateFetch = newTime, dateUpload = newTime)
