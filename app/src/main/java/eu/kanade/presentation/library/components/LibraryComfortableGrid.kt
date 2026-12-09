@@ -76,7 +76,7 @@ internal fun LibraryComfortableGrid(
                 },
                 onLongClick = { onLongClick(libraryItem.libraryManga) },
                 onClick = { onClick(libraryItem.libraryManga) },
-                onClickContinueReading = if (selection.isEmpty() && onClickContinueReading != null && libraryItem.unreadCount > 0) {
+                onClickContinueReading = if (selection.isEmpty() && onClickContinueReading != null && libraryItem.libraryManga.unreadCount > 0L) {
                     { onClickContinueReading(libraryItem.libraryManga) }
                 } else {
                     null
