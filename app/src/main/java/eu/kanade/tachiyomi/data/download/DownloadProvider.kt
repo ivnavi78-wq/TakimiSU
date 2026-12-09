@@ -168,13 +168,13 @@ class DownloadProvider(
         val mangaDir = findMangaDir(/* SY --> */ manga.ogTitle /* SY <-- */, source) ?: return emptyList()
         val knownNames = chapters.flatMap { ch ->
             getValidChapterDirNames(ch.name, ch.scanlator, ch.url)
-        }.map { it.lowercase() }.toSet()
+        }.map(MigrationDownloadCleanupPolicy::nameKey).toSet()
         // A temporary directory may belong to a running or resumable download.
         // Do not offer it as orphaned content here.
         return mangaDir.listFiles().orEmpty().filter { file ->
             val name = file.name ?: return@filter false
-            !name.endsWith(Downloader.TMP_DIR_SUFFIX) &&
-                !name.startsWith(".") && name.lowercase() !in knownNames
+            !name.endsWith(Downloader.TMP_DIR_SUFFIX, ignoreCase = true) &&
+                !name.startsWith(".") && MigrationDownloadCleanupPolicy.nameKey(name) !in knownNames
         }
     }
     // SY <--
@@ -251,27 +251,16 @@ class DownloadProvider(
             },
         )
 
-        // Get the filename that would be generated if the user were
-        // using the other value for the disallow non-ASCII or non-hash
-        // filenames setting. This ensures that chapters downloaded
-        // before the user changed the setting can still be found.
-        val otherChapterDirName =
-            getChapterDirName(
-                chapterName,
-                chapterScanlator,
-                chapterUrl,
-                !libraryPreferences.disallowNonAsciiFilenames().get(),
-                // SY -->
-                !downloadPreferences.includeChapterUrlHash().get(),
-                // SY <--
-            )
-
-        return buildList(2) {
-            // Chapter name without hash (unable to handle duplicate
-            // chapter names)
+        // The two preferences are independent. Checking only the opposite pair
+        // misses downloads created when just one preference was changed.
+        val ascii = libraryPreferences.disallowNonAsciiFilenames().get()
+        val hash = downloadPreferences.includeChapterUrlHash().get()
+        return buildList {
             add(chapterNameV1)
-            add(otherChapterDirName)
-        }
+            add(getChapterDirName(chapterName, chapterScanlator, chapterUrl, !ascii, hash))
+            add(getChapterDirName(chapterName, chapterScanlator, chapterUrl, ascii, !hash))
+            add(getChapterDirName(chapterName, chapterScanlator, chapterUrl, !ascii, !hash))
+        }.distinct()
     }
 
     /**
@@ -312,6 +301,6 @@ class DownloadProvider(
                 add(it)
                 add("$it.cbz")
             }
-        }
+        }.distinct()
     }
 }
