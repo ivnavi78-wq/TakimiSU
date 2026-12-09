@@ -1431,19 +1431,11 @@ object TakimiV21Coordinator {
                                 val referenceChapters = if (chapters.isNotEmpty()) chapters else refChapters
                                 val referenceKeys = referenceChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }
                                 val replacementKeys = repairedChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }
-                                val safeNumeric = (referenceKeys + replacementKeys).none {
-                                    it.kind == ChapterIdentity.Kind.PART || it.kind == ChapterIdentity.Kind.UNKNOWN ||
-                                        it.season != null || it.volume != null
-                                }
-                                val referenceNumbers = ChapterCoverage.unscopedWholeNumbers(referenceKeys)
-                                val replacementNumbers = ChapterCoverage.unscopedWholeNumbers(replacementKeys)
-                                val boundary = afterChapterNumber.toInt()
-                                if (!safeNumeric || afterChapterNumber != boundary.toDouble() ||
-                                    boundary !in referenceNumbers || boundary !in replacementNumbers ||
-                                    boundary + 1 !in replacementNumbers
-                                ) return@withIOContext null
+                                val nextNumber = eu.kanade.tachiyomi.ui.manga.RadarChapterPolicy.nextNumber(
+                                    referenceKeys, replacementKeys, afterChapterNumber, beforeChapterNumber,
+                                ) ?: return@withIOContext null
                                 val repairedNext = pickNextChapter(repairedChapters)?.takeIf {
-                                    it.chapterNumber == (boundary + 1).toDouble() &&
+                                    it.chapterNumber == nextNumber.toDouble() &&
                                         ChapterIdentity.identify(it.name, it.chapterNumber).kind == ChapterIdentity.Kind.WHOLE
                                 }
                                 if (repairedNext != null) {
