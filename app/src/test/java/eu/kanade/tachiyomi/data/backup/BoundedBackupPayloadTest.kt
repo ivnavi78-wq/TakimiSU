@@ -57,4 +57,30 @@ class BoundedBackupPayloadTest {
             BoundedBackupPayload.checkEncodedSize(ByteArray(0))
         }
     }
+    @Test
+    fun `readback verifies exact multi-chunk payload`() {
+        val expected = ByteArray(20000) { it.toByte() }
+        BoundedBackupPayload.verifyWritten(Buffer().write(expected), expected)
+    }
+
+    @Test
+    fun `readback rejects truncation corruption and trailing bytes`() {
+        val expected = byteArrayOf(1, 2, 3)
+        for (actual in listOf(byteArrayOf(1, 2), byteArrayOf(1, 9, 3), byteArrayOf(1, 2, 3, 4))) {
+            assertThrows(IOException::class.java) {
+                BoundedBackupPayload.verifyWritten(Buffer().write(actual), expected)
+            }
+        }
+    }
+
+    @Test
+    fun `readback propagates cancellation`() {
+        var checks = 0
+        val expected = ByteArray(20000)
+        assertThrows(CancellationException::class.java) {
+            BoundedBackupPayload.verifyWritten(Buffer().write(expected), expected) {
+                if (++checks > 1) throw CancellationException("fixture")
+            }
+        }
+    }
 }
