@@ -48,6 +48,7 @@ internal fun LibraryList(
         ) { libraryItem ->
             val manga = libraryItem.libraryManga.manga
             MangaListItem(
+                badgesBelowTitle = true,
                 isSelected = manga.id in selection,
                 title = manga.title,
                 coverData = MangaCover(

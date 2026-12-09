@@ -2,6 +2,7 @@ package eu.kanade.presentation.library.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -499,15 +501,18 @@ fun MangaListItem(
     // KMK -->
     libraryColored: Boolean = true,
     // KMK <--
+    badgesBelowTitle: Boolean = false,
 ) {
     // KMK -->
     val bgColor = coverData.dominantCoverColors?.first?.let { Color(it) }.takeIf { libraryColored }
     val onBgColor = coverData.dominantCoverColors?.second.takeIf { libraryColored }
     // KMK <--
+    val rowSize = if (badgesBelowTitle) Modifier.heightIn(min = 64.dp) else Modifier.height(56.dp)
+    val coverSize = if (badgesBelowTitle) Modifier.size(40.dp) else Modifier.fillMaxHeight()
     Row(
         modifier = Modifier
             .selectedBackground(isSelected)
-            .height(56.dp)
+            .then(rowSize)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -518,19 +523,14 @@ fun MangaListItem(
         // KMK -->
         if (DebugToggles.HIDE_COVER_IMAGE_ONLY_SHOW_COLOR.enabled) {
             MangaCoverHide.Square(
-                modifier = Modifier
-                    .fillMaxHeight(),
+                modifier = coverSize,
                 bgColor = bgColor ?: MaterialTheme.colorScheme.surface.takeIf { isSelected },
                 tint = onBgColor,
             )
         } else {
             // KMK <--
             MangaCover.Square(
-                modifier = Modifier
-                    // KMK -->
-                    // .alpha(coverAlpha)
-                    // KMK <--
-                    .fillMaxHeight(),
+                modifier = coverSize,
                 data = coverData,
                 // KMK -->
                 alpha = coverAlpha,
@@ -540,16 +540,25 @@ fun MangaListItem(
                 // KMK <--
             )
         }
-        Text(
-            text = title,
+        Column(
             modifier = Modifier
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = if (badgesBelowTitle) 12.dp else 16.dp)
                 .weight(1f),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        BadgeGroup(content = badge)
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = title,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (badgesBelowTitle) {
+                BadgeGroup(content = badge)
+            }
+        }
+        if (!badgesBelowTitle) {
+            BadgeGroup(content = badge)
+        }
         if (onClickContinueReading != null) {
             ContinueReadingButton(
                 size = ContinueReadingButtonSizeSmall,
