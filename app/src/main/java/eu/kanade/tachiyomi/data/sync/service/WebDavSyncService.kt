@@ -112,13 +112,13 @@ class WebDavSyncService(
         return success
     }
 
-    override suspend fun doSync(syncData: SyncData): Backup? {
+    override suspend fun doSync(syncData: SyncData, beforeUpload: suspend () -> Unit): Backup? {
         requireUnchangedSyncSettings()
         check(validateSettings()) { "Invalid WebDAV settings" }
         ensureFolderExists()
         val (remoteData, etag) = pullSyncData()
         val finalSyncData = if (remoteData != null) mergeSyncData(syncData, remoteData) else syncData
-        pushSyncData(finalSyncData, etag)
+        pushSyncData(finalSyncData, etag, beforeUpload)
         return finalSyncData.backup
     }
 
@@ -144,7 +144,7 @@ class WebDavSyncService(
         }
     }
 
-    private suspend fun pushSyncData(syncData: SyncData, eTag: String) {
+    private suspend fun pushSyncData(syncData: SyncData, eTag: String, beforeUpload: suspend () -> Unit) {
         val backup = requireNotNull(syncData.backup)
 
         check(validateSettings()) { "Invalid WebDAV settings" }
@@ -160,6 +160,7 @@ class WebDavSyncService(
 
         val requestUrl = buildWebDavFileUrl()
         val request = PUT(requestUrl, headers = headersBuilder.build(), body = body)
+        beforeUpload()
         requireUnchangedSyncSettings()
         currentCoroutineContext().ensureActive()
         client.newCall(request).await().use { response ->
