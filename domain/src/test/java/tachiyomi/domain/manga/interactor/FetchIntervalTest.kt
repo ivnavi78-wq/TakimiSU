@@ -62,7 +62,7 @@ class FetchIntervalTest {
         }
         // Significant gap between chapters
         val newChapters = (1..3).map {
-            chapterWithTime(chapter, oldChapters.lastUploadDate() + 365.days + (it * 7).days)
+            chapterWithTime(chapter, oldChapters.lastUploadOffset() + 365.days + (it * 7).days)
         }
 
         val chapters = oldChapters + newChapters
@@ -188,6 +188,6 @@ class FetchIntervalTest {
         return chapter.copy(dateFetch = newTime, dateUpload = newTime)
     }
 
-    private fun List<Chapter>.lastUploadDate() =
+    private fun List<Chapter>.lastUploadOffset() =
         (last().dateUpload - testTime.toInstant().toEpochMilli()).toDuration(DurationUnit.MILLISECONDS)
 }
