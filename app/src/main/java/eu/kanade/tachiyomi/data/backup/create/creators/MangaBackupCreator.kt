@@ -50,6 +50,9 @@ class MangaBackupCreator(
             }
             handler.await(inTransaction = true) {
                 val ids = batch.map { it.id }
+                val owners = mangasQueries.getBackupMangasByIds(ids, MangaMapper::mapManga).executeAsList().associateBy { it.id }
+                val excludedScanlators = excluded_scanlatorsQueries.getBackupExcludedScanlatorsByMangaIds(ids).executeAsList()
+                    .groupBy({ it.manga_id }, { it.scanlator })
                 val chapters = if (options.chapters) {
                     chaptersQueries.getBackupChaptersByMangaIds(ids) { id, mangaId, url, name, scanlator, read, bookmark, lastPageRead, chapterNumber, sourceOrder, dateFetch, dateUpload, lastModifiedAt, version, isSyncing, memo ->
                         mangaId to backupChapterMapper(
@@ -94,17 +97,18 @@ class MangaBackupCreator(
                 }
                 batch.map { selected ->
                     currentCoroutineContext().ensureActive()
-                    val manga = checkNotNull(mangasQueries.getMangaById(selected.id, MangaMapper::mapManga).executeAsOneOrNull()) {
+                    val manga = checkNotNull(owners[selected.id]) {
                         "Selected backup entry no longer exists"
                     }
                     check(manga.source == selected.source && manga.url == selected.url) {
                         "Selected backup entry changed identity"
                     }
-                    backupManga(manga, customInfo[manga.id], options).apply {
+                    backupManga(manga, customInfo[manga.id]).apply {
                         this.history = history[manga.id].orEmpty()
                         this.chapters = chapters[manga.id].orEmpty()
                         this.tracking = tracks[manga.id].orEmpty()
                         this.categories = categories[manga.id].orEmpty()
+                        this.excludedScanlators = excludedScanlators[manga.id].orEmpty()
                     }
                 }
             }
@@ -114,7 +118,6 @@ class MangaBackupCreator(
     private suspend fun Database.backupManga(
         manga: Manga,
         customInfo: CustomMangaInfo?,
-        options: BackupOptions,
     ): BackupManga {
         val source = sourceManager.get(manga.source)?.getMainSource<MetadataSource<*, *>>()
         val mangaObject = manga.toBackupManga(customInfo)
@@ -132,10 +135,6 @@ class MangaBackupCreator(
             }
         }
         // SY <--
-
-        mangaObject.excludedScanlators = handler.awaitList {
-            excluded_scanlatorsQueries.getExcludedScanlatorsByMangaId(manga.id)
-        }
 
         currentCoroutineContext().ensureActive()
         return mangaObject
