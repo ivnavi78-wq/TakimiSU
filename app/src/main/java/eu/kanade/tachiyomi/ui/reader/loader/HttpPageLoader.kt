@@ -300,8 +300,7 @@ internal class HttpPageLoader(
                     }
                 }
 
-                val verifiedFile = chapterCache.getImageFile(imageUrl)
-                if (!verifiedFile.exists() || verifiedFile.length() == 0L) {
+                if (!cachedFile.exists() || cachedFile.length() == 0L) {
                     throw java.io.IOException("Cache file missing after write")
                 }
 
@@ -309,7 +308,7 @@ internal class HttpPageLoader(
                     SourceRateLimiter.onResponseCode(source.id, 200)
                 }
                 currentCoroutineContext().ensureActive()
-                page.stream = { chapterCache.getImageFile(imageUrl).inputStream() }
+                page.stream = { cachedFile.inputStream() }
                 page.status = Page.State.Ready
                 return
             } catch (e: CancellationException) {
