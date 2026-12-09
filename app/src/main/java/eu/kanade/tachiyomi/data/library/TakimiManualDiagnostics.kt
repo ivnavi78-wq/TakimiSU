@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.library
 import eu.kanade.tachiyomi.BuildConfig
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import tachiyomi.core.common.preference.AndroidPreference
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 
@@ -47,7 +48,19 @@ internal data class TakimiManualDiagnostics(
             var result: TakimiManualDiagnostics? = null
             LibraryUpdateSummary.withConsent(store, consent) {
                 val updated = transform(readCurrent(store, BuildConfig.VERSION_CODE))
-                preference(store).set(codec.encodeToString(serializer(), updated))
+                val pref = preference(store)
+                val encoded = codec.encodeToString(serializer(), updated)
+                if (pref is AndroidPreference<String>) {
+                    val before = pref.get()
+                    if (!pref.setCommitted(encoded)) {
+                        // SharedPreferences may change its in-memory value even on failed commit.
+                        pref.set(before)
+                        return@withConsent
+                    }
+                } else {
+                    pref.set(encoded)
+                    if (pref.get() != encoded) return@withConsent
+                }
                 result = updated
             }
             return result

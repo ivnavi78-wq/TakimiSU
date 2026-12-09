@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,6 +46,7 @@ import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics
 import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics.LibraryProbe
 import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics.MemoryProbe
 import eu.kanade.tachiyomi.data.library.TakimiTimings
+import eu.kanade.tachiyomi.data.library.TakimiTimings.Metric
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -77,6 +79,42 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         STARTUP("Запуск и фон", "Закрыть и снова открыть приложение, проверить обновление в фоне и возвращение в читалку. Время запуска и возврата измеряется автоматически. Закрытие процесса не считается временем в фоне."),
     }
 
+    private fun metricsFor(check: Check): List<Metric> = when (check) {
+        Check.UPDATE -> listOf(Metric.LIBRARY_UPDATE_MANUAL, Metric.LIBRARY_UPDATE_AUTO)
+        Check.SCHEDULE -> listOf(Metric.LIBRARY_UPDATE_AUTO)
+        Check.LIBRARY -> listOf(Metric.LIBRARY_FILTER, Metric.LIBRARY_SEARCH, Metric.LIBRARY_GROUP_SORT, Metric.MAIN_FRAMES)
+        Check.STATISTICS -> listOf(Metric.STATISTICS, Metric.STATS_ANALYTICS, Metric.STATS_SCANLATORS)
+        Check.RADAR -> listOf(Metric.RADAR_SINGLE, Metric.RADAR_SCREEN_MANUAL, Metric.RADAR_SCREEN_AUTO, Metric.RADAR_BATCH)
+        Check.READER -> listOf(Metric.CHAPTER_LOAD, Metric.READER_FIRST_IMAGE, Metric.READER_SELECTED_IMAGE, Metric.READER_FRAMES)
+        Check.DOWNLOAD -> listOf(Metric.DOWNLOAD_WORKER, Metric.DOWNLOAD_CHAPTER)
+        Check.MIGRATION -> listOf(Metric.MIGRATION_MOVE, Metric.MIGRATION_COPY)
+        Check.BACKUP -> listOf(Metric.BACKUP_CREATE, Metric.BACKUP_PAYLOAD, Metric.BACKUP_WRITE, Metric.BACKUP_VERIFY, Metric.BACKUP_RESTORE, Metric.BACKUP_FAILURE)
+        Check.SYNC -> listOf(Metric.SYNC)
+        Check.ARCHIVE, Check.NETWORK -> emptyList()
+        Check.STARTUP -> listOf(Metric.APP_INITIALIZATION, Metric.PROCESS_FIRST_ACTIVITY_PREDRAW, Metric.SYSTEM_COLD_FIRST_FRAME, Metric.SYSTEM_STARTUP_STATUS, Metric.PROCESS_BACKGROUND)
+    }
+
+    private fun observationLabel(result: String?): String = when (result) {
+        "pass" -> "Работает нормально"
+        "fail" -> "Обнаружена проблема"
+        "skip" -> "Пропущено"
+        else -> "Не проверено"
+    }
+
+    private fun outcomeLabel(outcome: String): String = when (outcome) {
+        "returned" -> "Операция завершилась"
+        "cancelled" -> "Отменено"
+        "threw", "worker_failure" -> "Ошибка выполнения"
+        "retry" -> "Запланирован повтор"
+        "frame_window" -> "Окно кадров записано"
+        "snapshot" -> "Снимок записан"
+        "record_unavailable" -> "Системный замер недоступен"
+        "not_cold_activity" -> "Запуск не был холодным"
+        "unresolved_references" -> "Не удалось сопоставить связи"
+        "chapter_progress_conflict" -> "Конфликт прогресса глав"
+        else -> "Результат: $outcome"
+    }
+
     private var manual by mutableStateOf(TakimiManualDiagnostics())
     private var sessionConsent by mutableStateOf("")
 
@@ -85,13 +123,16 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         sessionConsent = consent
     }
 
-    private fun updateManual(
+    private suspend fun updateManual(
         store: PreferenceStore,
         consent: String,
         transform: (TakimiManualDiagnostics) -> TakimiManualDiagnostics,
-    ) {
-        if (sessionConsent != consent) return
-        TakimiManualDiagnostics.update(store, consent, transform)?.let { manual = it }
+    ): Boolean {
+        if (sessionConsent != consent) return false
+        val updated = withIOContext { TakimiManualDiagnostics.update(store, consent, transform) } ?: return false
+        if (sessionConsent != consent || LibraryUpdateSummary.consentPreference(store).get() != consent) return false
+        manual = updated
+        return true
     }
 
     private fun report(
@@ -250,19 +291,43 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         }
         var timings by remember { mutableStateOf<Map<TakimiTimings.Metric, TakimiTimings.Bucket>>(emptyMap()) }
         var history by remember { mutableStateOf<List<Pair<TakimiTimings.Metric, TakimiTimings.Bucket>>>(emptyList()) }
-        LaunchedEffect(consent) {
-            if (sessionConsent != consent) resetSession(store, consent)
-            diagnosticApp?.refreshDiagnosticFrames()
-            val (current, archived) = withIOContext {
-                TakimiTimings.flushPending()
-                TakimiTimings.snapshot(store, consent) to TakimiTimings.history(store, consent)
-            }
-            if (consentPreference.get() == consent) {
-                timings = current
-                history = archived
+        var refreshing by remember { mutableStateOf(false) }
+        var refreshError by remember { mutableStateOf(false) }
+        var loaded by remember(consent) { mutableStateOf(false) }
+        var showDetails by remember { mutableStateOf(false) }
+        var writingCheck by remember { mutableStateOf<Check?>(null) }
+        var writeError by remember(consent) { mutableStateOf<Check?>(null) }
+        var probeMessage by remember(consent) { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+
+        suspend fun refreshMeasurements() {
+            if (refreshing) return
+            refreshing = true
+            refreshError = false
+            try {
+                diagnosticApp?.refreshDiagnosticFrames()
+                val snapshot = withIOContext {
+                    TakimiTimings.flushPending()
+                    TakimiTimings.exportSnapshot(store, consent)
+                }
+                if (snapshot != null && consentPreference.get() == consent) {
+                    timings = snapshot.current
+                    history = snapshot.history
+                    loaded = true
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                refreshError = true
+            } finally {
+                refreshing = false
             }
         }
-        var busy by remember { mutableStateOf(false) }
+
+        LaunchedEffect(consent) {
+            if (sessionConsent != consent) resetSession(store, consent)
+            if (enabled) refreshMeasurements()
+        }
         var message by remember { mutableStateOf("") }
         var preview by remember { mutableStateOf<Pair<String, String>?>(null) }
         var stagedExport by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -326,6 +391,11 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                 if (enabled && sameSession) {
                     item {
                         DiagnosticCard("Последнее обновление") {
+                            Text(when {
+                                summary == null -> "Нет сохранённого отчёта"
+                                summary.versionCode != BuildConfig.VERSION_CODE -> "Сохранён отчёт предыдущей версии"
+                                else -> "Отчёт текущей версии записан"
+                            }, style = MaterialTheme.typography.titleSmall)
                             Text(summary?.displayText() ?: "Запусти обычное обновление библиотеки.")
                             Text("Время фазы обновления глав, не полное время работы фоновой задачи.")
                             summary?.let {
@@ -354,47 +424,52 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         DiagnosticCard("Автоматические замеры") {
                             Text("Пользуйся приложением как обычно. Время измеряется по завершению операций, без ручного таймера. Подготовка кадра не равна фактической отрисовке; первый декодированный кадр может быть предзагруженным.")
                             Text("Фоновый интервал — время между событиями жизненного цикла процесса, а не время запуска. Замеры очередей включают ожидания внутри задачи, но не ожидание её запуска системой.")
-                            OutlinedButton(onClick = {
-                                scope.launch {
-                                    diagnosticApp?.refreshDiagnosticFrames()
-                                    val (latest, archived) = withIOContext {
-                                        TakimiTimings.flushPending()
-                                        TakimiTimings.snapshot(store, consent) to TakimiTimings.history(store, consent)
-                                    }
-                                    if (consentPreference.get() == consent) {
-                                        timings = latest
-                                        history = archived
-                                    }
-                                }
-                            }) { Text("Обновить показания") }
-                            if (timings.isEmpty()) Text("Замеров ещё нет. Открой библиотеку, статистику, главу или перезапусти приложение.")
-                            for ((metric, bucket) in timings) {
-                                val returned = bucket.samples.filter { it.outcome == "returned" }.map { it.elapsedMs }.sorted()
-                                val median = if (returned.isEmpty()) null else (
-                                    returned[(returned.size - 1) / 2] / 2.0 + returned[returned.size / 2] / 2.0
-                                    )
-                                Text(metric.label, style = MaterialTheme.typography.titleSmall)
-                                val frameCount = bucket.samples.sumOf { it.frameCount ?: 0 }
-                                val deadlines = bucket.samples.sumOf { it.deadlineCount ?: 0 }
-                                val missed = bucket.samples.sumOf { it.missedDeadlines ?: 0 }
-                                if (frameCount > 0) {
-                                    val dropped = bucket.samples.sumOf { it.droppedCallbacks ?: 0 }
-                                    val avg = bucket.samples.sumOf { it.frameTotalNs ?: 0L } / frameCount / 1_000_000.0
-                                    Text("Кадров в последних ${bucket.samples.size} окнах (всего окон: ${bucket.count}): $frameCount · среднее: ${"%.1f".format(avg)} мс · нарушено дедлайнов: $missed из $deadlines · потеряно событий: $dropped")
-                                } else if (bucket.maxSampledPssKb != null) {
-                                    Text("Снимков: ${bucket.count} · максимум PSS: ${bucket.maxSampledPssKb / 1024} МиБ")
-                                } else {
-                                    Text("Всего: ${bucket.count} · в выборке: ${bucket.samples.size} · медиана завершённых: ${median?.let { "$it мс" } ?: "—"}")
-                                }
-                                val last = bucket.samples.lastOrNull()
-                                if (last != null) {
-                                    Text("Последний: ${last.elapsedMs} мс · ${last.outcome}")
+                            val activeMetrics = Metric.entries.filterNot { it == Metric.LIBRARY_FILTER_SEARCH }
+                            val collected = activeMetrics.count { timings[it]?.samples?.isNotEmpty() == true }
+                            Text(
+                                if (loaded) "Записано типов замеров: $collected из ${activeMetrics.size}" else "Показания ещё не загружены",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text("Ручные отметки не запускают сбор данных. Для проверки новых замеров обнови показания.")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(enabled = !refreshing, onClick = {
+                                    scope.launch { refreshMeasurements() }
+                                }) { Text(if (refreshing) "Читаем…" else "Обновить") }
+                                TextButton(onClick = { showDetails = !showDetails }) {
+                                    Text(if (showDetails) "Скрыть детали" else "Все метрики")
                                 }
                             }
-                            val missing = TakimiTimings.Metric.entries.filterNot { it in timings || it == TakimiTimings.Metric.LIBRARY_FILTER_SEARCH }
-                            if (missing.isNotEmpty()) {
-                                Text("Без замеров: ${missing.size}", style = MaterialTheme.typography.titleSmall)
-                                Text(missing.joinToString("\n") { it.label }, style = MaterialTheme.typography.bodySmall)
+                            if (refreshError) Text("Не удалось прочитать замеры. Повтори обновление.", color = MaterialTheme.colorScheme.error)
+                            if (showDetails) {
+                                if (timings.isEmpty()) Text("Замеров ещё нет. Открой библиотеку, статистику, главу или перезапусти приложение.")
+                                for ((metric, bucket) in timings) {
+                                    val returned = bucket.samples.filter { it.outcome == "returned" }.map { it.elapsedMs }.sorted()
+                                    val median = if (returned.isEmpty()) null else (
+                                        returned[(returned.size - 1) / 2] / 2.0 + returned[returned.size / 2] / 2.0
+                                        )
+                                    Text(metric.label, style = MaterialTheme.typography.titleSmall)
+                                    val frameCount = bucket.samples.sumOf { it.frameCount ?: 0 }
+                                    val deadlines = bucket.samples.sumOf { it.deadlineCount ?: 0 }
+                                    val missed = bucket.samples.sumOf { it.missedDeadlines ?: 0 }
+                                    if (frameCount > 0) {
+                                        val dropped = bucket.samples.sumOf { it.droppedCallbacks ?: 0 }
+                                        val avg = bucket.samples.sumOf { it.frameTotalNs ?: 0L } / frameCount / 1_000_000.0
+                                        Text("Кадров в последних ${bucket.samples.size} окнах (всего окон: ${bucket.count}): $frameCount · среднее: ${"%.1f".format(avg)} мс · нарушено дедлайнов: $missed из $deadlines · потеряно событий: $dropped")
+                                    } else if (bucket.maxSampledPssKb != null) {
+                                        Text("Снимков: ${bucket.count} · максимум PSS: ${bucket.maxSampledPssKb / 1024} МиБ")
+                                    } else {
+                                        Text("Всего: ${bucket.count} · в выборке: ${bucket.samples.size} · медиана завершённых: ${median?.let { "$it мс" } ?: "—"}")
+                                    }
+                                    val last = bucket.samples.lastOrNull()
+                                    if (last != null) {
+                                        Text("Последний: ${last.elapsedMs} мс · ${outcomeLabel(last.outcome)}")
+                                    }
+                                }
+                                val missing = TakimiTimings.Metric.entries.filterNot { it in timings || it == TakimiTimings.Metric.LIBRARY_FILTER_SEARCH }
+                                if (missing.isNotEmpty()) {
+                                    Text("Без замеров: ${missing.size}", style = MaterialTheme.typography.titleSmall)
+                                    Text(missing.joinToString("\n") { it.label }, style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                             Text("Условия: тип сети, зарядка, энергосбережение, температура батареи и системный тепловой статус. Это периодический снимок, а не точное состояние в течение всей операции. Отчёт включает стоимость записи диагностики и число потерянных образцов в текущем процессе. Запись выполняется в фоне; при принудительном завершении процесса последние ожидающие образцы могут не сохраниться.")
                             Text("Ток и изменение заряда/энергии относятся ко всему устройству, не только TakimiSU. CPU — время процесса, трафик — счётчики UID. Недоступные значения не заменяются нулями.")
@@ -427,10 +502,11 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         DiagnosticCard("Производительность") {
                             Text("Один локальный запрос библиотеки и снимок памяти. Без сети и изменения данных.")
                             Button(
-                                enabled = !busy,
+                                enabled = !busy && writingCheck == null,
                                 onClick = {
                                     val token = consent
                                     busy = true
+                                    probeMessage = "Чтение библиотеки: выполняется"
                                     scope.launch {
                                         try {
                                             val result = withIOContext {
@@ -443,56 +519,128 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                                 )
                                             }
                                             if (consentPreference.get() == token && sessionConsent == token) {
-                                                updateManual(store, token) { it.copy(libraryProbe = result) }
+                                                probeMessage = if (updateManual(store, token) { it.copy(libraryProbe = result) }) {
+                                                    "Чтение библиотеки: результат сохранён"
+                                                } else {
+                                                    "Чтение библиотеки: результат не сохранён"
+                                                }
                                             }
                                         } catch (e: CancellationException) {
                                             throw e
                                         } catch (_: Exception) {
-                                            message = "Локальный запрос не выполнен"
+                                            probeMessage = "Чтение библиотеки: ошибка, новый результат не записан"
                                         } finally {
                                             busy = false
                                         }
                                     }
                                 },
                             ) { Text(if (busy) "Измеряем…" else "Измерить чтение библиотеки") }
-                            manual.libraryProbe?.let {
-                                Text("${it.titles} тайтлов · ${it.chapters} глав · ${it.elapsedMs} мс")
-                            }
-                            OutlinedButton(onClick = {
-                                val runtime = Runtime.getRuntime()
-                                val result = MemoryProbe(
-                                    runtime.totalMemory() - runtime.freeMemory(),
-                                    Debug.getNativeHeapAllocatedSize(),
-                                    Debug.getPss().toInt(),
-                                )
-                                updateManual(store, consent) { it.copy(memoryProbe = result) }
+                            val library = manual.libraryProbe
+                            Text(if (library == null) "Чтение библиотеки: нет сохранённого замера" else "Последний сохранённый: ${library.titles} тайтлов · ${library.chapters} глав · ${library.elapsedMs} мс")
+                            OutlinedButton(enabled = !busy && writingCheck == null, onClick = {
+                                val token = consent
+                                busy = true
+                                probeMessage = "Снимок памяти: выполняется"
+                                scope.launch {
+                                    try {
+                                        val result = withIOContext {
+                                            val runtime = Runtime.getRuntime()
+                                            MemoryProbe(
+                                                runtime.totalMemory() - runtime.freeMemory(),
+                                                Debug.getNativeHeapAllocatedSize(),
+                                                Debug.getPss().toInt(),
+                                            )
+                                        }
+                                        probeMessage = if (updateManual(store, token) { it.copy(memoryProbe = result) }) {
+                                            "Снимок памяти: результат сохранён"
+                                        } else {
+                                            "Снимок памяти: результат не сохранён"
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        probeMessage = "Снимок памяти: ошибка, новый результат не записан"
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
                             }) { Text("Снимок памяти") }
-                            manual.memoryProbe?.let {
-                                Text("Java: ${it.javaUsedBytes / 1_048_576} МиБ · native: ${it.nativeAllocatedBytes / 1_048_576} МиБ · PSS: ${it.pssKb / 1024} МиБ")
-                            }
+                            val memory = manual.memoryProbe
+                            Text(if (memory == null) "Память: нет сохранённого снимка" else "Последний сохранённый: Java ${memory.javaUsedBytes / 1_048_576} МиБ · native ${memory.nativeAllocatedBytes / 1_048_576} МиБ · PSS ${memory.pssKb / 1024} МиБ")
+                            if (probeMessage.isNotEmpty()) Text(probeMessage, style = MaterialTheme.typography.titleSmall)
                         }
                     }
                     item {
                         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                             Text("Проверка на устройстве", style = MaterialTheme.typography.titleMedium)
-                            Text("Отмечай только корректность работы и видимые проблемы. Время операций собирается автоматически.")
+                            val marked = Check.entries.count { manual.observations[it.name] in setOf("pass", "fail", "skip") }
+                            Text("Отмечено: $marked из ${Check.entries.size}. Отметка оценивает работу, но не заменяет автоматический замер.")
+                            Text("Ниже отдельно показаны сохранённая отметка и данные, обнаруженные при последнем обновлении показаний.")
                         }
                     }
                     items(Check.entries, key = { it.name }) { check ->
                         DiagnosticCard(check.label) {
                             Text(check.instructions)
-                            manual.observations[check.name]?.let {
-                                Text("Результат: $it")
-                            }
+                            val selected = manual.observations[check.name]
+                            Text(
+                                when {
+                                    writingCheck == check -> "Сохраняем отметку…"
+                                    writeError == check -> "Новая отметка не сохранена"
+                                    selected in setOf("pass", "fail", "skip") -> "Отметка сохранена: ${observationLabel(selected)}"
+                                    else -> "Ручная проверка: не отмечена"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (writeError == check || selected == "fail") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                for ((result, label) in listOf("pass" to "ОК", "fail" to "Проблема", "skip" to "Пропуск")) {
-                                    TextButton(
+                                for ((result, label) in listOf("pass" to "Работает", "fail" to "Ошибка", "skip" to "Пропуск")) {
+                                    FilterChip(
+                                        selected = selected == result,
+                                        enabled = writingCheck == null && !busy,
                                         onClick = {
-                                            updateManual(store, consent) { it.copy(observations = it.observations + (check.name to result)) }
+                                            writingCheck = check
+                                            writeError = null
+                                            val token = consent
+                                            scope.launch {
+                                                try {
+                                                    if (!updateManual(store, token) { it.copy(observations = it.observations + (check.name to result)) }) {
+                                                        writeError = check
+                                                    }
+                                                    refreshMeasurements()
+                                                } catch (e: CancellationException) {
+                                                    throw e
+                                                } catch (_: Exception) {
+                                                    writeError = check
+                                                } finally {
+                                                    writingCheck = null
+                                                }
+                                            }
                                         },
-                                    ) { Text(label) }
+                                        label = { Text(label) },
+                                    )
                                 }
                             }
+                            val related = metricsFor(check)
+                            val present = related.count { timings[it]?.samples?.isNotEmpty() == true }
+                            Text(
+                                when {
+                                    related.isEmpty() -> "Отдельный автоматический замер не предусмотрен"
+                                    !loaded -> "Автоматические замеры: показания ещё не загружены"
+                                    present == 0 -> "Автоматические замеры: пока нет записей"
+                                    else -> "Автоматические замеры: $present из ${related.size} типов записано"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            for (metric in related) {
+                                val bucket = timings[metric]
+                                val last = bucket?.samples?.lastOrNull()
+                                Text(
+                                    if (last == null) "${metric.label}: нет замера" else "${metric.label}: ${bucket?.count ?: 0} записей · ${outcomeLabel(last.outcome)} · ${last.elapsedMs} мс",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            if (check == Check.SCHEDULE) Text("Фоновый запуск не доказывает, что расписание и отмена работают правильно.", style = MaterialTheme.typography.bodySmall)
+                            if (check == Check.BACKUP) Text("Записанная ошибка — это замер ошибки, а не успешный бэкап. Восстановление проверяй отдельно.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     item {
@@ -536,6 +684,8 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 history = emptyList()
                                 preview = null
                                 stagedExport = null
+                                probeMessage = ""
+                                writeError = null
                                 message = "Локальные результаты очищены"
                             }) { Text("Очистить все результаты") }
                             if (message.isNotEmpty()) Text(message)
