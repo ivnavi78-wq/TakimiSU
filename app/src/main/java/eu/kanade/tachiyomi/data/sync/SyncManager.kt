@@ -82,10 +82,12 @@ class SyncManager(
 
         val syncOptions = syncPreferences.getSyncSettings()
         val selectedService = syncPreferences.syncService().get()
+        val selectedConnection = syncPreferences.connectionIdentity(selectedService)
         fun requireCurrentSelection() {
             check(syncPreferences.getSyncSettings() == syncOptions &&
-                syncPreferences.syncService().get() == selectedService) {
-                "Sync settings changed; retry required"
+                syncPreferences.syncService().get() == selectedService &&
+                syncPreferences.connectionIdentity(selectedService) == selectedConnection) {
+                "Sync settings or connection changed; retry required"
             }
         }
         val databaseManga = getAllMangaThatNeedsSync()
