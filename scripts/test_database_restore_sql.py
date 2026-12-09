@@ -87,6 +87,27 @@ class RestoreSqlTest(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.assertEqual(len(self.db.execute(sql, (2, "/fixture/1", "/absent")).fetchall()), 1)
 
+    def test_portable_owner_batch_rejects_duplicates_even_outside_requested_ids(self):
+        self.db.execute("UPDATE mangas SET url='/fixture/1' WHERE _id=2")
+        sql = query("mangas", "getPortableMangasByIds").replace(":ids", "(?)")
+        self.assertEqual(self.db.execute(sql, (1,)).fetchall(), [])
+        self.db.execute("UPDATE mangas SET source=2 WHERE _id=2")
+        self.assertEqual(len(self.db.execute(sql, (1,)).fetchall()), 1)
+        self.db.execute("UPDATE mangas SET url='' WHERE _id=1")
+        self.assertEqual(self.db.execute(sql, (1,)).fetchall(), [])
+        self.assertEqual(self.db.execute(sql, (999,)).fetchall(), [])
+
+    def test_portable_bookmark_projection_rejects_duplicate_siblings_and_missing_ids(self):
+        sql = query("chapters", "getPortableBookmarkChapterIdentities").replace(":chapterIds", "(?,?)")
+        self.assertCountEqual(self.db.execute(sql, (1, 2)).fetchall(),
+                              [(1, 1, '/chapter'), (2, 2, '/chapter')])
+        self.db.execute("""INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,
+                        chapter_number,source_order,date_fetch,date_upload)
+                        VALUES(3,1,'/chapter','fixture',0,0,0,2,2,0,0)""")
+        self.assertEqual(self.db.execute(sql, (1, 2)).fetchall(), [(2, 2, '/chapter')])
+        self.db.execute("UPDATE chapters SET url='' WHERE _id=2")
+        self.assertEqual(self.db.execute(sql, (2, 999)).fetchall(), [])
+
     def test_portable_identity_lookup_returns_all_exact_matches(self):
         sql = query("mangas", "getAllByUrlAndSource")
         args = {"url": "/fixture/1", "source": 1}

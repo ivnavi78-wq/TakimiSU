@@ -96,6 +96,17 @@ SELECT *
 FROM mangas
 WHERE source = :source AND url IN :urls;
 
+-- Portable export requires the current identity and no other exact match.
+getPortableMangasByIds:
+SELECT M.*
+FROM mangas M
+WHERE M._id IN :ids
+AND M.url != ''
+AND NOT EXISTS (
+    SELECT 1 FROM mangas Other
+    WHERE Other.source = M.source AND Other.url = M.url AND Other._id != M._id
+);
+
 getSyncExistingUrlsBySource:
 SELECT url
 FROM mangas

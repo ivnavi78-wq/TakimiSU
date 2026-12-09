@@ -24,6 +24,8 @@ import tachiyomi.core.common.preference.AndroidPreference
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.data.DatabaseHandler
+import tachiyomi.data.manga.MangaMapper
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
@@ -450,8 +452,7 @@ object TakimiBackupManager {
         seedMangas: List<Manga>,
         preferenceStore: PreferenceStore,
     ): TakimiPortableTachibkSnapshot = withIOContext {
-        val getManga = Injekt.get<GetManga>()
-        val getChapters = Injekt.get<GetChaptersByMangaId>()
+        val handler = Injekt.get<DatabaseHandler>()
         val currentAdapters = adapters
         var missingReferences = 0
 
@@ -507,15 +508,22 @@ object TakimiBackupManager {
             referencedIds += b
         }
 
+        // Every portable metadata owner is in referencedIds. Keep seed ordering
+        // for compatibility, but never use a stale seed as evidence for a referenced ID.
         val mangaById = LinkedHashMap<Long, Manga>()
         seedMangas.forEach { mangaById[it.id] = it }
+        val liveById = mutableMapOf<Long, Manga>()
+        for (ids in referencedIds.filter { it > 0L }.chunked(400)) {
+            currentCoroutineContext().ensureActive()
+            val rows = handler.awaitList {
+                mangasQueries.getPortableMangasByIds(ids, MangaMapper::mapManga)
+            }
+            rows.filter { it.url.isNotBlank() }.forEach { liveById[it.id] = it }
+        }
         for (id in referencedIds) {
             currentCoroutineContext().ensureActive()
-            val live = if (id > 0L) getManga.awaitStrict(id) else null
-            val exact = live?.takeIf { it.url.isNotBlank() }?.let {
-                getManga.awaitAllExact(it.url, it.source).singleOrNull()
-            }
-            if (live == null || exact?.id != id) {
+            val live = liveById[id]
+            if (live == null) {
                 mangaById.remove(id)
                 missingReferences++
             } else {
@@ -593,20 +601,19 @@ object TakimiBackupManager {
         val frozenCatName = portableCategoryName(frozenCatId).orEmpty()
         if (frozenCatId > 0L && frozenCatName.isBlank()) missingReferences++
 
-        // Обогащаем закладки точным chapterUrl (1 запрос к БД на каждый тайтл с закладками)
-        val chapterUrlByMangaAndId = HashMap<Long, Map<Long, String>>()
-        allBookmarks.map { it.mangaId }.distinct().forEach { mId ->
-            if (mId in mangaById) {
-                val chs = getChapters.awaitStrict(mId, applyFilter = false)
-                chapterUrlByMangaAndId[mId] = chs.associate { it.id to it.url }
-            }
+        // Only fetch the actual bookmarked chapters. SQL checks URL uniqueness
+        // against all sibling chapters; never resolve by number or name.
+        val chapterIdentity = mutableMapOf<Long, Pair<Long, String>>()
+        for (ids in allBookmarks.map { it.chapterId }.distinct().chunked(400)) {
+            currentCoroutineContext().ensureActive()
+            handler.awaitList { chaptersQueries.getPortableBookmarkChapterIdentities(ids) }
+                .forEach { row -> chapterIdentity[row._id] = row.manga_id to row.url }
         }
         val portableBookmarks = allBookmarks.mapNotNull { bm ->
+            currentCoroutineContext().ensureActive()
             val m = mangaById[bm.mangaId] ?: return@mapNotNull null
-            val chUrl = chapterUrlByMangaAndId[bm.mangaId]?.get(bm.chapterId).orEmpty()
-            if (chUrl.isBlank() || chapterUrlByMangaAndId[bm.mangaId]?.values?.count { it == chUrl } != 1) {
-                return@mapNotNull null
-            }
+            val (owner, chUrl) = chapterIdentity[bm.chapterId] ?: return@mapNotNull null
+            if (owner != bm.mangaId || chUrl.isBlank()) return@mapNotNull null
             PortablePageBookmark(
                 sourceId = m.source,
                 mangaUrl = m.url,

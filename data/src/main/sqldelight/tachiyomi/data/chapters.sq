@@ -109,6 +109,17 @@ AND manga_id = :mangaId;
 
 -- KMK -->
 -- History restore needs only IDs and URLs, with duplicates retained.
+-- Only bookmarked chapter IDs, but reject duplicate URLs within the owning manga.
+getPortableBookmarkChapterIdentities:
+SELECT C._id, C.manga_id, C.url
+FROM chapters C
+WHERE C._id IN :chapterIds
+AND C.url != ''
+AND NOT EXISTS (
+    SELECT 1 FROM chapters Other
+    WHERE Other.manga_id = C.manga_id AND Other.url = C.url AND Other._id != C._id
+);
+
 getHistoryChapterIdsByMangaAndUrls:
 SELECT _id, url
 FROM chapters
