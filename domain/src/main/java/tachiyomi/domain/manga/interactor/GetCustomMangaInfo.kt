@@ -7,4 +7,6 @@ class GetCustomMangaInfo(
 ) {
 
     fun get(mangaId: Long) = customMangaRepository.get(mangaId)
+
+    fun getStrict(mangaId: Long) = customMangaRepository.getStrict(mangaId)
 }
