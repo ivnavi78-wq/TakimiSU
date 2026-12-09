@@ -142,6 +142,40 @@ class RestoreSqlTest(unittest.TestCase):
         self.db.execute("DELETE FROM history WHERE chapter_id=1")
         self.assertEqual(self.db.execute("SELECT count(*) FROM reading_sessions").fetchone(), (0,))
 
+    def test_sync_history_and_sessions_observe_changes_without_manga_version(self):
+        self.init_history()
+        self.clear_flags(1)
+        history = query("mangas", "getSyncHistoryState")
+        sessions = query("mangas", "getSyncReadingSessionState")
+        self.assertEqual(self.db.execute(history).fetchall(), [])
+        self.db.execute("INSERT INTO history(chapter_id,last_read,time_read) VALUES(1,100,20)")
+        self.assertEqual(self.db.execute(history).fetchall(), [(1, 1, "/chapter", 100, 20)])
+        self.db.execute("INSERT INTO reading_sessions(chapter_id,session_id,ended_at_millis,duration_millis) VALUES(1,'a',100,20)")
+        self.assertEqual(self.db.execute(sessions).fetchall(), [(1, 1, "a", 100, 20)])
+        self.db.execute("UPDATE history SET last_read=0 WHERE chapter_id=1")
+        self.assertEqual(self.db.execute(sessions).fetchall(), [])
+        self.assertEqual(self.db.execute(history).fetchall(), [(1, 1, "/chapter", 0, 20)])
+        self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (7,))
+
+    def test_sync_tracker_state_observes_progress_binding_and_removal(self):
+        self.db.executescript(schema("manga_sync", "delete"))
+        self.clear_flags(1)
+        sql = query("mangas", "getSyncTrackerState")
+        self.assertEqual(self.db.execute(sql).fetchall(), [])
+        self.db.execute("""INSERT INTO manga_sync(manga_id,sync_id,remote_id,library_id,title,
+                        last_chapter_read,total_chapters,status,score,remote_url,start_date,finish_date)
+                        VALUES(1,1,42,10,'fixture',3,0,0,0,'fixture',0,0)""")
+        before = self.db.execute(sql).fetchall()
+        self.assertEqual(len(before), 1)
+        self.db.execute("UPDATE manga_sync SET last_chapter_read=4 WHERE manga_id=1")
+        self.assertNotEqual(self.db.execute(sql).fetchall(), before)
+        before = self.db.execute(sql).fetchall()
+        self.db.execute("UPDATE manga_sync SET remote_id=43 WHERE manga_id=1")
+        self.assertNotEqual(self.db.execute(sql).fetchall(), before)
+        self.db.execute("DELETE FROM manga_sync WHERE manga_id=1")
+        self.assertEqual(self.db.execute(sql).fetchall(), [])
+        self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (7,))
+
     def test_sync_manga_state_ignores_scheduler_but_detects_unversioned_edits(self):
         self.clear_flags(1)
         sql = query("mangas", "getSyncMangaState")
