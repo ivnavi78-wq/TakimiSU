@@ -186,7 +186,7 @@ private fun SearchResult(
                 }
         }
         .plus(takimiSearchSections)
-        .plus(takimiSearchGroupResults(isLtr))
+        .plus(takimiSearchResults(isLtr))
         .mapNotNull { item ->
             settingsSearchRank(searchKey, item.title, "${item.breadcrumbs} ${item.searchDescription}")?.let { it to item }
         }
@@ -360,18 +360,36 @@ private val takimiSearchGroups = mapOf<VoyagerScreen, List<String>>(
     ),
 )
 
-private fun takimiSearchGroupResults(isLtr: Boolean): Sequence<SearchResultItem> =
-    takimiSearchSections.asSequence().flatMap { section ->
-        takimiSearchGroups[section.route].orEmpty().asSequence().map { group ->
-            SearchResultItem(
-                route = section.route,
-                title = group,
-                breadcrumbs = getLocalizedBreadcrumb(section.breadcrumbs, section.title, isLtr),
-                highlightKey = group,
-                searchDescription = "",
+private val takimiSettingsByGroup = TakimiSetting.entries.groupBy { it.group }
+
+private fun takimiSearchResults(isLtr: Boolean): Sequence<SearchResultItem> = sequence {
+    for (section in takimiSearchSections) {
+        val sectionPath = getLocalizedBreadcrumb(section.breadcrumbs, section.title, isLtr)
+        for (group in takimiSearchGroups[section.route].orEmpty()) {
+            yield(
+                SearchResultItem(
+                    route = section.route,
+                    title = group,
+                    breadcrumbs = sectionPath,
+                    highlightKey = group,
+                    searchDescription = "",
+                ),
             )
+            val groupPath = getLocalizedBreadcrumb(sectionPath, group, isLtr)
+            for (setting in takimiSettingsByGroup[group].orEmpty()) {
+                yield(
+                    SearchResultItem(
+                        route = section.route,
+                        title = setting.title,
+                        breadcrumbs = groupPath,
+                        highlightKey = setting.title,
+                        searchDescription = "",
+                    ),
+                )
+            }
         }
     }
+}
 
 private data class SettingsData(
     val title: String,
