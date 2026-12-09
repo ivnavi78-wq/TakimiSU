@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Clean one-shot CI on c8ddc46 (460 JVM, 30 SQLite, Spotless); new migration stamp 9058b5a + prepared refresh 63c037e4961840edc7add3b66cf2ed8f2aecd629, 8 authored tests pending; retire one-shot, routine verify requested; no APK",
+  "snapshot": "Verification Only #4 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48337695532, job 148423174100, checkout 08b5a6c6483b95db66cd944a878b9019dcf99075: completed/failure. SQLite restore integrity: success; Synthetic database benchmark: success; Formatting check: success; JVM regression tests (no APK): failure; recovery ownership revalidation ad7aebead7dd729f018b983063e6a7291deb2877, 2 new JVM tests authored, P-020 decomposed; pending actual recovery/storage checks; no APK",
   "phases": [
     "audit",
     "implementation",
@@ -3361,34 +3361,60 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-020, v1 A=1; [TODO:614](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L614); [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): 4 TakimiMigrationJournalTest PASSED; pure validation, not AtomicFile recovery; new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): new malformed bridge journal test PASSED; 5 total journal tests; actual storage recovery open; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "Review journal stages, recovery decisions, observed ownership changes and bridge recovery ordering",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-020, v1 A=1; [TODO:614](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L614); [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): 4 TakimiMigrationJournalTest PASSED; pure validation, not AtomicFile recovery; new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): new malformed bridge journal test PASSED; 5 total journal tests; actual storage recovery open; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79); https://github.com/ivnavi78-wq/TakimiSU/commit/ad7aebead7dd729f018b983063e6a7291deb2877: repeat observed original/destination ownership comparisons before journal finish, before restore in DB transaction, after restoring using newly persisted stamp, before bridge recovery and final journal cleanup. Two JVM regression methods authored; not yet executed."
+          },
+          {
+            "task": "Review durable ownership evidence across restart and complete fault injection matrix",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-020, v1 I=1; [TODO:614](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L614); [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): 4 TakimiMigrationJournalTest PASSED; pure validation, not AtomicFile recovery; new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): new malformed bridge journal test PASSED; 5 total journal tests; actual storage recovery open; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "Existing journal validation, checked stage transitions, verified persistence and conservative recovery without replay",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-020, v1 I=1; [TODO:614](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L614); [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): 4 TakimiMigrationJournalTest PASSED; pure validation, not AtomicFile recovery; new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): new malformed bridge journal test PASSED; 5 total journal tests; actual storage recovery open; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79); reviewed source"
+          },
+          {
+            "task": "Recheck observed ownership at recovery boundaries and use saved restored-original stamp",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/ad7aebead7dd729f018b983063e6a7291deb2877: repeat observed original/destination ownership comparisons before journal finish, before restore in DB transaction, after restoring using newly persisted stamp, before bridge recovery and final journal cleanup. Two JVM regression methods authored; not yet executed."
+          },
+          {
+            "task": "Persist durable monotonic evidence and resolve cross-store recovery gaps without overriding user edits",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-020; [TODO:614](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L614); [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): 4 TakimiMigrationJournalTest PASSED; pure validation, not AtomicFile recovery; new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): new malformed bridge journal test PASSED; 5 total journal tests; actual storage recovery open; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "Existing journal and recovery action policy fixtures",
+            "state": "done",
+            "evidence": "One-shot verify job 148416717434 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48335271247 checkout c8ddc46: all stages passed; MigrationRecoveryPolicyTest 5/5 and TakimiMigrationJournalTest 10/10 already verified in Verify #3. Not Android storage or crash injection."
+          },
+          {
+            "task": "Author changed event and restored ownership regression fixtures",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/ad7aebead7dd729f018b983063e6a7291deb2877: repeat observed original/destination ownership comparisons before journal finish, before restore in DB transaction, after restoring using newly persisted stamp, before bridge recovery and final journal cleanup. Two JVM regression methods authored; not yet executed."
+          },
+          {
+            "task": "Crash injection at each checkpoint and AtomicFile/provider failures; actual DB and graph concurrency",
+            "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-020, historical V=1; [TODO:614](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L614); [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): 4 TakimiMigrationJournalTest PASSED; pure validation, not AtomicFile recovery; new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): new malformed bridge journal test PASSED; 5 total journal tests; actual storage recovery open; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "Verify existing journal and recovery policy tests",
+            "state": "done",
+            "evidence": "One-shot verify job 148416717434 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48335271247 checkout c8ddc46: all stages passed; MigrationRecoveryPolicyTest 5/5 and TakimiMigrationJournalTest 10/10 already verified in Verify #3. Not Android storage or crash injection."
+          },
+          {
+            "task": "Verify new recovery policy and real crash/storage tests",
+            "state": "open"
           }
         ],
         "integration": [
