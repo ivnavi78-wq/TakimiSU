@@ -159,6 +159,11 @@ object TakimiScanlatorPinStore {
 
     fun exportPins(): List<ScanlatorPinEntry> = _pinsByManga.value.values.toList()
 
+    fun exportPinsStrict(): List<ScanlatorPinEntry> = synchronized(lock) {
+        check(loaded) { "Backup store unavailable" }
+        _pinsByManga.value.values.toList()
+    }
+
     fun importPins(entries: List<ScanlatorPinEntry>) {
         importPinsChecked(entries)
     }
