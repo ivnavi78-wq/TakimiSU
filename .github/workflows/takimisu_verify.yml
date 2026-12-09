@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: SIMPLE-07 settings discovery and shared title engine
+# Control checkpoint: Verify 22 - settings compile repair and group navigation
 
 on:
   push:
