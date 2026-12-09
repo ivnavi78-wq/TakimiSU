@@ -1,0 +1,85 @@
+package eu.kanade.domain.sync
+
+import android.content.Context
+import androidx.preference.PreferenceManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.stateIn
+import tachiyomi.core.common.preference.Preference
+import tachiyomi.core.common.preference.PreferenceStore
+
+/** Device-local encryption for portable self-hosted sync secrets. */
+class SyncSecretStore(context: Context) {
+    private val preferences = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+
+    companion object {
+        internal const val API_KEY = "connection_sync_client_api_key"
+        internal const val DAV_PASSWORD = "connection_webdav_password"
+        internal val portableKeys = setOf(API_KEY, DAV_PASSWORD)
+        internal fun protectedKey(key: String): String {
+            require(key in portableKeys)
+            return Preference.appStateKey("protected_sync_secret_v1_$key")
+        }
+        private fun alias(key: String) = "takimisu_sync_secret_v1_$key"
+    }
+
+    @Synchronized
+    internal fun read(key: String): String = try {
+        val protected = protectedKey(key)
+        if (preferences.contains(protected)) {
+            val value = checkNotNull(preferences.getString(protected, null))
+            SyncCredentialCipher.open(
+                SyncAndroidKeyStore.key(alias(key), allowCreate = false), value, key,
+            ).toString(Charsets.UTF_8)
+        } else {
+            preferences.getString(key, "").orEmpty()
+        }
+    } catch (_: Exception) {
+        throw IllegalStateException("Unable to read sync credential; reset or enter it again")
+    }
+
+    @Synchronized
+    internal fun write(key: String, value: String) {
+        try {
+            val protected = protectedKey(key)
+            if (value.isEmpty()) {
+                check(preferences.edit().remove(protected).remove(key).commit())
+                runCatching { SyncAndroidKeyStore.delete(alias(key)) }
+                return
+            }
+            // Explicit new input may replace a missing key; reads never create a key.
+            val encrypted = SyncCredentialCipher.seal(
+                SyncAndroidKeyStore.key(alias(key), allowCreate = true), value.toByteArray(Charsets.UTF_8), key,
+            )
+            check(preferences.edit().putString(protected, encrypted).remove(key).commit())
+        } catch (_: Exception) {
+            throw IllegalStateException("Unable to persist sync credential")
+        }
+    }
+
+    @Synchronized
+    internal fun migrate(key: String) {
+        if (!preferences.contains(protectedKey(key)) && preferences.contains(key)) {
+            write(key, preferences.getString(key, "").orEmpty())
+        }
+    }
+
+    internal fun preference(store: PreferenceStore, key: String): Preference<String> {
+        val legacy = store.getString(key, "")
+        val protected = store.getString(protectedKey(key), "")
+        return object : Preference<String> by legacy {
+            override fun get() = read(key)
+            override fun set(value: String) = write(key, value)
+            override fun delete() = write(key, "")
+            override fun isSet() = preferences.contains(protectedKey(key)) || preferences.contains(key)
+            override fun changes(): Flow<String> =
+                combine(legacy.changes(), protected.changes()) { _, _ -> get() }.distinctUntilChanged()
+            override fun stateIn(scope: CoroutineScope): StateFlow<String> =
+                changes().stateIn(scope, SharingStarted.Eagerly, get())
+        }
+    }
+}

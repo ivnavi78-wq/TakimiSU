@@ -2,6 +2,8 @@ package eu.kanade.tachiyomi.data.backup.restore.restorers
 
 import android.content.Context
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.domain.sync.SyncSecretStore
 import eu.kanade.tachiyomi.data.backup.create.BackupCreateJob
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
@@ -36,6 +38,7 @@ class PreferenceRestorer(
     private val context: Context,
     private val getCategories: GetCategories = Injekt.get(),
     private val preferenceStore: PreferenceStore = Injekt.get(),
+    private val syncPreferences: () -> SyncPreferences = { Injekt.get() },
 ) {
     suspend fun restoreApp(
         preferences: List<BackupPreference>,
@@ -44,6 +47,7 @@ class PreferenceRestorer(
         preferences,
         preferenceStore,
         backupCategories,
+        restoreAppSecrets = true,
     )
 
     suspend fun rescheduleTasks(awaitLibrarySchedule: Boolean) {
@@ -67,6 +71,7 @@ class PreferenceRestorer(
         toRestore: List<BackupPreference>,
         preferenceStore: PreferenceStore,
         backupCategories: List<BackupCategory>? = null,
+        restoreAppSecrets: Boolean = false,
     ): Int {
         val allCategories = if (backupCategories != null) getCategories.await() else emptyList()
         val categoriesByName = allCategories.associateBy { it.name }
@@ -76,6 +81,11 @@ class PreferenceRestorer(
         toRestore.forEach { (key, value) ->
             currentCoroutineContext().ensureActive()
             try {
+                if (restoreAppSecrets && key in SyncSecretStore.portableKeys) {
+                    require(value is StringPreferenceValue)
+                    syncPreferences().restoreConnectionSecret(key, value.value)
+                    return@forEach
+                }
                 when (value) {
                     is IntPreferenceValue -> {
                         if (prefs[key] is Int?) {

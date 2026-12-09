@@ -55,7 +55,7 @@ import eu.kanade.presentation.more.settings.screen.data.StorageInfo
 import eu.kanade.presentation.more.settings.screen.data.SyncSettingsSelector
 import eu.kanade.presentation.more.settings.screen.data.SyncTriggerOptionsScreen
 import eu.kanade.presentation.more.settings.widget.BasePreferenceWidget
-import eu.kanade.presentation.more.settings.widget.EditTextPreferenceWidget
+import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
 import eu.kanade.presentation.more.settings.widget.PrefsHorizontalPadding
 import eu.kanade.presentation.more.settings.widget.TrailingWidgetBuffer
 import eu.kanade.presentation.util.relativeTimeSpanString
@@ -77,6 +77,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.displayablePath
@@ -644,6 +645,7 @@ object SettingsDataScreen : SearchableSettings {
     private fun getGoogleDrivePreferences(): List<Preference> {
         val context = LocalContext.current
         val googleDriveSync = Injekt.get<GoogleDriveService>()
+        val uriHandler = LocalUriHandler.current
         return listOf(
             Preference.PreferenceItem.TextPreference(
                 title = stringResource(SYMR.strings.pref_google_drive_sign_in),
@@ -657,6 +659,17 @@ object SettingsDataScreen : SearchableSettings {
                 },
             ),
             getGoogleDriveDisconnect(googleDriveSync),
+            Preference.PreferenceItem.TextPreference(
+                title = stringResource(SYMR.strings.pref_google_drive_manage_access),
+                subtitle = stringResource(SYMR.strings.pref_google_drive_manage_access_summary),
+                onClick = {
+                    try {
+                        uriHandler.openUri("https://myaccount.google.com/connections")
+                    } catch (_: Exception) {
+                        context.toast(SYMR.strings.google_drive_disconnect_failed)
+                    }
+                },
+            ),
             getGoogleDrivePurge(),
         )
     }
@@ -681,8 +694,6 @@ object SettingsDataScreen : SearchableSettings {
                         scope.launch {
                             try {
                                 service.disconnect(epoch)
-                                SyncDataJob.setupTask(context, prefInterval = 0)
-                                SyncDataJob.stop(context)
                                 context.toast(SYMR.strings.google_drive_disconnected)
                             } catch (e: CancellationException) {
                                 throw e
@@ -775,13 +786,21 @@ object SettingsDataScreen : SearchableSettings {
     @Composable
     private fun getSelfHostPreferences(syncPreferences: SyncPreferences): List<Preference> {
         val scope = rememberCoroutineScope()
-
-        val qrScanLauncher = rememberLauncherForActivityResult(ScanContract()) {
-            if (it.contents != null && it.contents.isNotEmpty()) {
-                syncPreferences.clientAPIKey().set(it.contents)
+        val context = LocalContext.current
+        fun saveApiKey(value: String) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { syncPreferences.clientAPIKey().set(value) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    context.toast(SYMR.strings.sync_credential_save_failed)
+                }
             }
         }
-        val context = LocalContext.current
+        val qrScanLauncher = rememberLauncherForActivityResult(ScanContract()) {
+            it.contents?.takeIf(String::isNotEmpty)?.let(::saveApiKey)
+        }
         val scanOptions = remember {
             ScanOptions().apply {
                 setDesiredBarcodeFormats(ScanOptions.QR_CODE)
@@ -809,18 +828,23 @@ object SettingsDataScreen : SearchableSettings {
             Preference.PreferenceItem.CustomPreference(
                 title = stringResource(SYMR.strings.pref_sync_api_key),
             ) {
-                val values by syncPreferences.clientAPIKey().collectAsState()
-                EditTextPreferenceWidget(
+                var dialogOpen by remember { mutableStateOf(false) }
+                if (dialogOpen) {
+                    PasswordDialog(
+                        onDismissRequest = { dialogOpen = false },
+                        onReturnPassword = { value ->
+                            dialogOpen = false
+                            saveApiKey(value)
+                        },
+                        title = SYMR.strings.pref_sync_api_key,
+                        saveInput = false,
+                    )
+                }
+                TextPreferenceWidget(
                     title = stringResource(SYMR.strings.pref_sync_api_key),
-                    subtitle = stringResource(SYMR.strings.pref_sync_api_key_summ),
-                    onConfirm = {
-                        scope.launch {
-                            syncPreferences.clientAPIKey().set(it)
-                        }
-                        true
-                    },
+                    subtitle = stringResource(SYMR.strings.pref_sync_secret_summary),
                     icon = null,
-                    value = values,
+                    onPreferenceClick = { dialogOpen = true },
                     widget = {
                         IconButton(
                             onClick = { qrScanLauncher.launch(scanOptions) },
@@ -841,6 +865,7 @@ object SettingsDataScreen : SearchableSettings {
     @Composable
     private fun getWebDavPreferences(syncPreferences: SyncPreferences): List<Preference> {
         val scope = rememberCoroutineScope()
+        val context = LocalContext.current
 
         return listOf(
             Preference.PreferenceItem.EditTextPreference(
@@ -873,15 +898,24 @@ object SettingsDataScreen : SearchableSettings {
                         onReturnPassword = { password ->
                             dialogOpen = false
                             scope.launch {
-                                syncPreferences.webDavPassword().set(password.replace("\n", ""))
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        syncPreferences.webDavPassword().set(password.replace("\n", ""))
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    context.toast(SYMR.strings.sync_credential_save_failed)
+                                }
                             }
                         },
                         title = KMR.strings.pref_webdav_password,
+                        saveInput = false,
                     )
                 }
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(KMR.strings.pref_webdav_password),
-                    subtitle = stringResource(KMR.strings.pref_webdav_password_summ),
+                    subtitle = stringResource(SYMR.strings.pref_sync_secret_summary),
                     onClick = {
                         dialogOpen = true
                     },

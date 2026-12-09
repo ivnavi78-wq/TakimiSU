@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.backup.create.creators
 
+import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.models.BooleanPreferenceValue
@@ -20,12 +21,20 @@ import uy.kohesive.injekt.api.get
 class PreferenceBackupCreator(
     private val sourceManager: SourceManager = Injekt.get(),
     private val preferenceStore: PreferenceStore = Injekt.get(),
+    private val syncPreferences: () -> SyncPreferences = { Injekt.get() },
 ) {
 
     fun createApp(includePrivatePreferences: Boolean, forSync: Boolean = false): List<BackupPreference> {
-        return preferenceStore.getAll()
+        val portable = preferenceStore.getAll()
             .filterKeys { BackupPreferencePolicy.allowApp(it, includePrivatePreferences, forSync) }
-            .toBackupPreferences()
+        // Never export device-bound ciphertext; only an explicitly private manual backup
+        // carries the existing portable plaintext credential keys.
+        val secrets = if (includePrivatePreferences && !forSync) {
+            syncPreferences().exportConnectionSecrets()
+        } else {
+            emptyMap()
+        }
+        return (portable + secrets).toBackupPreferences()
     }
 
     fun createSource(includePrivatePreferences: Boolean): List<BackupSourcePreferences> {

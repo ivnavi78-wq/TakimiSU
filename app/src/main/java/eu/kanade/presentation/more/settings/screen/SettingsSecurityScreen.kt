@@ -336,8 +336,10 @@ object SettingsSecurityScreen : SearchableSettings {
         // KMK -->
         title: StringResource = SYMR.strings.cbz_archive_password,
         // KMK <--
+        saveInput: Boolean = true,
     ) {
-        var password by rememberSaveable { mutableStateOf("") }
+        val passwordState = if (saveInput) rememberSaveable { mutableStateOf("") } else remember { mutableStateOf("") }
+        var password by passwordState
         var passwordVisibility by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = onDismissRequest,

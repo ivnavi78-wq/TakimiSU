@@ -20,6 +20,7 @@ import com.google.api.services.drive.DriveScopes
 import com.google.api.services.drive.model.File
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.sync.SyncManager
+import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
 import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
@@ -277,6 +278,8 @@ class GoogleDriveService(private val context: Context) {
             driveService = null
             syncPreferences.clearGoogleDriveTokens()
             syncPreferences.syncService().set(SyncManager.SyncService.NONE.value)
+            // Finish the scheduling change before the settings composition disappears.
+            SyncDataJob.setupTask(context, prefInterval = 0)
         }
     }
 

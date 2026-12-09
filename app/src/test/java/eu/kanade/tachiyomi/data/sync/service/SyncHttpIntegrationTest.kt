@@ -7,6 +7,7 @@ import mockwebserver3.RecordedRequest
 import okhttp3.Headers
 import okio.Buffer
 import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.domain.sync.SyncConnectionGeneration
 import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
@@ -320,6 +321,38 @@ class SyncHttpIntegrationTest {
                 assertEquals(listOf("GET", "PUT"), server.content(backend).map { it.method })
                 assertFalse(server.seen.any { it.body.toString(Charsets.UTF_8).contains("SYNC_SUCCESS") })
             }
+        }
+    }
+
+    @Test
+    fun `connection generation change rejects an apparently identical selection`() {
+        for (backend in Backend.entries) {
+            Server { exchange ->
+                when (exchange.requestMethod) {
+                    "GET" -> exchange.reply(404)
+                    "PUT" -> {
+                        SyncConnectionGeneration.invalidate()
+                        exchange.reply(204)
+                    }
+                    else -> exchange.reply(204)
+                }
+            }.use { server ->
+                val (service) = service(backend, server.url)
+                assertThrows(IllegalStateException::class.java) { sync(service) }
+                assertEquals(listOf("GET", "PUT"), server.content(backend).map { it.method })
+            }
+        }
+    }
+
+    @Test
+    fun `WebDAV folder retry response does not replay collection creation`() {
+        Server { exchange ->
+            exchange.responseHeaders.add("Retry-After", "0")
+            exchange.reply(503)
+        }.use { server ->
+            val (service) = service(Backend.WEBDAV, server.url, "fixture")
+            assertThrows(Exception::class.java) { sync(service) }
+            assertEquals(listOf("MKCOL"), server.seen.map { it.method })
         }
     }
 

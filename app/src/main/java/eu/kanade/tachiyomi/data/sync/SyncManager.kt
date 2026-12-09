@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.sync
 
 import android.content.Context
 import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.domain.sync.SyncConnectionGeneration
 import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
@@ -27,6 +28,7 @@ import logcat.LogPriority
 import logcat.logcat
 import eu.kanade.tachiyomi.data.backup.BackupPreferencePolicy
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.data.GetSyncChapterComparisonByMangaId
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.manga.MangaMapper.mapManga
@@ -88,9 +90,12 @@ class SyncManager(
 
         val syncOptions = syncPreferences.getSyncSettings()
         val selectedService = syncPreferences.syncService().get()
+        val selectedGeneration = SyncConnectionGeneration.current()
+        withIOContext { syncPreferences.migrateConnectionSecrets(selectedService) }
         val selectedConnection = syncPreferences.connectionIdentity(selectedService)
         fun requireCurrentSelection() {
-            check(syncPreferences.getSyncSettings() == syncOptions &&
+            check(SyncConnectionGeneration.current() == selectedGeneration &&
+                syncPreferences.getSyncSettings() == syncOptions &&
                 syncPreferences.syncService().get() == selectedService &&
                 syncPreferences.connectionIdentity(selectedService) == selectedConnection) {
                 "Sync settings or connection changed; retry required"

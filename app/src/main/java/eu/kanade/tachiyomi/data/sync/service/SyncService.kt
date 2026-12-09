@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.sync.service
 
 import android.content.Context
 import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.domain.sync.SyncConnectionGeneration
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.BackupPreferencePolicy
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
@@ -29,12 +30,14 @@ abstract class SyncService(
     val json: Json,
     val syncPreferences: SyncPreferences,
 ) {
+    private val exchangeGeneration = SyncConnectionGeneration.current()
     private val exchangeSettings = syncPreferences.getSyncSettings()
     private val exchangeService = syncPreferences.syncService().get()
     private val exchangeConnection = syncPreferences.connectionIdentity(exchangeService)
 
     protected fun requireUnchangedSyncSettings() {
-        check(syncPreferences.getSyncSettings() == exchangeSettings &&
+        check(SyncConnectionGeneration.current() == exchangeGeneration &&
+            syncPreferences.getSyncSettings() == exchangeSettings &&
             syncPreferences.syncService().get() == exchangeService &&
             syncPreferences.connectionIdentity(exchangeService) == exchangeConnection) {
             "Sync settings or connection changed during exchange; retry required"

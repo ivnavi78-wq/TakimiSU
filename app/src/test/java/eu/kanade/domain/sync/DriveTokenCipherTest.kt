@@ -38,6 +38,14 @@ class DriveTokenCipherTest {
     }
 
     @Test
+    fun `portable secret ciphertext is bound to its purpose`() {
+        val key = key()
+        val value = SyncCredentialCipher.seal(key, "fixture-secret".toByteArray(), "fixture-api")
+        assertEquals("fixture-secret", SyncCredentialCipher.open(key, value, "fixture-api").toString(Charsets.UTF_8))
+        assertThrows(Exception::class.java) { SyncCredentialCipher.open(key, value, "fixture-dav") }
+    }
+
+    @Test
     fun `unknown format and truncated ciphertext fail closed`() {
         val key = key()
         assertThrows(Exception::class.java) { DriveTokenCipher.decrypt(key, "v2:invalid") }

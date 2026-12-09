@@ -40,6 +40,7 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
     // KMK <--
 
     override suspend fun doWork(): Result {
+        if (!Injekt.get<SyncPreferences>().isSyncEnabled()) return Result.success()
         if (tags.contains(TAG_AUTO)) {
             if (!context.isOnline()) {
                 return Result.retry()
@@ -96,7 +97,7 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
 
         fun setupTask(context: Context, prefInterval: Int? = null) {
             val syncPreferences = Injekt.get<SyncPreferences>()
-            val interval = prefInterval ?: syncPreferences.syncInterval().get()
+            val interval = if (syncPreferences.isSyncEnabled()) prefInterval ?: syncPreferences.syncInterval().get() else 0
 
             if (interval > 0) {
                 val request = PeriodicWorkRequestBuilder<SyncDataJob>(
@@ -116,6 +117,7 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
         }
 
         fun startNow(context: Context, manual: Boolean = false) {
+            if (!Injekt.get<SyncPreferences>().isSyncEnabled()) return
             val wm = context.workManager
             if (wm.isRunning(TAG_JOB)) {
                 // Already running either as a scheduled or manual job

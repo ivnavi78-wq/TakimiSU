@@ -10,21 +10,60 @@ import java.util.UUID
 class SyncPreferences(
     private val preferenceStore: PreferenceStore,
     private val driveCredentialStore: DriveCredentialStore? = null,
+    private val secretStore: SyncSecretStore? = null,
 ) {
-    fun clientHost() = preferenceStore.getString("connection_sync_client_host", "https://sync.tachiyomi.org")
-    fun clientAPIKey() = preferenceStore.getString("connection_sync_client_api_key", "")
+    private fun <T> connectionPreference(preference: Preference<T>): Preference<T> =
+        object : Preference<T> by preference {
+            override fun set(value: T) {
+                SyncConnectionGeneration.invalidate()
+                preference.set(value)
+            }
+            override fun delete() {
+                SyncConnectionGeneration.invalidate()
+                preference.delete()
+            }
+        }
+
+    fun clientHost() = connectionPreference(preferenceStore.getString("connection_sync_client_host", "https://sync.tachiyomi.org"))
+    fun clientAPIKey() = connectionPreference(
+        secretStore?.preference(preferenceStore, SyncSecretStore.API_KEY)
+            ?: preferenceStore.getString(SyncSecretStore.API_KEY, ""),
+    )
     fun lastSyncTimestamp() = preferenceStore.getLong(Preference.appStateKey("last_sync_timestamp"), 0L)
 
     fun lastSyncEtag() = preferenceStore.getString("sync_etag", "")
 
     fun syncInterval() = preferenceStore.getInt("sync_interval", 0)
-    fun syncService() = preferenceStore.getInt("sync_service", 0)
+    fun syncService() = connectionPreference(preferenceStore.getInt("sync_service", 0))
 
     // KMK -->
-    fun webDavUrl() = preferenceStore.getString("connection_webdav_url", "")
-    fun webDavUsername() = preferenceStore.getString("connection_webdav_username", "")
-    fun webDavPassword() = preferenceStore.getString("connection_webdav_password", "")
-    fun webDavFolder() = preferenceStore.getString("connection_webdav_folder", "komikku")
+    fun webDavUrl() = connectionPreference(preferenceStore.getString("connection_webdav_url", ""))
+    fun webDavUsername() = connectionPreference(preferenceStore.getString("connection_webdav_username", ""))
+    fun webDavPassword() = connectionPreference(
+        secretStore?.preference(preferenceStore, SyncSecretStore.DAV_PASSWORD)
+            ?: preferenceStore.getString(SyncSecretStore.DAV_PASSWORD, ""),
+    )
+    fun webDavFolder() = connectionPreference(preferenceStore.getString("connection_webdav_folder", "komikku"))
+
+    internal fun migrateConnectionSecrets(service: Int) {
+        when (SyncManager.SyncService.fromInt(service)) {
+            SyncManager.SyncService.SYNCYOMI -> secretStore?.migrate(SyncSecretStore.API_KEY)
+            SyncManager.SyncService.WEB_DAV -> secretStore?.migrate(SyncSecretStore.DAV_PASSWORD)
+            else -> Unit
+        }
+    }
+
+    // Called only for explicitly private manual backup; preserve the legacy portable format.
+    internal fun exportConnectionSecrets(): Map<String, String> =
+        listOf(clientAPIKey(), webDavPassword()).filter { it.isSet() }.associate { it.key() to it.get() }
+
+    internal fun restoreConnectionSecret(key: String, value: String) {
+        when (key) {
+            SyncSecretStore.API_KEY -> clientAPIKey().set(value)
+            SyncSecretStore.DAV_PASSWORD -> webDavPassword().set(value)
+            else -> error("Unsupported sync credential")
+        }
+    }
     // KMK <--
 
     fun googleDriveAccessToken() = driveCredentialStore?.preference(preferenceStore, access = true)

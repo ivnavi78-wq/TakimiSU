@@ -98,17 +98,18 @@ class WebDavSyncService(
     private suspend fun createSingleFolder(folderUrl: String): Boolean {
         val request = Request.Builder()
             .url(folderUrl)
-            .method("MKCOL", null)
+            .method("MKCOL", SyncHttpPolicy.oneShot(byteArrayOf().toRequestBody(null)))
             .header("Authorization", credentials)
             .header("Content-Length", "0")
             .build()
 
         requireUnchangedSyncSettings()
         currentCoroutineContext().ensureActive()
-        val response = client.newCall(request).await()
-        val success = SyncHttpPolicy.isCompletedWrite(response.code) || response.code == 405
-        response.close()
-        return success
+        return client.newCall(request).await().use { response ->
+            currentCoroutineContext().ensureActive()
+            requireUnchangedSyncSettings()
+            SyncHttpPolicy.isCompletedWrite(response.code) || response.code == 405
+        }
     }
 
     override suspend fun doSync(syncData: SyncData, beforeUpload: suspend () -> Unit): Backup? {

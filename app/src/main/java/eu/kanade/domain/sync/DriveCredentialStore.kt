@@ -26,10 +26,58 @@ import javax.crypto.spec.GCMParameterSpec
 
 internal class DriveTokens(val access: String, val refresh: String)
 
+/** Versioned AES-GCM envelope bound to its purpose. */
+internal object SyncCredentialCipher {
+    private const val PREFIX = "v1:"
+    private fun aad(purpose: String) = "TakimiSU:$purpose:v1".toByteArray(Charsets.UTF_8)
+
+    fun seal(key: SecretKey, bytes: ByteArray, purpose: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        cipher.updateAAD(aad(purpose))
+        check(cipher.iv.size == 12)
+        return PREFIX + Base64.getEncoder().encodeToString(cipher.iv + cipher.doFinal(bytes))
+    }
+
+    fun open(key: SecretKey, value: String, purpose: String): ByteArray {
+        require(value.startsWith(PREFIX))
+        val bytes = Base64.getDecoder().decode(value.removePrefix(PREFIX))
+        require(bytes.size >= 12 + 16)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, 12))
+        cipher.updateAAD(aad(purpose))
+        return cipher.doFinal(bytes, 12, bytes.size - 12)
+    }
+}
+
+internal object SyncAndroidKeyStore {
+    private fun store(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    fun key(alias: String, allowCreate: Boolean): SecretKey {
+        val store = store()
+        val existing = store.getKey(alias, null)
+        if (existing is SecretKey) return existing
+        check(allowCreate && !store.containsAlias(alias))
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(
+                KeyGenParameterSpec.Builder(
+                    alias,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build(),
+            )
+        }.generateKey()
+    }
+
+    fun delete(alias: String) = store().deleteEntry(alias)
+}
+
 /** Versioned, authenticated token pair. Never log plaintext or ciphertext. */
 internal object DriveTokenCipher {
-    private const val PREFIX = "v1:"
-    private val aad = "TakimiSU:GoogleDrive:token-pair:v1".toByteArray(Charsets.UTF_8)
+    private const val PURPOSE = "GoogleDrive:token-pair"
 
     fun encrypt(key: SecretKey, tokens: DriveTokens): String {
         val bytes = ByteArrayOutputStream().apply {
@@ -38,26 +86,15 @@ internal object DriveTokenCipher {
                 it.writeUTF(tokens.refresh)
             }
         }.toByteArray()
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key)
-        cipher.updateAAD(aad)
-        check(cipher.iv.size == 12)
-        return PREFIX + Base64.getEncoder().encodeToString(cipher.iv + cipher.doFinal(bytes))
+        return SyncCredentialCipher.seal(key, bytes, PURPOSE)
     }
 
-    fun decrypt(key: SecretKey, value: String): DriveTokens {
-        require(value.startsWith(PREFIX))
-        val bytes = Base64.getDecoder().decode(value.removePrefix(PREFIX))
-        require(bytes.size >= 12 + 16)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, 12))
-        cipher.updateAAD(aad)
-        return DataInputStream(ByteArrayInputStream(cipher.doFinal(bytes, 12, bytes.size - 12))).use {
+    fun decrypt(key: SecretKey, value: String): DriveTokens =
+        DataInputStream(ByteArrayInputStream(SyncCredentialCipher.open(key, value, PURPOSE))).use {
             val tokens = DriveTokens(it.readUTF(), it.readUTF())
             require(it.read() == -1)
             tokens
         }
-    }
 }
 
 /**
@@ -76,31 +113,10 @@ class DriveCredentialStore(context: Context) {
         internal val PAIR = Preference.appStateKey("connection_google_drive_token_pair_v1")
     }
 
-    private fun keyStore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-
-    private fun key(allowCreate: Boolean): SecretKey {
-        val store = keyStore()
-        val existing = store.getKey(ALIAS, null)
-        if (existing is SecretKey) return existing
-        check(allowCreate && !store.containsAlias(ALIAS))
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(
-                KeyGenParameterSpec.Builder(
-                    ALIAS,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-                )
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .build(),
-            )
-        }.generateKey()
-    }
-
     @Synchronized
     internal fun read(): DriveTokens = try {
         if (preferences.contains(PAIR)) {
-            DriveTokenCipher.decrypt(key(allowCreate = false), checkNotNull(preferences.getString(PAIR, null)))
+            DriveTokenCipher.decrypt(SyncAndroidKeyStore.key(ALIAS, allowCreate = false), checkNotNull(preferences.getString(PAIR, null)))
         } else {
             DriveTokens(preferences.getString(ACCESS, "").orEmpty(), preferences.getString(REFRESH, "").orEmpty())
         }
@@ -111,7 +127,7 @@ class DriveCredentialStore(context: Context) {
     @Synchronized
     internal fun write(tokens: DriveTokens) {
         try {
-            val encrypted = DriveTokenCipher.encrypt(key(allowCreate = !preferences.contains(PAIR)), tokens)
+            val encrypted = DriveTokenCipher.encrypt(SyncAndroidKeyStore.key(ALIAS, allowCreate = !preferences.contains(PAIR)), tokens)
             check(preferences.edit().putString(PAIR, encrypted).remove(ACCESS).remove(REFRESH).commit())
         } catch (_: Exception) {
             throw IllegalStateException("Unable to persist Google Drive authorization")
@@ -125,7 +141,7 @@ class DriveCredentialStore(context: Context) {
         }
         // Clearing authorization does not require a working decryption key.
         // A subsequent sign-in can generate a new key after explicit disconnect.
-        runCatching { keyStore().deleteEntry(ALIAS) }
+        runCatching { SyncAndroidKeyStore.delete(ALIAS) }
     }
 
     internal fun preference(store: PreferenceStore, access: Boolean): Preference<String> {

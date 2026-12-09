@@ -209,6 +209,10 @@
     <string name="pref_google_drive_disconnect_message">Отключить аккаунт на этом устройстве и выключить синхронизацию? Облачные данные не будут удалены, доступ в аккаунте Google не отзывается.</string>
     <string name="google_drive_disconnected">Google Диск отключён</string>
     <string name="google_drive_disconnect_failed">Не удалось отключить Google Диск, попробуйте снова</string>
+    <string name="pref_google_drive_manage_access">Управление доступом в Google</string>
+    <string name="pref_google_drive_manage_access_summary">Открыть настройки Google для отдельного отзыва доступа. Это может затронуть другие устройства.</string>
+    <string name="pref_sync_secret_summary">Установить или заменить сохранённый секрет. Пустое значение очищает его.</string>
+    <string name="sync_credential_save_failed">Не удалось сохранить учётные данные синхронизации</string>
     <string name="pref_google_drive_purge_sync_data">Очистить данные синхронизации с Google Диска</string>
     <string name="google_drive_sync_data_purged">Данные синхронизации удалены из Google Диска</string>
     <string name="google_drive_sync_data_not_found">Данные синхронизации не найдены в Google Диске</string>
