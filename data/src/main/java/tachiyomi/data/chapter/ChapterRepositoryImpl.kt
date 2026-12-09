@@ -103,6 +103,7 @@ class ChapterRepositoryImpl(
         removedIds: List<Long>,
         added: List<Chapter>,
         updated: List<ChapterUpdate>,
+        preserveMissingState: Boolean,
     ): List<Chapter> = handler.await(inTransaction = true) {
         val caller = currentCoroutineContext()
         caller.ensureActive()
@@ -136,27 +137,45 @@ class ChapterRepositoryImpl(
             caller.ensureActive()
             writeChapterUpdate(it)
         }
-        if (removedIds.isNotEmpty() && inserted.isNotEmpty()) {
+        // Missing rows can reflect a temporary or incomplete source response.
+        // Preserve user-owned chapter state even if release metadata looks similar.
+        val retainedIds = if (preserveMissingState) {
+            live.asSequence().filter {
+                it.id in removedSet && (it.read || it.bookmark || it.lastPageRead > 0L || it.memo.isNotEmpty())
+            }.map { it.id }.toMutableSet()
+        } else {
+            mutableSetOf()
+        }
+        val relinkedIds = mutableSetOf<Long>()
+        if (removedIds.any { it !in retainedIds } && inserted.isNotEmpty()) {
             val finalChapters = chaptersQueries.getChaptersByMangaId(
                 mangaId,
                 0L,
                 Manga.CHAPTER_SHOW_NOT_BOOKMARKED,
                 Manga.CHAPTER_SHOW_BOOKMARKED,
                 ChapterMapper::mapChapter,
-            ).executeAsList().filterNot { it.id in removedSet }
+            ).executeAsList().filterNot { it.id in removedSet && it.id !in retainedIds }
             val relinks = ChapterHistoryRelinkPolicy.resolve(
                 expected,
                 finalChapters,
-                removedSet,
+                removedSet - retainedIds,
                 inserted.map { it.id }.toSet(),
             )
             for ((oldId, newId) in relinks) {
                 caller.ensureActive()
                 historyQueries.copyHistoryForChapterRelink(newChapterId = newId, oldChapterId = oldId)
                 historyQueries.moveSessionsForChapterRelink(newChapterId = newId, oldChapterId = oldId)
+                relinkedIds += oldId
             }
         }
-        removedIds.chunked(400).forEach {
+        if (preserveMissingState) {
+            // Check actual history in the same transaction, not an earlier app snapshot.
+            removedIds.filter { it !in relinkedIds && it !in retainedIds }.chunked(400).forEach { ids ->
+                caller.ensureActive()
+                retainedIds += historyQueries.getHistoryChapterIdsForRefresh(ids).executeAsList()
+            }
+        }
+        removedIds.filterNot { it in retainedIds }.chunked(400).forEach {
             caller.ensureActive()
             chaptersQueries.removeChaptersWithIds(it)
         }

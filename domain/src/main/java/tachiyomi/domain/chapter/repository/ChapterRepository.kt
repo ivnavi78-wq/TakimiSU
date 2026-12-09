@@ -16,6 +16,7 @@ interface ChapterRepository {
         removedIds: List<Long>,
         added: List<Chapter>,
         updated: List<ChapterUpdate>,
+        preserveMissingState: Boolean = true,
     ): List<Chapter> = error("Atomic chapter refresh is not supported")
 
     suspend fun update(chapterUpdate: ChapterUpdate)

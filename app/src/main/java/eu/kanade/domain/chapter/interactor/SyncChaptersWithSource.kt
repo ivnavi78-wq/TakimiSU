@@ -210,7 +210,9 @@ class SyncChaptersWithSource(
                 chapter = chapter.copy(read = true)
             }
 
-            if (!chapter.isRecognizedNumber || chapter.chapterNumber !in deletedChapterNumbers) return@map chapter
+            // For remote sources the repository retains missing user-owned rows.
+            // Do not assign a bookmark or progress to another release by number alone.
+            if (!source.isLocal() || !chapter.isRecognizedNumber || chapter.chapterNumber !in deletedChapterNumbers) return@map chapter
 
             chapter = chapter.copy(
                 read = chapter.chapterNumber in deletedReadChapterNumbers,
@@ -252,6 +254,7 @@ class SyncChaptersWithSource(
             removedIds = removedChapters.map { it.id },
             added = updatedToAdd,
             updated = updatedChapters.map { it.toChapterUpdate() },
+            preserveMissingState = !source.isLocal(),
         )
         // A rejected DB snapshot must never rename an existing download.
         // File operations are optional post-commit effects, not part of the DB transaction.

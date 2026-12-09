@@ -163,6 +163,9 @@ ORDER BY C.manga_id, S.session_id;
 -- A source refresh creates a new chapter before removing the old one.
 -- Preserve the exact history value (including null/reset), then move unique
 -- session rows while both foreign-key parents exist. Caller owns transaction.
+getHistoryChapterIdsForRefresh:
+SELECT chapter_id FROM history WHERE chapter_id IN :chapterIds;
+
 copyHistoryForChapterRelink:
 INSERT INTO history(chapter_id, last_read, time_read)
 SELECT :newChapterId, last_read, time_read FROM history
