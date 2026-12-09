@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
 import android.content.Context
+import eu.kanade.tachiyomi.data.database.models.toDomainChapter
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.source.Source
@@ -92,27 +93,13 @@ class ChapterLoader(
     /**
      * Returns the page loader to use for this [chapter].
      */
-    private fun getPageLoader(chapter: ReaderChapter): PageLoader {
-        val dbChapter = chapter.chapter
-        val isDownloaded = downloadManager.isChapterDownloaded(
-            chapterName = dbChapter.name,
-            chapterScanlator = dbChapter.scanlator,
-            chapterUrl = dbChapter.url,
-            // SY -->
-            mangaTitle = manga.ogTitle,
-            // SY <--
-            sourceId = manga.source,
-            skipCache = false,
-        ) && downloadManager.isChapterDownloaded(
-            chapterName = dbChapter.name,
-            chapterScanlator = dbChapter.scanlator,
-            chapterUrl = dbChapter.url,
-            // SY -->
-            mangaTitle = manga.ogTitle,
-            // SY <--
-            sourceId = manga.source,
-            skipCache = true,
-        )
+    private suspend fun getPageLoader(chapter: ReaderChapter): PageLoader {
+        val dbChapter = chapter.chapter.toDomainChapter()
+        val downloaded = if (source !is MergedSource && source !is LocalSource && dbChapter != null) {
+            downloadManager.findChapterForReading(manga, dbChapter, source)
+        } else {
+            null
+        }
         return when {
             // SY -->
             source is MergedSource -> {
@@ -122,28 +109,15 @@ class ChapterLoader(
                 val source = sourceManager.get(mangaReference.mangaSourceId)
                     ?: error("Source ${mangaReference.mangaSourceId} was null")
                 val manga = mergedManga?.get(chapter.chapter.manga_id) ?: error("Manga for merged chapter was null")
-                val isMergedMangaDownloaded = downloadManager.isChapterDownloaded(
-                    chapterName = chapter.chapter.name,
-                    chapterScanlator = chapter.chapter.scanlator,
-                    chapterUrl = chapter.chapter.url,
-                    mangaTitle = manga.ogTitle,
-                    sourceId = manga.source,
-                    skipCache = false,
-                ) && downloadManager.isChapterDownloaded(
-                    chapterName = chapter.chapter.name,
-                    chapterScanlator = chapter.chapter.scanlator,
-                    chapterUrl = chapter.chapter.url,
-                    mangaTitle = manga.ogTitle,
-                    sourceId = manga.source,
-                    skipCache = true,
-                )
+                val mergedDownload = dbChapter?.let { downloadManager.findChapterForReading(manga, it, source) }
                 when {
-                    isMergedMangaDownloaded -> DownloadPageLoader(
+                    mergedDownload != null -> DownloadPageLoader(
                         chapter = chapter,
                         manga = manga,
                         source = source,
                         downloadManager = downloadManager,
                         downloadProvider = downloadProvider,
+                        resolvedFile = mergedDownload,
                     )
                     source is HttpSource -> HttpPageLoader(chapter, source)
                     source is LocalSource -> source.getFormat(chapter.chapter).let { format ->
@@ -157,12 +131,13 @@ class ChapterLoader(
                 }
             }
             // SY <--
-            isDownloaded -> DownloadPageLoader(
+            downloaded != null -> DownloadPageLoader(
                 chapter,
                 manga,
                 source,
                 downloadManager,
                 downloadProvider,
+                resolvedFile = downloaded,
             )
             source is LocalSource -> source.getFormat(chapter.chapter).let { format ->
                 when (format) {

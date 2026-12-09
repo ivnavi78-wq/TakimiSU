@@ -23,6 +23,7 @@ internal class DownloadPageLoader(
     private val source: Source,
     private val downloadManager: DownloadManager,
     private val downloadProvider: DownloadProvider,
+    private val resolvedFile: UniFile? = null,
 ) : PageLoader() {
 
     private val context: Application by injectLazy()
@@ -32,20 +33,13 @@ internal class DownloadPageLoader(
     override var isLocal: Boolean = true
 
     override suspend fun getPages(): List<ReaderPage> {
-        val dbChapter = chapter.chapter
-        val chapterPath = downloadProvider.findChapterDir(
-            dbChapter.name,
-            dbChapter.scanlator,
-            dbChapter.url,
-            // SY -->
-            manga.ogTitle,
-            // SY <--
-            source,
-        )
+        val chapterPath = resolvedFile ?: chapter.chapter.toDomainChapter()?.let {
+            downloadManager.findChapterForReading(manga, it, source)
+        }
         return if (chapterPath?.isFile == true) {
             getPagesFromArchive(chapterPath)
         } else {
-            getPagesFromDirectory()
+            getPagesFromDirectory(chapterPath)
         }
     }
 
@@ -60,8 +54,8 @@ internal class DownloadPageLoader(
         return loader.getPages()
     }
 
-    private fun getPagesFromDirectory(): List<ReaderPage> {
-        val pages = downloadManager.buildPageList(source, manga, chapter.chapter.toDomainChapter()!!)
+    private fun getPagesFromDirectory(file: UniFile?): List<ReaderPage> {
+        val pages = downloadManager.buildPageList(file)
         return pages.map { page ->
             ReaderPage(page.index, page.url, page.imageUrl) {
                 context.contentResolver.openInputStream(page.uri ?: Uri.EMPTY)!!
