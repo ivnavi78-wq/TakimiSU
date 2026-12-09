@@ -73,6 +73,16 @@ class RestoreSqlTest(unittest.TestCase):
                                  {"url": "/fixture/1", "source": 1}).fetchone()
         self.assertEqual(result, (2,))
 
+    def test_portable_identity_lookup_returns_all_exact_matches(self):
+        sql = query("mangas", "getAllByUrlAndSource")
+        args = {"url": "/fixture/1", "source": 1}
+        self.assertEqual(len(self.db.execute(sql, args).fetchall()), 1)
+        self.db.execute("UPDATE mangas SET url = '/fixture/1', favorite = 0 WHERE _id = 2")
+        self.assertEqual(len(self.db.execute(sql, args).fetchall()), 2)
+        self.db.execute("UPDATE mangas SET source = 2 WHERE _id = 2")
+        self.assertEqual(len(self.db.execute(sql, args).fetchall()), 1)
+        self.assertEqual(self.db.execute(sql, {"url": "/absent", "source": 1}).fetchall(), [])
+
     def test_chapter_filter_does_not_multiply_unfiltered_rows(self):
         self.db.executescript(schema("excluded_scanlators", "insert"))
         self.db.execute("UPDATE chapters SET scanlator = 'fixture-team' WHERE _id = 1")
