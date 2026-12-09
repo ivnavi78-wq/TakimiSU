@@ -48,6 +48,7 @@ class LibraryUpdateNotifier(
 
     private val securityPreferences: SecurityPreferences = Injekt.get(),
     private val sourceManager: SourceManager = Injekt.get(),
+    private val automatic: Boolean? = null,
 ) {
     // KMK -->
     private val libraryUpdateStatus: LibraryUpdateStatus = Injekt.get()
@@ -78,9 +79,8 @@ class LibraryUpdateNotifier(
     val progressNotificationBuilder by lazy {
         context.notificationBuilder(Notifications.CHANNEL_LIBRARY_PROGRESS) {
             setContentTitle(context.stringResource(MR.strings.app_name))
-            setSmallIcon(R.drawable.ic_refresh_24dp)
-            setColor(ContextCompat.getColor(context, R.color.ic_launcher))
-            setLargeIcon(notificationBitmap)
+            setSmallIcon(R.drawable.ic_takimisu_notification)
+            automatic?.let { setContentText(if (it) "Автоматически · по расписанию" else "Вручную") }
             setOngoing(true)
             setOnlyAlertOnce(true)
             addAction(R.drawable.ic_close_24dp, context.stringResource(MR.strings.action_cancel), cancelIntent)

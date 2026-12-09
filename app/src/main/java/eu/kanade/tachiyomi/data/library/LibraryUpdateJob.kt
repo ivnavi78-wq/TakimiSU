@@ -145,7 +145,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     private val mdList = trackerManager.mdList
     // SY <--
 
-    private val notifier = LibraryUpdateNotifier(context)
+    private val notifier = LibraryUpdateNotifier(context, automatic = WORK_NAME_AUTO in tags)
 
     // KMK -->
     private val libraryUpdateStatus: LibraryUpdateStatus = Injekt.get()
@@ -314,7 +314,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
-        val notifier = LibraryUpdateNotifier(context)
+        val notifier = LibraryUpdateNotifier(context, automatic = WORK_NAME_AUTO in tags)
         return ForegroundInfo(
             Notifications.ID_LIBRARY_PROGRESS,
             notifier.progressNotificationBuilder.build(),

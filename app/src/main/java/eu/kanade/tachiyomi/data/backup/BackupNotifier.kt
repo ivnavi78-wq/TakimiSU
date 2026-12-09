@@ -38,8 +38,6 @@ class BackupNotifier(private val context: Context) {
         Notifications.CHANNEL_BACKUP_RESTORE_PROGRESS,
     ) {
         setSmallIcon(R.drawable.ic_takimisu_notification)
-        setColor(ContextCompat.getColor(context, R.color.ic_launcher))
-        setLargeIcon(BitmapFactory.decodeResource(context.resources, R.drawable.takimisu_brand))
         setAutoCancel(false)
         setOngoing(true)
         setOnlyAlertOnce(true)
@@ -58,9 +56,10 @@ class BackupNotifier(private val context: Context) {
         context.notify(id, build())
     }
 
-    fun showBackupProgress(): NotificationCompat.Builder {
+    fun showBackupProgress(automatic: Boolean? = null): NotificationCompat.Builder {
         val builder = with(progressNotificationBuilder) {
             setContentTitle(context.stringResource(MR.strings.creating_backup))
+            automatic?.let { setContentText(if (it) "Автоматически · по расписанию" else "Вручную") }
 
             setProgress(0, 0, true)
         }

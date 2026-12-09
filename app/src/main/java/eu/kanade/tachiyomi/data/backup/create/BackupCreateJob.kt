@@ -138,7 +138,7 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
     override suspend fun getForegroundInfo(): ForegroundInfo {
         return ForegroundInfo(
             Notifications.ID_BACKUP_PROGRESS,
-            notifier.showBackupProgress().build(),
+            notifier.showBackupProgress(inputData.getBoolean(IS_AUTO_BACKUP_KEY, true)).build(),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
     }
