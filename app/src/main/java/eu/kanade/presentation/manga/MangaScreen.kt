@@ -251,7 +251,7 @@ fun MangaScreen(
     onDismissRadarClicked: () -> Unit = {},
     onIgnoreRadarClicked: () -> Unit = {},
     onOpenRadarMatchClicked: (RadarMatch) -> Unit = {},
-    onAutoMigrateRadarMatchClicked: ((RadarMatch, (String?) -> Unit) -> Unit)? = null,
+    onAutoMigrateRadarMatchClicked: ((RadarMatch, Boolean, (String?) -> Unit) -> Unit)? = null,
     onIgnoreRadarSourceClicked: (Long) -> Unit = {},
     // TakimiSU <--
 ) {
@@ -493,7 +493,7 @@ private fun MangaScreenSmallImpl(
     onDismissRadarClicked: () -> Unit = {},
     onIgnoreRadarClicked: () -> Unit = {},
     onOpenRadarMatchClicked: (RadarMatch) -> Unit = {},
-    onAutoMigrateRadarMatchClicked: ((RadarMatch, (String?) -> Unit) -> Unit)? = null,
+    onAutoMigrateRadarMatchClicked: ((RadarMatch, Boolean, (String?) -> Unit) -> Unit)? = null,
     onIgnoreRadarSourceClicked: (Long) -> Unit = {},
     // TakimiSU <--
 ) {
@@ -1027,7 +1027,7 @@ private fun MangaScreenLargeImpl(
     onDismissRadarClicked: () -> Unit = {},
     onIgnoreRadarClicked: () -> Unit = {},
     onOpenRadarMatchClicked: (RadarMatch) -> Unit = {},
-    onAutoMigrateRadarMatchClicked: ((RadarMatch, (String?) -> Unit) -> Unit)? = null,
+    onAutoMigrateRadarMatchClicked: ((RadarMatch, Boolean, (String?) -> Unit) -> Unit)? = null,
     onIgnoreRadarSourceClicked: (Long) -> Unit = {},
     // TakimiSU <--
 ) {
@@ -1632,7 +1632,7 @@ private fun SourceRadarSection(
     onSearchSource: (String) -> Unit,
     onMigrate: (() -> Unit)? = null,
     onOpenSource: ((RadarMatch) -> Unit)? = null,
-    onAutoMigrate: ((RadarMatch, (String?) -> Unit) -> Unit)? = null,
+    onAutoMigrate: ((RadarMatch, Boolean, (String?) -> Unit) -> Unit)? = null,
     onIgnore: (() -> Unit)? = null,
     onIgnoreSource: ((Long) -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -1792,7 +1792,7 @@ private fun SourceRadarSection(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Text(
-                            text = "Прочитанные главы, категории, трекеры, заметка, оценка ★ и закрепление перенесутся автоматически.",
+                            text = "При переносе проверяется сохранность прогресса. Копирование оставляет оригинал в библиотеке и переносит только подтверждённые совпадения.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1820,7 +1820,7 @@ private fun SourceRadarSection(
                         onClick = {
                             isMigrating = true
                             migrateError = null
-                            onAutoMigrate?.invoke(activeMatch) { err ->
+                            onAutoMigrate?.invoke(activeMatch, true) { err ->
                                 isMigrating = false
                                 if (err != null) {
                                     migrateError = err
@@ -1834,7 +1834,22 @@ private fun SourceRadarSection(
                     }
                 },
                 dismissButton = {
-                    Row {
+                    Column {
+                        if (onAutoMigrate != null) {
+                            TextButton(
+                                enabled = !isMigrating,
+                                onClick = {
+                                    isMigrating = true
+                                    migrateError = null
+                                    onAutoMigrate.invoke(activeMatch, false) { err ->
+                                        isMigrating = false
+                                        if (err != null) migrateError = err else showAutoMigrateDialog = false
+                                    }
+                                },
+                            ) {
+                                Text("Копировать, сохранив оригинал")
+                            }
+                        }
                         if (onMigrate != null) {
                             TextButton(
                                 enabled = !isMigrating,

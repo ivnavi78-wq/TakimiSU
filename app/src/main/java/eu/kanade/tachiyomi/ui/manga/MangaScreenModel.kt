@@ -2124,6 +2124,7 @@ class MangaScreenModel(
         match: RadarMatch,
         onMigrated: (Long) -> Unit,
         onError: (String) -> Unit,
+        replace: Boolean = true,
     ) {
         val currentManga = successState?.manga ?: run {
             onError("Тайтл недоступен")
@@ -2171,6 +2172,7 @@ class MangaScreenModel(
                 migrateUseCase.migrateVerifiedRadar(
                     current = original,
                     target = targetManga,
+                    replace = replace,
                     presetFlags = mihon.domain.migration.models.MigrationFlag.entries
                         .filterNot { it == mihon.domain.migration.models.MigrationFlag.REMOVE_DOWNLOAD }.toSet(),
                 )
@@ -2178,7 +2180,7 @@ class MangaScreenModel(
                 val verified = getMangaInteractor.awaitStrict(targetManga.id)
                 val oldAfter = getMangaInteractor.awaitStrict(currentManga.id)
                 val migratedOk = verified?.favorite == true && verified.source == match.sourceId && verified.url == match.remoteUrl &&
-                    targetManga.id != currentManga.id && oldAfter?.favorite == false && oldAfter.source == currentManga.source && oldAfter.url == currentManga.url
+                    targetManga.id != currentManga.id && oldAfter?.favorite == !replace && oldAfter.source == currentManga.source && oldAfter.url == currentManga.url
                 if (migratedOk) {
                     withUIContext { onMigrated(targetManga.id) }
                 } else {

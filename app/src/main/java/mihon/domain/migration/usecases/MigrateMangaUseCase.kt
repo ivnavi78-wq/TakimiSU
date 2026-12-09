@@ -39,6 +39,9 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.time.Instant
 
+internal class ChapterProgressConflict(val chapters: Int, val partial: Int) :
+    IllegalStateException("Не удалось безопасно перенести прогресс: $chapters глав, из них с незавершённой позицией — $partial. Можно скопировать тайтл, сохранив оригинал.")
+
 class MigrateMangaUseCase(
     private val sourcePreferences: SourcePreferences,
     private val trackerManager: TrackerManager,
@@ -208,10 +211,35 @@ class MigrateMangaUseCase(
     ) = migrateWithLock(current, target, replace, presetFlags, throttleFunc, requireUniqueIdentity = false)
 
     /** A Radar result identifies a work by source and URL, not a user-selected local duplicate. */
-    suspend fun migrateVerifiedRadar(current: Manga, target: Manga, presetFlags: Set<MigrationFlag>) =
-        migrateWithLock(current, target, true, presetFlags, {}, requireUniqueIdentity = true)
+    suspend fun migrateVerifiedRadar(current: Manga, target: Manga, presetFlags: Set<MigrationFlag>, replace: Boolean = true) =
+        migrateWithLock(current, target, replace, presetFlags, {}, requireUniqueIdentity = true)
 
     private suspend fun migrateWithLock(
+        current: Manga,
+        target: Manga,
+        replace: Boolean,
+        presetFlags: Set<MigrationFlag>?,
+        throttleFunc: suspend () -> Unit,
+        requireUniqueIdentity: Boolean,
+    ) {
+        val metric = if (replace) eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.MIGRATION_MOVE else eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.MIGRATION_COPY
+        val timing = eu.kanade.tachiyomi.data.library.TakimiTimings.begin(metric)
+        try {
+            migrateMeasured(current, target, replace, presetFlags, throttleFunc, requireUniqueIdentity)
+            eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing)
+        } catch (e: ChapterProgressConflict) {
+            eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing, "chapter_progress_conflict", units = e.chapters)
+            throw e
+        } catch (e: CancellationException) {
+            eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing, "cancelled")
+            throw e
+        } catch (e: Throwable) {
+            eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing, "threw")
+            throw e
+        }
+    }
+
+    private suspend fun migrateMeasured(
         current: Manga,
         target: Manga,
         replace: Boolean,
@@ -383,13 +411,19 @@ class MigrateMangaUseCase(
                 check(mangaChapters.isNotEmpty() || prevMangaChapters.isEmpty()) {
                     "Migration target has no chapters"
                 }
-                check(
-                    !replace || ChapterMigrationPlan.uncoveredProgress(
+                if (replace) {
+                    val uncovered = ChapterMigrationPlan.uncoveredProgress(
                         prevMangaChapters,
                         mangaChapters,
                         current.source == target.source,
-                    ).isEmpty(),
-                ) { "Some chapter progress cannot be transferred safely; use Copy instead" }
+                    )
+                    if (uncovered.isNotEmpty()) {
+                        throw ChapterProgressConflict(
+                            uncovered.size,
+                            prevMangaChapters.count { it.id in uncovered && !it.read && it.lastPageRead > 0L },
+                        )
+                    }
+                }
                 val historyUpdates = mutableListOf<HistoryUpdate>()
                 val targetHistoryByChapter = getHistory.await(target.id).associateBy { it.chapterId }
                 val prevHistoryList = getHistory.await(current.id).associateBy { it.chapterId }

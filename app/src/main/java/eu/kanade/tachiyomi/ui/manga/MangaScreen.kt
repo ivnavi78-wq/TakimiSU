@@ -490,9 +490,10 @@ class MangaScreen(
                     navigator.push(MangaScreen(remoteMangaId))
                 }
             },
-            onAutoMigrateRadarMatchClicked = { match, onFinished ->
+            onAutoMigrateRadarMatchClicked = { match, replace, onFinished ->
                 screenModel.migrateToRadarMatch(
                     match = match,
+                    replace = replace,
                     onMigrated = { newMangaId ->
                         onFinished(null)
                         navigator.replace(MangaScreen(newMangaId))
