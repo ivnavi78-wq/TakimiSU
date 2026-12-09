@@ -44,6 +44,11 @@ class SyncNoOpPolicyTest {
     }
 
     @Test
+    fun `duplicate incoming chapter history cannot bypass restore`() {
+        assertFalse(SyncNoOpPolicy.historyAlreadyApplied(listOf(history), listOf(history, history.copy())))
+    }
+
+    @Test
     fun `track no-op uses actual local precision and preserves binding`() {
         val backup = BackupTracking(syncId = 1, libraryId = 7, mediaId = 42, lastChapterRead = 5F)
         val local = backup.getTrackImpl().copy(id = 1, mangaId = 1, libraryId = 99)

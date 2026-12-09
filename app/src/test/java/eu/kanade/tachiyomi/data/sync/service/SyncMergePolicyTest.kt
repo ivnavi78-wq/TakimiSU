@@ -77,6 +77,21 @@ class SyncMergePolicyTest {
     }
 
     @Test
+    fun `history merge preserves first occurrence order and rejects cross chapter session reuse`() {
+        val a = BackupReadingSession("a", 100, 20)
+        val b = BackupReadingSession("b", 200, 30)
+        val first = BackupHistory("/first", 100, 20, listOf(a, a))
+        val second = BackupHistory("/second", 200, 30, listOf(b))
+        assertEquals(
+            listOf(first.copy(readingSessions = listOf(a)), second),
+            SyncMergePolicy.mergeHistory(listOf(first, second), listOf(first)),
+        )
+        assertThrows(IllegalStateException::class.java) {
+            SyncMergePolicy.mergeHistory(listOf(first), listOf(second.copy(readingSessions = listOf(a))))
+        }
+    }
+
+    @Test
     fun `conflicting reading session is rejected`() {
         val a = BackupHistory("fixture", 100, 20, listOf(BackupReadingSession("a", 100, 20)))
         val b = BackupHistory("fixture", 100, 30, listOf(BackupReadingSession("a", 100, 30)))
