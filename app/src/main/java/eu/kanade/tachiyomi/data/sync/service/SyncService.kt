@@ -29,13 +29,18 @@ abstract class SyncService(
 ) {
     private val exchangeSettings = syncPreferences.getSyncSettings()
     private val exchangeService = syncPreferences.syncService().get()
+    private val exchangeConnection = syncPreferences.connectionIdentity(exchangeService)
 
     protected fun requireUnchangedSyncSettings() {
         check(syncPreferences.getSyncSettings() == exchangeSettings &&
-            syncPreferences.syncService().get() == exchangeService) {
-            "Sync settings changed during exchange; retry required"
+            syncPreferences.syncService().get() == exchangeService &&
+            syncPreferences.connectionIdentity(exchangeService) == exchangeConnection) {
+            "Sync settings or connection changed during exchange; retry required"
         }
+        requireCurrentConnection()
     }
+
+    protected open fun requireCurrentConnection() = Unit
 
     abstract suspend fun doSync(syncData: SyncData): Backup?
 
