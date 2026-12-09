@@ -160,6 +160,18 @@ WHERE C.manga_id IN :mangaIds
 ORDER BY C.manga_id, S.session_id;
 -- KMK <--
 
+-- A source refresh creates a new chapter before removing the old one.
+-- Preserve the exact history value (including null/reset), then move unique
+-- session rows while both foreign-key parents exist. Caller owns transaction.
+copyHistoryForChapterRelink:
+INSERT INTO history(chapter_id, last_read, time_read)
+SELECT :newChapterId, last_read, time_read FROM history
+WHERE chapter_id = :oldChapterId;
+
+moveSessionsForChapterRelink:
+UPDATE reading_sessions SET chapter_id = :newChapterId
+WHERE chapter_id = :oldChapterId;
+
 getAllReadingSessions:
 SELECT chapter_id, session_id, ended_at_millis, duration_millis
 FROM reading_sessions;

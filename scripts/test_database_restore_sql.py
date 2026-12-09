@@ -189,6 +189,47 @@ class RestoreSqlTest(unittest.TestCase):
         self.assertEqual(self.db.execute(query("history", "getBackupHistoryByMangaId"),
                                         {"mangaId": 1}).fetchall(), [(1, "/chapter", 100, 10)])
 
+    def test_chapter_relink_preserves_history_and_session_ids(self):
+        self.init_history()
+        self.db.execute("INSERT INTO history(chapter_id,last_read,time_read) VALUES(1,100,50)")
+        self.db.execute("INSERT INTO reading_sessions(chapter_id,session_id,ended_at_millis,duration_millis) VALUES(1,'old',100,20)")
+        self.db.execute("""INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,
+                        chapter_number,source_order,date_fetch,date_upload)
+                        VALUES(3,1,'/replacement','fixture',0,0,0,1,1,0,1)""")
+        args = {"newChapterId": 3, "oldChapterId": 1}
+        self.db.execute(query("history", "copyHistoryForChapterRelink"), args)
+        self.db.execute(query("history", "moveSessionsForChapterRelink"), args)
+        self.db.execute("DELETE FROM chapters WHERE _id=1")
+        self.assertEqual(self.db.execute("SELECT chapter_id,last_read,time_read FROM history").fetchall(), [(3, 100, 50)])
+        self.assertEqual(self.db.execute("SELECT chapter_id,session_id,ended_at_millis,duration_millis FROM reading_sessions").fetchall(),
+                         [(3, "old", 100, 20)])
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_chapter_relink_preserves_reset_and_null_without_synthetic_history(self):
+        self.init_history()
+        args = {"newChapterId": 2, "oldChapterId": 1}
+        self.db.execute(query("history", "copyHistoryForChapterRelink"), args)
+        self.db.execute(query("history", "moveSessionsForChapterRelink"), args)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM history").fetchone(), (0,))
+        for read_at in (None, 0):
+            self.db.execute("DELETE FROM history")
+            self.db.execute("INSERT INTO history(chapter_id,last_read,time_read) VALUES(1,?,50)", (read_at,))
+            self.db.execute(query("history", "copyHistoryForChapterRelink"), args)
+            self.assertEqual(self.db.execute("SELECT last_read,time_read FROM history WHERE chapter_id=2").fetchone(),
+                             (read_at, 50))
+
+    def test_chapter_relink_conflicting_target_rolls_back_without_losing_old_history(self):
+        self.init_history()
+        self.db.executemany("INSERT INTO history(chapter_id,last_read,time_read) VALUES(?,?,?)",
+                            [(1, 100, 50), (2, 200, 20)])
+        self.db.commit()
+        with self.assertRaises(sqlite3.IntegrityError):
+            with self.db:
+                self.db.execute(query("history", "copyHistoryForChapterRelink"),
+                                {"newChapterId": 2, "oldChapterId": 1})
+        self.assertEqual(self.db.execute("SELECT chapter_id,last_read,time_read FROM history ORDER BY chapter_id").fetchall(),
+                         [(1, 100, 50), (2, 200, 20)])
+
     def test_history_snapshot_restore_is_idempotent(self):
         self.init_history()
         sql = query("history", "restoreHistorySnapshot")

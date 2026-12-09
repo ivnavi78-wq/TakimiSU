@@ -14,6 +14,7 @@ import tachiyomi.data.manga.MangaMapper
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.repository.ChapterRepository
+import tachiyomi.domain.chapter.service.ChapterHistoryRelinkPolicy
 import tachiyomi.domain.manga.model.Manga
 
 class ChapterRepositoryImpl(
@@ -125,12 +126,8 @@ class ChapterRepositoryImpl(
         check(updateIds.none { it in removedSet })
         check(added.all { it.mangaId == mangaId } && updated.all { it.mangaId == null || it.mangaId == mangaId })
 
-        // Keep the historical delete/insert/update order, but do not commit a partial
-        // refresh or convert a database exception into a successful empty result.
-        removedIds.chunked(400).forEach {
-            caller.ensureActive()
-            chaptersQueries.removeChaptersWithIds(it)
-        }
+        // Insert before deleting so SQLite cannot reuse a just-deleted chapter ID
+        // within this refresh. External stores may still refer to the original ID.
         val inserted = added.map {
             caller.ensureActive()
             insertChapter(it)
@@ -138,6 +135,30 @@ class ChapterRepositoryImpl(
         updated.forEach {
             caller.ensureActive()
             writeChapterUpdate(it)
+        }
+        if (removedIds.isNotEmpty() && inserted.isNotEmpty()) {
+            val finalChapters = chaptersQueries.getChaptersByMangaId(
+                mangaId,
+                0L,
+                Manga.CHAPTER_SHOW_NOT_BOOKMARKED,
+                Manga.CHAPTER_SHOW_BOOKMARKED,
+                ChapterMapper::mapChapter,
+            ).executeAsList().filterNot { it.id in removedSet }
+            val relinks = ChapterHistoryRelinkPolicy.resolve(
+                expected,
+                finalChapters,
+                removedSet,
+                inserted.map { it.id }.toSet(),
+            )
+            for ((oldId, newId) in relinks) {
+                caller.ensureActive()
+                historyQueries.copyHistoryForChapterRelink(newChapterId = newId, oldChapterId = oldId)
+                historyQueries.moveSessionsForChapterRelink(newChapterId = newId, oldChapterId = oldId)
+            }
+        }
+        removedIds.chunked(400).forEach {
+            caller.ensureActive()
+            chaptersQueries.removeChaptersWithIds(it)
         }
         caller.ensureActive()
         inserted
