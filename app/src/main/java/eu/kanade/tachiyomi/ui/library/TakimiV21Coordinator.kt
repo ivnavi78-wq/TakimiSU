@@ -1310,149 +1310,164 @@ object TakimiV21Coordinator {
                 sourceMissing = donorSourceMissing,
                 coolingDown = SourceRateLimiter.remainingCooldownMillis(link.bridgeSourceId) > 0L,
             )
-            val shouldAutoRepair = SourceRadar.confirmRepairFailure(
-                link.bridgeMangaId, link.bridgeSourceId, link.bridgeUrl, repairCategory,
+            val repairPreferences = Injekt.get<PreferenceStore>()
+            val automaticEnabled = repairPreferences.getBoolean(SourceRadar.AUTO_SCAN_PREF_KEY, true).get()
+            val ignored = repairPreferences.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).get()
+            val repairLease = SourceRadar.beginAutomaticRepair(
+                link.bridgeMangaId, link.bridgeSourceId, link.bridgeUrl,
+                repairCategory.takeIf {
+                    automaticEnabled && link.primaryMangaId.toString() !in ignored &&
+                        link.bridgeMangaId.toString() !in ignored
+                },
             )
 
-            if (shouldAutoRepair) {
-                withUIContext {
-                    context.toast("Мост: чиню донора (${link.bridgeSourceName})...")
-                }
-                val primaryManga = if (link.primaryMangaId > 0L) {
-                    runBridgeCatching { getManga.awaitStrict(link.primaryMangaId) }.getOrNull()
-                        ?: return@withIOContext null
-                } else null
-                val brokenUrl = donor.url.ifBlank { link.bridgeUrl }
-                val probeManga = when {
-                    primaryManga != null -> primaryManga.copy(
-                        source = link.bridgeSourceId,
-                        url = brokenUrl,
-                    )
-                    else -> donor
-                }
-
-                if (probeManga != null) {
-                    val trySameFirst = repairCategory == RadarErrorCategory.URL_OR_404
-                    val refChapters = if (chapters.isNotEmpty()) {
-                        chapters
-                    } else if (primaryManga != null) {
-                        runBridgeCatching { getChapters.awaitStrict(primaryManga.id, applyFilter = false) }.getOrNull()
-                            ?: return@withIOContext null
-                    } else {
-                        emptyList()
+            if (repairLease != null) {
+                try {
+                    withUIContext {
+                        context.toast("Мост: чиню донора (${link.bridgeSourceName})...")
                     }
-                    val candidate = runBridgeCatching {
-                        SourceRadar(
-                            preferenceStore = Injekt.get<PreferenceStore>(),
-                            sourcePreferences = Injekt.get<SourcePreferences>(),
-                            sourceManager = sourceManager,
-                        ).findRepairCandidate(
-                            manga = probeManga,
-                            localChapters = refChapters,
-                            trySameSourceFirst = trySameFirst,
+                    val primaryManga = if (link.primaryMangaId > 0L) {
+                        runBridgeCatching { getManga.awaitStrict(link.primaryMangaId) }.getOrNull()
+                            ?: return@withIOContext null
+                    } else null
+                    val brokenUrl = donor.url.ifBlank { link.bridgeUrl }
+                    val probeManga = when {
+                        primaryManga != null -> primaryManga.copy(
+                            source = link.bridgeSourceId,
+                            url = brokenUrl,
                         )
-                    }.getOrNull()
+                        else -> donor
+                    }
 
-                    val validReplacement = candidate != null &&
-                        candidate.remoteUrl.isNotBlank() &&
-                        !(candidate.sourceId == link.bridgeSourceId && candidate.remoteUrl == brokenUrl) &&
-                        !(primaryManga != null && candidate.sourceId == primaryManga.source && candidate.remoteUrl == primaryManga.url)
-
-                    if (validReplacement && candidate != null) {
-                        val repairedDonor = runBridgeCatching {
-                            Injekt.get<NetworkToLocalManga>().invoke(
-                                manga = Manga.create().copy(
-                                    source = candidate.sourceId,
-                                    url = candidate.remoteUrl,
-                                    ogTitle = candidate.remoteTitle,
-                                    ogThumbnailUrl = candidate.remoteThumbnailUrl,
-                                ),
-                                updateInfo = false,
+                    if (probeManga != null) {
+                        val trySameFirst = repairCategory == RadarErrorCategory.URL_OR_404
+                        val refChapters = if (chapters.isNotEmpty()) {
+                            chapters
+                        } else if (primaryManga != null) {
+                            runBridgeCatching { getChapters.awaitStrict(primaryManga.id, applyFilter = false) }.getOrNull()
+                                ?: return@withIOContext null
+                        } else {
+                            emptyList()
+                        }
+                        val candidate = runBridgeCatching {
+                            SourceRadar(
+                                preferenceStore = Injekt.get<PreferenceStore>(),
+                                sourcePreferences = Injekt.get<SourcePreferences>(),
+                                sourceManager = sourceManager,
+                            ).findRepairCandidate(
+                                manga = probeManga,
+                                localChapters = refChapters,
+                                trySameSourceFirst = trySameFirst,
                             )
                         }.getOrNull()
 
-                        if (repairedDonor != null && repairedDonor.id != link.primaryMangaId) {
-                            val repairedSource = sourceManager.get(repairedDonor.source)
-                            if (repairedSource != null) {
-                                val refreshed = runBridgeCatching {
-                                    eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
-                                        SourceRateLimiter.withPermitOrDefer(repairedSource.id, SourceRequestPriority.USER_ACTION) {
-                                            updateFromRemote(
-                                                source = repairedSource,
-                                                manga = repairedDonor,
-                                                fetchDetails = false,
-                                                fetchChapters = true,
-                                                manualFetch = true,
-                                            ).getOrThrow()
+                        val validReplacement = candidate != null &&
+                            candidate.remoteUrl.isNotBlank() &&
+                            !(candidate.sourceId == link.bridgeSourceId && candidate.remoteUrl == brokenUrl) &&
+                            !(primaryManga != null && candidate.sourceId == primaryManga.source && candidate.remoteUrl == primaryManga.url)
+
+                        if (validReplacement && candidate != null) {
+                            val repairedDonor = runBridgeCatching {
+                                Injekt.get<NetworkToLocalManga>().invoke(
+                                    manga = Manga.create().copy(
+                                        source = candidate.sourceId,
+                                        url = candidate.remoteUrl,
+                                        ogTitle = candidate.remoteTitle,
+                                        ogThumbnailUrl = candidate.remoteThumbnailUrl,
+                                    ),
+                                    updateInfo = false,
+                                )
+                            }.getOrNull()
+
+                            if (repairedDonor != null && repairedDonor.id != link.primaryMangaId) {
+                                val repairedSource = sourceManager.get(repairedDonor.source)
+                                if (repairedSource != null) {
+                                    val refreshed = runBridgeCatching {
+                                        eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
+                                            SourceRateLimiter.withPermitOrDefer(repairedSource.id, SourceRequestPriority.USER_ACTION) {
+                                                updateFromRemote(
+                                                    source = repairedSource,
+                                                    manga = repairedDonor,
+                                                    fetchDetails = false,
+                                                    fetchChapters = true,
+                                                    manualFetch = true,
+                                                ).getOrThrow()
+                                            }
                                         }
                                     }
+                                    if (refreshed.isFailure) return@withIOContext null
+                                } else return@withIOContext null
+                                val repairedChapters = runBridgeCatching {
+                                    getChapters.awaitStrict(repairedDonor.id, applyFilter = false)
+                                }.getOrNull() ?: return@withIOContext null
+                                val referenceChapters = if (chapters.isNotEmpty()) chapters else refChapters
+                                val referenceKeys = referenceChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }
+                                val replacementKeys = repairedChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }
+                                val safeNumeric = (referenceKeys + replacementKeys).none {
+                                    it.kind == ChapterIdentity.Kind.PART || it.kind == ChapterIdentity.Kind.UNKNOWN ||
+                                        it.season != null || it.volume != null
                                 }
-                                if (refreshed.isFailure) return@withIOContext null
-                            } else return@withIOContext null
-                            val repairedChapters = runBridgeCatching {
-                                getChapters.awaitStrict(repairedDonor.id, applyFilter = false)
-                            }.getOrNull() ?: return@withIOContext null
-                            val referenceChapters = if (chapters.isNotEmpty()) chapters else refChapters
-                            val referenceKeys = referenceChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }
-                            val replacementKeys = repairedChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }
-                            val safeNumeric = (referenceKeys + replacementKeys).none {
-                                it.kind == ChapterIdentity.Kind.PART || it.kind == ChapterIdentity.Kind.UNKNOWN ||
-                                    it.season != null || it.volume != null
-                            }
-                            val referenceNumbers = ChapterCoverage.unscopedWholeNumbers(referenceKeys)
-                            val replacementNumbers = ChapterCoverage.unscopedWholeNumbers(replacementKeys)
-                            val boundary = afterChapterNumber.toInt()
-                            if (!safeNumeric || afterChapterNumber != boundary.toDouble() ||
-                                boundary !in referenceNumbers || boundary !in replacementNumbers ||
-                                boundary + 1 !in replacementNumbers
-                            ) return@withIOContext null
-                            val repairedNext = pickNextChapter(repairedChapters)?.takeIf {
-                                it.chapterNumber == (boundary + 1).toDouble() &&
-                                    ChapterIdentity.identify(it.name, it.chapterNumber).kind == ChapterIdentity.Kind.WHOLE
-                            }
-                            if (repairedNext != null) {
-                                if (repairedDonor.source != candidate.sourceId || repairedDonor.url != candidate.remoteUrl) {
-                                    return@withIOContext null
-                                }
-                                val liveDonor = runBridgeCatching { getManga.awaitStrict(repairedDonor.id) }.getOrNull()
-                                    ?: return@withIOContext null
-                                val liveOriginalDonor = runBridgeCatching { getManga.awaitStrict(donor.id) }.getOrNull()
-                                    ?: return@withIOContext null
-                                if (liveDonor.source != candidate.sourceId || liveDonor.url != candidate.remoteUrl ||
-                                    liveOriginalDonor.source != link.bridgeSourceId || liveOriginalDonor.url != link.bridgeUrl
+                                val referenceNumbers = ChapterCoverage.unscopedWholeNumbers(referenceKeys)
+                                val replacementNumbers = ChapterCoverage.unscopedWholeNumbers(replacementKeys)
+                                val boundary = afterChapterNumber.toInt()
+                                if (!safeNumeric || afterChapterNumber != boundary.toDouble() ||
+                                    boundary !in referenceNumbers || boundary !in replacementNumbers ||
+                                    boundary + 1 !in replacementNumbers
                                 ) return@withIOContext null
-                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                                if (link.primaryMangaId > 0L) {
-                                    val livePrimary = runBridgeCatching { getManga.awaitStrict(link.primaryMangaId) }.getOrNull()
-                                        ?: return@withIOContext null
-                                    if (primaryManga == null || livePrimary.source != primaryManga.source ||
-                                        livePrimary.url != primaryManga.url || livePrimary.favorite != primaryManga.favorite
-                                    ) return@withIOContext null
-                                    if (TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId) != link) {
+                                val repairedNext = pickNextChapter(repairedChapters)?.takeIf {
+                                    it.chapterNumber == (boundary + 1).toDouble() &&
+                                        ChapterIdentity.identify(it.name, it.chapterNumber).kind == ChapterIdentity.Kind.WHOLE
+                                }
+                                if (repairedNext != null) {
+                                    if (repairedDonor.source != candidate.sourceId || repairedDonor.url != candidate.remoteUrl) {
                                         return@withIOContext null
                                     }
-                                    if (!TakimiChapterBridgeStore.registerBridge(
-                                        primaryMangaId = link.primaryMangaId,
-                                        bridgeMangaId = repairedDonor.id,
-                                        bridgeSourceId = candidate.sourceId,
-                                        bridgeSourceName = candidate.sourceName,
-                                        bridgeUrl = candidate.remoteUrl,
-                                        initialReadChapter = link.maxBridgedChapter,
-                                        expectedExisting = link,
-                                    )) return@withIOContext null
+                                    val liveDonor = runBridgeCatching { getManga.awaitStrict(repairedDonor.id) }.getOrNull()
+                                        ?: return@withIOContext null
+                                    val liveOriginalDonor = runBridgeCatching { getManga.awaitStrict(donor.id) }.getOrNull()
+                                        ?: return@withIOContext null
+                                    if (liveDonor.source != candidate.sourceId || liveDonor.url != candidate.remoteUrl ||
+                                        liveOriginalDonor.source != link.bridgeSourceId || liveOriginalDonor.url != link.bridgeUrl
+                                    ) return@withIOContext null
+                                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                    val liveIgnored = repairPreferences.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).get()
+                                    if (!repairPreferences.getBoolean(SourceRadar.AUTO_SCAN_PREF_KEY, true).get() ||
+                                        link.primaryMangaId.toString() in liveIgnored || link.bridgeMangaId.toString() in liveIgnored
+                                    ) return@withIOContext null
+                                    if (link.primaryMangaId > 0L) {
+                                        val livePrimary = runBridgeCatching { getManga.awaitStrict(link.primaryMangaId) }.getOrNull()
+                                            ?: return@withIOContext null
+                                        if (primaryManga == null || livePrimary.source != primaryManga.source ||
+                                            livePrimary.url != primaryManga.url || livePrimary.favorite != primaryManga.favorite
+                                        ) return@withIOContext null
+                                        if (TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId) != link) {
+                                            return@withIOContext null
+                                        }
+                                        if (!TakimiChapterBridgeStore.registerBridge(
+                                            primaryMangaId = link.primaryMangaId,
+                                            bridgeMangaId = repairedDonor.id,
+                                            bridgeSourceId = candidate.sourceId,
+                                            bridgeSourceName = candidate.sourceName,
+                                            bridgeUrl = candidate.remoteUrl,
+                                            initialReadChapter = link.maxBridgedChapter,
+                                            expectedExisting = link,
+                                        )) return@withIOContext null
+                                    }
+                                    val registered = TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId)
+                                    if (registered?.bridgeMangaId != repairedDonor.id ||
+                                        registered.bridgeSourceId != candidate.sourceId ||
+                                        registered.bridgeUrl != candidate.remoteUrl
+                                    ) return@withIOContext null
+                                    withUIContext {
+                                        context.toast("Мост: донор починен → ${candidate.sourceName}")
+                                    }
+                                    return@withIOContext repairedDonor.id to repairedNext
                                 }
-                                val registered = TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId)
-                                if (registered?.bridgeMangaId != repairedDonor.id ||
-                                    registered.bridgeSourceId != candidate.sourceId ||
-                                    registered.bridgeUrl != candidate.remoteUrl
-                                ) return@withIOContext null
-                                withUIContext {
-                                    context.toast("Мост: донор починен → ${candidate.sourceName}")
-                                }
-                                return@withIOContext repairedDonor.id to repairedNext
                             }
                         }
                     }
+                } finally {
+                    SourceRadar.finishAutomaticRepair(repairLease)
                 }
             }
 
