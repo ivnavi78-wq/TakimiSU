@@ -51,6 +51,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Inventory test contract usages
+        run: python3 scripts/inventory_test_doubles.py CustomMangaRepository SyncService SyncPreferences GoogleDriveService
+
       - name: Run SQLite restore integrity tests
         run: python3 scripts/test_database_restore_sql.py -v
 
@@ -174,3 +177,4 @@ jobs:
 # Audit retry: align SyncService merge fixture with upload guard and connection identity after CI 82.
 # Audit checkpoint: global session integrity, custom metadata CAS, local apply guards and remote protocol validation; control CI only.
 # Audit retry: implement strict custom metadata test repository contract after CI 84 attempt 2.
+# Audit checkpoint: OAuth lifecycle, loopback protocol fixtures, sync comparison performance and test inventory; control CI only.
