@@ -11,15 +11,11 @@ class SourcesBackupCreator(
     private val sourceManager: SourceManager = Injekt.get(),
 ) {
 
-    operator fun invoke(mangas: List<BackupManga>): List<BackupSource> {
-        return mangas
-            .asSequence()
-            .map(BackupManga::source)
-            .distinct()
-            .map(sourceManager::getOrStub)
-            .map { it.toBackupSource() }
-            .toList()
-    }
+    operator fun invoke(mangas: List<BackupManga>): List<BackupSource> =
+        fromSourceIds(mangas.asSequence().map(BackupManga::source).toSet())
+
+    internal fun fromSourceIds(sourceIds: Set<Long>): List<BackupSource> =
+        sourceIds.map { sourceManager.getOrStub(it).toBackupSource() }
 }
 
 private fun Source.toBackupSource() =
