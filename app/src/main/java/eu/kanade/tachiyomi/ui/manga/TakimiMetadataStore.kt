@@ -147,12 +147,21 @@ object TakimiMetadataStore {
     }
 
     fun importPinned(ids: Set<String>, preferenceStore: PreferenceStore = Injekt.get()) {
+        importPinnedChecked(ids, preferenceStore)
+    }
+
+    fun importPinnedChecked(ids: Set<String>, preferenceStore: PreferenceStore = Injekt.get()): Boolean {
         ensureLoaded(preferenceStore)
         synchronized(lock) {
-            if (!loaded) return
-            val merged = _pinnedIds.value + ids.mapNotNull { it.toLongOrNull() }
+            if (!loaded || ids.any { (it.toLongOrNull() ?: 0L) <= 0L }) return false
+            val merged = _pinnedIds.value + ids.map { it.toLong() }
+            val pref = preferenceStore.getStringSet(PINNED_PREF_KEY, emptySet())
+            if (pref !is AndroidPreference<Set<String>> || !pref.setCommitted(merged.map { it.toString() }.toSet())) {
+                loaded = false
+                return false
+            }
             _pinnedIds.value = merged
-            preferenceStore.getStringSet(PINNED_PREF_KEY, emptySet()).set(merged.map { it.toString() }.toSet())
+            return true
         }
     }
 
@@ -162,41 +171,50 @@ object TakimiMetadataStore {
     }
 
     fun importRatings(map: Map<String, Int>, preferenceStore: PreferenceStore = Injekt.get()) {
-        ensureLoaded(preferenceStore)
-        synchronized(lock) {
-            if (!loaded) return
-            val merged = _ratingsMap.value.toMutableMap()
-            map.forEach { (k, v) ->
-                val id = k.toLongOrNull() ?: return@forEach
-                if (v in 1..10) merged[id] = v
-            }
-            _ratingsMap.value = merged
-            val serialized = json.encodeToString(merged.mapKeys { it.key.toString() })
-            preferenceStore.getString(RATINGS_PREF_KEY, "{}").set(serialized)
-        }
+        importRatingsChecked(map, preferenceStore)
     }
 
+    fun importRatingsChecked(map: Map<String, Int>, preferenceStore: PreferenceStore = Injekt.get()): Boolean {
+        ensureLoaded(preferenceStore)
+        synchronized(lock) {
+            if (!loaded || map.any { (key, value) -> (key.toLongOrNull() ?: 0L) <= 0L || value !in 1..10 }) return false
+            val merged = _ratingsMap.value.toMutableMap()
+            map.forEach { (k, v) -> merged[k.toLong()] = v }
+            val serialized = json.encodeToString(merged.mapKeys { it.key.toString() })
+            val pref = preferenceStore.getString(RATINGS_PREF_KEY, "{}")
+            if (pref !is AndroidPreference<String> || !pref.setCommitted(serialized)) {
+                loaded = false
+                return false
+            }
+            _ratingsMap.value = merged
+            return true
+        }
+    }
     fun exportRadarQueries(preferenceStore: PreferenceStore = Injekt.get()): Map<String, String> {
         ensureLoaded(preferenceStore)
         return _radarQueriesMap.value.mapKeys { it.key.toString() }
     }
 
     fun importRadarQueries(map: Map<String, String>, preferenceStore: PreferenceStore = Injekt.get()) {
-        ensureLoaded(preferenceStore)
-        synchronized(lock) {
-            if (!loaded) return
-            val merged = _radarQueriesMap.value.toMutableMap()
-            map.forEach { (k, v) ->
-                val id = k.toLongOrNull() ?: return@forEach
-                val trimmed = v.trim()
-                if (trimmed.isNotEmpty()) merged[id] = trimmed
-            }
-            _radarQueriesMap.value = merged
-            val serialized = json.encodeToString(merged.mapKeys { it.key.toString() })
-            preferenceStore.getString(RADAR_QUERIES_PREF_KEY, "{}").set(serialized)
-        }
+        importRadarQueriesChecked(map, preferenceStore)
     }
 
+    fun importRadarQueriesChecked(map: Map<String, String>, preferenceStore: PreferenceStore = Injekt.get()): Boolean {
+        ensureLoaded(preferenceStore)
+        synchronized(lock) {
+            if (!loaded || map.any { (key, value) -> (key.toLongOrNull() ?: 0L) <= 0L || value.isBlank() }) return false
+            val merged = _radarQueriesMap.value.toMutableMap()
+            map.forEach { (k, v) -> merged[k.toLong()] = v.trim() }
+            val serialized = json.encodeToString(merged.mapKeys { it.key.toString() })
+            val pref = preferenceStore.getString(RADAR_QUERIES_PREF_KEY, "{}")
+            if (pref !is AndroidPreference<String> || !pref.setCommitted(serialized)) {
+                loaded = false
+                return false
+            }
+            _radarQueriesMap.value = merged
+            return true
+        }
+    }
     fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean, preferenceStore: PreferenceStore = Injekt.get()): Boolean {
         if (fromId <= 0L || toId <= 0L || fromId == toId) return false
         ensureLoaded(preferenceStore)
