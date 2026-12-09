@@ -3,9 +3,19 @@ package eu.kanade.tachiyomi.data.sync.service
 import okhttp3.CacheControl
 import okhttp3.Headers
 import okhttp3.Response
+import okhttp3.RequestBody
+import okio.BufferedSink
 
 internal object SyncHttpPolicy {
     val freshSnapshot = CacheControl.Builder().noCache().noStore().build()
+
+    /** Even retryOnConnectionFailure(false) does not disable every HTTP follow-up. */
+    fun oneShot(body: RequestBody): RequestBody = object : RequestBody() {
+        override fun contentType() = body.contentType()
+        override fun contentLength() = body.contentLength()
+        override fun isOneShot() = true
+        override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+    }
 
     /** A partial response is not a complete serialized snapshot. */
     fun isCompleteDownload(response: Response): Boolean =

@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
-import androidx.preference.PreferenceManager
 import com.google.api.client.auth.oauth2.TokenResponseException
 import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeFlow
 import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeTokenRequest
@@ -13,6 +12,7 @@ import com.google.api.client.googleapis.auth.oauth2.GoogleClientSecrets
 import com.google.api.client.googleapis.auth.oauth2.GoogleCredential
 import com.google.api.client.googleapis.auth.oauth2.GoogleTokenResponse
 import com.google.api.client.http.ByteArrayContent
+import com.google.api.client.http.HttpRequestInitializer
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
 import com.google.api.services.drive.Drive
@@ -176,6 +176,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
                 .execute()
         }
         caller.ensureActive()
+        requireUnchangedSyncSettings()
         // A simultaneous create can still create duplicate names; fail closed.
         val actual = currentRevision(drive)
         DriveRevisionPolicy.requireUnchanged(
@@ -264,6 +265,20 @@ class GoogleDriveService(private val context: Context) {
     private val syncPreferences = Injekt.get<SyncPreferences>()
 
     // A client is created only after a successful explicit refresh or login.
+
+    /** Local disconnect only: no remote deletion or provider-wide revocation. */
+    internal suspend fun disconnect(expectedEpoch: Long) = withIOContext {
+        synchronized(authorizationAttempts) {
+            check(currentConnectionEpoch() == expectedEpoch &&
+                syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value) {
+                "Google Drive authorization changed"
+            }
+            authorizationAttempts.invalidate()
+            driveService = null
+            syncPreferences.clearGoogleDriveTokens()
+            syncPreferences.syncService().set(SyncManager.SyncService.NONE.value)
+        }
+    }
 
     /**
      * Launches an Intent to open the user's default browser for Google Drive sign-in.
@@ -387,12 +402,7 @@ class GoogleDriveService(private val context: Context) {
      * @param accessToken The access token obtained from the SyncPreferences.
      */
     private fun persistTokens(accessToken: String, refreshToken: String) {
-        // PreferenceModule uses AndroidPreferenceStore with the default preferences.
-        // Keep the existing keys and publish both values in one editor commit.
-        check(PreferenceManager.getDefaultSharedPreferences(context.applicationContext).edit()
-            .putString(syncPreferences.googleDriveAccessToken().key(), accessToken)
-            .putString(syncPreferences.googleDriveRefreshToken().key(), refreshToken)
-            .commit()) { "Unable to persist Google Drive authorization" }
+        syncPreferences.persistGoogleDriveTokens(accessToken, refreshToken)
     }
 
     private fun buildGoogleDriveService(accessToken: String): Drive {
@@ -414,7 +424,14 @@ class GoogleDriveService(private val context: Context) {
         return Drive.Builder(
             NetHttpTransport(),
             jsonFactory,
-            credential,
+            HttpRequestInitializer { request ->
+                credential.initialize(request)
+                // Do not replay a write after an ambiguous result or follow a redirect.
+                request.setNumberOfRetries(0)
+                request.setFollowRedirects(false)
+                request.setLoggingEnabled(false)
+                request.setCurlLoggingEnabled(false)
+            },
         ).setApplicationName(context.stringResource(MR.strings.app_name))
             .build()
     }

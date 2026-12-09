@@ -9,6 +9,7 @@ import java.util.UUID
 
 class SyncPreferences(
     private val preferenceStore: PreferenceStore,
+    private val driveCredentialStore: DriveCredentialStore? = null,
 ) {
     fun clientHost() = preferenceStore.getString("connection_sync_client_host", "https://sync.tachiyomi.org")
     fun clientAPIKey() = preferenceStore.getString("connection_sync_client_api_key", "")
@@ -26,15 +27,16 @@ class SyncPreferences(
     fun webDavFolder() = preferenceStore.getString("connection_webdav_folder", "komikku")
     // KMK <--
 
-    fun googleDriveAccessToken() = preferenceStore.getString(
-        Preference.appStateKey("connection_google_drive_access_token"),
-        "",
-    )
+    fun googleDriveAccessToken() = driveCredentialStore?.preference(preferenceStore, access = true)
+        ?: preferenceStore.getString(DriveCredentialStore.ACCESS, "")
 
-    fun googleDriveRefreshToken() = preferenceStore.getString(
-        Preference.appStateKey("connection_google_drive_refresh_token"),
-        "",
-    )
+    fun googleDriveRefreshToken() = driveCredentialStore?.preference(preferenceStore, access = false)
+        ?: preferenceStore.getString(DriveCredentialStore.REFRESH, "")
+
+    internal fun persistGoogleDriveTokens(access: String, refresh: String) =
+        checkNotNull(driveCredentialStore).write(DriveTokens(access, refresh))
+
+    internal fun clearGoogleDriveTokens() = checkNotNull(driveCredentialStore).clear()
 
     fun uniqueDeviceID(): String {
         val uniqueIDPreference = preferenceStore.getString(Preference.appStateKey("unique_device_id"), "")

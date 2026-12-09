@@ -280,6 +280,50 @@ class SyncHttpIntegrationTest {
     }
 
     @Test
+    fun `server retry response does not replay an upload`() {
+        for (backend in Backend.entries) {
+            Server { exchange ->
+                when (exchange.requestMethod) {
+                    "GET" -> exchange.reply(404)
+                    "PUT" -> {
+                        exchange.responseHeaders.add("Retry-After", "0")
+                        exchange.reply(503)
+                    }
+                    else -> exchange.reply(204)
+                }
+            }.use { server ->
+                val (service) = service(backend, server.url)
+                assertThrows(Exception::class.java) { sync(service) }
+                assertEquals(listOf("GET", "PUT"), server.content(backend).map { it.method })
+                assertFalse(server.seen.any { it.body.toString(Charsets.UTF_8).contains("SYNC_SUCCESS") })
+            }
+        }
+    }
+
+    @Test
+    fun `selection change after request send does not authorize local apply`() {
+        for (backend in Backend.entries) {
+            lateinit var selected: InMemoryPreference<Int>
+            Server { exchange ->
+                when (exchange.requestMethod) {
+                    "GET" -> exchange.reply(404)
+                    "PUT" -> {
+                        selected.set(0)
+                        exchange.reply(204)
+                    }
+                    else -> exchange.reply(204)
+                }
+            }.use { server ->
+                val (service, preference) = service(backend, server.url)
+                selected = preference
+                assertThrows(IllegalStateException::class.java) { sync(service) }
+                assertEquals(listOf("GET", "PUT"), server.content(backend).map { it.method })
+                assertFalse(server.seen.any { it.body.toString(Charsets.UTF_8).contains("SYNC_SUCCESS") })
+            }
+        }
+    }
+
+    @Test
     fun `WebDAV folder conflict does not masquerade as successful creation`() {
         Server { exchange -> exchange.reply(409) }.use { server ->
             val (service) = service(Backend.WEBDAV, server.url, "fixture")

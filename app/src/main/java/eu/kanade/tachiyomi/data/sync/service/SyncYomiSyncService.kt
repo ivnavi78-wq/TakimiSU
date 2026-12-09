@@ -96,6 +96,8 @@ class SyncYomiSyncService(
             }
             // This event describes the server exchange, not local restore completion.
             reportSyncEvent(SyncEventStatus.SYNC_SUCCESS)
+            currentCoroutineContext().ensureActive()
+            requireUnchangedSyncSettings()
             return merged.backup
         } catch (e: CancellationException) {
             throw e
@@ -142,7 +144,7 @@ class SyncYomiSyncService(
         }
         BoundedBackupPayload.checkEncodedSize(byteArray)
         currentCoroutineContext().ensureActive()
-        val body = byteArray.toRequestBody("application/octet-stream".toMediaType())
+        val body = SyncHttpPolicy.oneShot(byteArray.toRequestBody("application/octet-stream".toMediaType()))
 
         val uploadRequest = PUT(
             url = uploadUrl,
@@ -158,6 +160,8 @@ class SyncYomiSyncService(
             // KMK -->
             .use { response ->
                 // KMK <--
+                currentCoroutineContext().ensureActive()
+                requireUnchangedSyncSettings()
                 if (SyncHttpPolicy.isCompletedWrite(response.code)) {
                     logcat(LogPriority.DEBUG) { "SyncYomi sync completed" }
                     return true
@@ -187,7 +191,7 @@ class SyncYomiSyncService(
                 )
 
                 val jsonBody = json.encodeToString(SyncEvent.serializer(), bodyObj)
-                val requestBody = jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType())
+                val requestBody = SyncHttpPolicy.oneShot(jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
 
                 val request = POST(
                     url = url,

@@ -73,6 +73,7 @@ import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -655,7 +656,47 @@ object SettingsDataScreen : SearchableSettings {
                     }
                 },
             ),
+            getGoogleDriveDisconnect(googleDriveSync),
             getGoogleDrivePurge(),
+        )
+    }
+
+    @Composable
+    private fun getGoogleDriveDisconnect(service: GoogleDriveService): Preference.PreferenceItem.TextPreference {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var pendingEpoch by remember { mutableStateOf<Long?>(null) }
+        val epoch = pendingEpoch
+        if (epoch != null) {
+            AlertDialog(
+                onDismissRequest = { pendingEpoch = null },
+                title = { Text(stringResource(SYMR.strings.pref_google_drive_disconnect)) },
+                text = { Text(stringResource(SYMR.strings.pref_google_drive_disconnect_message)) },
+                dismissButton = {
+                    TextButton(onClick = { pendingEpoch = null }) { Text(stringResource(MR.strings.action_cancel)) }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingEpoch = null
+                        scope.launch {
+                            try {
+                                service.disconnect(epoch)
+                                SyncDataJob.setupTask(context, prefInterval = 0)
+                                SyncDataJob.stop(context)
+                                context.toast(SYMR.strings.google_drive_disconnected)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                context.toast(SYMR.strings.google_drive_disconnect_failed)
+                            }
+                        }
+                    }) { Text(stringResource(SYMR.strings.pref_google_drive_disconnect)) }
+                },
+            )
+        }
+        return Preference.PreferenceItem.TextPreference(
+            title = stringResource(SYMR.strings.pref_google_drive_disconnect),
+            onClick = { pendingEpoch = GoogleDriveService.currentConnectionEpoch() },
         )
     }
 
@@ -699,7 +740,13 @@ object SettingsDataScreen : SearchableSettings {
         return Preference.PreferenceItem.TextPreference(
             title = stringResource(SYMR.strings.pref_google_drive_purge_sync_data),
             // Bind the confirmation to the account selected when the dialog opens.
-            onClick = { pendingPurge = GoogleDriveSyncService(context) },
+            onClick = {
+                try {
+                    pendingPurge = GoogleDriveSyncService(context)
+                } catch (_: Exception) {
+                    context.toast(SYMR.strings.google_drive_sync_data_purge_error)
+                }
+            },
         )
     }
 

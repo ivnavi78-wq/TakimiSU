@@ -153,7 +153,7 @@ class WebDavSyncService(
         BoundedBackupPayload.checkEncodedSize(byteArray)
         currentCoroutineContext().ensureActive()
 
-        val body = byteArray.toRequestBody("application/octet-stream".toMediaType())
+        val body = SyncHttpPolicy.oneShot(byteArray.toRequestBody("application/octet-stream".toMediaType()))
         val headers = SyncHttpPolicy.conditionalWrite(Headers.Builder().add("Authorization", credentials), eTag)
 
         val requestUrl = buildWebDavFileUrl()
@@ -162,6 +162,8 @@ class WebDavSyncService(
         requireUnchangedSyncSettings()
         currentCoroutineContext().ensureActive()
         client.newCall(request).await().use { response ->
+            currentCoroutineContext().ensureActive()
+            requireUnchangedSyncSettings()
             when {
                 SyncHttpPolicy.isCompletedWrite(response.code) -> logcat(LogPriority.DEBUG) { "WebDAV upload completed" }
                 response.code == HttpStatus.SC_PRECONDITION_FAILED ->
