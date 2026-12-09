@@ -117,10 +117,11 @@ object SettingsMainScreen : Screen() {
                 // SY <--
                 val indexSelected = if (twoPane) {
                     items.indexOfFirst { it.screen::class == navigator.items.first()::class }
-                        .also {
-                            LaunchedEffect(Unit) {
-                                state.animateScrollToItem(it)
-                                if (it > 0) {
+                        .takeIf { it >= 0 }
+                        ?.also { selectedIndex ->
+                            LaunchedEffect(selectedIndex) {
+                                state.animateScrollToItem(selectedIndex)
+                                if (selectedIndex > 0) {
                                     // Lift scroll
                                     topBarState.contentOffset = topBarState.heightOffsetLimit
                                 }
