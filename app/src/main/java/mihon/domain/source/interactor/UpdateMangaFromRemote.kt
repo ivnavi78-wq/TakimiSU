@@ -95,11 +95,34 @@ class UpdateMangaFromRemote(
         // SY -->
         throttleFunc: suspend () -> Unit = {},
         // SY <--
+    ): Result<RemoteMangaUpdate> = updateWithSource(
+        source, manga, fetchDetails, fetchChapters, manualFetch, fetchWindow, throttleFunc,
+    )
+
+    /** Report only failures from the extension fetch, not from local persistence or chapter sync. */
+    suspend fun probeDonorChapters(
+        source: Source,
+        manga: Manga,
+        onSourceFailure: (Exception) -> Unit,
+    ): Result<RemoteMangaUpdate> = updateWithSource(
+        source, manga, false, true, true, Pair(0, 0), {}, onSourceFailure,
+    )
+
+    private suspend fun updateWithSource(
+        source: Source,
+        manga: Manga,
+        fetchDetails: Boolean,
+        fetchChapters: Boolean,
+        manualFetch: Boolean,
+        fetchWindow: Pair<Long, Long>,
+        throttleFunc: suspend () -> Unit,
+        onSourceFailure: ((Exception) -> Unit)? = null,
     ): Result<RemoteMangaUpdate> {
         return try {
             val chapters = chapterRepository.getChapterByMangaId(manga.id)
                 .sortedBy { it.sourceOrder }
-            val update = withIOContext {
+            val update = try {
+                withIOContext {
                 // SY -->
                 if (source is EHentai) {
                     source.getMangaUpdate(
@@ -118,6 +141,12 @@ class UpdateMangaFromRemote(
                         fetchChapters = fetchChapters,
                     )
                 }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onSourceFailure?.invoke(e)
+                throw e
             }
             // KMK -->
             val updateResult = withIOContext {
@@ -149,8 +178,14 @@ class UpdateMangaFromRemote(
             }
             Result.success(updateResult)
             // KMK <--
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e)
+            if (onSourceFailure == null) {
+                logcat(LogPriority.ERROR, e)
+            } else {
+                android.util.Log.w("UpdateMangaFromRemote", "Donor probe failed")
+            }
             Result.failure(e)
         }
     }
