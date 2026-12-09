@@ -1,0 +1,474 @@
+{
+  "registry_schema": 1,
+  "report_schema": 3,
+  "version_code": 175,
+  "android_api": 37,
+  "app_version": "1.14.2-12449",
+  "build_commit": "98fe88273d68b9892ad87c3044b9aced12e41a4d",
+  "scenario": "normal device usage; uncontrolled workload, cache and network conditions",
+  "library_update": {
+    "scope": "chapter_update_phase",
+    "measured_version_code": 175,
+    "elapsed_ms": 375816,
+    "queued": 500,
+    "successful": 450,
+    "deferred": 21,
+    "failed": 29,
+    "skipped": 0,
+    "unfinished": 0,
+    "new_titles": 5,
+    "new_chapters": 5,
+    "status": "completed",
+    "automatic": false,
+    "source_count": 15,
+    "concurrent_sources": 8,
+    "per_source_concurrency": 2,
+    "title_timeout_ms": 20000,
+    "circuit_breaker_enabled": true,
+    "circuit_breaker_threshold": 3,
+    "deferred_reasons": {
+      "limiter_defer": 21
+    },
+    "failure_reasons": {
+      "other": 7,
+      "missing_source": 1,
+      "http_502": 1,
+      "io": 3,
+      "empty_chapters": 7,
+      "http_451": 2,
+      "authentication": 8
+    },
+    "source_deferrals": [
+      {
+        "queued": 233,
+        "reasons": {
+          "limiter_defer": 21
+        }
+      }
+    ]
+  },
+  "historical_library_update": {
+    "measured_version_code": null,
+    "queued": 1813,
+    "successful": 817,
+    "deferred": 913,
+    "failed": 83,
+    "elapsed_ms": 304543,
+    "provenance": "matches build-174-report-01 summary; not a new run"
+  },
+  "library_read_probe": {
+    "elapsed_ms": 781,
+    "titles": 1813,
+    "chapters": 256792
+  },
+  "metrics": [
+    {
+      "metric": "APP_INITIALIZATION",
+      "total_count": 3,
+      "recent_count": 3,
+      "min_ms": 71,
+      "median_ms": 75,
+      "max_ms": 78,
+      "outcomes": {
+        "returned": 3
+      }
+    },
+    {
+      "metric": "PROCESS_FIRST_ACTIVITY_PREDRAW",
+      "total_count": 3,
+      "recent_count": 3,
+      "min_ms": 993,
+      "median_ms": 1268,
+      "max_ms": 1385,
+      "outcomes": {
+        "returned": 3
+      }
+    },
+    {
+      "metric": "SYSTEM_STARTUP_STATUS",
+      "total_count": 3,
+      "recent_count": 3,
+      "min_ms": 0,
+      "median_ms": 0,
+      "max_ms": 0,
+      "outcomes": {
+        "record_unavailable": 1,
+        "not_cold_activity": 2
+      }
+    },
+    {
+      "metric": "MAIN_FRAMES",
+      "total_count": 52,
+      "recent_count": 24,
+      "min_ms": 3,
+      "median_ms": 8,
+      "max_ms": 12,
+      "outcomes": {
+        "frame_window": 24
+      }
+    },
+    {
+      "metric": "READER_FRAMES",
+      "total_count": 6,
+      "recent_count": 6,
+      "min_ms": 6,
+      "median_ms": 7,
+      "max_ms": 8,
+      "outcomes": {
+        "frame_window": 6
+      }
+    },
+    {
+      "metric": "FOREGROUND_MEMORY",
+      "total_count": 45,
+      "recent_count": 24,
+      "min_ms": 0,
+      "median_ms": 0,
+      "max_ms": 0,
+      "outcomes": {
+        "snapshot": 24
+      }
+    },
+    {
+      "metric": "BACKGROUND_MEMORY",
+      "total_count": 8,
+      "recent_count": 8,
+      "min_ms": 0,
+      "median_ms": 0,
+      "max_ms": 0,
+      "outcomes": {
+        "snapshot": 8
+      }
+    },
+    {
+      "metric": "MAIN_CREATE_PREDRAW",
+      "total_count": 3,
+      "recent_count": 3,
+      "min_ms": 89,
+      "median_ms": 120,
+      "max_ms": 1110,
+      "outcomes": {
+        "returned": 3
+      }
+    },
+    {
+      "metric": "MAIN_RESUME_PREDRAW",
+      "total_count": 12,
+      "recent_count": 12,
+      "min_ms": 2,
+      "median_ms": 5,
+      "max_ms": 424,
+      "outcomes": {
+        "returned": 11,
+        "cancelled": 1
+      }
+    },
+    {
+      "metric": "READER_CREATE_PREDRAW",
+      "total_count": 5,
+      "recent_count": 5,
+      "min_ms": 41,
+      "median_ms": 47,
+      "max_ms": 68,
+      "outcomes": {
+        "returned": 5
+      }
+    },
+    {
+      "metric": "READER_FIRST_IMAGE",
+      "total_count": 5,
+      "recent_count": 5,
+      "min_ms": 281,
+      "median_ms": 1247,
+      "max_ms": 4852,
+      "outcomes": {
+        "returned": 5
+      }
+    },
+    {
+      "metric": "READER_SELECTED_IMAGE",
+      "total_count": 12,
+      "recent_count": 12,
+      "min_ms": 0,
+      "median_ms": 51,
+      "max_ms": 2472,
+      "outcomes": {
+        "returned": 12
+      }
+    },
+    {
+      "metric": "PROCESS_BACKGROUND",
+      "total_count": 3,
+      "recent_count": 3,
+      "min_ms": 1330,
+      "median_ms": 7495,
+      "max_ms": 134101,
+      "outcomes": {
+        "returned": 3
+      }
+    },
+    {
+      "metric": "LIBRARY_FILTER",
+      "total_count": 317,
+      "recent_count": 24,
+      "min_ms": 0,
+      "median_ms": 1,
+      "max_ms": 3,
+      "outcomes": {
+        "returned": 24
+      }
+    },
+    {
+      "metric": "LIBRARY_GROUP_SORT",
+      "total_count": 296,
+      "recent_count": 24,
+      "min_ms": 23,
+      "median_ms": 31,
+      "max_ms": 50,
+      "outcomes": {
+        "returned": 24
+      }
+    },
+    {
+      "metric": "STATISTICS",
+      "total_count": 1,
+      "recent_count": 1,
+      "min_ms": 947,
+      "median_ms": 947,
+      "max_ms": 947,
+      "outcomes": {
+        "returned": 1
+      }
+    },
+    {
+      "metric": "STATS_ANALYTICS",
+      "total_count": 1,
+      "recent_count": 1,
+      "min_ms": 176,
+      "median_ms": 176,
+      "max_ms": 176,
+      "outcomes": {
+        "returned": 1
+      }
+    },
+    {
+      "metric": "STATS_SCANLATORS",
+      "total_count": 1,
+      "recent_count": 1,
+      "min_ms": 123,
+      "median_ms": 123,
+      "max_ms": 123,
+      "outcomes": {
+        "returned": 1
+      }
+    },
+    {
+      "metric": "CHAPTER_LOAD",
+      "total_count": 5,
+      "recent_count": 5,
+      "min_ms": 29,
+      "median_ms": 228,
+      "max_ms": 4053,
+      "outcomes": {
+        "returned": 5
+      }
+    },
+    {
+      "metric": "READER_IMAGE_CACHE",
+      "total_count": 14,
+      "recent_count": 14,
+      "min_ms": 0,
+      "median_ms": 0,
+      "max_ms": 3,
+      "outcomes": {
+        "returned": 14
+      }
+    },
+    {
+      "metric": "READER_IMAGE_SOURCE",
+      "total_count": 37,
+      "recent_count": 24,
+      "min_ms": 72,
+      "median_ms": 1410,
+      "max_ms": 2210,
+      "outcomes": {
+        "returned": 24
+      }
+    },
+    {
+      "metric": "READER_IMAGE_FAILURE",
+      "total_count": 8,
+      "recent_count": 8,
+      "min_ms": 106,
+      "median_ms": 406,
+      "max_ms": 886,
+      "outcomes": {
+        "cancelled": 8
+      }
+    },
+    {
+      "metric": "RADAR_SINGLE",
+      "total_count": 1,
+      "recent_count": 1,
+      "min_ms": 160842,
+      "median_ms": 160842,
+      "max_ms": 160842,
+      "outcomes": {
+        "cancelled": 1
+      }
+    },
+    {
+      "metric": "RADAR_SCREEN_MANUAL",
+      "total_count": 1,
+      "recent_count": 1,
+      "min_ms": 160843,
+      "median_ms": 160843,
+      "max_ms": 160843,
+      "outcomes": {
+        "cancelled": 1
+      }
+    },
+    {
+      "metric": "RADAR_SCREEN_AUTO",
+      "total_count": 4,
+      "recent_count": 4,
+      "min_ms": 22,
+      "median_ms": 28.5,
+      "max_ms": 48,
+      "outcomes": {
+        "returned": 4
+      }
+    },
+    {
+      "metric": "MIGRATION_MOVE",
+      "total_count": 4,
+      "recent_count": 4,
+      "min_ms": 300,
+      "median_ms": 327,
+      "max_ms": 360,
+      "outcomes": {
+        "chapter_progress_conflict": 3,
+        "returned": 1
+      }
+    },
+    {
+      "metric": "LIBRARY_UPDATE_MANUAL",
+      "total_count": 1,
+      "recent_count": 1,
+      "min_ms": 377087,
+      "median_ms": 377087,
+      "max_ms": 377087,
+      "outcomes": {
+        "returned": 1
+      }
+    },
+    {
+      "metric": "BACKUP_CREATE",
+      "total_count": 1,
+      "recent_count": 1,
+      "min_ms": 5942,
+      "median_ms": 5942,
+      "max_ms": 5942,
+      "outcomes": {
+        "worker_failure": 1
+      }
+    },
+    {
+      "metric": "BACKUP_PAYLOAD",
+      "total_count": 1,
+      "recent_count": 1,
+      "min_ms": 5386,
+      "median_ms": 5386,
+      "max_ms": 5386,
+      "outcomes": {
+        "threw": 1
+      }
+    },
+    {
+      "metric": "BACKUP_FAILURE",
+      "total_count": 1,
+      "recent_count": 1,
+      "min_ms": 5934,
+      "median_ms": 5934,
+      "max_ms": 5934,
+      "outcomes": {
+        "unresolved_references": 1
+      }
+    }
+  ],
+  "frame_samples": {
+    "main": {
+      "recent_windows": 24,
+      "total_windows": 52,
+      "frames": 4639,
+      "deadlines": 4639,
+      "missed": 69,
+      "dropped_callbacks": 6,
+      "max_ns": 145789701
+    },
+    "reader": {
+      "recent_windows": 6,
+      "total_windows": 6,
+      "frames": 3169,
+      "deadlines": 3169,
+      "missed": 22,
+      "dropped_callbacks": 5,
+      "max_ns": 100706498
+    }
+  },
+  "max_sampled_java_plus_native_bytes": 275519912,
+  "max_sampled_foreground_pss_kb": 540744,
+  "max_sampled_background_pss_kb": 496404,
+  "diagnostic_storage_cost_process": {
+    "writes": 22,
+    "total_ns": 140777862,
+    "max_ns": 24920417,
+    "main_writes": 13,
+    "main_total_ns": 125717551
+  },
+  "backup_failure": {
+    "reason": "unresolved_references",
+    "units": 582
+  },
+  "manual_checks": {
+    "pass": [
+      "STARTUP",
+      "MIGRATION",
+      "READER",
+      "UPDATE",
+      "LIBRARY",
+      "STATISTICS",
+      "RADAR"
+    ],
+    "fail": [
+      "BACKUP"
+    ],
+    "skip": [
+      "SCHEDULE"
+    ]
+  },
+  "metrics_without_samples": [
+    "SYSTEM_COLD_FIRST_FRAME",
+    "READER_RESUME_PREDRAW",
+    "LIBRARY_SEARCH",
+    "RADAR_BATCH",
+    "MIGRATION_COPY",
+    "LIBRARY_UPDATE_AUTO",
+    "BACKUP_WRITE",
+    "BACKUP_VERIFY",
+    "BACKUP_RESTORE",
+    "SYNC",
+    "DOWNLOAD_WORKER",
+    "DOWNLOAD_CHAPTER"
+  ],
+  "limitations": [
+    "Only recent bounded samples; ranges and medians include all listed outcomes, not only successful ones",
+    "Historical timing buckets from build 174 retained in app, not counted as new 175 samples",
+    "500-title update and 1813-title historical update not comparable as speed tests",
+    "Manual snapshot and checklist process-local in shipped 175",
+    "Frame counters cover recent windows only; no actual presentation FPS",
+    "Storage cost resets with process; includes lock wait, not physical disk flush",
+    "Backup failure units not proof of unique missing records",
+    "No raw user report or identifiers retained"
+  ]
+}
