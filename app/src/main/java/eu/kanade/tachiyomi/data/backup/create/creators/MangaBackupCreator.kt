@@ -15,6 +15,7 @@ import exh.source.MERGED_SOURCE_ID
 import exh.source.getMainSource
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import tachiyomi.data.Database
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.MemoColumnAdapter
 import tachiyomi.data.manga.MangaMapper
@@ -40,95 +41,108 @@ class MangaBackupCreator(
 ) {
 
     suspend operator fun invoke(mangas: List<Manga>, options: BackupOptions): List<BackupManga> {
-        return mangas.distinctBy { it.id }.map {
+        return mangas.distinctBy { it.id }.chunked(32).flatMap { batch ->
             currentCoroutineContext().ensureActive()
-            backupManga(it, options)
-        }
-    }
-
-    private suspend fun backupManga(selected: Manga, options: BackupOptions): BackupManga {
-        // Custom edits live outside SQLite; do not claim atomicity across the two stores.
-        val customInfo = if (options.customInfo) getCustomMangaInfo.getStrict(selected.id) else null
-        val source = sourceManager.get(selected.source)?.getMainSource<MetadataSource<*, *>>()
-        return handler.await(inTransaction = true) {
-            currentCoroutineContext().ensureActive()
-            val manga = checkNotNull(mangasQueries.getMangaById(selected.id, MangaMapper::mapManga).executeAsOneOrNull()) {
-                "Selected backup entry no longer exists"
+            // Custom edits live outside SQLite; do not claim atomicity across the two stores.
+            val customInfo = if (options.customInfo) {
+                batch.associate { it.id to getCustomMangaInfo.getStrict(it.id) }
+            } else {
+                emptyMap()
             }
-            check(manga.source == selected.source && manga.url == selected.url) {
-                "Selected backup entry changed identity"
-            }
-            val mangaObject = manga.toBackupManga(customInfo)
-
-            // SY -->
-            if (manga.source == MERGED_SOURCE_ID) {
-                mangaObject.mergedMangaReferences = handler.awaitList {
-                    mergedQueries.selectByMergeId(manga.id, backupMergedMangaReferenceMapper)
+            handler.await(inTransaction = true) {
+                val ids = batch.map { it.id }
+                val history = if (options.history) {
+                    val sessions = historyQueries.getSyncSessionsByMangaIds(ids).executeAsList().groupBy { it.chapter_id }
+                    historyQueries.getSyncHistoryByMangaIds(ids).executeAsList()
+                        .groupBy({ it.manga_id }) { row ->
+                            BackupHistory(
+                                url = row.url,
+                                lastRead = row.last_read?.time ?: 0L,
+                                readDuration = row.time_read,
+                                readingSessions = sessions[row.chapter_id].orEmpty().map {
+                                    BackupReadingSession(it.session_id, it.ended_at_millis, it.duration_millis)
+                                },
+                            )
+                        }
+                } else {
+                    emptyMap()
                 }
-            }
-
-            if (source != null) {
-                getFlatMetadataById.await(manga.id)?.let { flatMetadata ->
-                    mangaObject.flatMetadata = BackupFlatMetadata.copyFrom(flatMetadata)
-                }
-            }
-            // SY <--
-
-            mangaObject.excludedScanlators = handler.awaitList {
-                excluded_scanlatorsQueries.getExcludedScanlatorsByMangaId(manga.id)
-            }
-
-            if (options.chapters) {
-                // Backup all the chapters
-                handler.awaitList {
-                    chaptersQueries.getChaptersByMangaId(
-                        mangaId = manga.id,
-                        applyFilter = 0, // false
-                        // KMK -->
-                        Manga.CHAPTER_SHOW_NOT_BOOKMARKED,
-                        Manga.CHAPTER_SHOW_BOOKMARKED,
-                        // KMK <--
-                        mapper = backupChapterMapper,
-                    )
-                }
-                    .takeUnless(List<BackupChapter>::isEmpty)
-                    ?.let { mangaObject.chapters = it }
-            }
-
-            if (options.categories) {
-                // Backup categories for this manga
-                val categoriesForManga = getCategories.await(manga.id)
-                if (categoriesForManga.isNotEmpty()) {
-                    mangaObject.categories = categoriesForManga.filterNot { it.isSystemCategory }.map { it.order }
-                }
-            }
-
-            if (options.tracking) {
-                val tracks = handler.awaitList { manga_syncQueries.getTracksByMangaId(manga.id, backupTrackMapper) }
-                if (tracks.isNotEmpty()) {
-                    mangaObject.tracking = tracks
-                }
-            }
-
-            if (options.history) {
-                mangaObject.history = run {
-                    val sessions = historyQueries.getReadingSessions(listOf(manga.id)).executeAsList().groupBy { it.chapter_id }
-                    historyQueries.getBackupHistoryByMangaId(manga.id).executeAsList().map { history ->
-                        BackupHistory(
-                            url = history.url,
-                            lastRead = history.last_read?.time ?: 0L,
-                            readDuration = history.time_read,
-                            readingSessions = sessions[history.chapter_id].orEmpty().map {
-                                BackupReadingSession(it.session_id, it.ended_at_millis, it.duration_millis)
-                            },
-                        )
+                batch.map { selected ->
+                    currentCoroutineContext().ensureActive()
+                    val manga = checkNotNull(mangasQueries.getMangaById(selected.id, MangaMapper::mapManga).executeAsOneOrNull()) {
+                        "Selected backup entry no longer exists"
+                    }
+                    check(manga.source == selected.source && manga.url == selected.url) {
+                        "Selected backup entry changed identity"
+                    }
+                    backupManga(manga, customInfo[manga.id], options).apply {
+                        this.history = history[manga.id].orEmpty()
                     }
                 }
             }
-
-            currentCoroutineContext().ensureActive()
-            mangaObject
         }
+    }
+
+    private suspend fun Database.backupManga(
+        manga: Manga,
+        customInfo: CustomMangaInfo?,
+        options: BackupOptions,
+    ): BackupManga {
+        val source = sourceManager.get(manga.source)?.getMainSource<MetadataSource<*, *>>()
+        val mangaObject = manga.toBackupManga(customInfo)
+
+        // SY -->
+        if (manga.source == MERGED_SOURCE_ID) {
+            mangaObject.mergedMangaReferences = handler.awaitList {
+                mergedQueries.selectByMergeId(manga.id, backupMergedMangaReferenceMapper)
+            }
+        }
+
+        if (source != null) {
+            getFlatMetadataById.await(manga.id)?.let { flatMetadata ->
+                mangaObject.flatMetadata = BackupFlatMetadata.copyFrom(flatMetadata)
+            }
+        }
+        // SY <--
+
+        mangaObject.excludedScanlators = handler.awaitList {
+            excluded_scanlatorsQueries.getExcludedScanlatorsByMangaId(manga.id)
+        }
+
+        if (options.chapters) {
+            // Backup all the chapters
+            handler.awaitList {
+                chaptersQueries.getChaptersByMangaId(
+                    mangaId = manga.id,
+                    applyFilter = 0, // false
+                    // KMK -->
+                    Manga.CHAPTER_SHOW_NOT_BOOKMARKED,
+                    Manga.CHAPTER_SHOW_BOOKMARKED,
+                    // KMK <--
+                    mapper = backupChapterMapper,
+                )
+            }
+                .takeUnless(List<BackupChapter>::isEmpty)
+                ?.let { mangaObject.chapters = it }
+        }
+
+        if (options.categories) {
+            // Backup categories for this manga
+            val categoriesForManga = getCategories.await(manga.id)
+            if (categoriesForManga.isNotEmpty()) {
+                mangaObject.categories = categoriesForManga.filterNot { it.isSystemCategory }.map { it.order }
+            }
+        }
+
+        if (options.tracking) {
+            val tracks = handler.awaitList { manga_syncQueries.getTracksByMangaId(manga.id, backupTrackMapper) }
+            if (tracks.isNotEmpty()) {
+                mangaObject.tracking = tracks
+            }
+        }
+
+        currentCoroutineContext().ensureActive()
+        return mangaObject
     }
 }
 
