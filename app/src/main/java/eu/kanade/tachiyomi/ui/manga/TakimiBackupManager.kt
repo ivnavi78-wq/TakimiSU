@@ -248,6 +248,12 @@ object TakimiBackupManager {
         }
     }
 
+    internal fun isRegisteredPortablePreference(key: String): Boolean = synchronized(prefRegistryLock) {
+        key !in NON_PORTABLE_PREF_KEYS && (key in booleanKeys || key in intKeys || key in floatKeys ||
+            key in stringKeys || key in stringSetKeys || key == SMART_SHELVES_ENABLED_PREF_KEY ||
+            key == SMART_SHELVES_JSON_PREF_KEY)
+    }
+
     // =========================================================================
     // Сквозной переносимый бэкап v3 (для JSON-файла, буфера обмена и .tachibk)
     // =========================================================================
