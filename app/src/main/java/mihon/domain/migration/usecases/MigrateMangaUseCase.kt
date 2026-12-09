@@ -221,19 +221,25 @@ class MigrateMangaUseCase(
     ) {
         require(current.id != target.id) { "Cannot migrate a manga into itself" }
         val getManga = Injekt.get<GetManga>()
-        val initialOriginal = getManga.awaitStrict(current.id) ?: error("Migration original is missing")
-        val initialDestination = getManga.awaitStrict(target.id) ?: error("Migration destination is missing")
         val originalIdentity = TakimiMigrationJournal.Identity(current.id, current.source, current.url)
         val destinationIdentity = TakimiMigrationJournal.Identity(target.id, target.source, target.url)
-        check(originalIdentity.matches(initialOriginal) && destinationIdentity.matches(initialDestination)) {
-            "Migration identity changed"
-        }
-        check(initialOriginal.favorite) { "Migration original is no longer in the library" }
-        val targetSource = sourceManager.get(initialDestination.source) ?: error("Migration target source is unavailable")
-        // Ordinary HTTP fetches use the same source API as normal library updates.
-        // Keep special/merged paths under the existing gate.
-        val prepared = if (targetSource is HttpSource && targetSource !is EHentai && targetSource !is MergedSource) {
-            updateMangaFromRemote.prepareMigrationRefresh(targetSource, initialDestination, throttleFunc)
+        val targetSource = sourceManager.get(target.source)
+        val recoveryStatus = TakimiMigrationJournal.recoveryStatus()
+        // Only speculate when no recovery is needed. Preserve recover-first
+        // behavior for unfinished migrations and special source implementations.
+        val preparation = if (
+            recoveryStatus.available && recoveryStatus.pendingCount == 0 &&
+            targetSource is HttpSource && targetSource !is EHentai && targetSource !is MergedSource
+        ) {
+            val original = getManga.awaitStrict(current.id)
+            val destination = getManga.awaitStrict(target.id)
+            if (original != null && destination != null && original.favorite &&
+                originalIdentity.matches(original) && destinationIdentity.matches(destination)
+            ) {
+                original.migrationLibraryStamp() to updateMangaFromRemote.prepareMigrationRefresh(targetSource, destination, throttleFunc)
+            } else {
+                null
+            }
         } else {
             null
         }
@@ -254,8 +260,9 @@ class MigrateMangaUseCase(
                         getManga.awaitAllExact(destination.url, destination.source).singleOrNull()?.id == destination.id,
                 ) { "Radar migration identity is ambiguous" }
             }
-            if (prepared != null) {
-                check(initialOriginal.migrationLibraryStamp() == original.migrationLibraryStamp()) {
+            val prepared = preparation?.second
+            if (preparation != null && prepared != null) {
+                check(preparation.first == original.migrationLibraryStamp()) {
                     "Original library state changed during fetch; retry"
                 }
                 check(prepared.manga == destination && sourceManager.get(destination.source) === prepared.source) {
