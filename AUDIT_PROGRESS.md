@@ -242,3 +242,6 @@ Two code commits [d6fbd93](https://github.com/ivnavi78-wq/TakimiSU/commit/d6fbd9
 
 ### Pending after Build 161 — explicit donor and bookmark result
 Five additional source commits: [ec7ec2c](https://github.com/ivnavi78-wq/TakimiSU/commit/ec7ec2c), [e9d4acf](https://github.com/ivnavi78-wq/TakimiSU/commit/e9d4acf), [0b53f38](https://github.com/ivnavi78-wq/TakimiSU/commit/0b53f38), [a1e86b4](https://github.com/ivnavi78-wq/TakimiSU/commit/a1e86b4), [f15a398](https://github.com/ivnavi78-wq/TakimiSU/commit/f15a398). Existing R1/R4/R6 packages only, A/I/V/C 69/61/44/0 of 85 unchanged. Total pending source commits since Build 161: seven. No new test execution/CI/device evidence.
+
+### Pending after Build 161 — portable SAF and restore reporting
+Six additional source/test commits [1118ea6](https://github.com/ivnavi78-wq/TakimiSU/commit/1118ea6), [ee1fbfd](https://github.com/ivnavi78-wq/TakimiSU/commit/ee1fbfd), [43ab1dc](https://github.com/ivnavi78-wq/TakimiSU/commit/43ab1dc), [a794aaf](https://github.com/ivnavi78-wq/TakimiSU/commit/a794aaf), [5a67741](https://github.com/ivnavi78-wq/TakimiSU/commit/5a67741), [6b97070](https://github.com/ivnavi78-wq/TakimiSU/commit/6b97070); three new JVM test methods unexecuted. Total pending source/test commits since Build 161: 13. Existing R1/R5/R7A packages only; A/I/V/C 69/61/44/0 of 85 unchanged. No new CI/device evidence.
