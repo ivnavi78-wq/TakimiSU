@@ -39,9 +39,18 @@ class SyncYomiSyncService(
 
     // KMK -->
     companion object {
-        private val client by lazy { OkHttpClient() }
+        private val client by lazy {
+            OkHttpClient.Builder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
+        }
     }
     // KMK <--
+
+    // Keep one endpoint and credential for the entire exchange, including events.
+    private val host = syncPreferences.clientHost().get().trimEnd('/')
+    private val apiKey = syncPreferences.clientAPIKey().get()
 
     private class SyncYomiException(message: String?) : Exception(message)
 
@@ -82,15 +91,13 @@ class SyncYomiSyncService(
     }
 
     private suspend fun pullSyncData(): Pair<SyncData?, String> {
-        val host = syncPreferences.clientHost().get()
-        val apiKey = syncPreferences.clientAPIKey().get()
         val headers = Headers.Builder().add("X-API-Token", apiKey).build()
         // A successful upload does not prove local restoration completed.
         return client.newCall(GET("$host/api/sync/content", headers = headers)).await().use { response ->
             when {
                 response.code == HttpStatus.SC_NOT_FOUND -> Pair(null, "")
                 response.isSuccessful -> {
-                    val etag = response.header("ETag")?.takeIf { it.isNotBlank() && !it.startsWith("W/") }
+                    val etag = response.headers.values("ETag").singleOrNull()?.takeIf(DriveRevisionPolicy::isStrongEtag)
                         ?: throw SyncYomiException("Missing strong ETag")
                     val caller = currentCoroutineContext()
                     val bytes = BoundedBackupPayload.read(response.body.source()) { caller.ensureActive() }
@@ -107,8 +114,6 @@ class SyncYomiSyncService(
     private suspend fun pushSyncData(syncData: SyncData, eTag: String): Boolean {
         val backup = requireNotNull(syncData.backup)
 
-        val host = syncPreferences.clientHost().get()
-        val apiKey = syncPreferences.clientAPIKey().get()
         val uploadUrl = "$host/api/sync/content"
 
         val headersBuilder = Headers.Builder().add("X-API-Token", apiKey)
@@ -123,6 +128,8 @@ class SyncYomiSyncService(
         if (byteArray.isEmpty()) {
             throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))
         }
+        BoundedBackupPayload.checkEncodedSize(byteArray)
+        currentCoroutineContext().ensureActive()
         val body = byteArray.toRequestBody("application/octet-stream".toMediaType())
 
         val uploadRequest = PUT(
@@ -152,8 +159,6 @@ class SyncYomiSyncService(
     private suspend fun reportSyncEvent(event: SyncEventStatus, message: String? = null) {
         kotlinx.coroutines.withTimeoutOrNull(5_000L) {
             try {
-                val host = syncPreferences.clientHost().get()
-                val apiKey = syncPreferences.clientAPIKey().get()
                 val url = "$host/api/sync/event"
 
                 val headersBuilder = Headers.Builder().add("X-API-Token", apiKey)
