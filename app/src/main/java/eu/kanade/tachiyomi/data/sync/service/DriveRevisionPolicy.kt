@@ -16,6 +16,12 @@ internal object DriveRevisionPolicy {
         check(expected == actual) { "Remote sync file changed; retry after reconciliation" }
     }
 
+    fun recordNextPageToken(seen: MutableSet<String>, token: String?) {
+        if (!token.isNullOrEmpty()) {
+            check(seen.add(token)) { "Remote sync listing repeated a page token" }
+        }
+    }
+
     fun singleStrongEtag(values: List<String>): String? =
         values.singleOrNull()?.takeIf(::isStrongEtag)
 
