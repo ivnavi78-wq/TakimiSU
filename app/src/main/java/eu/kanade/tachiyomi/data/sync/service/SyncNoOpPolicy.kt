@@ -9,13 +9,12 @@ import tachiyomi.domain.track.model.Track
 internal object SyncNoOpPolicy {
     fun historyAlreadyApplied(local: List<BackupHistory>?, incoming: List<BackupHistory>): Boolean {
         if (incoming.isEmpty()) return true
-        if (local == null || local.distinctBy { it.url }.size != local.size ||
-            incoming.distinctBy { it.url }.size != incoming.size
-        ) {
-            return false
-        }
+        if (local == null) return false
         val byUrl = local.associateBy { it.url }
+        if (byUrl.size != local.size) return false
+        val seen = HashSet<String>()
         return incoming.all { remote ->
+            if (!seen.add(remote.url)) return@all false
             val saved = byUrl[remote.url] ?: return@all false
             if (saved.lastRead < 0 || saved.readDuration < 0 || remote.lastRead < 0 || remote.readDuration < 0) return@all false
             if (saved.lastRead < remote.lastRead || saved.readDuration < remote.readDuration) return@all false
