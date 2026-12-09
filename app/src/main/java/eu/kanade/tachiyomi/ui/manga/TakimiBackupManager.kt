@@ -862,7 +862,7 @@ object TakimiBackupManager {
             }
         }
 
-        // Закладки страниц: chapterUrl -> chapterNumber -> chapterName, одна пакетная запись
+        // Закладки страниц: только уникальный chapterUrl, одна пакетная запись.
         if (snapshot.pageBookmarks.isNotEmpty()) {
             val getChapters = Injekt.get<GetChaptersByMangaId>()
             val byManga = snapshot.pageBookmarks.groupBy { it.sourceId to it.mangaUrl }
@@ -872,8 +872,10 @@ object TakimiBackupManager {
                 val liveManga = getManga.awaitStrict(newMangaId) ?: continue
                 if (liveManga.source != key.first || liveManga.url != key.second) continue
                 val chapters = getChapters.awaitStrict(newMangaId, applyFilter = false)
+                val index = PortableBookmarkPolicy.index(newMangaId, chapters)
                 for (bm in bms) {
-                    val ch = PortableBookmarkPolicy.resolve(bm, newMangaId, chapters) ?: continue
+                    currentCoroutineContext().ensureActive()
+                    val ch = index.resolve(bm) ?: continue
                     remappedBookmarks += PageBookmarkEntry(
                         id = "${newMangaId}_${ch.id}_${bm.pageIndex}",
                         mangaId = newMangaId,
