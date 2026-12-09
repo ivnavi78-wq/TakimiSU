@@ -923,15 +923,23 @@ class ReaderViewModel @JvmOverloads constructor(
 
             if (completed && readerChapter.chapter.read && progressManga != null && expectedBridge != null) {
                 // A saved row alone does not establish which donor owned this reader session.
-                val saved = Injekt.get<tachiyomi.domain.chapter.interactor.GetChapter>()
-                    .await(readerChapter.chapter.id!!)
-                val liveDonor = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>().awaitStrict(progressManga.id)
-                kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                if (saved != null && saved.read && saved.mangaId == progressManga.id &&
-                    saved.url == readerChapter.chapter.url && saved.name == readerChapter.chapter.name &&
-                    liveDonor?.source == progressManga.source && liveDonor.url == progressManga.url
-                ) {
-                    bridgeStore.onBridgeChapterRead(saved, expectedBridge)
+                try {
+                    val saved = Injekt.get<tachiyomi.domain.chapter.interactor.GetChapter>()
+                        .awaitStrict(readerChapter.chapter.id!!)
+                    val liveDonor = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>().awaitStrict(progressManga.id)
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if (saved != null && saved.read && saved.mangaId == progressManga.id &&
+                        saved.url == readerChapter.chapter.url && saved.name == readerChapter.chapter.name &&
+                        liveDonor != null && liveDonor.source == progressManga.source && liveDonor.url == progressManga.url
+                    ) {
+                        bridgeStore.onBridgeChapterRead(saved, expectedBridge)
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // The chapter update has already been submitted. Do not infer bridge
+                    // progress from an unverified row or crash the reader on a readback error.
+                    android.util.Log.w("ReaderViewModel", "Bridge read verification failed")
                 }
             }
 
