@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #19 attempt 1 infrastructure failure; same-SHA retry in progress; independent R7A local legacy cleanup authored, next grouped CI pending.",
+  "snapshot": "Verify #19 attempt 2 green; R7A two legacy blocks and installer size fix authored; grouped Verify #20 requested.",
   "phases": [
     "audit",
     "implementation",
@@ -1644,7 +1644,7 @@
           {
             "task": "True streaming protobuf object/byte encoding and decoding",
             "state": "partial",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/efffd0e7485177c99d4efe4b94dec88d26551fdb...0f73446a924e2a5a5594485e69b8866bd9416a71 Native preparation encodes bounded batches; total buffer and ByteArray plus full decode remain. CI and peak heap unverified; true streaming still open."
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/efffd0e7485177c99d4efe4b94dec88d26551fdb...0f73446a924e2a5a5594485e69b8866bd9416a71 Native preparation encodes bounded batches; total buffer and ByteArray plus full decode remain. CI and peak heap unverified; true streaming still open.; Verification Only #19 attempt 2 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48370515974, job 148544752149, checkout 97e37c3a5441bf62184e9ab1312977dbe7a9e549: all stages successful, 506 JVM PASSED, SQLite 36/36, Spotless, ledger and synthetic benchmark passed; NativeBackupBatchEncodingTest 2/2 including native wire byte equivalence and cross-batch session conflict. Spotless 1m35s, JVM Gradle 3m29s. No APK, device or heap measurements. Supersedes attempt 1 Maven 429 failure; no dependency changes. Does not include R7A blocks. True streaming remains partial."
           },
           {
             "task": "Cross-store snapshot consistency and object heap limits",
@@ -1705,7 +1705,8 @@
           },
           {
             "task": "Verify UP-001 intermediate native batch encoding and both regression methods",
-            "state": "open"
+            "state": "done",
+            "evidence": "Verification Only #19 attempt 2 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48370515974, job 148544752149, checkout 97e37c3a5441bf62184e9ab1312977dbe7a9e549: all stages successful, 506 JVM PASSED, SQLite 36/36, Spotless, ledger and synthetic benchmark passed; NativeBackupBatchEncodingTest 2/2 including native wire byte equivalence and cross-batch session conflict. Spotless 1m35s, JVM Gradle 3m29s. No APK, device or heap measurements. Supersedes attempt 1 Maven 429 failure; no dependency changes. Does not include R7A blocks."
           }
         ],
         "integration": [
@@ -5323,14 +5324,14 @@
           {
             "task": "Complete source and requirement review",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: ARCH-02, v1 A=1; [FIX_QUEUE:35](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L35); Partial API36 cleanup; new ReaderActivity changes pending CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): API36 cleanup compiles and APK builds after SplashScreen correction; no device/lint proof; new checkpoint pending CI: [ead0ce7](https://github.com/ivnavi78-wq/TakimiSU/commit/ead0ce7); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): legacy DownloadJob cleanup compiles; real device/lint open; https://github.com/ivnavi78-wq/TakimiSU/compare/97e37c3a5441bf62184e9ab1312977dbe7a9e549...7873eed7f202a9ea9da41e6fd42cecf907215a8e API36 six-file local cleanup authored, Gradle and device pending."
+            "evidence": "AUDIT_PROGRESS.md: ARCH-02, v1 A=1; [FIX_QUEUE:35](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L35); Partial API36 cleanup; new ReaderActivity changes pending CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): API36 cleanup compiles and APK builds after SplashScreen correction; no device/lint proof; new checkpoint pending CI: [ead0ce7](https://github.com/ivnavi78-wq/TakimiSU/commit/ead0ce7); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): legacy DownloadJob cleanup compiles; real device/lint open; https://github.com/ivnavi78-wq/TakimiSU/compare/97e37c3a5441bf62184e9ab1312977dbe7a9e549...7873eed7f202a9ea9da41e6fd42cecf907215a8e API36 six-file local cleanup authored, Gradle and device pending.; https://github.com/ivnavi78-wq/TakimiSU/compare/ab89fbc57b8b66e7f0054a86c6245683c197f94e...9bab9e7fea4a95e0828492ad714d0f4888b63fec API36 installer/FGS/Wi-Fi lock/activity transitions cleanup and size-before-createSession fix authored; device, CI pending."
           }
         ],
         "implementation": [
           {
             "task": "Implement and review all required changes",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: ARCH-02, v1 I=1; [FIX_QUEUE:35](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L35); Partial API36 cleanup; new ReaderActivity changes pending CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): API36 cleanup compiles and APK builds after SplashScreen correction; no device/lint proof; new checkpoint pending CI: [ead0ce7](https://github.com/ivnavi78-wq/TakimiSU/commit/ead0ce7); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): legacy DownloadJob cleanup compiles; real device/lint open; https://github.com/ivnavi78-wq/TakimiSU/compare/97e37c3a5441bf62184e9ab1312977dbe7a9e549...7873eed7f202a9ea9da41e6fd42cecf907215a8e API36 six-file local cleanup authored, Gradle and device pending."
+            "evidence": "AUDIT_PROGRESS.md: ARCH-02, v1 I=1; [FIX_QUEUE:35](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L35); Partial API36 cleanup; new ReaderActivity changes pending CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): API36 cleanup compiles and APK builds after SplashScreen correction; no device/lint proof; new checkpoint pending CI: [ead0ce7](https://github.com/ivnavi78-wq/TakimiSU/commit/ead0ce7); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): legacy DownloadJob cleanup compiles; real device/lint open; https://github.com/ivnavi78-wq/TakimiSU/compare/97e37c3a5441bf62184e9ab1312977dbe7a9e549...7873eed7f202a9ea9da41e6fd42cecf907215a8e API36 six-file local cleanup authored, Gradle and device pending.; https://github.com/ivnavi78-wq/TakimiSU/compare/ab89fbc57b8b66e7f0054a86c6245683c197f94e...9bab9e7fea4a95e0828492ad714d0f4888b63fec API36 installer/FGS/Wi-Fi lock/activity transitions cleanup and size-before-createSession fix authored; device, CI pending."
           }
         ],
         "tests": [
@@ -5444,14 +5445,14 @@
           {
             "task": "Complete source and requirement review",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-044, v1 A=1; [TODO:422](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L422)"
+            "evidence": "AUDIT_PROGRESS.md: P-044, v1 A=1; [TODO:422](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L422); https://github.com/ivnavi78-wq/TakimiSU/compare/ab89fbc57b8b66e7f0054a86c6245683c197f94e...9bab9e7fea4a95e0828492ad714d0f4888b63fec API36 installer/FGS/Wi-Fi lock/activity transitions cleanup and size-before-createSession fix authored; device, CI pending."
           }
         ],
         "implementation": [
           {
             "task": "Implement and review all required changes",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-044, v1 I=1; [TODO:422](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L422)"
+            "evidence": "AUDIT_PROGRESS.md: P-044, v1 I=1; [TODO:422](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L422); https://github.com/ivnavi78-wq/TakimiSU/compare/ab89fbc57b8b66e7f0054a86c6245683c197f94e...9bab9e7fea4a95e0828492ad714d0f4888b63fec API36 installer/FGS/Wi-Fi lock/activity transitions cleanup and size-before-createSession fix authored; device, CI pending."
           }
         ],
         "tests": [

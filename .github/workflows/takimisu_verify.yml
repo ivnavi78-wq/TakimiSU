@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: UP-001 bounded native batch serialization
+# Control checkpoint: R7A API36 legacy cleanup and installer session sizing
 
 on:
   push:
