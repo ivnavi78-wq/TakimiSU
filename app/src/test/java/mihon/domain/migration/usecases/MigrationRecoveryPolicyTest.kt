@@ -59,6 +59,29 @@ class MigrationRecoveryPolicyTest {
         assertEquals(Action.KEEP_PENDING, MigrationRecoveryPolicy.action(e, false, 0, false, 0))
     }
 
+    // KMK -->
+    @Test
+    fun `recovery rejects changed favorite event even when action is unchanged`() {
+        val original = MigrationLibraryStamp(1, 10, "/original", false, 0, 20)
+        val destination = MigrationLibraryStamp(2, 20, "/destination", true, 100, 10)
+        val edited = original.copy(favoriteModifiedAt = 30)
+        assertEquals(Action.RESTORE_ORIGINAL, MigrationRecoveryPolicy.action(entry(Stage.BRIDGE_SAVED), false, 0, true, 100))
+        check(!MigrationRecoveryPolicy.matchesObservedOwnership(original, destination, edited, destination))
+        check(!MigrationRecoveryPolicy.matchesObservedOwnership(original, destination, original, destination.copy(favoriteModifiedAt = 11)))
+        check(MigrationRecoveryPolicy.matchesObservedOwnership(original, destination, original.copy(), destination.copy()))
+    }
+
+    @Test
+    fun `after restoring original only the newly saved ownership is accepted`() {
+        val original = MigrationLibraryStamp(1, 10, "/original", false, 0, 20)
+        val destination = MigrationLibraryStamp(2, 20, "/destination", true, 100, 10)
+        val restored = original.copy(favorite = true, dateAdded = 100, favoriteModifiedAt = 30)
+        check(MigrationRecoveryPolicy.matchesObservedOwnership(restored, destination, restored, destination))
+        check(!MigrationRecoveryPolicy.matchesObservedOwnership(restored, destination, original, destination))
+        check(!MigrationRecoveryPolicy.matchesObservedOwnership(restored, destination, restored, destination.copy(url = "/other")))
+    }
+    // KMK <--
+
     @Test
     fun `copy operation never readds original and legacy entries remain readable`() {
         val copy = entry(Stage.ORIGINAL_REMOVED, replace = false)

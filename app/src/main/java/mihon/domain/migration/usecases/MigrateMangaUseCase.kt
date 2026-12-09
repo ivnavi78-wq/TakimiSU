@@ -100,28 +100,54 @@ class MigrateMangaUseCase(
             )
             val action = recoveryAction(original, destination)
             if (action == MigrationRecoveryPolicy.Action.KEEP_PENDING) continue
+            // KMK -->
+            var expectedOriginal = original.migrationLibraryStamp()
+            val expectedDestination = destination.migrationLibraryStamp()
+            fun ownershipUnchanged(from: Manga, to: Manga): Boolean =
+                MigrationRecoveryPolicy.matchesObservedOwnership(
+                    expectedOriginal, expectedDestination, from.migrationLibraryStamp(), to.migrationLibraryStamp(),
+                )
+            suspend fun ownershipStillCurrent(): Boolean {
+                currentCoroutineContext().ensureActive()
+                val from = getManga.awaitStrict(entry.original.id) ?: return false
+                val to = getManga.awaitStrict(entry.destination.id) ?: return false
+                return ownershipUnchanged(from, to)
+            }
+            // KMK <--
             if (action == MigrationRecoveryPolicy.Action.FINISH) {
                 // Cleanup is optional; leave any surviving downloads alone.
+                // KMK -->
+                if (!ownershipStillCurrent()) continue
+                // KMK <--
                 check(TakimiMigrationJournal.finish(entry)) { "Unable to clear recovered migration checkpoint" }
                 continue
             }
             if (action == MigrationRecoveryPolicy.Action.RESTORE_ORIGINAL) {
                 val restored = Injekt.get<DatabaseHandler>().await(inTransaction = true) {
-                    val liveOriginal = getManga.awaitStrict(original.id) ?: return@await false
-                    val liveDestination = getManga.awaitStrict(destination.id) ?: return@await false
-                    if (!entry.original.matches(liveOriginal) || !entry.destination.matches(liveDestination) ||
+                    val liveOriginal = getManga.awaitStrict(original.id) ?: return@await null
+                    val liveDestination = getManga.awaitStrict(destination.id) ?: return@await null
+                    // KMK -->
+                    if (!ownershipUnchanged(liveOriginal, liveDestination) ||
                         recoveryAction(liveOriginal, liveDestination) != MigrationRecoveryPolicy.Action.RESTORE_ORIGINAL
                     ) {
-                        return@await false
+                        return@await null
                     }
+                    // KMK <--
                     currentCoroutineContext().ensureActive()
                     check(updateManga.await(MangaUpdate(id = original.id, favorite = true, dateAdded = entry.originalDateAdded)))
                     val saved = getManga.awaitStrict(original.id)
                     check(saved != null && entry.original.matches(saved) && saved.favorite && saved.dateAdded == entry.originalDateAdded)
-                    true
+                    // KMK -->
+                    checkNotNull(saved).migrationLibraryStamp()
+                    // KMK <--
                 }
-                if (!restored) continue
+                // KMK -->
+                expectedOriginal = restored ?: continue
+                // KMK <--
             }
+            // KMK -->
+            if (!ownershipStillCurrent()) continue
+            // KMK <--
             val originalBridge = entry.originalBridge
             if (entry.replace && originalBridge != null && !MigrationRecoveryPolicy.mayHaveMovedBridge(entry)) {
                 // Before the metadata checkpoint this operation cannot have moved the bridge.
@@ -142,6 +168,9 @@ class MigrateMangaUseCase(
                         donor,
                         getChaptersByMangaId.awaitStrict(donor.id, applyFilter = false),
                     )
+                // KMK -->
+                if (!ownershipStillCurrent()) continue
+                // KMK <--
                 if (originalBridge.primaryMangaId != original.id ||
                     donor == null || donor.source != originalBridge.bridgeSourceId || donor.url != originalBridge.bridgeUrl ||
                     !TakimiChapterBridgeStore.restoreInterruptedMigration(originalBridge, destination.id, verifiedRetirement)
@@ -151,6 +180,9 @@ class MigrateMangaUseCase(
                 }
             }
             // Retain destination and all copied data; the user can explicitly retry.
+            // KMK -->
+            if (!ownershipStillCurrent()) continue
+            // KMK <--
             check(TakimiMigrationJournal.finish(entry)) { "Unable to clear recovered migration checkpoint" }
         }
     }

@@ -43,6 +43,16 @@ internal object MigrationRecoveryPolicy {
         }
     }
 
+    // KMK -->
+    /** Compare the observed ownership, not just a repeated recovery action. */
+    fun matchesObservedOwnership(
+        expectedOriginal: MigrationLibraryStamp,
+        expectedDestination: MigrationLibraryStamp,
+        liveOriginal: MigrationLibraryStamp,
+        liveDestination: MigrationLibraryStamp,
+    ): Boolean = expectedOriginal == liveOriginal && expectedDestination == liveDestination
+    // KMK <--
+
     /** A bridge move is only possible after the metadata checkpoint was persisted. */
     fun mayHaveMovedBridge(entry: TakimiMigrationJournal.Entry): Boolean =
         entry.replace && entry.stage in setOf(
