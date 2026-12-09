@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
 import eu.kanade.tachiyomi.data.sync.service.SyncData
+import eu.kanade.tachiyomi.data.sync.service.SyncSnapshotPolicy
 import eu.kanade.tachiyomi.data.sync.service.SyncYomiSyncService
 import eu.kanade.tachiyomi.data.sync.service.WebDavSyncService
 import kotlinx.serialization.json.Json
@@ -118,6 +119,8 @@ class SyncManager(
             backupFeeds = backupCreator.backupFeeds(backupOptions),
             // KMK <--
         )
+        SyncSnapshotPolicy.validate(backup)
+        currentCoroutineContext().ensureActive()
         logcat(LogPriority.DEBUG) { "End create backup" }
 
         // Create the SyncData object
@@ -296,6 +299,9 @@ class SyncManager(
     private fun areChaptersDifferent(localChapters: List<Chapters>, remoteChapters: List<BackupChapter>): Boolean {
         val localChapterMap = localChapters.associateBy { it.url }
         val remoteChapterMap = remoteChapters.associateBy { it.url }
+        check(localChapterMap.size == localChapters.size && remoteChapterMap.size == remoteChapters.size) {
+            "Ambiguous chapter identity during sync apply"
+        }
 
         if (localChapterMap.size != remoteChapterMap.size) {
             return true
@@ -331,7 +337,7 @@ class SyncManager(
 
         val elapsedTimeMillis = measureTimeMillis {
             val databaseManga = getAllMangaFromDB()
-            val localMangaMap = databaseManga.associateBy {
+            val localMangaMap = databaseManga.groupBy {
                 Pair(it.source, it.url)
             }
 
@@ -339,7 +345,8 @@ class SyncManager(
 
             backup.backupManga.forEach { remoteManga ->
                 val compositeKey = Pair(remoteManga.source, remoteManga.url)
-                val localManga = localMangaMap[compositeKey]
+                currentCoroutineContext().ensureActive()
+                val localManga = SyncSnapshotPolicy.uniqueMatch(localMangaMap[compositeKey])
                 when {
                     // Checks if the manga is in favorites and needs updating or adding
                     remoteManga.favorite -> {
@@ -373,9 +380,9 @@ class SyncManager(
         // Re-read inside the transaction, after the other restore stages.
         handler.await(inTransaction = true) {
             val localMangaMap = mangasQueries.getAllManga(::mapManga).executeAsList()
-                .associateBy { it.source to it.url }
+                .groupBy { it.source to it.url }
             nonFavorites.forEach { remote ->
-                val local = localMangaMap[remote.source to remote.url] ?: return@forEach
+                val local = SyncSnapshotPolicy.uniqueMatch(localMangaMap[remote.source to remote.url]) ?: return@forEach
                 if (!local.favorite || remote.favorite) return@forEach
                 check(canApplyRemoteRemoval(local.favoriteModifiedAt, remote.favoriteModifiedAt)) {
                     "Remote removal conflicts with local library state"
