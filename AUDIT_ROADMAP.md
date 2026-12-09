@@ -206,3 +206,6 @@
 
 ### Continuation after Build 161 (pending CI)
 Reader bridge caller checks [d6fbd93](https://github.com/ivnavi78-wq/TakimiSU/commit/d6fbd932adab89cd84bade610fab23773cbc2fdc) and [778fb3d](https://github.com/ivnavi78-wq/TakimiSU/commit/778fb3d647f12325484dcc1ec0c4d9e6f82dcb10) implemented, not compiled. Next: caller preference/trigger inventory, concurrency and actual failure fixtures, bookmark write-result callers and SAF staging. A/I/V/C unchanged 69/61/44/0. Accumulate related changes before control CI; no publishing.
+
+### Continuation after reader bridge ownership (pending CI)
+Explicit donor open and reader search UI, verified bookmark add/remove result implemented in five source commits [ec7ec2c](https://github.com/ivnavi78-wq/TakimiSU/commit/ec7ec2c), [e9d4acf](https://github.com/ivnavi78-wq/TakimiSU/commit/e9d4acf), [0b53f38](https://github.com/ivnavi78-wq/TakimiSU/commit/0b53f38), [a1e86b4](https://github.com/ivnavi78-wq/TakimiSU/commit/a1e86b4), [f15a398](https://github.com/ivnavi78-wq/TakimiSU/commit/f15a398); uncompiled. Next: native restore and SAF staging, remaining automatic callers, deterministic concurrency and failure fixtures, then Android R7A. A/I/V/C unchanged 69/61/44/0. No new build or publication.
