@@ -16,9 +16,6 @@ import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,7 +23,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import tachiyomi.core.common.util.lang.withIOContext
-import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.GetTotalReadDuration
 import tachiyomi.domain.library.model.LibraryManga
@@ -357,29 +353,20 @@ class StatsScreenModel(
         // Любимые команды переводчиков по прочитанным главам выбранных тайтлов и активных доноров.
         val scanlatorCanonical = HashMap<String, String>()
         val scanlatorCounts = HashMap<String, Int>()
-        val getChapters = Injekt.get<GetChaptersByMangaId>()
         val scanlatorMangaIds = (libraryManga.filter { it.readCount > 0L }.map { it.id } + donorIds).distinct()
-        for (ids in scanlatorMangaIds.chunked(6)) {
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            val batch = coroutineScope {
-                ids.map { mangaId ->
-                    async {
-                        val chapters = getChapters.await(mangaId, applyFilter = false)
-                        buildMap<String, Int> {
-                            for (chapter in chapters) {
-                                ensureActive()
-                                if (!chapter.read) continue
-                                val name = chapter.scanlator?.trim()?.takeIf { it.length >= 2 } ?: continue
-                                put(name, (get(name) ?: 0) + 1)
-                            }
-                        }
-                    }
-                }.awaitAll()
-            }
-            for (counts in batch) {
-                for ((rawSc, count) in counts) {
+        TakimiTimings.measure(TakimiTimings.Metric.STATS_SCANLATORS, scanlatorMangaIds.size) {
+            val db = Injekt.get<tachiyomi.data.DatabaseHandler>()
+            for (ids in scanlatorMangaIds.chunked(400)) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val counts = db.await {
+                    chaptersQueries.getReadScanlatorCountsByMangaIds(ids) { scanlator, count ->
+                        scanlator to count
+                    }.executeAsList()
+                }
+                for ((scanlator, count) in counts) {
+                    val rawSc = scanlator?.trim()?.takeIf { it.length >= 2 } ?: continue
                     val sc = scanlatorCanonical.getOrPut(rawSc.lowercase()) { rawSc }
-                    scanlatorCounts[sc] = (scanlatorCounts[sc] ?: 0) + count
+                    scanlatorCounts[sc] = (scanlatorCounts[sc] ?: 0) + count.toInt()
                 }
             }
         }

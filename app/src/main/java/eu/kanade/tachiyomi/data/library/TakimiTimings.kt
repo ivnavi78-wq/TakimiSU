@@ -31,6 +31,7 @@ internal object TakimiTimings {
         LIBRARY_GROUP_SORT("Группировка и сортировка библиотеки"),
         STATISTICS("Расчёт статистики"),
         STATS_ANALYTICS("Расчёт расширенной статистики"),
+        STATS_SCANLATORS("Статистика: подсчёт переводчиков"),
         CHAPTER_LOAD("Подготовка списка страниц главы"),
         RADAR_SINGLE("Радар: одиночный запрос"),
         RADAR_BATCH("Радар: пакетная обработка"),

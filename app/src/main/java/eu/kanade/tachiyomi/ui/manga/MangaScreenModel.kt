@@ -2180,7 +2180,7 @@ class MangaScreenModel(
                 val verified = getMangaInteractor.awaitStrict(targetManga.id)
                 val oldAfter = getMangaInteractor.awaitStrict(currentManga.id)
                 val migratedOk = verified?.favorite == true && verified.source == match.sourceId && verified.url == match.remoteUrl &&
-                    targetManga.id != currentManga.id && oldAfter?.favorite == !replace && oldAfter.source == currentManga.source && oldAfter.url == currentManga.url
+                    targetManga.id != currentManga.id && oldAfter != null && oldAfter.favorite == !replace && oldAfter.source == currentManga.source && oldAfter.url == currentManga.url
                 if (migratedOk) {
                     withUIContext { onMigrated(targetManga.id) }
                 } else {

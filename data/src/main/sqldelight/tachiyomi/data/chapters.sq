@@ -93,6 +93,14 @@ SELECT url, version, read, bookmark, last_page_read
 FROM chapters
 WHERE manga_id = :mangaId;
 
+-- Aggregate only the read chapter translation counts needed by statistics.
+getReadScanlatorCountsByMangaIds:
+SELECT scanlator, COUNT(*) AS read_count
+FROM chapters
+WHERE manga_id IN :mangaIds AND read = 1 AND scanlator IS NOT NULL
+GROUP BY scanlator
+ORDER BY MIN(_id);
+
 getScanlatorsByMangaId:
 SELECT scanlator
 FROM chapters
