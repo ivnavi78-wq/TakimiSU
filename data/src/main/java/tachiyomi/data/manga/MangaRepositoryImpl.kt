@@ -40,6 +40,10 @@ class MangaRepositoryImpl(
         }
     }
 
+    override suspend fun getAllByUrlAndSourceId(url: String, sourceId: Long): List<Manga> {
+        return handler.awaitList { mangasQueries.getAllByUrlAndSource(url, sourceId, MangaMapper::mapManga) }
+    }
+
     override fun getMangaByUrlAndSourceIdAsFlow(url: String, sourceId: Long): Flow<Manga?> {
         return handler.subscribeToOneOrNull {
             mangasQueries.getMangaByUrlAndSource(
