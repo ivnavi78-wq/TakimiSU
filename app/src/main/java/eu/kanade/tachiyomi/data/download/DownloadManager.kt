@@ -79,6 +79,9 @@ class DownloadManager(
 
     private fun hasPendingRenames(mangaId: Long): Boolean = renameJournal.forManga(mangaId)?.isNotEmpty() != false
 
+    private fun protectedRenameIds(mangaId: Long, chapters: List<Chapter>): Set<Long> =
+        provider.protectedRenameChapterIds(chapters, renameJournal.forManga(mangaId))
+
     val queueState
         get() = downloader.queueState
 
@@ -157,8 +160,8 @@ class DownloadManager(
     }
 
     fun downloadSmartAheadChapters(manga: Manga, chapters: List<Chapter>) {
-        if (hasPendingRenames(manga.id)) return
-        downloader.queueChapters(manga, chapters, autoStart = true, smartAhead = true)
+        val protected = protectedRenameIds(manga.id, chapters)
+        downloader.queueChapters(manga, chapters.filterNot { it.id in protected }, autoStart = true, smartAhead = true)
     }
 
     /**
@@ -327,16 +330,20 @@ class DownloadManager(
                 ignoreCategoryExclusion,
                 // KMK <--
             )
-            if ((!ignoreCategoryExclusion && !source.isLocal() && hasPendingRenames(manga.id)) || filteredChapters.isEmpty()) {
-                return@launchIO
+            val protected = if (!ignoreCategoryExclusion && !source.isLocal()) {
+                protectedRenameIds(manga.id, filteredChapters)
+            } else {
+                emptySet()
             }
+            val deletable = filteredChapters.filterNot { it.id in protected }
+            if (deletable.isEmpty()) return@launchIO
 
-            SmartAheadDownloadPlanner.unmarkAutoDownloaded(filteredChapters.map { it.id })
-            removeFromDownloadQueue(filteredChapters)
+            SmartAheadDownloadPlanner.unmarkAutoDownloaded(deletable.map { it.id })
+            removeFromDownloadQueue(deletable)
 
-            val (mangaDir, chapterDirs) = provider.findChapterDirs(filteredChapters, manga, source)
+            val (mangaDir, chapterDirs) = provider.findChapterDirs(deletable, manga, source)
             chapterDirs.forEach { it.delete() }
-            cache.removeChapters(filteredChapters, manga)
+            cache.removeChapters(deletable, manga)
 
             // Delete manga directory if empty
             if (mangaDir?.listFiles()?.isEmpty() == true) {
@@ -491,7 +498,7 @@ class DownloadManager(
         removeNonFavorite: Boolean,
     ): Int {
         if (source.isLocal() || source.id != manga.source) return 0
-        if (downloader.hasQueuedDownloads(manga.id) || hasPendingRenames(manga.id)) return 0
+        if (downloader.hasQueuedDownloads(manga.id)) return 0
         val current = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>().await(manga.id) ?: return 0
         if (current.source != manga.source || current.url != manga.url || current.ogTitle != manga.ogTitle) return 0
         val mangaFolder = provider.findMangaDir(current.ogTitle, source) ?: return 0
@@ -506,6 +513,7 @@ class DownloadManager(
         if (aliases) return 0
         var cleaned = 0
         if (removeNonFavorite && !current.favorite) {
+            if (hasPendingRenames(current.id)) return 0
             // Only explicit non-favorite cleanup may remove the entire folder.
             val count = mangaFolder.listFiles()?.size ?: return 0
             SmartAheadDownloadPlanner.revokeMangaOwnership(current.id)
@@ -520,7 +528,7 @@ class DownloadManager(
         if (removeRead && current.favorite) {
             cleaned += deleteOldReadChapters(allChapters.filter { it.read }, current, source).size
         }
-        if (mangaFolder.listFiles()?.isEmpty() == true && mangaFolder.delete()) {
+        if (!hasPendingRenames(current.id) && mangaFolder.listFiles()?.isEmpty() == true && mangaFolder.delete()) {
             cache.removeManga(current)
         }
         return cleaned
@@ -670,7 +678,8 @@ class DownloadManager(
                 .map { it.chapterId }
                 .toSet()
             // Unresolved persisted downloads may still own files or chapter rows.
-            if (downloader.hasQueuedDownloads(manga.id) || hasPendingRenames(manga.id)) return@withIOContext allIds
+            if (downloader.hasQueuedDownloads(manga.id)) return@withIOContext allIds
+            val protected = protectedRenameIds(manga.id, missing)
             val queued = queueState.value.map { it.chapter.id }.toSet()
             val dir = provider.findMangaDir(manga.ogTitle, source)
             val names = if (dir == null) {
@@ -684,7 +693,7 @@ class DownloadManager(
             }
             missing.filter { chapter ->
                 currentCoroutineContext().ensureActive()
-                chapter.id in bookmarked || chapter.id in queued ||
+                chapter.id in bookmarked || chapter.id in queued || chapter.id in protected ||
                     provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url).any {
                         MigrationDownloadCleanupPolicy.nameKey(it) in names
                     } ||
@@ -1004,7 +1013,7 @@ class DownloadManager(
         source: Source,
         readBeforeMillis: Long? = null,
     ): Set<Long> {
-        if (source.isLocal() || source.id != manga.source || downloader.hasQueuedDownloads(manga.id) || hasPendingRenames(manga.id)) {
+        if (source.isLocal() || source.id != manga.source || downloader.hasQueuedDownloads(manga.id)) {
             return emptySet()
         }
         val current = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>().await(manga.id)
@@ -1023,8 +1032,10 @@ class DownloadManager(
         val getChapter = Injekt.get<tachiyomi.domain.chapter.interactor.GetChapter>()
         val allChapters = Injekt.get<tachiyomi.domain.chapter.interactor.GetChaptersByMangaId>()
             .await(current.id, applyFilter = false)
+        val protected = protectedRenameIds(current.id, chapters)
         val deleted = mutableSetOf<Long>()
         for (snapshot in chapters) {
+            if (snapshot.id in protected) continue
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val chapter = getChapter.await(snapshot.id) ?: continue
             if (!chapter.read || chapter.mangaId != current.id ||
@@ -1050,7 +1061,7 @@ class DownloadManager(
                     .firstOrNull { it.chapterId == chapter.id }?.readAt?.time ?: continue
                 if (latestRead !in 1L..readBeforeMillis) continue
             }
-            if (downloader.hasQueuedDownloads(current.id) || hasPendingRenames(current.id)) continue
+            if (downloader.hasQueuedDownloads(current.id) || protectedRenameIds(current.id, listOf(chapter)).isNotEmpty()) continue
             SmartAheadDownloadPlanner.unmarkAutoDownloaded(listOf(chapter.id))
             if (file.delete()) {
                 cache.removeChapters(listOf(chapter), current)
