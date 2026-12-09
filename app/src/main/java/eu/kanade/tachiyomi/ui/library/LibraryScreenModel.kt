@@ -68,6 +68,8 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -1424,7 +1426,7 @@ class LibraryScreenModel(
         }
     }
 
-    private fun takimiSmartSearchLibrary(
+    private suspend fun takimiSmartSearchLibrary(
         unfiltered: List<LibraryItem>,
         rawQuery: String,
     ): List<LibraryItem> {
@@ -1450,7 +1452,9 @@ class LibraryScreenModel(
             .associate { it.libraryManga.manga.source to norm(sourceManager.getOrStub(it.libraryManga.manga.source).name) }
 
         val scored = ArrayList<Pair<LibraryItem, Int>>(unfiltered.size)
+        val caller = currentCoroutineContext()
         for (item in unfiltered) {
+            caller.ensureActive()
             val manga = item.libraryManga.manga
             val titleNorm = norm(manga.title)
             val ogTitleNorm = norm(manga.ogTitle)
