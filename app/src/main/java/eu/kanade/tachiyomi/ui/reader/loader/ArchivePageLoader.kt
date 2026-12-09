@@ -6,6 +6,8 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import mihon.core.archive.ArchiveReader
 import tachiyomi.core.common.util.system.ImageUtil
 import uy.kohesive.injekt.injectLazy
@@ -28,21 +30,6 @@ internal class ArchivePageLoader(private val reader: ArchiveReader) : PageLoader
                     error("Incorrect archive password")
                 }
             }
-            if (archiveMode == ReaderPreferences.ArchiveReaderMode.CACHE_TO_DISK) {
-                tmpDir.mkdirs()
-                reader.useEntries { entries ->
-                    entries
-                        .filter { it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! } }
-                        .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
-                        .forEachIndexed { index, entry ->
-                            val file = File(tmpDir, "%08d_%s".format(java.util.Locale.ROOT, index, entry.name.substringAfterLast("/")))
-                            val input = reader.getInputStream(entry.name) ?: throw java.io.IOException("Archive entry unavailable")
-                            input.use {
-                                file.outputStream().use { output -> it.copyTo(output) }
-                            }
-                        }
-                }
-            }
         } catch (error: Throwable) {
             try {
                 reader.close()
@@ -58,10 +45,43 @@ internal class ArchivePageLoader(private val reader: ArchiveReader) : PageLoader
 
     override var isLocal: Boolean = true
 
+    private var diskExtracted = false
+
+    private suspend fun extractToDisk() {
+        val caller = currentCoroutineContext()
+        caller.ensureActive()
+        tmpDir.mkdirs()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        reader.useEntries { entries ->
+            entries
+                .filter {
+                    caller.ensureActive()
+                    it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! }
+                }
+                .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
+                .forEachIndexed { index, entry ->
+                    caller.ensureActive()
+                    val file = File(tmpDir, "%08d_%s".format(java.util.Locale.ROOT, index, entry.name.substringAfterLast("/")))
+                    val input = reader.getInputStream(entry.name) ?: throw java.io.IOException("Archive entry unavailable")
+                    input.use {
+                        file.outputStream().use { output ->
+                            while (true) {
+                                caller.ensureActive()
+                                val count = it.read(buffer)
+                                if (count == -1) break
+                                output.write(buffer, 0, count)
+                            }
+                        }
+                    }
+                }
+        }
+        reader.close()
+        diskExtracted = true
+    }
+
     override suspend fun getPages(): List<ReaderPage> {
-        // Disk mode has already extracted its pages; no archive stream is needed.
         if (archiveMode == ReaderPreferences.ArchiveReaderMode.CACHE_TO_DISK) {
-            reader.close()
+            if (!diskExtracted) extractToDisk()
             return DirectoryPageLoader(UniFile.fromFile(tmpDir)!!).getPages()
         }
         return reader.useEntries { entries ->
