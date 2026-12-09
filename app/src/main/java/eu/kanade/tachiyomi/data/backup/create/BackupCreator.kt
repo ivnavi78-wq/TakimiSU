@@ -31,6 +31,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
+import okio.Buffer
 import okio.buffer
 import okio.gzip
 import okio.sink
@@ -180,11 +181,29 @@ class BackupCreator(
         }
         val initialCategories = if (options.categories || options.appSettings) categoriesBackupCreator() else emptyList()
         val categoryStamp = BackupCategorySnapshotPolicy.stamp(initialCategories)
-        val backupManga = backupMangas(allMangasForBackup, options)
         val caller = currentCoroutineContext()
-        ReadingSessionRestorePolicy.validateSnapshot(backupManga) { caller.ensureActive() }
-        if (options.categories && options.libraryEntries) {
-            BackupCategorySnapshotPolicy.validateLinks(initialCategories, backupManga) { caller.ensureActive() }
+        val payload = Buffer()
+        val sourceIds = linkedSetOf<Long>()
+        var lastBatch = emptyList<BackupManga>()
+        if (options.libraryEntries) {
+            val sessions = ReadingSessionRestorePolicy.SnapshotValidator()
+            mangaBackupCreator.forEachBatch(allMangasForBackup, options) { batch ->
+                sessions.validate(batch) { caller.ensureActive() }
+                if (options.categories) {
+                    BackupCategorySnapshotPolicy.validateLinks(initialCategories, batch) { caller.ensureActive() }
+                }
+                batch.forEach { sourceIds.add(it.source) }
+                // Repeated protobuf message fields can be concatenated. Keep the final
+                // batch with the metadata, including the empty-library case.
+                if (lastBatch.isNotEmpty()) {
+                    BoundedBackupPayload.appendEncoded(
+                        payload,
+                        parser.encodeToByteArray(Backup.serializer(), Backup(backupManga = lastBatch)),
+                    )
+                }
+                lastBatch = batch
+                caller.ensureActive()
+            }
         }
 
         // Preserve the native .tachibk key and format without publishing the payload to preferences.
@@ -202,9 +221,9 @@ class BackupCreator(
         }
 
         val backup = Backup(
-            backupManga = backupManga,
+            backupManga = lastBatch,
             backupCategories = initialCategories.takeIf { options.categories }.orEmpty(),
-            backupSources = backupSources(backupManga),
+            backupSources = sourcesBackupCreator.fromSourceIds(sourceIds),
             backupPreferences = backupAppPrefs,
             backupExtensionStores = backupExtensionStores(options),
             backupSourcePreferences = backupSourcePreferences(options),
@@ -224,14 +243,13 @@ class BackupCreator(
             }
         }
         currentCoroutineContext().ensureActive()
-        val byteArray = parser.encodeToByteArray(Backup.serializer(), backup)
-        if (byteArray.isEmpty()) {
+        BoundedBackupPayload.appendEncoded(payload, parser.encodeToByteArray(Backup.serializer(), backup))
+        if (payload.size == 0L) {
             throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))
         }
 
-        BoundedBackupPayload.checkEncodedSize(byteArray)
         currentCoroutineContext().ensureActive()
-        return byteArray
+        return payload.readByteArray()
     }
 
     suspend fun backupCategories(options: BackupOptions): List<BackupCategory> {
