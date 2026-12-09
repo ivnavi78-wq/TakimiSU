@@ -87,4 +87,26 @@ class LibraryUpdateSummaryConsentTest {
         assertEquals(emptyMap<TakimiTimings.Metric, TakimiTimings.Bucket>(), TakimiTimings.snapshot(store, third))
     }
 
+    @Test
+    fun `previous build measurements survive first new sample and are cleared with consent`() {
+        val current = eu.kanade.tachiyomi.BuildConfig.VERSION_CODE
+        val metric = TakimiTimings.Metric.STATISTICS
+        LibraryUpdateSummary.setEnabled(store, true)
+        val consent = requireNotNull(LibraryUpdateSummary.begin(store))
+        for (version in current - 3..current) {
+            TakimiTimings.record(store, consent, metric, TakimiTimings.Sample(100L, "returned", true), version)
+            LibraryUpdateSummary.save(store, consent, report.copy(versionCode = version))
+        }
+        assertEquals(current, TakimiTimings.snapshot(store, consent)[metric]?.versionCode)
+        assertEquals(listOf(current - 1, current - 2), TakimiTimings.history(store, consent).map { it.second.versionCode })
+        assertEquals(listOf(current - 1, current - 2), LibraryUpdateSummary.history(store, consent).map { it.versionCode })
+        assertEquals(4L, TakimiTimings.storageCost(store, consent).writes)
+        LibraryUpdateSummary.clear(store)
+        val next = requireNotNull(LibraryUpdateSummary.begin(store))
+        TakimiTimings.record(store, consent, metric, TakimiTimings.Sample(100L, "returned", true))
+        assertEquals(emptyList<Pair<TakimiTimings.Metric, TakimiTimings.Bucket>>(), TakimiTimings.history(store, next))
+        assertEquals(emptyList<LibraryUpdateSummary>(), LibraryUpdateSummary.history(store, next))
+        assertEquals(0L, TakimiTimings.storageCost(store, next).writes)
+    }
+
 }

@@ -96,6 +96,10 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         timings: Map<TakimiTimings.Metric, TakimiTimings.Bucket>,
         history: List<Pair<TakimiTimings.Metric, TakimiTimings.Bucket>>,
         updateHistory: List<LibraryUpdateSummary>,
+        storageCost: TakimiTimings.StorageCost,
+        libraryProbe: LibraryProbe?,
+        memoryProbe: MemoryProbe?,
+        observations: Map<Check, Observation>,
     ): String {
         val json = JSONObject()
             .put("schema", 3)
@@ -195,6 +199,12 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         }
         json.put("automatic_timings", automatic)
         json.put("historical_timings", historical)
+        json.put("diagnostic_storage_cost_process", JSONObject()
+            .put("writes", storageCost.writes)
+            .put("total_ns", storageCost.totalNs)
+            .put("max_ns", storageCost.maxNs)
+            .put("main_writes", storageCost.mainWrites)
+            .put("main_total_ns", storageCost.mainTotalNs))
         json.put("metrics_without_samples", JSONArray(TakimiTimings.Metric.entries.filterNot { it in timings || it == TakimiTimings.Metric.LIBRARY_FILTER_SEARCH }.map { it.name }))
         val checks = JSONArray()
         for ((check, observation) in observations) {
@@ -367,7 +377,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 Text("Без замеров: ${missing.size}", style = MaterialTheme.typography.titleSmall)
                                 Text(missing.joinToString("\n") { it.label }, style = MaterialTheme.typography.bodySmall)
                             }
-                            Text("Условия: тип сети, зарядка, энергосбережение, температура батареи и системный тепловой статус. Это периодический снимок, а не точное состояние в течение всей операции.")
+                            Text("Условия: тип сети, зарядка, энергосбережение, температура батареи и системный тепловой статус. Это периодический снимок, а не точное состояние в течение всей операции. Отчёт включает стоимость записи диагностики в текущем процессе.")
                             Text("Java/native и PSS измеряются периодически; максимумы — только среди снимков, не абсолютный пик. Кадры: последние окна наблюдения, не FPS дисплея. Первый кадр новой разметки исключён.")
                         }
                     }
@@ -479,7 +489,13 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                         history = archived
                                         timings = latest
                                         val lastSummary = LibraryUpdateSummary.decode(summaryPreference.get())
-                                        preview = consent to report(lastSummary, latest, archived, updates)
+                                        val localProbe = libraryProbe
+                                        val localMemory = memoryProbe
+                                        val localChecks = observations.toMap()
+                                        val payload = withIOContext {
+                                            report(lastSummary, latest, archived, updates, TakimiTimings.storageCost(store, consent), localProbe, localMemory, localChecks)
+                                        }
+                                        if (consentPreference.get() == consent && sessionConsent == consent) preview = consent to payload
                                     }
                                 }
                             }) { Text("Просмотреть отчёт JSON") }

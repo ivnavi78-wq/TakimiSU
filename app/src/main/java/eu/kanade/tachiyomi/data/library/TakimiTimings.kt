@@ -150,6 +150,15 @@ internal object TakimiTimings {
 
     private const val SAMPLE_LIMIT = 24
 
+    data class StorageCost(val writes: Long = 0, val totalNs: Long = 0, val maxNs: Long = 0, val mainWrites: Long = 0, val mainTotalNs: Long = 0)
+    private var storageCost = StorageCost()
+
+    fun storageCost(store: PreferenceStore, consent: String): StorageCost {
+        var cost = StorageCost()
+        LibraryUpdateSummary.withConsent(store, consent) { cost = storageCost }
+        return cost
+    }
+
     @Volatile
     var foreground = false
 
@@ -164,6 +173,7 @@ internal object TakimiTimings {
 
     internal fun clear(store: PreferenceStore) {
         conditionsSnapshot = null
+        storageCost = StorageCost()
         Metric.entries.forEach {
             preference(store, it).delete()
             historyPreference(store, it).delete()
@@ -208,15 +218,17 @@ internal object TakimiTimings {
         }
     }
 
-    internal fun record(store: PreferenceStore, consent: String, metric: Metric, sample: Sample) {
+    internal fun record(store: PreferenceStore, consent: String, metric: Metric, sample: Sample, versionCode: Int = BuildConfig.VERSION_CODE) {
+        val started = System.nanoTime()
         LibraryUpdateSummary.withConsent(store, consent) {
             val stored = read(store, metric)
-            if (stored != null && stored.versionCode != BuildConfig.VERSION_CODE) {
-                val history = (readHistory(store, metric) + stored)
+            if (stored != null && stored.versionCode != versionCode) {
+                val history = (listOf(stored) + readHistory(store, metric))
+                    .filter { it.versionCode != versionCode }
                     .distinctBy { it.versionCode }.sortedByDescending { it.versionCode }.take(2)
                 historyPreference(store, metric).set(Json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Bucket.serializer()), history))
             }
-            val previous = stored?.takeIf { it.versionCode == BuildConfig.VERSION_CODE } ?: Bucket(BuildConfig.VERSION_CODE)
+            val previous = stored?.takeIf { it.versionCode == versionCode } ?: Bucket(versionCode)
             val updated = previous.copy(
                 count = previous.count + 1,
                 samples = (previous.samples + sample).takeLast(SAMPLE_LIMIT),
@@ -224,6 +236,10 @@ internal object TakimiTimings {
                 maxSampledPssKb = listOfNotNull(previous.maxSampledPssKb, sample.pssKb).maxOrNull(),
             )
             preference(store, metric).set(Json.encodeToString(Bucket.serializer(), updated))
+            val elapsed = (System.nanoTime() - started).coerceAtLeast(0L)
+            val onMain = runCatching { android.os.Looper.getMainLooper()?.thread === Thread.currentThread() }.getOrDefault(false)
+            val cost = storageCost
+            storageCost = StorageCost(cost.writes + 1, cost.totalNs + elapsed, maxOf(cost.maxNs, elapsed), cost.mainWrites + if (onMain) 1 else 0, cost.mainTotalNs + if (onMain) elapsed else 0L)
         }
     }
 
@@ -261,7 +277,7 @@ internal object TakimiTimings {
         var result = emptyList<Pair<Metric, Bucket>>()
         LibraryUpdateSummary.withConsent(store, consent) {
             result = Metric.entries.flatMap { metric ->
-                (readHistory(store, metric) + listOfNotNull(read(store, metric)))
+                (listOfNotNull(read(store, metric)) + readHistory(store, metric))
                     .filter { it.versionCode != BuildConfig.VERSION_CODE }
                     .distinctBy { it.versionCode }.sortedByDescending { it.versionCode }.take(2)
                     .map { metric to it }
