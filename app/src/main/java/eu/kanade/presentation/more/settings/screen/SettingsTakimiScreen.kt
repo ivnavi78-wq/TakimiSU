@@ -86,6 +86,11 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import okio.source
+import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
+import java.io.IOException
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.model.Category
@@ -1191,16 +1196,36 @@ object SettingsTakimiBackupScreen : Screen() {
                 scope.launch {
                     try {
                         val ok = withIOContext {
-                            runCatching {
-                                val json = TakimiBackupManager.exportPortableJson(prefStore)
-                                val stream = context.contentResolver.openOutputStream(uri) ?: return@runCatching false
+                            try {
+                                val caller = currentCoroutineContext()
+                                val payload = TakimiBackupManager.exportPortableJson(prefStore).toByteArray(Charsets.UTF_8)
+                                BoundedBackupPayload.checkEncodedSize(payload)
+                                caller.ensureActive()
+                                val stream = context.contentResolver.openOutputStream(uri, "wt")
+                                    ?: throw IOException("Backup destination unavailable")
                                 stream.use { out ->
-                                    out.write(json.toByteArray(Charsets.UTF_8))
+                                    var offset = 0
+                                    while (offset < payload.size) {
+                                        caller.ensureActive()
+                                        val count = minOf(8192, payload.size - offset)
+                                        out.write(payload, offset, count)
+                                        offset += count
+                                    }
+                                }
+                                caller.ensureActive()
+                                val input = context.contentResolver.openInputStream(uri)
+                                    ?: throw IOException("Backup readback unavailable")
+                                input.source().use { source ->
+                                    BoundedBackupPayload.verifyWritten(source, payload) { caller.ensureActive() }
                                 }
                                 true
-                            }.getOrDefault(false)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                false
+                            }
                         }
-                        val msg = if (ok) "Переносимый бэкап v3 сохранён в файл" else "Ошибка сохранения файла"
+                        val msg = if (ok) "Переносимый бэкап v3 сохранён и проверен" else "Не удалось сохранить или проверить файл. Он может быть неполным."
                         statusText = msg
                         context.toast(msg)
                     } finally {
@@ -1217,16 +1242,24 @@ object SettingsTakimiBackupScreen : Screen() {
                 isBusy = true
                 scope.launch {
                     try {
-                        val raw = withIOContext {
-                            runCatching {
-                                context.contentResolver.openInputStream(uri)
-                                    ?.bufferedReader(Charsets.UTF_8)
-                                    ?.use { it.readText() }
-                            }.getOrNull().orEmpty()
+                        val msg = try {
+                            val raw = withIOContext {
+                                val caller = currentCoroutineContext()
+                                val input = context.contentResolver.openInputStream(uri)
+                                    ?: throw IOException("Backup input unavailable")
+                                input.source().use { source ->
+                                    BoundedBackupPayload.read(source, checkCancelled = { caller.ensureActive() })
+                                        .decodeToString(throwOnInvalidSequence = true)
+                                }
+                            }
+                            TakimiBackupManager.importPortableJson(raw, prefStore).message
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            "Ошибка чтения или восстановления файла. Если импорт начался, часть данных могла быть применена."
                         }
-                        val res = TakimiBackupManager.importPortableJson(raw, prefStore)
-                        statusText = res.message
-                        context.toast(res.message)
+                        statusText = msg
+                        context.toast(msg)
                     } finally {
                         isBusy = false
                     }
