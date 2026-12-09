@@ -294,6 +294,11 @@ object TakimiCategoryRuleEngine {
 
     fun exportManualLockedIds(): Set<Long> = _manualLockedIds.value
 
+    fun exportManualLockedIdsStrict(): Set<Long> = synchronized(lock) {
+        check(loaded) { "Backup store unavailable" }
+        _manualLockedIds.value.toSet()
+    }
+
     fun importManualLockedIds(ids: Collection<Long>): Boolean {
         if (ids.isEmpty()) return true
         if (ids.any { it <= 0L }) return false
@@ -305,6 +310,11 @@ object TakimiCategoryRuleEngine {
     }
 
     fun exportRules(): List<CategoryAutoRule> = _rulesByCategoryId.value.values.toList()
+
+    fun exportRulesStrict(): List<CategoryAutoRule> = synchronized(lock) {
+        check(loaded) { "Backup store unavailable" }
+        _rulesByCategoryId.value.values.toList()
+    }
 
     fun importRules(rules: List<CategoryAutoRule>): Boolean {
         if (rules.isEmpty()) return true
