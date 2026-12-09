@@ -8,8 +8,10 @@ import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
@@ -70,7 +72,7 @@ class DownloadCache(
     private val storageManager: StorageManager = Injekt.get(),
 ) {
 
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // KMK -->
     private val downloadPreferences: DownloadPreferences = Injekt.get()
@@ -94,8 +96,11 @@ class DownloadCache(
     /**
      * The last time the cache was refreshed.
      */
+    @Volatile
     private var lastRenew = 0L
     private var renewalJob: Job? = null
+    @Volatile
+    private var renewalGeneration = 0L
 
     private val _isInitializing = MutableStateFlow(false)
     val isInitializing = _isInitializing
@@ -375,118 +380,105 @@ class DownloadCache(
         notifyChanges()
     }
 
+    @Synchronized
     fun invalidateCache() {
+        renewalGeneration++
         lastRenew = 0L
         renewalJob?.cancel()
+        renewalJob = null
+        updateDiskCacheJob?.cancel()
         diskCacheFile.delete()
-        renewCache(
-            // KMK -->
-            renewInterval = 0L,
-            // KMK <--
-        )
+        renewCache(renewInterval = 0L)
     }
 
-    // KMK -->
-    fun cleanInvalidDownloads() {
-        lastRenew = 0L
-        renewalJob?.cancel()
-        diskCacheFile.delete()
-        renewCache()
-    }
-    // KMK <--
+    fun cleanInvalidDownloads() = invalidateCache()
 
-    /**
-     * Renews the downloads cache.
-     */
-    private fun renewCache(
-        // KMK -->
-        renewInterval: Long = this.renewInterval,
-        // KMK <--
-    ) {
-        // Avoid renewing cache if in the process nor too often
-        if (lastRenew + renewInterval >= System.currentTimeMillis() ||
-            // KMK -->
-            renewInterval < 0L ||
-            // KMK <--
-            renewalJob?.isActive == true
+    /** Renews the downloads cache. Failed or superseded scans must not mark it fresh. */
+    @Synchronized
+    private fun renewCache(renewInterval: Long = this.renewInterval) {
+        if (renewInterval < 0L || renewalJob?.isActive == true ||
+            (lastRenew != 0L && lastRenew + renewInterval >= System.currentTimeMillis())
         ) {
             return
         }
 
-        renewalJob = scope.launchIO {
-            if (lastRenew == 0L) {
-                _isInitializing.emit(true)
-            }
+        val generation = renewalGeneration
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                if (lastRenew == 0L) _isInitializing.value = true
 
-            // Try to wait until extensions and sources have loaded
-            // SY -->
-            var sources = emptyList<Source>()
-            withTimeoutOrNull(30.seconds) {
-                extensionManager.isInitialized.first { it }
-                sourceManager.isInitialized.first { it }
+                val sources = withTimeoutOrNull(30.seconds) {
+                    extensionManager.isInitialized.first { it }
+                    sourceManager.isInitialized.first { it }
+                    getSources()
+                } ?: return@launch
 
-                sources = getSources()
-            }
-            // SY <--
+                // A stored stub can share its name with an installed source, so a folder can belong to several ids
+                val sourceIdsByDirName = sources.groupBy({ provider.getSourceDirName(it).lowercase() }, { it.id })
 
-            // A stored stub can share its name with an installed source, so a folder can belong to several ids
-            val sourceIdsByDirName = sources.groupBy({ provider.getSourceDirName(it).lowercase() }, { it.id })
+                rootDownloadsDirMutex.withLock {
+                    val updatedRootDir = RootDirectory(storageManager.getDownloadsDirectory())
 
-            rootDownloadsDirMutex.withLock {
-                val updatedRootDir = RootDirectory(storageManager.getDownloadsDirectory())
+                    updatedRootDir.sourceDirs = updatedRootDir.dir?.listFiles().orEmpty()
+                        .filter { it.isDirectory && !it.name.isNullOrBlank() }
+                        .flatMap { dir ->
+                            val sourceDir = SourceDirectory(dir)
+                            sourceIdsByDirName[dir.name!!.lowercase()].orEmpty().map { it to sourceDir }
+                        }
+                        .toMap()
 
-                updatedRootDir.sourceDirs = updatedRootDir.dir?.listFiles().orEmpty()
-                    .filter { it.isDirectory && !it.name.isNullOrBlank() }
-                    .flatMap { dir ->
-                        val sourceDir = SourceDirectory(dir)
-                        sourceIdsByDirName[dir.name!!.lowercase()].orEmpty().map { it to sourceDir }
-                    }
-                    .toMap()
+                    updatedRootDir.sourceDirs.values.distinct().map { sourceDir ->
+                        async {
+                            sourceDir.mangaDirs = sourceDir.dir?.listFiles().orEmpty()
+                                .filter { it.isDirectory && !it.name.isNullOrBlank() }
+                                .associate { it.name!! to MangaDirectory(it) }
 
-                updatedRootDir.sourceDirs.values.distinct().map { sourceDir ->
-                    async {
-                        sourceDir.mangaDirs = sourceDir.dir?.listFiles().orEmpty()
-                            .filter { it.isDirectory && !it.name.isNullOrBlank() }
-                            .associate { it.name!! to MangaDirectory(it) }
-
-                        sourceDir.mangaDirs.values.forEach { mangaDir ->
-                            val chapterDirs = mangaDir.dir?.listFiles().orEmpty()
-                                .mapNotNull {
-                                    when {
-                                        // Ignore incomplete downloads
-                                        it.name?.endsWith(Downloader.TMP_DIR_SUFFIX) == true -> null
-                                        // Folder of images
-                                        it.isDirectory -> it.name
-                                        // CBZ files
-                                        it.isFile && it.extension == "cbz" -> it.nameWithoutExtension
-                                        // Anything else is irrelevant
-                                        else -> null
+                            sourceDir.mangaDirs.values.forEach { mangaDir ->
+                                val chapterDirs = mangaDir.dir?.listFiles().orEmpty()
+                                    .mapNotNull {
+                                        when {
+                                            // Ignore incomplete downloads
+                                            it.name?.endsWith(Downloader.TMP_DIR_SUFFIX) == true -> null
+                                            // Folder of images
+                                            it.isDirectory -> it.name
+                                            // CBZ files
+                                            it.isFile && it.extension == "cbz" -> it.nameWithoutExtension
+                                            // Anything else is irrelevant
+                                            else -> null
+                                        }
                                     }
-                                }
-                                .toSet()
+                                    .toSet()
 
-                            mangaDir.chapterDirs = chapterDirs
+                                mangaDir.chapterDirs = chapterDirs
+                            }
                         }
                     }
-                }
-                    .awaitAll()
+                        .awaitAll()
 
-                rootDownloadsDir = updatedRootDir
-            }
-
-            _isInitializing.emit(false)
-        }.also {
-            it.invokeOnCompletion(onCancelling = true) { exception ->
-                if (exception != null && exception !is CancellationException) {
-                    logcat(LogPriority.ERROR, exception) { "DownloadCache: failed to create cache" }
+                    synchronized(this@DownloadCache) {
+                        if (generation != renewalGeneration) return@withLock
+                        rootDownloadsDir = updatedRootDir
+                        lastRenew = System.currentTimeMillis()
+                    }
                 }
-                lastRenew = System.currentTimeMillis()
-                notifyChanges()
+
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR, e) { "DownloadCache: failed to create cache" }
             }
         }
-
-        // Mainly to notify the indexing notifier UI
-        notifyChanges()
+        renewalJob = job
+        job.invokeOnCompletion {
+            synchronized(this@DownloadCache) {
+                if (renewalJob === job && generation == renewalGeneration) {
+                    renewalJob = null
+                    _isInitializing.value = false
+                    if (lastRenew != 0L) notifyChanges()
+                }
+            }
+        }
+        job.start()
     }
 
     private fun getSources(): List<Source> {
@@ -503,8 +495,10 @@ class DownloadCache(
     }
 
     private var updateDiskCacheJob: Job? = null
+    @Synchronized
     private fun updateDiskCache() {
         updateDiskCacheJob?.cancel()
+        val generation = renewalGeneration
         updateDiskCacheJob = scope.launchIO {
             delay(1000)
             ensureActive()
@@ -513,7 +507,10 @@ class DownloadCache(
             }
             ensureActive()
             try {
-                diskCacheFile.writeBytes(bytes)
+                synchronized(this@DownloadCache) {
+                    if (generation != renewalGeneration || lastRenew == 0L) return@synchronized
+                    diskCacheFile.writeBytes(bytes)
+                }
             } catch (e: Throwable) {
                 logcat(
                     priority = LogPriority.ERROR,
