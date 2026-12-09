@@ -25,6 +25,7 @@ import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.repository.MangaRepository
 import kotlin.math.abs
 import eu.kanade.tachiyomi.data.cache.CoverCache
+import eu.kanade.tachiyomi.ui.manga.RadarChapterPolicy
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
@@ -1192,7 +1193,7 @@ object TakimiV21Coordinator {
                 else maxOf(afterChapterNumber, expectedBridge?.maxBridgedChapter ?: -1.0)
             fun eligible(chapter: tachiyomi.domain.chapter.model.Chapter): Boolean =
                 chapter.mangaId == donorManga.id && chapter.id > 0L && chapter.url.isNotBlank() &&
-                    chapter.isRecognizedNumber && chapter.chapterNumber.isFinite() &&
+                    RadarChapterPolicy.isNumericChapter(ChapterIdentity.identify(chapter.name, chapter.chapterNumber), chapter.chapterNumber) &&
                     chapter.chapterNumber > boundary + 0.001 &&
                     (beforeChapterNumber == null || chapter.chapterNumber < beforeChapterNumber - 0.001)
             var chapters = runBridgeCatching { getChapters.awaitStrict(donorManga.id, applyFilter = false) }.getOrNull()
@@ -1213,6 +1214,9 @@ object TakimiV21Coordinator {
                     chapters = runBridgeCatching { getChapters.awaitStrict(donorManga.id, applyFilter = false) }.getOrNull()
                         ?: return@withIOContext null
                 }
+            }
+            if (!RadarChapterPolicy.supportsNumericRange(chapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) })) {
+                return@withIOContext null
             }
             val next = chapters.filter { eligible(it) && !it.read }.minByOrNull { it.chapterNumber }
                 ?: chapters.filter(::eligible).minByOrNull { it.chapterNumber }
@@ -1261,7 +1265,8 @@ object TakimiV21Coordinator {
                 (!beforeChapterNumber.isFinite() || beforeChapterNumber <= afterChapterNumber))
         ) return false
         fun inRequestedRange(chapter: tachiyomi.domain.chapter.model.Chapter): Boolean =
-            chapter.isRecognizedNumber && chapter.chapterNumber.isFinite() &&
+            chapter.id > 0L && chapter.url.isNotBlank() &&
+                RadarChapterPolicy.isNumericChapter(ChapterIdentity.identify(chapter.name, chapter.chapterNumber), chapter.chapterNumber) &&
                 chapter.chapterNumber > afterChapterNumber + 0.001 &&
                 (beforeChapterNumber == null || chapter.chapterNumber < beforeChapterNumber - 0.001)
 
@@ -1274,6 +1279,7 @@ object TakimiV21Coordinator {
             fun pickNextChapter(
                 list: List<tachiyomi.domain.chapter.model.Chapter>,
             ): tachiyomi.domain.chapter.model.Chapter? {
+                if (!RadarChapterPolicy.supportsNumericRange(list.map { ChapterIdentity.identify(it.name, it.chapterNumber) })) return null
                 return list
                     .filter { inRequestedRange(it) && !it.read }
                     .minByOrNull { it.chapterNumber }
@@ -1300,7 +1306,8 @@ object TakimiV21Coordinator {
             var repairCategory: RadarErrorCategory? = null
             var repairLease: eu.kanade.tachiyomi.ui.manga.RepairEvidence.Lease? = null
 
-            val hasCandidate = chapters.any { inRequestedRange(it) && !it.read }
+            val hasCandidate = RadarChapterPolicy.supportsNumericRange(chapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }) &&
+                chapters.any { inRequestedRange(it) && !it.read }
             if (!hasCandidate) {
                 // A competing request is not another independent observation.
                 val probe = SourceRadar.startRepairProbe(donor.id, donor.source, donor.url)
@@ -1353,7 +1360,7 @@ object TakimiV21Coordinator {
                     (link.primaryMangaId > 0L && TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId) != link)
                 ) return@withIOContext null
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                return@withIOContext donor.id to existingNext
+                return@withIOContext Triple(donor.id, existingNext, link)
             }
 
             val acquiredLease = repairLease
@@ -1496,7 +1503,7 @@ object TakimiV21Coordinator {
                                     withUIContext {
                                         context.toast("Мост: донор починен → ${candidate.sourceName}")
                                     }
-                                    return@withIOContext repairedDonor.id to repairedNext
+                                    return@withIOContext Triple(repairedDonor.id, repairedNext, registered)
                                 }
                             }
                         }
@@ -1519,11 +1526,24 @@ object TakimiV21Coordinator {
             null
         } ?: return false
 
-        val (effectiveDonorId, targetChapter) = openTarget
-        withUIContext {
-            context.startActivity(ReaderActivity.newIntent(context, effectiveDonorId, targetChapter.id))
+        val (effectiveDonorId, targetChapter, expectedLink) = openTarget
+        val verified = withIOContext {
+            val saved = Injekt.get<tachiyomi.domain.chapter.interactor.GetChapter>().awaitStrict(targetChapter.id)
+            val donor = Injekt.get<GetManga>().awaitStrict(effectiveDonorId)
+            saved != null && saved.mangaId == effectiveDonorId && saved.url == targetChapter.url &&
+                saved.name == targetChapter.name && saved.chapterNumber == targetChapter.chapterNumber &&
+                donor != null && donor.source == expectedLink.bridgeSourceId && donor.url == expectedLink.bridgeUrl &&
+                uniqueLiveManga(donor) != null
         }
-        return true
+        if (!verified) return false
+        return withUIContext {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (expectedLink.primaryMangaId > 0L &&
+                TakimiChapterBridgeStore.getLinkForPrimary(expectedLink.primaryMangaId) != expectedLink
+            ) return@withUIContext false
+            context.startActivity(ReaderActivity.newIntent(context, effectiveDonorId, targetChapter.id))
+            true
+        }
     }
 
     // =========================================================================
