@@ -52,8 +52,8 @@ class RestoreSqlTest(unittest.TestCase):
         insert = query("chapters", "insert")
         args = dict(mangaId=999, url="/new", name="new", scanlator=None, read=0, bookmark=0,
                     lastPageRead=0, chapterNumber=2, sourceOrder=1, dateFetch=0, dateUpload=0,
-                    version=1, memo=None)
-        with self.assertRaises(sqlite3.IntegrityError):
+                    version=1, memo=b'{}')
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "FOREIGN KEY"):
             with self.db:
                 self.db.execute(remove, (1,))
                 self.db.execute(insert, args)

@@ -3,6 +3,7 @@ package tachiyomi.domain.chapter.repository
 import kotlinx.coroutines.flow.Flow
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
+import tachiyomi.domain.manga.model.Manga
 
 interface ChapterRepository {
 
@@ -10,7 +11,7 @@ interface ChapterRepository {
 
     /** Apply a refresh only against the observed chapter snapshot, in one DB transaction. */
     suspend fun applySourceRefresh(
-        mangaId: Long,
+        manga: Manga,
         expected: List<Chapter>,
         removedIds: List<Long>,
         added: List<Chapter>,

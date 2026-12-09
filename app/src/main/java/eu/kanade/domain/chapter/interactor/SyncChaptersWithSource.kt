@@ -241,7 +241,7 @@ class SyncChaptersWithSource(
 
         // KMK -->
         updatedToAdd = chapterRepository.applySourceRefresh(
-            mangaId = manga.id,
+            manga = manga,
             expected = dbChapters,
             removedIds = removedChapters.map { it.id },
             added = updatedToAdd,

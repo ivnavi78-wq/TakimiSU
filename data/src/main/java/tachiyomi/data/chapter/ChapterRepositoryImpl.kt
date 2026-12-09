@@ -10,6 +10,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.MemoColumnAdapter
+import tachiyomi.data.manga.MangaMapper
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.repository.ChapterRepository
@@ -96,7 +97,7 @@ class ChapterRepositoryImpl(
 
     // KMK -->
     override suspend fun applySourceRefresh(
-        mangaId: Long,
+        manga: Manga,
         expected: List<Chapter>,
         removedIds: List<Long>,
         added: List<Chapter>,
@@ -104,6 +105,9 @@ class ChapterRepositoryImpl(
     ): List<Chapter> = handler.await(inTransaction = true) {
         val caller = currentCoroutineContext()
         caller.ensureActive()
+        val mangaId = manga.id
+        val owner = mangasQueries.getMangaById(mangaId, MangaMapper::mapManga).executeAsOneOrNull()
+        check(owner != null && owner.source == manga.source && owner.url == manga.url) { "Chapter refresh owner changed" }
         val live = chaptersQueries.getChaptersByMangaId(
             mangaId,
             0L,
