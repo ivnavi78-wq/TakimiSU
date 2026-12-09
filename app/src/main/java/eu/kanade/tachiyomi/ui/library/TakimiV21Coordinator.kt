@@ -1431,7 +1431,8 @@ object TakimiV21Coordinator {
                                     ) return@withIOContext null
                                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                                     val liveIgnored = repairPreferences.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).get()
-                                    if (!repairPreferences.getBoolean(SourceRadar.AUTO_SCAN_PREF_KEY, true).get() ||
+                                    if (!SourceRadar.isAutomaticRepairCurrent(repairLease) ||
+                                        !repairPreferences.getBoolean(SourceRadar.AUTO_SCAN_PREF_KEY, true).get() ||
                                         link.primaryMangaId.toString() in liveIgnored || link.bridgeMangaId.toString() in liveIgnored
                                     ) return@withIOContext null
                                     if (link.primaryMangaId > 0L) {
