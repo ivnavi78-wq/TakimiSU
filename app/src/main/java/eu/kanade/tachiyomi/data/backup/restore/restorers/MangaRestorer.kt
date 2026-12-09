@@ -50,6 +50,7 @@ class MangaRestorer(
     private val insertFlatMetadata: InsertFlatMetadata = Injekt.get(),
     private val getFlatMetadataById: GetFlatMetadataById = Injekt.get(),
     // SY <--
+    private val beforeRestore: suspend (BackupManga, Manga?) -> Unit = { _, _ -> },
 ) {
     private var now = ZonedDateTime.now()
     private var currentFetchWindow = fetchInterval.getWindow(now)
@@ -87,6 +88,7 @@ class MangaRestorer(
                 "Ambiguous local manga identity"
             }
             val dbManga = getMangaByUrlAndSourceId.await(manga.url, manga.source)
+            if (isSync) beforeRestore(backupManga, dbManga)
             if (isSync && dbManga != null) {
                 check(!RestoreConflictPolicy.conflictsWithLocalRemoval(
                     dbManga.favorite, dbManga.favoriteModifiedAt, manga.favorite, manga.favoriteModifiedAt,
