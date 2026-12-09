@@ -2199,6 +2199,11 @@ class MangaScreenModel(
 
     private suspend fun runRadarScan(manga: Manga, force: Boolean) {
         if (!radarUiLock.tryLock()) return
+        val timing = eu.kanade.tachiyomi.data.library.TakimiTimings.begin(
+            if (force) eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.RADAR_SCREEN_MANUAL
+            else eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.RADAR_SCREEN_AUTO,
+        )
+        var outcome = "unfinished"
         fun sameIdentity(state: State.Success): Boolean =
             state.manga.id == manga.id && state.manga.source == manga.source && state.manga.url == manga.url
         try {
@@ -2231,9 +2236,12 @@ class MangaScreenModel(
                     )
                 }
             }
+            outcome = "returned"
         } catch (e: kotlinx.coroutines.CancellationException) {
+            outcome = "cancelled"
             throw e
         } catch (_: Exception) {
+            outcome = "threw"
             SourceRadar.setStatus(manga.id, "Не удалось проверить источник")
             updateSuccessState { if (sameIdentity(it)) it.copy(radarCheckedEmpty = false) else it }
         } finally {
@@ -2241,6 +2249,7 @@ class MangaScreenModel(
                 updateSuccessState { if (sameIdentity(it)) it.copy(isRadarChecking = false) else it }
             } finally {
                 radarUiLock.unlock()
+                eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing, outcome)
             }
         }
     }

@@ -439,6 +439,27 @@ class Downloader(
     }
 
     private suspend fun downloadChapter(download: Download, generation: Long) {
+        val timing = eu.kanade.tachiyomi.data.library.TakimiTimings.begin(
+            eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.DOWNLOAD_CHAPTER,
+        )
+        try {
+            downloadChapterMeasured(download, generation)
+            val outcome = when (download.status) {
+                Download.State.DOWNLOADED -> "returned"
+                Download.State.ERROR -> "worker_failure"
+                else -> "unfinished"
+            }
+            eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing, outcome, download.pages?.size)
+        } catch (e: CancellationException) {
+            eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing, "cancelled")
+            throw e
+        } catch (e: Throwable) {
+            eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing, "threw")
+            throw e
+        }
+    }
+
+    private suspend fun downloadChapterMeasured(download: Download, generation: Long) {
         currentCoroutineContext().ensureActive()
         // KMK -->
         if (download.source.id == MERGED_SOURCE_ID) return

@@ -316,7 +316,18 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                     returned[(returned.size - 1) / 2] / 2.0 + returned[returned.size / 2] / 2.0
                                     )
                                 Text(metric.label, style = MaterialTheme.typography.titleSmall)
-                                Text("Всего: ${bucket.count} · в выборке: ${bucket.samples.size} · медиана завершённых: ${median?.let { "$it мс" } ?: "—"}")
+                                val frameCount = bucket.samples.sumOf { it.frameCount ?: 0 }
+                                val deadlines = bucket.samples.sumOf { it.deadlineCount ?: 0 }
+                                val missed = bucket.samples.sumOf { it.missedDeadlines ?: 0 }
+                                if (frameCount > 0) {
+                                    val dropped = bucket.samples.sumOf { it.droppedCallbacks ?: 0 }
+                                    val avg = bucket.samples.sumOf { it.frameTotalNs ?: 0L } / frameCount / 1_000_000.0
+                                    Text("Кадров: $frameCount · среднее: ${"%.1f".format(avg)} мс · нарушено дедлайнов: $missed из $deadlines · потеряно событий: $dropped")
+                                } else if (bucket.maxSampledPssKb != null) {
+                                    Text("Снимков: ${bucket.count} · максимум PSS: ${bucket.maxSampledPssKb / 1024} МиБ")
+                                } else {
+                                    Text("Всего: ${bucket.count} · в выборке: ${bucket.samples.size} · медиана завершённых: ${median?.let { "$it мс" } ?: "—"}")
+                                }
                                 val last = bucket.samples.lastOrNull()
                                 if (last != null) {
                                     Text("Последний: ${last.elapsedMs} мс · ${last.outcome}")
@@ -327,7 +338,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 Text("Без замеров: ${missing.size}", style = MaterialTheme.typography.titleSmall)
                                 Text(missing.joinToString("\n") { it.label }, style = MaterialTheme.typography.bodySmall)
                             }
-                            Text("Память в автоматическом отчёте — снимок Java/native после операции, не пиковая память и не PSS.")
+                            Text("Java/native и PSS измеряются периодически; максимумы — только среди снимков, не абсолютный пик. Кадры: последние окна наблюдения, не FPS дисплея. Первый кадр новой разметки исключён.")
                         }
                     }
                     item {

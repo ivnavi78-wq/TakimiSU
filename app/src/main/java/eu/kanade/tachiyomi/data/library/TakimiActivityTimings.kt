@@ -65,10 +65,6 @@ internal class TakimiActivityTimings(
         val session = FrameSession(token, activity.window)
         session.listener = Window.OnFrameMetricsAvailableListener { _, metrics, dropped ->
             if (frameSessions[activity] !== session) return@OnFrameMetricsAvailableListener
-            if (LibraryUpdateSummary.consentPreference(token.store).get() != token.consent) {
-                stopFrames(activity, flush = false)
-                return@OnFrameMetricsAvailableListener
-            }
             session.dropped += dropped
             if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 0L) {
                 val total = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
@@ -83,7 +79,13 @@ internal class TakimiActivityTimings(
                     }
                 }
             }
-            if (SystemClock.elapsedRealtime() - session.lastFlush >= 15_000L) session.flush()
+            if (SystemClock.elapsedRealtime() - session.lastFlush >= 15_000L) {
+                if (LibraryUpdateSummary.consentPreference(token.store).get() != token.consent) {
+                    stopFrames(activity, flush = false)
+                } else {
+                    session.flush()
+                }
+            }
         }
         try {
             session.window.addOnFrameMetricsAvailableListener(session.listener, Handler(Looper.getMainLooper()))

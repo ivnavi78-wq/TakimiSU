@@ -40,6 +40,8 @@ internal object TakimiTimings {
         STATS_SCANLATORS("Статистика: подсчёт переводчиков"),
         CHAPTER_LOAD("Подготовка списка страниц главы"),
         RADAR_SINGLE("Радар: одиночный запрос"),
+        RADAR_SCREEN_MANUAL("Радар: ручная проверка с экрана тайтла"),
+        RADAR_SCREEN_AUTO("Радар: автоматическая проверка с экрана тайтла"),
         RADAR_BATCH("Радар: пакетная обработка"),
         MIGRATION_MOVE("Миграция: перенос"),
         MIGRATION_COPY("Миграция: копирование"),
@@ -53,6 +55,7 @@ internal object TakimiTimings {
         BACKUP_RESTORE("Восстановление: работа задачи"),
         SYNC("Синхронизация: работа задачи"),
         DOWNLOAD_WORKER("Загрузка: работа очереди"),
+        DOWNLOAD_CHAPTER("Загрузка отдельной главы"),
     }
 
     @Serializable
