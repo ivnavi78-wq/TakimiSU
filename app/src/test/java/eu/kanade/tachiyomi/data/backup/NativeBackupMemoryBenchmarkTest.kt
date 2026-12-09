@@ -17,7 +17,6 @@ import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
-import java.lang.management.ManagementFactory
 import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.concurrent.atomic.AtomicBoolean
@@ -108,12 +107,13 @@ class NativeBackupMemoryBenchmarkTest {
 
     private fun <T> measure(stage: String, block: () -> T): T {
         System.gc()
-        val memory = ManagementFactory.getMemoryMXBean()
-        val initial = memory.heapMemoryUsage.used
+        val runtime = Runtime.getRuntime()
+        fun usedHeap(): Long = runtime.totalMemory() - runtime.freeMemory()
+        val initial = usedHeap()
         val peak = AtomicLong(initial)
         val running = AtomicBoolean(true)
         fun sample() {
-            peak.accumulateAndGet(memory.heapMemoryUsage.used) { previous, current -> maxOf(previous, current) }
+            peak.accumulateAndGet(usedHeap()) { previous, current -> maxOf(previous, current) }
         }
         val sampler = thread(name = "backup-heap-sampler", isDaemon = true) {
             while (running.get()) {

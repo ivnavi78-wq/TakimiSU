@@ -21,7 +21,7 @@ fun LogoHeader() {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
-            painter = painterResource(R.drawable.ic_takimisu_logo),
+            painter = painterResource(R.drawable.takimisu_brand),
             contentDescription = null,
             tint = Color.Unspecified,
             modifier = Modifier
