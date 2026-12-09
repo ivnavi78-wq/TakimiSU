@@ -189,9 +189,13 @@ class PagePreviewFetcher(
 
     private fun writeResponseToPagePreviewCache(response: Response): File? {
         if (!options.diskCachePolicy.writeEnabled) return null
+        // Keep the original response readable if the preview cache cannot accept it.
+        // Larger images use the streaming Coil cache or the original response instead.
+        if (response.body.contentLength() > MAX_PREVIEW_PEEK_BYTES) return null
         return try {
-            response.peekBody(Long.MAX_VALUE).source().use { input ->
-                writeSourceToPagePreviewCache(input)
+            response.peekBody(MAX_PREVIEW_PEEK_BYTES + 1L).use { preview ->
+                if (preview.contentLength() !in 1L..MAX_PREVIEW_PEEK_BYTES) return null
+                writeSourceToPagePreviewCache(preview.source())
             }
             return if (isInCache()) {
                 pagePreviewFile()
@@ -267,6 +271,7 @@ class PagePreviewFetcher(
         private val CACHE_CONTROL_NO_STORE = CacheControl.Builder().noStore().build()
         private val CACHE_CONTROL_NO_NETWORK_NO_CACHE = CacheControl.Builder().noCache().onlyIfCached().build()
 
+        private const val MAX_PREVIEW_PEEK_BYTES = 2L * 1024 * 1024
         private const val HTTP_NOT_MODIFIED = 304
     }
 }
