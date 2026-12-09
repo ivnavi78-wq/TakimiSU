@@ -118,6 +118,11 @@ class DownloadProvider(
         source: Source,
     ): UniFile? {
         val mangaDir = findMangaDir(mangaTitle, source) ?: return null
+        if (source.isLocal()) {
+            return getValidChapterDirNames(chapterName, chapterScanlator, chapterUrl).asSequence()
+                .mapNotNull { mangaDir.findFile(it) }
+                .firstOrNull()
+        }
         return findDownloadedChapter(mangaDir, chapterName, chapterScanlator, chapterUrl)
     }
 
