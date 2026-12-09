@@ -130,6 +130,7 @@ class SyncYomiSyncService(
      */
     private suspend fun pushSyncData(syncData: SyncData, eTag: String, beforeUpload: suspend () -> Unit): Boolean {
         val backup = requireNotNull(syncData.backup)
+        validateOutgoingBackup(backup)
 
         val uploadUrl = endpoint("content")
 
