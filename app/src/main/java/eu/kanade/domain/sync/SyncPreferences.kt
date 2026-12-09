@@ -16,11 +16,19 @@ class SyncPreferences(
         object : Preference<T> by preference {
             override fun set(value: T) {
                 SyncConnectionGeneration.invalidate()
-                preference.set(value)
+                try {
+                    preference.set(value)
+                } finally {
+                    SyncConnectionGeneration.invalidate()
+                }
             }
             override fun delete() {
                 SyncConnectionGeneration.invalidate()
-                preference.delete()
+                try {
+                    preference.delete()
+                } finally {
+                    SyncConnectionGeneration.invalidate()
+                }
             }
         }
 

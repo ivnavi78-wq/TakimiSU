@@ -26,6 +26,14 @@ class BackupPreferencePolicyTest {
     fun `internal state never transfers even in private exports`() {
         assertFalse(BackupPreferencePolicy.allowApp("sync_etag", true))
         assertFalse(BackupPreferencePolicy.allowApp(Preference.appStateKey("unique_device_id"), true))
+        for (key in listOf(
+            Preference.appStateKey("connection_google_drive_token_pair_v1"),
+            Preference.appStateKey("protected_sync_secret_v1_connection_sync_client_api_key"),
+            Preference.appStateKey("protected_sync_secret_v1_connection_webdav_password"),
+        )) {
+            assertFalse(BackupPreferencePolicy.allowApp(key, true))
+            assertFalse(BackupPreferencePolicy.allowApp(key, true, forSync = true))
+        }
         assertFalse(BackupPreferencePolicy.allowSource(Preference.appStateKey("fixture"), true))
         for (key in listOf("takimisu_last_library_update_summary_v1", "takimisu_update_diagnostics_consent_v1")) {
             val localKey = Preference.appStateKey(key)

@@ -12,7 +12,6 @@ import com.google.api.client.googleapis.auth.oauth2.GoogleClientSecrets
 import com.google.api.client.googleapis.auth.oauth2.GoogleCredential
 import com.google.api.client.googleapis.auth.oauth2.GoogleTokenResponse
 import com.google.api.client.http.ByteArrayContent
-import com.google.api.client.http.HttpRequestInitializer
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
 import com.google.api.services.drive.Drive
@@ -358,6 +357,7 @@ class GoogleDriveService(private val context: Context) {
             .setJsonFactory(jsonFactory)
             .setTransport(NetHttpTransport())
             .setClientSecrets(secrets)
+            .apply { setRequestInitializer(DriveHttpPolicy.guarded()) }
             .build()
 
         if (refreshToken == "") {
@@ -418,6 +418,7 @@ class GoogleDriveService(private val context: Context) {
             .setJsonFactory(jsonFactory)
             .setTransport(NetHttpTransport())
             .setClientSecrets(secrets)
+            .apply { setRequestInitializer(DriveHttpPolicy.guarded()) }
             .build()
 
         // All sync and deletion operations explicitly refresh before use.
@@ -427,14 +428,7 @@ class GoogleDriveService(private val context: Context) {
         return Drive.Builder(
             NetHttpTransport(),
             jsonFactory,
-            HttpRequestInitializer { request ->
-                credential.initialize(request)
-                // Do not replay a write after an ambiguous result or follow a redirect.
-                request.setNumberOfRetries(0)
-                request.setFollowRedirects(false)
-                request.setLoggingEnabled(false)
-                request.setCurlLoggingEnabled(false)
-            },
+            DriveHttpPolicy.guarded(credential),
         ).setApplicationName(context.stringResource(MR.strings.app_name))
             .build()
     }
@@ -485,6 +479,7 @@ class GoogleDriveService(private val context: Context) {
                 REDIRECT_URI,
             ).apply {
                 setGrantType("authorization_code")
+                setRequestInitializer(DriveHttpPolicy.guarded())
                 set("code_verifier", attempt.verifier)
             }.execute()
 
