@@ -9,9 +9,13 @@ class GetChapter(
     private val chapterRepository: ChapterRepository,
 ) {
 
+    suspend fun awaitStrict(id: Long): Chapter? = chapterRepository.getChapterById(id)
+
     suspend fun await(id: Long): Chapter? {
         return try {
-            chapterRepository.getChapterById(id)
+            awaitStrict(id)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             null
@@ -21,6 +25,8 @@ class GetChapter(
     suspend fun await(url: String, mangaId: Long): Chapter? {
         return try {
             chapterRepository.getChapterByUrlAndMangaId(url, mangaId)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             null
