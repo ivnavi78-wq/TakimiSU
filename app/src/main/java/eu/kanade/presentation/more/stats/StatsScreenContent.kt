@@ -4,50 +4,39 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CollectionsBookmark
-import androidx.compose.material.icons.outlined.LocalLibrary
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
-import eu.kanade.presentation.more.stats.components.StatsItem
-import eu.kanade.presentation.more.stats.components.StatsOverviewItem
 import eu.kanade.presentation.more.stats.data.StatsData
 import eu.kanade.presentation.util.toDurationString
 import eu.kanade.tachiyomi.ui.library.TakimiReleaseCalendarScreen
 import tachiyomi.i18n.MR
-import tachiyomi.presentation.core.components.SectionCard
-import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
+import java.text.NumberFormat
 import java.util.Locale
 import kotlin.time.DurationUnit
 import kotlin.time.toDuration
@@ -56,535 +45,270 @@ import kotlin.time.toDuration
 fun StatsScreenContent(
     state: StatsScreenState.Success,
     paddingValues: PaddingValues,
+    section: Int,
 ) {
-    var section by rememberSaveable { mutableIntStateOf(0) }
+    val overviewScroll = rememberLazyListState()
+    val readingScroll = rememberLazyListState()
+    val sourcesScroll = rememberLazyListState()
     val analytics = state.takimiAnalytics
-    LazyColumn(
-        contentPadding = paddingValues,
-        verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
-    ) {
-        if (analytics != null) {
-            item(key = "stats_sections") {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = MaterialTheme.padding.medium),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf("Обзор", "Чтение", "Источники").forEachIndexed { index, label ->
-                        FilterChip(
-                            selected = section == index,
-                            onClick = { section = index },
-                            label = { Text(label) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-        }
-        if (section == 0 || analytics == null) {
-            item(key = "overview") {
-                OverviewSection(state.overview)
-            }
-            item(key = "titles") {
-                TitlesStats(state.titles)
-            }
-            item(key = "chapters") {
-                ChapterStats(state.chapters)
-            }
-            item(key = "trackers") {
-                TrackerStats(state.trackers)
-            }
-        } else {
-            item(key = "analytics_$section") {
-                TakimiAnalyticsSection(analytics, showReading = section == 1)
-            }
-        }
-    }
-}
-
-@Composable
-private fun LazyItemScope.OverviewSection(
-    data: StatsData.Overview,
-) {
-    val none = stringResource(MR.strings.none)
+    val navigator = LocalNavigator.current
+    val numberFormat = remember { NumberFormat.getIntegerInstance() }
+    fun number(value: Int): String = numberFormat.format(value)
     val context = LocalContext.current
-    val readDurationString = remember(data.totalReadDuration) {
-        data.totalReadDuration
-            .toDuration(DurationUnit.MILLISECONDS)
+    val none = stringResource(MR.strings.none)
+    val duration = remember(state.overview.totalReadDuration, context, none) {
+        state.overview.totalReadDuration.toDuration(DurationUnit.MILLISECONDS)
             .toDurationString(context, fallback = none)
     }
-    SectionCard(MR.strings.label_overview_section) {
-        Row(
-            modifier = Modifier.height(IntrinsicSize.Min),
+
+    key(section) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            state = when (section) {
+                1 -> readingScroll
+                2 -> sourcesScroll
+                else -> overviewScroll
+            },
+            contentPadding = PaddingValues(
+                top = paddingValues.calculateTopPadding() + 12.dp,
+                bottom = paddingValues.calculateBottomPadding() + 20.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            StatsOverviewItem(
-                title = data.libraryMangaCount.toString(),
-                subtitle = stringResource(MR.strings.in_library),
-                icon = Icons.Outlined.CollectionsBookmark,
-            )
-            StatsOverviewItem(
-                title = readDurationString,
-                subtitle = stringResource(MR.strings.label_read_duration),
-                icon = Icons.Outlined.Schedule,
-            )
-            StatsOverviewItem(
-                title = data.completedMangaCount.toString(),
-                subtitle = stringResource(MR.strings.label_completed_titles),
-                icon = Icons.Outlined.LocalLibrary,
-            )
-        }
-    }
-}
-
-@Composable
-private fun LazyItemScope.TitlesStats(
-    data: StatsData.Titles,
-) {
-    SectionCard(MR.strings.label_titles_section) {
-        Row {
-            StatsItem(
-                data.globalUpdateItemCount.toString(),
-                stringResource(MR.strings.label_titles_in_global_update),
-            )
-            StatsItem(
-                data.startedMangaCount.toString(),
-                stringResource(MR.strings.label_started),
-            )
-            StatsItem(
-                data.localMangaCount.toString(),
-                stringResource(MR.strings.label_local),
-            )
-        }
-    }
-}
-
-@Composable
-private fun LazyItemScope.ChapterStats(
-    data: StatsData.Chapters,
-) {
-    SectionCard(MR.strings.chapters) {
-        Row {
-            StatsItem(
-                data.totalChapterCount.toString(),
-                stringResource(MR.strings.label_total_chapters),
-            )
-            StatsItem(
-                data.readChapterCount.toString(),
-                stringResource(MR.strings.label_read_chapters),
-            )
-            StatsItem(
-                data.downloadCount.toString(),
-                stringResource(MR.strings.label_downloaded),
-            )
-        }
-    }
-}
-
-@Composable
-private fun LazyItemScope.TrackerStats(
-    data: StatsData.Trackers,
-) {
-    val notApplicable = stringResource(MR.strings.not_applicable)
-    val meanScoreStr = remember(data.trackedTitleCount, data.meanScore) {
-        if (data.trackedTitleCount > 0 && !data.meanScore.isNaN()) {
-            // All other numbers are localized in English
-            "%.2f ★".format(Locale.ENGLISH, data.meanScore)
-        } else {
-            notApplicable
-        }
-    }
-    SectionCard(MR.strings.label_tracker_section) {
-        Row {
-            StatsItem(
-                data.trackedTitleCount.toString(),
-                stringResource(MR.strings.label_tracked_titles),
-            )
-            StatsItem(
-                meanScoreStr,
-                stringResource(MR.strings.label_mean_score),
-            )
-            StatsItem(
-                data.trackerCount.toString(),
-                stringResource(MR.strings.label_used),
-            )
-        }
-    }
-}
-
-// TakimiSU -->
-@Composable
-private fun LazyItemScope.TakimiAnalyticsSection(
-    data: StatsData.TakimiAnalytics,
-    showReading: Boolean,
-) {
-    val navigator = LocalNavigator.current
-    val backlogHoursStr = if (data.estimatedBacklogHours >= 10.0) {
-        "~${data.estimatedBacklogHours.toInt()} ч"
-    } else {
-        "~%.1f ч".format(Locale.ENGLISH, data.estimatedBacklogHours)
-    }
-    val avgPerDayStr = "%.1f/д".format(Locale.ENGLISH, data.chaptersLast30Days / 30.0)
-    fun formatHoursCompact(ms: Long): String {
-        val mins = ms / 60_000L
-        return when {
-            mins < 60L -> "${mins}м"
-            else -> "%.1f ч".format(Locale.ENGLISH, mins / 60.0)
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = MaterialTheme.padding.medium),
-        verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
-    ) {
-        if (showReading) {
-            Text(
-                text = "Активность чтения",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            OutlinedButton(
-                onClick = { navigator?.push(TakimiReleaseCalendarScreen) },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Календарь релизов")
-            }
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(MaterialTheme.padding.medium),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        StatsItem(
-                            title = "${data.currentStreakDays} дн.",
-                            subtitle = "Серия (рекорд: ${data.longestStreakDays})",
-                        )
-                        StatsItem(
-                            title = "${data.chaptersLast7Days}",
-                            subtitle = "Главы за 7 дн. (${formatHoursCompact(data.readDurationLast7DaysMs)})",
-                        )
-                        StatsItem(
-                            title = "${data.chaptersLast30Days}",
-                            subtitle = "Главы за 30 дн. ($avgPerDayStr • ${formatHoursCompact(data.readDurationLast30DaysMs)})",
-                        )
+            when (section) {
+                0 -> {
+                    item(key = "hero") {
+                        StatsPanel("Всего прочитано", featured = true) {
+                            Text(
+                                text = number(state.chapters.readChapterCount),
+                                style = MaterialTheme.typography.displaySmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            val total = state.chapters.totalChapterCount
+                            val fraction = if (total > 0) (state.chapters.readChapterCount.toFloat() / total).coerceIn(0f, 1f) else 0f
+                            LinearProgressIndicator(
+                                progress = { fraction },
+                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp)),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f),
+                            )
+                            Text("Из ${number(total)} глав • ${(fraction * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
+                            Text(duration, style = MaterialTheme.typography.titleLarge)
+                            Text("Общее время чтения", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        StatsItem(
-                            title = "${data.unreadChaptersBacklog}",
-                            subtitle = "Непрочитанные главы",
-                        )
-                        StatsItem(
-                            title = backlogHoursStr,
-                            subtitle = "Оценка бэклога",
-                        )
+                    item(key = "library") {
+                        StatsPanel("Библиотека") {
+                            MetricPair(number(state.overview.libraryMangaCount), stringResource(MR.strings.in_library), number(state.overview.completedMangaCount), stringResource(MR.strings.label_completed_titles))
+                            MetricPair(number(state.titles.startedMangaCount), stringResource(MR.strings.label_started), number(state.titles.globalUpdateItemCount), stringResource(MR.strings.label_titles_in_global_update))
+                            MetricPair(number(state.titles.localMangaCount), stringResource(MR.strings.label_local), number(state.chapters.downloadCount), stringResource(MR.strings.label_downloaded))
+                        }
+                    }
+                    item(key = "trackers") {
+                        StatsPanel("Трекеры") {
+                            val mean = if (state.trackers.trackedTitleCount > 0 && !state.trackers.meanScore.isNaN()) {
+                                "%.2f ★".format(Locale.ENGLISH, state.trackers.meanScore)
+                            } else {
+                                stringResource(MR.strings.not_applicable)
+                            }
+                            MetricPair(number(state.trackers.trackedTitleCount), stringResource(MR.strings.label_tracked_titles), mean, stringResource(MR.strings.label_mean_score))
+                            MetricPair(number(state.trackers.trackerCount), stringResource(MR.strings.label_used))
+                        }
                     }
                 }
-            }
-
-            Text(
-                text = "Серии, периоды и карта учитывают новые записанные сессии всей истории, включая прежние источники после миграции. Старая история сохраняет суммарное время без точных дат; главы в периоде не обязательно дочитаны.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-
-        if (showReading && data.heatmapDays.size == 84) {
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(MaterialTheme.padding.medium),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val activeDaysCount = data.heatmapDays.count { it > 0 }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Главы с сессиями чтения (12 недель)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = "$activeDaysCount акт. дн.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    val primaryColor = MaterialTheme.colorScheme.primary
-                    val emptyColor = MaterialTheme.colorScheme.surfaceVariant
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            listOf("Пн", "", "Ср", "", "Пт", "", "Вс").forEach { lbl ->
-                                Box(
-                                    modifier = Modifier.height(14.dp),
-                                    contentAlignment = Alignment.CenterStart,
-                                ) {
-                                    Text(
-                                        text = lbl,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                1 -> {
+                    if (analytics == null) {
+                        item { Text("Нет данных об активности чтения", style = MaterialTheme.typography.bodyLarge) }
+                    } else {
+                        item(key = "activity") {
+                            StatsPanel("Текущая серия", featured = true) {
+                                Text("${analytics.currentStreakDays} дн.", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
+                                Text("Рекорд: ${analytics.longestStreakDays} дн.", style = MaterialTheme.typography.bodyMedium)
                             }
                         }
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            for (week in 0 until 12) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    for (dow in 0 until 7) {
-                                        val count = data.heatmapDays[week * 7 + dow]
-                                        val cellColor = when {
-                                            count < 0 -> Color.Transparent
-                                            count == 0 -> emptyColor
-                                            count <= 2 -> primaryColor.copy(alpha = 0.30f)
-                                            count <= 6 -> primaryColor.copy(alpha = 0.58f)
-                                            count <= 14 -> primaryColor.copy(alpha = 0.82f)
-                                            else -> primaryColor
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(14.dp)
-                                                .clip(RoundedCornerShape(3.dp))
-                                                .background(cellColor),
-                                        )
+                        item(key = "periods") {
+                            StatsPanel("Активность чтения") {
+                                MetricPair(number(analytics.chaptersLast7Days), "Главы за 7 дней", number(analytics.chaptersLast30Days), "Главы за 30 дней")
+                                MetricPair(compactDuration(analytics.readDurationLast7DaysMs), "Время за 7 дней", compactDuration(analytics.readDurationLast30DaysMs), "Время за 30 дней")
+                                Text("В среднем %.1f главы в день за 30 дней".format(Locale.ENGLISH, analytics.chaptersLast30Days / 30.0), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        if (analytics.heatmapDays.size == 84) {
+                            item(key = "heatmap") { ReadingHeatmap(analytics.heatmapDays) }
+                        }
+                        item(key = "backlog") {
+                            StatsPanel("Осталось прочитать") {
+                                val hours = if (analytics.estimatedBacklogHours >= 10.0) "~${analytics.estimatedBacklogHours.toInt()} ч" else "~%.1f ч".format(Locale.ENGLISH, analytics.estimatedBacklogHours)
+                                MetricPair(number(analytics.unreadChaptersBacklog), "Непрочитанные главы", hours, "Оценка времени")
+                            }
+                        }
+                        if (analytics.topGenres.isNotEmpty()) {
+                            item(key = "genres") { RankedPanel("Популярные жанры", "Начатые тайтлы", analytics.topGenres) }
+                        }
+                        if (analytics.topRatedGenres.isNotEmpty()) {
+                            item(key = "rated_genres") {
+                                StatsPanel("Жанры по личным оценкам") {
+                                    analytics.topRatedGenres.forEach { genre ->
+                                        BarRow(genre.genre, "%.1f ★ · %d".format(Locale.ENGLISH, genre.avgRating, genre.ratedCount), (genre.avgRating / 10.0).toFloat())
                                     }
                                 }
                             }
                         }
-                    }
-                }
-            }
-        }
-
-        if (showReading && data.topRatedGenres.isNotEmpty()) {
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(MaterialTheme.padding.medium),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "Топ жанров по вашим оценкам ★",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    data.topRatedGenres.forEach { item ->
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(text = item.genre, style = MaterialTheme.typography.bodySmall)
-                                Text(
-                                    text = "%.1f ★ (%d)".format(Locale.ENGLISH, item.avgRating, item.ratedCount),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                            LinearProgressIndicator(
-                                progress = { (item.avgRating / 10.0).toFloat().coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (showReading && data.topGenres.isNotEmpty()) {
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(MaterialTheme.padding.medium),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "Топ-5 жанров (начатые тайтлы)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    val maxVal = (data.topGenres.firstOrNull()?.second ?: 1).coerceAtLeast(1)
-                    data.topGenres.forEach { (genre, count) ->
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(text = genre, style = MaterialTheme.typography.bodySmall)
-                                Text(
-                                    text = "$count",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            LinearProgressIndicator(
-                                progress = { count.toFloat() / maxVal.toFloat() },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (!showReading && data.topScanlators.isNotEmpty()) {
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(MaterialTheme.padding.medium),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = if (data.scanlatorsFromPins) "Закреплённые команды переводчиков" else "Команды по прочитанным главам",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    val maxVal = (data.topScanlators.firstOrNull()?.second ?: 1).coerceAtLeast(1)
-                    data.topScanlators.forEach { (team, count) ->
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = team,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                )
-                                Text(
-                                    text = if (data.scanlatorsFromPins) "$count" else "$count гл.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            LinearProgressIndicator(
-                                progress = { count.toFloat() / maxVal.toFloat() },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (!showReading && data.sourceHealth.isNotEmpty()) {
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(MaterialTheme.padding.medium),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "Источники и Радар · условный индекс",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    data.sourceHealth.forEach { src ->
-                        val statusBadge = when {
-                            src.inCooldown -> "Пауза источника"
-                            src.consecutiveFailures > 0 -> "Сбои: ${src.consecutiveFailures}"
-                            src.radarAheadCount > 0 -> "Отстаёт по Радару: ${src.radarAheadCount}"
-                            else -> "Нет зарегистрированных проблем"
-                        }
-                        val badgeColor = when {
-                            src.inCooldown || src.healthScore < 50 -> MaterialTheme.colorScheme.error
-                            src.radarAheadCount > 0 || src.consecutiveFailures > 0 -> MaterialTheme.colorScheme.tertiary
-                            else -> MaterialTheme.colorScheme.primary
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = "${src.sourceName} (${src.mangaCount})",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                )
-                                Text(
-                                    text = "${src.healthScore}/100",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = badgeColor,
-                                )
-                            }
+                        item(key = "history_note") {
                             Text(
-                                text = "Прочитано: ${src.readChapters} гл. • $statusBadge",
-                                style = MaterialTheme.typography.labelSmall,
+                                "Серии, периоды и карта учитывают записанные сессии всей истории, включая миграции. Старая история сохраняет суммарное время без точных дат. Главы с сессиями не обязательно дочитаны.",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
-                            LinearProgressIndicator(
-                                progress = { src.healthScore / 100f },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            OutlinedButton(
+                                onClick = { navigator?.push(TakimiReleaseCalendarScreen) },
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            ) { Text("Календарь релизов") }
                         }
                     }
                 }
-            }
-        }
-
-        if (!showReading && data.topSources.isNotEmpty()) {
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(MaterialTheme.padding.medium),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "Топ-5 источников (прочитано глав)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    val maxVal = (data.topSources.firstOrNull()?.second ?: 1).coerceAtLeast(1)
-                    data.topSources.forEach { (sourceName, count) ->
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(text = sourceName, style = MaterialTheme.typography.bodySmall)
-                                Text(
-                                    text = "$count гл.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                else -> {
+                    if (analytics == null || (analytics.topSources.isEmpty() && analytics.topScanlators.isEmpty() && analytics.sourceHealth.isEmpty())) {
+                        item { Text("Нет данных об источниках", style = MaterialTheme.typography.bodyLarge) }
+                    }
+                    if (analytics != null) {
+                        if (analytics.topSources.isNotEmpty()) {
+                            item(key = "sources") { RankedPanel("Источники", "Прочитанные главы", analytics.topSources) }
+                        }
+                        if (analytics.topScanlators.isNotEmpty()) {
+                            item(key = "teams") {
+                                RankedPanel(
+                                    if (analytics.scanlatorsFromPins) "Закреплённые команды" else "Команды переводчиков",
+                                    if (analytics.scanlatorsFromPins) "Количество закреплений" else "Прочитанные главы",
+                                    analytics.topScanlators,
                                 )
                             }
-                            LinearProgressIndicator(
-                                progress = { count.toFloat() / maxVal.toFloat() },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                        }
+                        if (analytics.sourceHealth.isNotEmpty()) {
+                            item(key = "health_header") {
+                                Text("Состояние источников", style = MaterialTheme.typography.titleLarge)
+                                Text("Условный индекс, не измеренная доступность в процентах", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                            }
+                            items(analytics.sourceHealth.size, key = { index -> analytics.sourceHealth[index].sourceId }) { index ->
+                                val source = analytics.sourceHealth[index]
+                                val status = when {
+                                    source.inCooldown -> "Пауза источника"
+                                    source.consecutiveFailures > 0 -> "Сбои: ${source.consecutiveFailures}"
+                                    source.radarAheadCount > 0 -> "Опережение Радара: ${source.radarAheadCount}"
+                                    else -> "Нет зарегистрированных проблем"
+                                }
+                                StatsPanel(source.sourceName) {
+                                    BarRow("${number(source.mangaCount)} тайтлов", "${source.healthScore}/100", source.healthScore / 100f)
+                                    Text("${number(source.readChapters)} прочитанных глав • $status", style = MaterialTheme.typography.bodyMedium, color = if (source.inCooldown) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                     }
                 }
             }
         }
-        Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
     }
 }
-// TakimiSU <--
+
+@Composable
+private fun StatsPanel(
+    title: String,
+    featured: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (featured) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = if (featured) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun MetricPair(first: String, firstLabel: String, second: String? = null, secondLabel: String = "") {
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(first, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Text(firstLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (second != null) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(second, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                Text(secondLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BarRow(label: String, value: String, fraction: Float) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(value, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LinearProgressIndicator(
+            progress = { fraction.coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(6.dp)),
+        )
+    }
+}
+
+@Composable
+private fun RankedPanel(title: String, subtitle: String, entries: List<Pair<String, Int>>) {
+    val max = (entries.maxOfOrNull { it.second } ?: 1).coerceAtLeast(1)
+    StatsPanel(title) {
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        entries.forEach { (name, count) -> BarRow(name, count.toString(), count.toFloat() / max) }
+    }
+}
+
+@Composable
+private fun ReadingHeatmap(days: List<Int>) {
+    StatsPanel("Карта активности · 12 недель") {
+        Text("${days.count { it > 0 }} активных дней", style = MaterialTheme.typography.bodyMedium)
+        val primary = MaterialTheme.colorScheme.primary
+        val empty = MaterialTheme.colorScheme.surfaceVariant
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                listOf("Пн", "", "Ср", "", "Пт", "", "Вс").forEach {
+                    Box(Modifier.height(16.dp), contentAlignment = Alignment.CenterStart) {
+                        Text(it, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            for (week in 0 until 12) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    for (day in 0 until 7) {
+                        val count = days[week * 7 + day]
+                        val color = when {
+                            count < 0 -> Color.Transparent
+                            count == 0 -> empty
+                            count <= 2 -> primary.copy(alpha = 0.30f)
+                            count <= 6 -> primary.copy(alpha = 0.58f)
+                            count <= 14 -> primary.copy(alpha = 0.82f)
+                            else -> primary
+                        }
+                        Box(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(3.dp)).background(color))
+                    }
+                }
+            }
+        }
+        Text("Слева более ранние недели • насыщенность цвета = число глав с сессиями", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private fun compactDuration(ms: Long): String {
+    val minutes = ms / 60_000L
+    return if (minutes < 60) "$minutes мин" else "%.1f ч".format(Locale.ENGLISH, minutes / 60.0)
+}

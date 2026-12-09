@@ -1,8 +1,19 @@
 package eu.kanade.tachiyomi.ui.stats
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.LocalLibrary
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -26,6 +37,7 @@ class StatsScreen : Screen() {
 
         val screenModel = rememberScreenModel { StatsScreenModel() }
         val state by screenModel.state.collectAsState()
+        var section by rememberSaveable { mutableIntStateOf(0) }
 
         Scaffold(
             topBar = { scrollBehavior ->
@@ -52,6 +64,20 @@ class StatsScreen : Screen() {
                     // SY <--
                 )
             },
+            bottomBar = {
+                val labels = listOf("Обзор", "Чтение", "Источники")
+                val icons = listOf(Icons.Outlined.CollectionsBookmark, Icons.Outlined.LocalLibrary, Icons.Outlined.Storage)
+                NavigationBar {
+                    labels.forEachIndexed { index, label ->
+                        NavigationBarItem(
+                            selected = section == index,
+                            onClick = { section = index },
+                            icon = { Icon(icons[index], contentDescription = null) },
+                            label = { Text(label, maxLines = 1) },
+                        )
+                    }
+                }
+            },
         ) { paddingValues ->
             if (state is StatsScreenState.Loading) {
                 LoadingScreen()
@@ -61,6 +87,7 @@ class StatsScreen : Screen() {
             StatsScreenContent(
                 state = state as? StatsScreenState.Success ?: return@Scaffold,
                 paddingValues = paddingValues,
+                section = section,
             )
         }
     }
