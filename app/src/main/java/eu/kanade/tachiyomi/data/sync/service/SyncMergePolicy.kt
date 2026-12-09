@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import eu.kanade.tachiyomi.data.backup.models.IntPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
 import eu.kanade.tachiyomi.data.backup.restore.restorers.RestoreConflictPolicy
@@ -72,18 +73,23 @@ internal object SyncMergePolicy {
 
     /** Snapshot durations are cumulative, not independent sessions. Never add snapshots together. */
     fun mergeHistory(local: List<BackupHistory>, remote: List<BackupHistory>): List<BackupHistory> {
-        val sessions = (local + remote).flatMap { history ->
-            history.readingSessions.map { history.url to it }
-        }
-        sessions.groupBy { it.second.id }.values.forEach { copies ->
-            check(copies.distinct().size == 1) { "Conflicting reading session" }
-        }
-        return (local + remote).groupBy { it.url }.map { (url, copies) ->
+        val owners = mutableMapOf<String, Pair<String, BackupReadingSession>>()
+        return (local.asSequence() + remote.asSequence()).groupBy { it.url }.map { (url, copies) ->
+            val sessions = buildList {
+                for (history in copies) {
+                    for (session in history.readingSessions) {
+                        val owner = url to session
+                        val previous = owners.putIfAbsent(session.id, owner)
+                        check(previous == null || previous == owner) { "Conflicting reading session" }
+                        if (previous == null) add(session)
+                    }
+                }
+            }
             BackupHistory(
                 url = url,
                 lastRead = copies.maxOf { it.lastRead },
                 readDuration = copies.maxOf { it.readDuration },
-                readingSessions = copies.flatMap { it.readingSessions }.distinct(),
+                readingSessions = sessions,
             )
         }
     }
