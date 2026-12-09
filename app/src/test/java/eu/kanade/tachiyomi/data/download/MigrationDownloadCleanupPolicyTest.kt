@@ -19,6 +19,16 @@ class MigrationDownloadCleanupPolicyTest {
     }
 
     @Test
+    fun `rename blocks old and target owner aliases and existing files`() {
+        assertTrue(MigrationDownloadCleanupPolicy.canRename("Old", "New", listOf("Other"), emptyList()))
+        assertFalse(MigrationDownloadCleanupPolicy.canRename("Old", "New", listOf("OLD"), emptyList()))
+        assertFalse(MigrationDownloadCleanupPolicy.canRename("Old", "New", listOf("new"), emptyList()))
+        assertFalse(MigrationDownloadCleanupPolicy.canRename("Old", "New", emptyList(), listOf("NEW")))
+        assertFalse(MigrationDownloadCleanupPolicy.canRename("Old", "New", emptyList(), listOf("old")))
+        assertFalse(MigrationDownloadCleanupPolicy.canRename("Old", "OLD", emptyList(), emptyList()))
+    }
+
+    @Test
     fun `invalid and blank paths never authorize cleanup`() {
         assertFalse(MigrationDownloadCleanupPolicy.hasExclusiveName("(invalid)", emptyList()))
         assertFalse(MigrationDownloadCleanupPolicy.hasExclusiveName(" ", emptyList()))

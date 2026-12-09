@@ -11,8 +11,11 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
 import exh.source.isEhBasedManga
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.chapter.ChapterSanitizer
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.ShouldUpdateDbChapter
@@ -79,6 +82,9 @@ class SyncChaptersWithSource(
         val newChapters = mutableListOf<Chapter>()
         val updatedChapters = mutableListOf<Chapter>()
         // KMK -->
+        val pendingRenames = mutableListOf<Pair<Chapter, Chapter>>()
+        // KMK <--
+        // KMK -->
         val chapterIndex = ChapterRefreshUrlIndex(dbChapters, sourceChapters, Chapter::url)
         val removedChapters = chapterIndex.removed
         // KMK <--
@@ -138,7 +144,7 @@ class SyncChaptersWithSource(
                         )
 
                     if (shouldRenameChapter) {
-                        downloadManager.renameChapter(source, manga, dbChapter, chapter)
+                        pendingRenames += dbChapter to chapter
                     }
 
                     var toChangeChapter = dbChapter.copy(
@@ -247,6 +253,20 @@ class SyncChaptersWithSource(
             added = updatedToAdd,
             updated = updatedChapters.map { it.toChapterUpdate() },
         )
+        // A rejected DB snapshot must never rename an existing download.
+        // File operations are optional post-commit effects, not part of the DB transaction.
+        for ((previous, next) in pendingRenames) {
+            currentCoroutineContext().ensureActive()
+            try {
+                if (!downloadManager.renameChapterAfterRefresh(source, manga, previous, next, dbChapters)) {
+                    logcat(LogPriority.WARN) { "Downloaded chapter rename deferred after refresh" }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                logcat(LogPriority.WARN) { "Downloaded chapter rename failed after refresh" }
+            }
+        }
         // KMK <--
         updateManga.awaitUpdateFetchInterval(manga, now, fetchWindow)
 

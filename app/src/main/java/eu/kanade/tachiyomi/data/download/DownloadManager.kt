@@ -29,6 +29,7 @@ import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
@@ -580,6 +581,100 @@ class DownloadManager(
             logcat(LogPriority.ERROR) { "Could not rename downloaded chapter: ${oldNames.joinToString()}" }
         }
     }
+
+    // KMK -->
+    /**
+     * Post-commit rename for source refresh. Keep the old file when either path
+     * has multiple possible owners; never create folders or replace a target.
+     */
+    internal suspend fun renameChapterAfterRefresh(
+        source: Source,
+        manga: Manga,
+        previous: Chapter,
+        next: Chapter,
+        before: List<Chapter>,
+    ): Boolean = withIOContext {
+        if (source !is HttpSource || source is MergedSource || source.isLocal() ||
+            source.id != manga.source || previous.mangaId != manga.id || previous.url != next.url ||
+            previous.id <= 0L
+        ) {
+            return@withIOContext false
+        }
+        fun idle() = !downloader.isRunning && queueState.value.isEmpty()
+        if (!idle() || sourceManager.get(source.id) !== source) return@withIOContext false
+        val mangaRepository = Injekt.get<MangaRepository>()
+        val chapterRepository = Injekt.get<ChapterRepository>()
+        val sourceName = provider.getSourceDirName(source)
+        val mangaName = provider.getMangaDirName(manga.ogTitle)
+        if (!sourceManager.isInitialized.value ||
+            !MigrationDownloadCleanupPolicy.hasExclusiveName(
+                sourceName,
+                (sourceManager.getAll() + sourceManager.getStubSources())
+                    .filter { it.id != source.id && !it.isLocal() }
+                    .map(provider::getSourceDirName),
+            ) ||
+            !MigrationDownloadCleanupPolicy.hasExclusiveName(
+                mangaName,
+                mangaRepository.getMangaBySourceId(manga.source)
+                    .filter { it.id != manga.id }
+                    .map { provider.getMangaDirName(it.ogTitle) },
+            )
+        ) {
+            return@withIOContext false
+        }
+
+        val current = mangaRepository.getMangaByIdOrNull(manga.id) ?: return@withIOContext false
+        if (current.source != manga.source || current.url != manga.url || current.ogTitle != manga.ogTitle) {
+            return@withIOContext false
+        }
+        val chapters = chapterRepository.getChapterByMangaId(manga.id, false)
+        val saved = chapters.singleOrNull { it.id == previous.id } ?: return@withIOContext false
+        if (saved.url != next.url || saved.name != next.name || saved.scanlator.orEmpty() != next.scanlator.orEmpty()) {
+            return@withIOContext false
+        }
+        val dir = provider.findMangaDir(current.ogTitle, source) ?: return@withIOContext false
+        if (!dir.isDirectory || dir.name != mangaName) return@withIOContext false
+        fun validNames(chapter: Chapter) = provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url)
+        val oldNames = validNames(previous).toSet()
+        val candidates = dir.listFiles()?.toList() ?: return@withIOContext false
+        val old = candidates.filter { it.name in oldNames }.singleOrNull() ?: return@withIOContext false
+        val oldName = old.name ?: return@withIOContext false
+        if (!old.isDirectory && (!old.isFile || !oldName.endsWith(".cbz", ignoreCase = true))) {
+            return@withIOContext false
+        }
+        val newName = provider.getChapterDirName(saved.name, saved.scanlator, saved.url) +
+            if (old.isFile) ".cbz" else ""
+        if (oldName == newName) return@withIOContext true
+        val otherNames = (before.asSequence() + chapters.asSequence())
+            .filter { it.id != previous.id }
+            .flatMap { validNames(it).asSequence() }
+            .toList()
+        val siblingNames = candidates.filter { it.uri != old.uri }.map { it.name ?: return@withIOContext false }
+        if (!MigrationDownloadCleanupPolicy.canRename(oldName, newName, otherNames, siblingNames)) {
+            return@withIOContext false
+        }
+        currentCoroutineContext().ensureActive()
+        // Last checks are deliberately non-suspending after the final DB read.
+        val latest = chapterRepository.getChapterById(previous.id) ?: return@withIOContext false
+        if (latest.mangaId != saved.mangaId || latest.url != saved.url || latest.name != saved.name ||
+            latest.scanlator != saved.scanlator || !idle() || sourceManager.get(source.id) !== source ||
+            provider.getSourceDirName(source) != sourceName || provider.getMangaDirName(current.ogTitle) != mangaName ||
+            provider.findMangaDir(current.ogTitle, source)?.uri != dir.uri ||
+            dir.findFile(oldName)?.uri != old.uri || dir.findFile(newName) != null
+        ) {
+            return@withIOContext false
+        }
+        currentCoroutineContext().ensureActive()
+        SmartAheadDownloadPlanner.unmarkAutoDownloaded(listOf(previous.id))
+        if (!old.renameTo(newName)) {
+            cache.invalidateCache()
+            return@withIOContext false
+        }
+        cache.removeChapter(previous, current)
+        cache.addChapter(newName, dir, current)
+        true
+    }
+    // KMK <--
 
     /**
      * Age-based cleanup only: never cancel a queued download, remove an empty manga
