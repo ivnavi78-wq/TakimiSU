@@ -46,8 +46,8 @@ class BackupDecoder(
             }.use { BoundedBackupPayload.read(it, checkCancelled = checkCancelled) }
 
             checkCancelled()
-            if (expectedPayload != null && !backupString.contentEquals(expectedPayload)) {
-                throw IOException("Backup readback mismatch")
+            if (expectedPayload != null) {
+                BoundedBackupPayload.requireExactDecodedPayload(backupString, expectedPayload)
             }
             try {
                 parser.decodeFromByteArray(Backup.serializer(), backupString).also { checkCancelled() }
