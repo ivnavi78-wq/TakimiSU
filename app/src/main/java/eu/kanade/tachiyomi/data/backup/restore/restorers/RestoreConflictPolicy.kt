@@ -54,7 +54,8 @@ internal object RestoreConflictPolicy {
     ): List<Long> {
         val byOrder = backup.groupBy { it.order }
         val byName = local.filterNot { it.isSystemCategory }.groupBy { it.name }
-        return orders.distinct().map { order ->
+        return orders.distinct().mapNotNull { order ->
+            if (order == -1L && order !in byOrder) return@mapNotNull null
             val source = checkNotNull(byOrder[order]?.singleOrNull()) { "Unresolved backup category" }
             val target = checkNotNull(byName[source.name]?.singleOrNull()) { "Unresolved local category" }
             target.id
