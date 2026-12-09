@@ -158,7 +158,14 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         .put("foreground_at_start", sample.foregroundAtStart)
                         .put("units", sample.units ?: JSONObject.NULL)
                         .put("java_used_bytes", sample.javaUsedBytes ?: JSONObject.NULL)
-                        .put("native_allocated_bytes", sample.nativeAllocatedBytes ?: JSONObject.NULL),
+                        .put("native_allocated_bytes", sample.nativeAllocatedBytes ?: JSONObject.NULL)
+                        .put("pss_kb", sample.pssKb ?: JSONObject.NULL)
+                        .put("frame_count", sample.frameCount ?: JSONObject.NULL)
+                        .put("deadline_count", sample.deadlineCount ?: JSONObject.NULL)
+                        .put("missed_deadlines", sample.missedDeadlines ?: JSONObject.NULL)
+                        .put("dropped_callbacks", sample.droppedCallbacks ?: JSONObject.NULL)
+                        .put("frame_total_ns", sample.frameTotalNs ?: JSONObject.NULL)
+                        .put("frame_max_ns", sample.frameMaxNs ?: JSONObject.NULL),
                 )
             }
             automatic.put(
@@ -166,6 +173,8 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                     .put("metric", metric.name)
                     .put("version_code", bucket.versionCode)
                     .put("total_count", bucket.count)
+                    .put("max_sampled_heap_bytes", bucket.maxSampledHeapBytes ?: JSONObject.NULL)
+                    .put("max_sampled_pss_kb", bucket.maxSampledPssKb ?: JSONObject.NULL)
                     .put("recent_samples", samples),
             )
         }

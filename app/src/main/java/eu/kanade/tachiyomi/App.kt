@@ -73,6 +73,7 @@ import exh.log.XLogLogcatLogger
 import exh.log.xLogD
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -138,7 +139,10 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         } else {
             null
         }
-        if (process == packageName) registerActivityLifecycleCallbacks(TakimiActivityTimings())
+        if (process == packageName) {
+            val firstFrame = TakimiTimings.begin(TakimiTimings.Metric.PROCESS_FIRST_ACTIVITY_PREDRAW, android.os.Process.getStartElapsedRealtime())
+            registerActivityLifecycleCallbacks(TakimiActivityTimings(firstFrame))
+        }
 
         // Remove summaries written by older builds before explicit consent existed.
         runCatching {
@@ -200,6 +204,20 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 } catch (_: Exception) {
                     // Unsupported or unavailable platform startup record.
                 }
+            }
+        }
+
+        if (process == packageName) {
+            scope.launch(Dispatchers.IO) {
+                eu.kanade.tachiyomi.data.library.LibraryUpdateSummary.consentPreference(Injekt.get<PreferenceStore>())
+                    .changes().collectLatest { consent ->
+                        if (consent.isNotEmpty()) {
+                            while (true) {
+                                TakimiTimings.recordMemory()
+                                kotlinx.coroutines.delay(if (TakimiTimings.foreground) 15_000L else 30_000L)
+                            }
+                        }
+                    }
             }
         }
 

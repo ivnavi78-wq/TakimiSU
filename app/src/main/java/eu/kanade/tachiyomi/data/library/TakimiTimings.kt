@@ -19,6 +19,12 @@ internal object TakimiTimings {
     enum class Metric(val label: String) {
         APP_INITIALIZATION("Инициализация Application"),
         SYSTEM_COLD_FIRST_FRAME("Холодный запуск: первый кадр по данным Android"),
+        PROCESS_FIRST_ACTIVITY_PREDRAW("Старт процесса → подготовка первого кадра Activity"),
+        SYSTEM_STARTUP_STATUS("Доступность системного замера запуска"),
+        MAIN_FRAMES("Кадры главного экрана"),
+        READER_FRAMES("Кадры читалки"),
+        FOREGROUND_MEMORY("Память на переднем плане: периодический снимок"),
+        BACKGROUND_MEMORY("Память в фоне: периодический снимок"),
         MAIN_CREATE_PREDRAW("Главный экран: создание → подготовка кадра"),
         MAIN_RESUME_PREDRAW("Главный экран: возврат → подготовка кадра"),
         READER_CREATE_PREDRAW("Читалка: создание → подготовка кадра"),
@@ -57,6 +63,13 @@ internal object TakimiTimings {
         val units: Int? = null,
         val javaUsedBytes: Long? = null,
         val nativeAllocatedBytes: Long? = null,
+        val pssKb: Long? = null,
+        val frameCount: Int? = null,
+        val deadlineCount: Int? = null,
+        val missedDeadlines: Int? = null,
+        val droppedCallbacks: Int? = null,
+        val frameTotalNs: Long? = null,
+        val frameMaxNs: Long? = null,
     )
 
     @Serializable
@@ -64,6 +77,8 @@ internal object TakimiTimings {
         val versionCode: Int,
         val count: Long = 0,
         val samples: List<Sample> = emptyList(),
+        val maxSampledHeapBytes: Long? = null,
+        val maxSampledPssKb: Long? = null,
     )
 
     class Token internal constructor(
@@ -126,8 +141,30 @@ internal object TakimiTimings {
             val updated = previous.copy(
                 count = previous.count + 1,
                 samples = (previous.samples + sample).takeLast(SAMPLE_LIMIT),
+                maxSampledHeapBytes = listOfNotNull(previous.maxSampledHeapBytes, sample.javaUsedBytes?.let { it + (sample.nativeAllocatedBytes ?: 0L) }).maxOrNull(),
+                maxSampledPssKb = listOfNotNull(previous.maxSampledPssKb, sample.pssKb).maxOrNull(),
             )
             preference(store, metric).set(Json.encodeToString(Bucket.serializer(), updated))
+        }
+    }
+
+    fun recordMemory() {
+        val metric = if (foreground) Metric.FOREGROUND_MEMORY else Metric.BACKGROUND_MEMORY
+        val token = begin(metric) ?: return
+        try {
+            val runtime = Runtime.getRuntime()
+            val info = android.os.Debug.MemoryInfo()
+            android.os.Debug.getMemoryInfo(info)
+            record(token.store, token.consent, metric, Sample(
+                elapsedMs = 0L,
+                outcome = "snapshot",
+                foregroundAtStart = token.foregroundAtStart,
+                javaUsedBytes = runtime.totalMemory() - runtime.freeMemory(),
+                nativeAllocatedBytes = android.os.Debug.getNativeHeapAllocatedSize(),
+                pssKb = info.totalPss.toLong(),
+            ))
+        } catch (_: Exception) {
+            // Optional diagnostic only.
         }
     }
 
