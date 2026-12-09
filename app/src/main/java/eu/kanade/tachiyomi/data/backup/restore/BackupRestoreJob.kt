@@ -9,6 +9,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkerParameters
+import androidx.work.WorkInfo
 import androidx.work.workDataOf
 import eu.kanade.tachiyomi.util.crashCategory
 import eu.kanade.tachiyomi.data.BackupRestoreStatus
@@ -21,6 +22,7 @@ import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.guava.await
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
@@ -56,6 +58,7 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
                 return Result.failure()
             }
             // KMK -->
+            backupRestoreStatus.updateProgress(0f)
             backupRestoreStatus.start()
             // KMK <--
 
@@ -75,8 +78,11 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
                 Result.failure()
             } finally {
                 withContext(NonCancellable) {
-                    context.cancelNotification(Notifications.ID_RESTORE_PROGRESS)
-                    backupRestoreStatus.stop()
+                    try {
+                        context.cancelNotification(Notifications.ID_RESTORE_PROGRESS)
+                    } finally {
+                        backupRestoreStatus.stop()
+                    }
                 }
             }
         } finally {
@@ -96,6 +102,9 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
         fun isRunning(context: Context): Boolean {
             return context.workManager.isRunning(TAG)
         }
+
+        internal suspend fun isRunningAwait(context: Context): Boolean =
+            context.workManager.getWorkInfosByTag(TAG).await().any { it.state == WorkInfo.State.RUNNING }
 
         fun start(
             context: Context,

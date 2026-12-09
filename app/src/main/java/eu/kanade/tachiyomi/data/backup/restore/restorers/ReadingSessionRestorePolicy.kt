@@ -18,7 +18,9 @@ internal object ReadingSessionRestorePolicy {
     }
 
     /** Identical repeats are idempotent; conflicting owners or payloads are not. */
-    fun validateSnapshot(manga: List<BackupManga>, checkCancelled: () -> Unit = {}) {
+    fun validateSnapshot(manga: List<BackupManga>) = validateSnapshot(manga) {}
+
+    fun validateSnapshot(manga: List<BackupManga>, checkCancelled: () -> Unit) {
         val owners = mutableMapOf<String, Owner>()
         for (entry in manga) {
             checkCancelled()

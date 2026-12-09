@@ -42,21 +42,30 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
     override suspend fun doWork(): Result {
         val isAutoBackup = inputData.getBoolean(IS_AUTO_BACKUP_KEY, true)
 
-        if (isAutoBackup && BackupRestoreJob.isRunning(context)) return Result.retry()
+        // Never reinterpret a malformed manual request as a default automatic export.
+        val requestedLocation = inputData.getString(LOCATION_URI_KEY)
+        val encodedOptions = inputData.getBooleanArray(OPTIONS_KEY)
+        val options = try {
+            BackupRequestPolicy.options(isAutoBackup, requestedLocation, encodedOptions)
+        } catch (_: IllegalArgumentException) {
+            return Result.failure()
+        }
+        if (isAutoBackup && BackupRestoreJob.isRunningAwait(context)) return Result.retry()
 
-        val uri = inputData.getString(LOCATION_URI_KEY)?.toUri()
-            ?: getAutomaticBackupLocation()
-            ?: return Result.failure()
+        val uri = if (isAutoBackup) {
+            requestedLocation?.toUri() ?: getAutomaticBackupLocation()
+        } else {
+            requestedLocation?.toUri()
+        } ?: return Result.failure()
 
         if (!RestoreMutationGate.mutex.tryLock()) return Result.retry()
         return try {
             setForegroundSafely()
-            val options = inputData.getBooleanArray(OPTIONS_KEY)?.let { BackupOptions.fromBooleanArray(it) }
-                ?: BackupOptions()
-            require(options.canCreate()) { "No backup sections selected" }
             val location = BackupCreator(context, isAutoBackup).backup(uri, options)
             if (!isAutoBackup) {
-                notifier.showBackupComplete(UniFile.fromUri(context, location.toUri())!!)
+                // The creator already verified the output. A notification lookup
+                // failure is not a reason to report the completed write as failed.
+                UniFile.fromUri(context, location.toUri())?.let { notifier.showBackupComplete(it) }
             }
             Result.success()
         } catch (e: CancellationException) {

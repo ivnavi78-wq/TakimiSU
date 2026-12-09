@@ -8,6 +8,7 @@ import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import eu.kanade.tachiyomi.data.BackupRestoreStatus
+import eu.kanade.tachiyomi.data.SyncStatus
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.storage.getUriCompat
@@ -30,6 +31,7 @@ class BackupNotifier(private val context: Context) {
 
     // KMK -->
     private val backupRestoreStatus: BackupRestoreStatus = Injekt.get()
+    private val syncStatus: SyncStatus by injectLazy()
     // KMK <--
 
     private val progressNotificationBuilder = context.notificationBuilder(
@@ -122,7 +124,8 @@ class BackupNotifier(private val context: Context) {
             setProgress(maxAmount, progress, false)
             setOnlyAlertOnce(true)
             // KMK -->
-            backupRestoreStatus.updateProgress(progress.toFloat() / maxAmount)
+            val fraction = if (maxAmount > 0) (progress.toFloat() / maxAmount).coerceIn(0f, 1f) else 0f
+            if (sync) syncStatus.updateProgress(fraction) else backupRestoreStatus.updateProgress(fraction)
             // KMK <--
 
             clearActions()
@@ -160,10 +163,10 @@ class BackupNotifier(private val context: Context) {
         file: String?,
         sync: Boolean,
     ) {
-        val contentTitle = if (sync) {
-            context.stringResource(MR.strings.library_sync_complete)
-        } else {
-            context.stringResource(MR.strings.restore_completed)
+        val contentTitle = when {
+            errorCount > 0 -> context.stringResource(MR.strings.restoring_backup_error)
+            sync -> context.stringResource(MR.strings.library_sync_complete)
+            else -> context.stringResource(MR.strings.restore_completed)
         }
 
         context.cancelNotification(Notifications.ID_RESTORE_PROGRESS)
