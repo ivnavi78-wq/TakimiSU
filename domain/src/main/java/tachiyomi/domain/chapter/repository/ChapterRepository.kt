@@ -8,6 +8,15 @@ interface ChapterRepository {
 
     suspend fun addAll(chapters: List<Chapter>): List<Chapter>
 
+    /** Apply a refresh only against the observed chapter snapshot, in one DB transaction. */
+    suspend fun applySourceRefresh(
+        mangaId: Long,
+        expected: List<Chapter>,
+        removedIds: List<Long>,
+        added: List<Chapter>,
+        updated: List<ChapterUpdate>,
+    ): List<Chapter> = error("Atomic chapter refresh is not supported")
+
     suspend fun update(chapterUpdate: ChapterUpdate)
 
     suspend fun updateAll(chapterUpdates: List<ChapterUpdate>)

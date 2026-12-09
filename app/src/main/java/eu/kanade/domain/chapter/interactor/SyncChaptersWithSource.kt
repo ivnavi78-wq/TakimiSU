@@ -74,7 +74,7 @@ class SyncChaptersWithSource(
                 if (created.dateUpload > nowMillis) created.copy(dateUpload = nowMillis) else created
             }
 
-        val dbChapters = getChaptersByMangaId.await(manga.id)
+        val dbChapters = getChaptersByMangaId.awaitStrict(manga.id)
 
         val newChapters = mutableListOf<Chapter>()
         val updatedChapters = mutableListOf<Chapter>()
@@ -239,19 +239,15 @@ class SyncChaptersWithSource(
         }
         // <-- EXH
 
-        if (removedChapters.isNotEmpty()) {
-            val toDeleteIds = removedChapters.map { it.id }
-            chapterRepository.removeChaptersWithIds(toDeleteIds)
-        }
-
-        if (updatedToAdd.isNotEmpty()) {
-            updatedToAdd = chapterRepository.addAll(updatedToAdd)
-        }
-
-        if (updatedChapters.isNotEmpty()) {
-            val chapterUpdates = updatedChapters.map { it.toChapterUpdate() }
-            updateChapter.awaitAll(chapterUpdates)
-        }
+        // KMK -->
+        updatedToAdd = chapterRepository.applySourceRefresh(
+            mangaId = manga.id,
+            expected = dbChapters,
+            removedIds = removedChapters.map { it.id },
+            added = updatedToAdd,
+            updated = updatedChapters.map { it.toChapterUpdate() },
+        )
+        // KMK <--
         updateManga.awaitUpdateFetchInterval(manga, now, fetchWindow)
 
         // Set this manga as updated since chapters were changed

@@ -1,9 +1,13 @@
 package tachiyomi.data.chapter
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import logcat.LogPriority
 import tachiyomi.core.common.util.lang.toLong
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.data.Database
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.MemoColumnAdapter
 import tachiyomi.domain.chapter.model.Chapter
@@ -17,31 +21,33 @@ class ChapterRepositoryImpl(
 
     override suspend fun addAll(chapters: List<Chapter>): List<Chapter> {
         return try {
-            handler.await(inTransaction = true) {
-                chapters.map { chapter ->
-                    chaptersQueries.insert(
-                        chapter.mangaId,
-                        chapter.url,
-                        chapter.name,
-                        chapter.scanlator,
-                        chapter.read,
-                        chapter.bookmark,
-                        chapter.lastPageRead,
-                        chapter.chapterNumber,
-                        chapter.sourceOrder,
-                        chapter.dateFetch,
-                        chapter.dateUpload,
-                        chapter.version,
-                        chapter.memo,
-                    )
-                    val lastInsertId = chaptersQueries.selectLastInsertedRowId().executeAsOne()
-                    chapter.copy(id = lastInsertId)
-                }
-            }
+            handler.await(inTransaction = true) { chapters.map { insertChapter(it) } }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             emptyList()
         }
+    }
+
+    private fun Database.insertChapter(chapter: Chapter): Chapter {
+        chaptersQueries.insert(
+            chapter.mangaId,
+            chapter.url,
+            chapter.name,
+            chapter.scanlator,
+            chapter.read,
+            chapter.bookmark,
+            chapter.lastPageRead,
+            chapter.chapterNumber,
+            chapter.sourceOrder,
+            chapter.dateFetch,
+            chapter.dateUpload,
+            chapter.version,
+            chapter.memo,
+        )
+        val lastInsertId = chaptersQueries.selectLastInsertedRowId().executeAsOne()
+        return chapter.copy(id = lastInsertId)
     }
 
     override suspend fun update(chapterUpdate: ChapterUpdate) {
@@ -54,35 +60,85 @@ class ChapterRepositoryImpl(
 
     private suspend fun partialUpdate(vararg chapterUpdates: ChapterUpdate) {
         handler.await(inTransaction = true) {
-            chapterUpdates.forEach { chapterUpdate ->
-                chaptersQueries.update(
-                    mangaId = chapterUpdate.mangaId,
-                    url = chapterUpdate.url,
-                    name = chapterUpdate.name,
-                    scanlator = chapterUpdate.scanlator,
-                    read = chapterUpdate.read,
-                    bookmark = chapterUpdate.bookmark,
-                    lastPageRead = chapterUpdate.lastPageRead,
-                    chapterNumber = chapterUpdate.chapterNumber,
-                    sourceOrder = chapterUpdate.sourceOrder,
-                    dateFetch = chapterUpdate.dateFetch,
-                    dateUpload = chapterUpdate.dateUpload,
-                    chapterId = chapterUpdate.id,
-                    version = chapterUpdate.version,
-                    isSyncing = 0,
-                    memo = chapterUpdate.memo?.let(MemoColumnAdapter::encode),
-                )
-            }
+            chapterUpdates.forEach { writeChapterUpdate(it) }
         }
+    }
+
+    private fun Database.writeChapterUpdate(chapterUpdate: ChapterUpdate) {
+        chaptersQueries.update(
+            mangaId = chapterUpdate.mangaId,
+            url = chapterUpdate.url,
+            name = chapterUpdate.name,
+            scanlator = chapterUpdate.scanlator,
+            read = chapterUpdate.read,
+            bookmark = chapterUpdate.bookmark,
+            lastPageRead = chapterUpdate.lastPageRead,
+            chapterNumber = chapterUpdate.chapterNumber,
+            sourceOrder = chapterUpdate.sourceOrder,
+            dateFetch = chapterUpdate.dateFetch,
+            dateUpload = chapterUpdate.dateUpload,
+            chapterId = chapterUpdate.id,
+            version = chapterUpdate.version,
+            isSyncing = 0,
+            memo = chapterUpdate.memo?.let(MemoColumnAdapter::encode),
+        )
     }
 
     override suspend fun removeChaptersWithIds(chapterIds: List<Long>) {
         try {
             handler.await { chaptersQueries.removeChaptersWithIds(chapterIds) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
         }
     }
+
+    // KMK -->
+    override suspend fun applySourceRefresh(
+        mangaId: Long,
+        expected: List<Chapter>,
+        removedIds: List<Long>,
+        added: List<Chapter>,
+        updated: List<ChapterUpdate>,
+    ): List<Chapter> = handler.await(inTransaction = true) {
+        val caller = currentCoroutineContext()
+        caller.ensureActive()
+        val live = chaptersQueries.getChaptersByMangaId(
+            mangaId,
+            0L,
+            Manga.CHAPTER_SHOW_NOT_BOOKMARKED,
+            Manga.CHAPTER_SHOW_BOOKMARKED,
+            ChapterMapper::mapChapter,
+        ).executeAsList()
+        check(live.sortedBy { it.id } == expected.sortedBy { it.id }) { "Chapter snapshot changed during refresh" }
+        val expectedIds = expected.map { it.id }.toSet()
+        val updateIds = updated.map { it.id }
+        check(expected.all { it.mangaId == mangaId } && expectedIds.size == expected.size)
+        check(removedIds.distinct().size == removedIds.size && removedIds.all { it in expectedIds })
+        check(updateIds.distinct().size == updateIds.size && updateIds.all { it in expectedIds })
+        val removedSet = removedIds.toSet()
+        check(updateIds.none { it in removedSet })
+        check(added.all { it.mangaId == mangaId } && updated.all { it.mangaId == null || it.mangaId == mangaId })
+
+        // Keep the historical delete/insert/update order, but do not commit a partial
+        // refresh or convert a database exception into a successful empty result.
+        removedIds.chunked(400).forEach {
+            caller.ensureActive()
+            chaptersQueries.removeChaptersWithIds(it)
+        }
+        val inserted = added.map {
+            caller.ensureActive()
+            insertChapter(it)
+        }
+        updated.forEach {
+            caller.ensureActive()
+            writeChapterUpdate(it)
+        }
+        caller.ensureActive()
+        inserted
+    }
+    // KMK <--
 
     override suspend fun getChapterByMangaId(mangaId: Long, applyFilter: Boolean): List<Chapter> {
         return handler.awaitList {

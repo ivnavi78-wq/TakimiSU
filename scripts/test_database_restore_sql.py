@@ -46,6 +46,19 @@ class RestoreSqlTest(unittest.TestCase):
         for table in ("mangas", "chapters"):
             self.db.execute(query(table, "resetIsSyncingForManga"), {"mangaId": manga_id})
 
+    def test_chapter_refresh_transaction_rolls_back_delete_on_failed_insert(self):
+        before = self.db.execute("SELECT * FROM chapters ORDER BY _id").fetchall()
+        remove = query("chapters", "removeChaptersWithIds").replace(":chapterIds", "(?)")
+        insert = query("chapters", "insert")
+        args = dict(mangaId=999, url="/new", name="new", scanlator=None, read=0, bookmark=0,
+                    lastPageRead=0, chapterNumber=2, sourceOrder=1, dateFetch=0, dateUpload=0,
+                    version=1, memo=None)
+        with self.assertRaises(sqlite3.IntegrityError):
+            with self.db:
+                self.db.execute(remove, (1,))
+                self.db.execute(insert, args)
+        self.assertEqual(self.db.execute("SELECT * FROM chapters ORDER BY _id").fetchall(), before)
+
     def test_restore_clears_only_affected_flags_and_future_reading_increments_version(self):
         self.clear_flags(1)
         for table in ("mangas", "chapters"):
