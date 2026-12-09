@@ -34,6 +34,19 @@ class DriveRevisionPolicyTest {
     }
 
     @Test
+    fun `pagination terminates normally and rejects repeated tokens`() {
+        val seen = mutableSetOf<String>()
+        DriveRevisionPolicy.recordNextPageToken(seen, "page-a")
+        DriveRevisionPolicy.recordNextPageToken(seen, "page-b")
+        DriveRevisionPolicy.recordNextPageToken(seen, null)
+        DriveRevisionPolicy.recordNextPageToken(seen, "")
+        assertEquals(setOf("page-a", "page-b"), seen)
+        assertThrows(IllegalStateException::class.java) {
+            DriveRevisionPolicy.recordNextPageToken(seen, "page-a")
+        }
+    }
+
+    @Test
     fun `single strong validator rejects duplicate headers wildcard and lists`() {
         val tag = "\"fixture\""
         assertEquals(tag, DriveRevisionPolicy.singleStrongEtag(listOf(tag)))
