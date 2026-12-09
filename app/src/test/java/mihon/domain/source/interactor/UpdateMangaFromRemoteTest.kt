@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -16,10 +17,12 @@ import io.mockk.spyk
 import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.repository.MangaRepository
+import tachiyomi.domain.source.service.SourceManager
 
 class UpdateMangaFromRemoteTest {
 
@@ -32,6 +35,7 @@ class UpdateMangaFromRemoteTest {
     private val mangaRepository = mockk<MangaRepository> {
         coEvery { update(capture(mangaUpdate)) } returns true
         coEvery { getMangaById(any()) } returns manga
+        coEvery { getMangaByIdOrNull(any()) } returns manga
     }
     private val chapterRepository = mockk<ChapterRepository> {
         coEvery { getChapterByMangaId(any(), any()) } returns emptyList()
@@ -41,8 +45,10 @@ class UpdateMangaFromRemoteTest {
     }
     private val coverCache = mockk<CoverCache>(relaxed = true)
 
+    private val sourceManager = mockk<SourceManager>()
+
     private val updateMangaFromRemote = UpdateMangaFromRemote(
-        sourceManager = mockk(),
+        sourceManager = sourceManager,
         chapterRepository = chapterRepository,
         mangaRepository = mangaRepository,
         syncChaptersWithSource = syncChaptersWithSource,
@@ -87,6 +93,61 @@ class UpdateMangaFromRemoteTest {
 
         mangaUpdate.captured.thumbnailUrl shouldBe NEW_SOURCE_URL
     }
+
+    // KMK -->
+    private fun migrationSource(): Source = mockk<Source> {
+        every { id } returns manga.source
+        coEvery { getMangaUpdate(any(), any(), false, true) } answers { SMangaUpdate(firstArg(), secondArg()) }
+    }.also { source -> every { sourceManager.get(manga.source) } returns source }
+
+    private fun verifyNoWrites() {
+        coVerify(exactly = 0) { mangaRepository.update(any()) }
+        coVerify(exactly = 0) { syncChaptersWithSource.await(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { coverCache.deleteFromCache(any(), any()) }
+    }
+
+    @Test
+    fun `migration preparation does not apply host writes and valid snapshot applies once`() = runBlocking<Unit> {
+        val prepared = updateMangaFromRemote.prepareMigrationRefresh(migrationSource(), manga) {}
+        verifyNoWrites()
+        updateMangaFromRemote.applyMigrationRefresh(prepared)
+        coVerify(exactly = 1) { mangaRepository.update(any()) }
+        coVerify(exactly = 1) { syncChaptersWithSource.await(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `changed target metadata prevents applying prepared migration refresh`() = runBlocking<Unit> {
+        val prepared = updateMangaFromRemote.prepareMigrationRefresh(migrationSource(), manga) {}
+        coEvery { mangaRepository.getMangaByIdOrNull(manga.id) } returns manga.copy(notes = "changed")
+        runCatching { updateMangaFromRemote.applyMigrationRefresh(prepared) }.isFailure shouldBe true
+        verifyNoWrites()
+    }
+
+    @Test
+    fun `changed target chapters prevent applying prepared migration refresh`() = runBlocking<Unit> {
+        val prepared = updateMangaFromRemote.prepareMigrationRefresh(migrationSource(), manga) {}
+        val chapter = Chapter.create().copy(id = 10, mangaId = manga.id, url = "/chapter")
+        coEvery { chapterRepository.getChapterByMangaId(manga.id, false) } returns listOf(chapter)
+        runCatching { updateMangaFromRemote.applyMigrationRefresh(prepared) }.isFailure shouldBe true
+        verifyNoWrites()
+    }
+
+    @Test
+    fun `replaced source prevents applying prepared migration refresh`() = runBlocking<Unit> {
+        val prepared = updateMangaFromRemote.prepareMigrationRefresh(migrationSource(), manga) {}
+        migrationSource()
+        runCatching { updateMangaFromRemote.applyMigrationRefresh(prepared) }.isFailure shouldBe true
+        verifyNoWrites()
+    }
+
+    @Test
+    fun `failed metadata write does not start migration chapter synchronization`() = runBlocking<Unit> {
+        val prepared = updateMangaFromRemote.prepareMigrationRefresh(migrationSource(), manga) {}
+        coEvery { mangaRepository.update(any()) } returns false
+        runCatching { updateMangaFromRemote.applyMigrationRefresh(prepared) }.isFailure shouldBe true
+        coVerify(exactly = 0) { syncChaptersWithSource.await(any(), any(), any(), any(), any()) }
+    }
+    // KMK <--
 
     private companion object {
         const val SOURCE_URL = "https://source.example/cover.jpg"

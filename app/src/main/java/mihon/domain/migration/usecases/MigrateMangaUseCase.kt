@@ -268,17 +268,17 @@ class MigrateMangaUseCase(
             check(retiringBridge != null || TakimiChapterBridgeStore.canMigratePrimary(current.id, target.id, replace)) {
                 "Migration would conflict with an active chapter bridge"
             }
-            updateMangaFromRemote(
-                manga = target,
-                fetchChapters = true,
-                // SY -->
-                throttleFunc = throttleFunc,
-                // SY <--
-            ).getOrThrow()
-
             // KMK -->
-            // The remote refresh is not read-only; keep the operation gate held.
-            // Reject edits observed while waiting on the source before copying progress.
+            // Keep the gate for now: the merged-source apply path and extension
+            // callbacks can perform additional work beyond a network fetch.
+            val preparedRefresh = updateMangaFromRemote.prepareMigrationRefresh(targetSource, target, throttleFunc)
+            requireUnstagedLibrary(
+                checkNotNull(getManga.awaitStrict(current.id)),
+                checkNotNull(getManga.awaitStrict(target.id)),
+            )
+            updateMangaFromRemote.applyMigrationRefresh(preparedRefresh)
+
+            // Revalidate again before copying progress.
             requireUnstagedLibrary(
                 checkNotNull(getManga.awaitStrict(current.id)),
                 checkNotNull(getManga.awaitStrict(target.id)),

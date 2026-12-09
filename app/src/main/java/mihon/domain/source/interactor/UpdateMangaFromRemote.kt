@@ -8,8 +8,11 @@ import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.all.EHentai
 import eu.kanade.tachiyomi.source.online.all.MergedSource
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import logcat.LogPriority
 import mihon.domain.source.models.RemoteMangaUpdate
 import tachiyomi.core.common.util.lang.withIOContext
@@ -132,65 +135,16 @@ class UpdateMangaFromRemote(
         onSourceFailure: ((Exception) -> Unit)? = null,
     ): Result<RemoteMangaUpdate> {
         return try {
-            val chapters = chapterRepository.getChapterByMangaId(manga.id)
-                .sortedBy { it.sourceOrder }
+            val chapters = readChapterSnapshot(manga.id)
             val update = try {
-                withIOContext {
-                    // SY -->
-                    if (source is EHentai) {
-                        source.getMangaUpdate(
-                            manga = manga.toSManga(),
-                            chapters = chapters.map(Chapter::toSChapter),
-                            fetchDetails = fetchDetails,
-                            fetchChapters = fetchChapters,
-                            throttleFunc = throttleFunc,
-                        )
-                    } else {
-                        // SY <--
-                        source.getMangaUpdate(
-                            manga = manga.toSManga(),
-                            chapters = chapters.map(Chapter::toSChapter),
-                            fetchDetails = fetchDetails,
-                            fetchChapters = fetchChapters,
-                        )
-                    }
-                }
+                fetchRemote(source, manga, chapters, fetchDetails, fetchChapters, throttleFunc)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 onSourceFailure?.invoke(e)
                 throw e
             }
-            // KMK -->
-            val updateResult = withIOContext {
-                // KMK <--
-                awaitUpdateFromSource(manga, update.manga, manualFetch)
-                // SY -->
-                val newChapters = if (source is MergedSource) {
-                    source.fetchChaptersAndSync(manga, downloadChapters = manualFetch)
-                    // KMK -->
-                } else if (!fetchChapters && update.chapters.isEmpty()) {
-                    // Chapters weren't fetched, so these are the manga's DB chapters, not the source's: none means
-                    // the manga hasn't fetched any yet, not that the source has none. Syncing them would only throw
-                    // NoChaptersException after the details above were saved.
-                    emptyList()
-                    // KMK <--
-                } else {
-                    // SY <--
-                    syncChaptersWithSource.await(
-                        rawSourceChapters = update.chapters,
-                        manga = manga,
-                        source = source,
-                        manualFetch = manualFetch,
-                        fetchWindow = fetchWindow,
-                    )
-                }
-                val updatedManga = mangaRepository.getMangaById(manga.id)
-                // KMK -->
-                RemoteMangaUpdate(manga = updatedManga, newChapters = newChapters)
-            }
-            Result.success(updateResult)
-            // KMK <--
+            Result.success(applyRemote(source, manga, update, fetchChapters, manualFetch, fetchWindow))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -202,6 +156,95 @@ class UpdateMangaFromRemote(
             Result.failure(e)
         }
     }
+
+    // KMK -->
+    /** Prepared values are operation-local, not a persistent cache or an authorization to migrate. */
+    internal class PreparedMigrationRefresh(
+        val source: Source,
+        val manga: Manga,
+        val chapters: List<Chapter>,
+        val update: SMangaUpdate,
+    )
+
+    private suspend fun readChapterSnapshot(mangaId: Long): List<Chapter> =
+        chapterRepository.getChapterByMangaId(mangaId).sortedBy { it.sourceOrder }
+
+    private suspend fun fetchRemote(
+        source: Source,
+        manga: Manga,
+        chapters: List<Chapter>,
+        fetchDetails: Boolean,
+        fetchChapters: Boolean,
+        throttleFunc: suspend () -> Unit,
+    ): SMangaUpdate = withIOContext {
+        val inputManga = manga.toSManga()
+        val inputChapters = chapters.map(Chapter::toSChapter)
+        if (source is EHentai) {
+            source.getMangaUpdate(inputManga, inputChapters, fetchDetails, fetchChapters, throttleFunc)
+        } else {
+            source.getMangaUpdate(inputManga, inputChapters, fetchDetails, fetchChapters)
+        }
+    }
+
+    /**
+     * Separate fetching from host-side writes. The caller still owns the migration gate:
+     * extension implementations and merged-source child refreshes are not assumed read-only.
+     */
+    internal suspend fun prepareMigrationRefresh(
+        source: Source,
+        manga: Manga,
+        throttleFunc: suspend () -> Unit,
+    ): PreparedMigrationRefresh {
+        currentCoroutineContext().ensureActive()
+        check(source.id == manga.source && sourceManager.get(manga.source) === source) {
+            "Migration source changed"
+        }
+        check(mangaRepository.getMangaByIdOrNull(manga.id) == manga) { "Migration target changed before fetch" }
+        val chapters = readChapterSnapshot(manga.id)
+        val update = fetchRemote(source, manga, chapters, false, true, throttleFunc)
+        currentCoroutineContext().ensureActive()
+        return PreparedMigrationRefresh(source, manga, chapters, update)
+    }
+
+    /** Reject stale inputs before host-side effects; this is not a DB-wide compare-and-swap. */
+    internal suspend fun applyMigrationRefresh(prepared: PreparedMigrationRefresh): RemoteMangaUpdate {
+        currentCoroutineContext().ensureActive()
+        val (source, manga) = prepared.source to prepared.manga
+        check(sourceManager.get(manga.source) === source) { "Migration source changed during fetch" }
+        check(mangaRepository.getMangaByIdOrNull(manga.id) == manga) { "Migration target changed during fetch" }
+        check(readChapterSnapshot(manga.id) == prepared.chapters) { "Migration target chapters changed during fetch" }
+        currentCoroutineContext().ensureActive()
+        return applyRemote(source, manga, prepared.update, true, false, Pair(0, 0), requireSavedDetails = true)
+    }
+
+    private suspend fun applyRemote(
+        source: Source,
+        manga: Manga,
+        update: SMangaUpdate,
+        fetchChapters: Boolean,
+        manualFetch: Boolean,
+        fetchWindow: Pair<Long, Long>,
+        requireSavedDetails: Boolean = false,
+    ): RemoteMangaUpdate = withIOContext {
+        val savedDetails = awaitUpdateFromSource(manga, update.manga, manualFetch)
+        check(!requireSavedDetails || savedDetails) { "Migration target details were not saved" }
+        val newChapters = if (source is MergedSource) {
+            source.fetchChaptersAndSync(manga, downloadChapters = manualFetch)
+        } else if (!fetchChapters && update.chapters.isEmpty()) {
+            // No requested chapter fetch and no existing chapters: nothing to sync.
+            emptyList()
+        } else {
+            syncChaptersWithSource.await(
+                rawSourceChapters = update.chapters,
+                manga = manga,
+                source = source,
+                manualFetch = manualFetch,
+                fetchWindow = fetchWindow,
+            )
+        }
+        RemoteMangaUpdate(mangaRepository.getMangaById(manga.id), newChapters)
+    }
+    // KMK <--
 
     private suspend fun awaitUpdateFromSource(
         localManga: Manga,
