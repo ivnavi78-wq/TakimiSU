@@ -31,8 +31,8 @@ internal fun LibraryList(
         modifier = Modifier.fillMaxSize(),
         contentPadding = contentPadding + PaddingValues(vertical = 8.dp),
     ) {
-        item {
-            if (!searchQuery.isNullOrEmpty()) {
+        if (!searchQuery.isNullOrEmpty()) {
+            item(key = "library_global_search_item", contentType = "library_global_search_item") {
                 GlobalSearchItem(
                     modifier = Modifier.fillMaxWidth(),
                     searchQuery = searchQuery,
