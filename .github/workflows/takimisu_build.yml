@@ -170,3 +170,4 @@ jobs:
 # Audit checkpoint: local recovery status, verified payload writer and portable bookmark/bridge restore.
 # Audit checkpoint: verified reader and portable backup hardening; control CI only.
 # Audit checkpoint: Radar, migration recovery and concurrency; control CI only.
+# Audit checkpoint: sync snapshot integrity, tracker binding and optimistic local guards; control CI only.
