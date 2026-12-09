@@ -254,3 +254,6 @@ Eight additional source commits [b449927](https://github.com/ivnavi78-wq/TakimiS
 
 ### Final linked backup checkpoint before Build 162
 [31 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/f5be38457f264a233d409d36904554b0d6d7951e...784f232bbbe0bfd17d9df7cd5fa9d4d177550363), seven new JVM methods (unexecuted). Cumulative since Build 161: 71 source/test commits, 14 new JVM methods and one SQLite fixture, none executed. A/I/V/C 69/61/44/0 of 85 unchanged. No new CI/device evidence; candidate ready for non-publishing Build 162, not full acceptance. Full export may refuse stale references, local-ID metadata excluded from sync/native raw transfer; user decision to finish linked block before build recorded. See TODO/FIX_QUEUE for specific compatibility/runtime gaps.
+
+### Linked Radar/migration concurrency after Build 162 checkout
+[15 additional source/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/708b864c946ed9f953070e22673d2f77498a7ec2...637144c3c5901c209f41ee8f548f70553256e285), 3 JVM tests pending, not in CI #80. CI #80 observed SQLite/benchmark/regression success and APK building, final status unconfirmed. A/I/V/C 69/61/44/0 of 85 unchanged until final CI evidence reviewed. Continue same linked block, no new trigger or publication.
