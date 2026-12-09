@@ -58,33 +58,35 @@ internal class ArchivePageLoader(private val reader: ArchiveReader) : PageLoader
 
     override var isLocal: Boolean = true
 
-    override suspend fun getPages(): List<ReaderPage> = reader.useEntries { entries ->
-        // SY -->
+    override suspend fun getPages(): List<ReaderPage> {
+        // Disk mode has already extracted its pages; no archive stream is needed.
         if (archiveMode == ReaderPreferences.ArchiveReaderMode.CACHE_TO_DISK) {
+            reader.close()
             return DirectoryPageLoader(UniFile.fromFile(tmpDir)!!).getPages()
         }
-        // SY <--
-        entries
-            .filter { it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! } }
-            .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
-            .mapIndexed { i, entry ->
-                // SY -->
-                val imageBytes by lazy {
-                    if (archiveMode == ReaderPreferences.ArchiveReaderMode.LOAD_INTO_MEMORY) {
-                        reader.getInputStream(entry.name)!!.buffered().use { it.readBytes() }
-                    } else {
-                        null
+        return reader.useEntries { entries ->
+            entries
+                .filter { it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! } }
+                .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
+                .mapIndexed { i, entry ->
+                    // SY -->
+                    val imageBytes by lazy {
+                        if (archiveMode == ReaderPreferences.ArchiveReaderMode.LOAD_INTO_MEMORY) {
+                            reader.getInputStream(entry.name)!!.buffered().use { it.readBytes() }
+                        } else {
+                            null
+                        }
+                    }
+                    // SY <--
+                    ReaderPage(i).apply {
+                        // SY -->
+                        stream = { imageBytes?.inputStream() ?: reader.getInputStream(entry.name)!! }
+                        // SY <--
+                        status = Page.State.Ready
                     }
                 }
-                // SY <--
-                ReaderPage(i).apply {
-                    // SY -->
-                    stream = { imageBytes?.inputStream() ?: reader.getInputStream(entry.name)!! }
-                    // SY <--
-                    status = Page.State.Ready
-                }
-            }
-            .toList()
+                .toList()
+        }
     }
 
     override suspend fun loadPage(page: ReaderPage) {
