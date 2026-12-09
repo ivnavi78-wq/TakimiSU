@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
+import eu.kanade.tachiyomi.data.backup.restore.restorers.CustomMetadataPolicy
 import eu.kanade.tachiyomi.data.backup.restore.restorers.TrackerRestorePolicy
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -179,6 +180,7 @@ abstract class SyncService(
                         else -> winner
                     }
                     winner.copyForMerge().apply {
+                        CustomMetadataPolicy.copyPreferred(this, local, remote, exchangeSettings.customInfo)
                         chapters = mergeChapters(local.chapters, remote.chapters)
                         history = SyncMergePolicy.mergeHistory(local.history, remote.history)
                         // A tracker service ID alone does not identify the tracked media.
