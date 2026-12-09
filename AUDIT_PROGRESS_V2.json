@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #10 green (485 JVM, 34 SQLite, Spotless); queue restore, mutation, worker generation and cleanup changes through c0989336747b17182e1acdf3a2fc8e5b28c275b8; four authored JVM tests; verification pending.",
+  "snapshot": "Verify #11 Spotless failed; SQLite/benchmark passed, JVM pending; scheduler block through d9efffb3b235a169687175baa849cf9f4680bdf2; three authored JVM tests; no new verification until active CI completes.",
   "phases": [
     "audit",
     "implementation",
@@ -3898,7 +3898,8 @@
           },
           {
             "task": "Complete smart-window cache, WorkManager, disabled and restoration audit",
-            "state": "open"
+            "state": "partial",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/2217af541310b8be40977247eaf8e903f72f8f95...d9efffb3b235a169687175baa849cf9f4680bdf2 Reviewed predictor, worker entry/stop, manual UI, disabled sentinel and future timestamps; Android restart, concurrent refresh, chapter/filter revision and preference ordering not fully audited."
           }
         ],
         "implementation": [
@@ -3918,8 +3919,23 @@
             "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/baaf3f4ac5b72372893f412453ff6e8d83ed868c: separate explicit manual interval change from automatic recalculation; reload observed owner/schedule, manual reset nextUpdate before prediction, validate identity, schedule and ownership fields in repository transaction; update only next_update and calculate_interval. Default repository method fail closed. No complete chapter/scanlator revision proof; callers may still ignore false, manual conflict UI and sync interactions open."
           },
           {
-            "task": "Complete scheduler cache, restart, failure reporting and chapter/filter revision checks",
+            "task": "Complete cache invalidation/retry consistency, chapter/filter revisions, manual/automatic races, and actual Android restart/reconciliation",
             "state": "open"
+          },
+          {
+            "task": "Report failed manual interval saves, guard live screen identity, and preserve explicit interval precedence over smart deferral",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/2217af541310b8be40977247eaf8e903f72f8f95...d9efffb3b235a169687175baa849cf9f4680bdf2"
+          },
+          {
+            "task": "Bound prediction coroutine fanout, reject chapter read failures and tie cached predictions to zone and observed chapter list update",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/2217af541310b8be40977247eaf8e903f72f8f95...d9efffb3b235a169687175baa849cf9f4680bdf2"
+          },
+          {
+            "task": "Guard disabled periodic worker, await manual chain query, stop pending manual work, exclude future dates and recalculate disabled sentinel schedule",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/2217af541310b8be40977247eaf8e903f72f8f95...d9efffb3b235a169687175baa849cf9f4680bdf2"
           }
         ],
         "tests": [
@@ -3936,6 +3952,11 @@
           {
             "task": "Actual manual/automatic race, disabled interval, sync, cache and WorkManager restart cases",
             "state": "open"
+          },
+          {
+            "task": "Author three future upload/fetch timestamp and disabled restored interval regressions",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/d9efffb3b235a169687175baa849cf9f4680bdf2; authored, not run."
           }
         ],
         "ci": [
@@ -3948,6 +3969,10 @@
             "task": "Verify new schedule and race scenarios",
             "state": "partial",
             "evidence": "Verification Only #9 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48346886697, job 148456325677, checkout be81339eccb9a1cf1e5bc2b699c3f1274267c228: all stages successful; 483 JVM PASSED lines, SQLite 34/34, Spotless and synthetic benchmarks; FetchIntervalTest 13/13 including three new methods. No APK/device/SAF. Actual manual/automatic race, disabled behavior and WorkManager restart remain open."
+          },
+          {
+            "task": "Verify this scheduler block, new resources, future date and disabled interval fixtures",
+            "state": "open"
           }
         ],
         "integration": [
@@ -4122,7 +4147,8 @@
           },
           {
             "task": "Verify current queue restoration, mutation and worker generation changes and queue store tests",
-            "state": "open"
+            "state": "open",
+            "evidence": "Verification Only #11 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48351816585, job 148474150134, checkout 2217af541310b8be40977247eaf8e903f72f8f95: ledger, SQLite and benchmark stages succeeded; Spotless failed, diagnostic patch artifact 16306069988 uploaded successfully. JVM regression step still running at checkpoint; job logs unavailable (404 BlobNotFound). No full green verification or APK. Do not cancel this active job or overlap verification; inspect final logs and apply exact formatter patch against current files, then run one grouped verification."
           }
         ],
         "integration": [
