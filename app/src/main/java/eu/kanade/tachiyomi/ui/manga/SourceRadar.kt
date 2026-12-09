@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.notification.Notifications
@@ -268,8 +269,16 @@ class SourceRadar(
         force: Boolean = false,
         replacementMode: Boolean = false,
         automatic: Boolean = !force,
-    ): RadarMatch? = scanLocks[(manga.id.hashCode() and Int.MAX_VALUE) % scanLocks.size].withLock {
-        scanUnlocked(manga, force, replacementMode, automatic)
+    ): RadarMatch? {
+        suspend fun scan(): RadarMatch? = scanLocks[(manga.id.hashCode() and Int.MAX_VALUE) % scanLocks.size].withLock {
+            scanUnlocked(manga, force, replacementMode, automatic)
+        }
+        // Batch timing is recorded once, not for every title in a large library.
+        return if (batchState.value.isRunning || automatic) {
+            scan()
+        } else {
+            TakimiTimings.measure(TakimiTimings.Metric.RADAR_SINGLE) { scan() }
+        }
     }
 
     private suspend fun scanUnlocked(manga: Manga, force: Boolean, replacementMode: Boolean, automatic: Boolean): RadarMatch? = withIOContext {
@@ -2043,6 +2052,8 @@ class SourceRadar(
 
                 var foundCount = 0
                 val foundLines = mutableListOf<String>()
+                val timing = TakimiTimings.begin(TakimiTimings.Metric.RADAR_BATCH)
+                var timingOutcome = "returned"
                 try {
                     for ((index, libManga) in candidates.withIndex()) {
                         // KMK -->
@@ -2079,8 +2090,17 @@ class SourceRadar(
                     ) {
                         showBatchNotification(foundLines)
                     }
+                } catch (e: CancellationException) {
+                    timingOutcome = "cancelled"
+                    throw e
+                } catch (e: Throwable) {
+                    timingOutcome = "threw"
+                    throw e
                 } finally {
-                    _batchState.value = _batchState.value.copy(isRunning = false)
+                    val state = _batchState.value
+                    if (timingOutcome == "returned" && state.processed < state.total) timingOutcome = "partial"
+                    TakimiTimings.finish(timing, timingOutcome, units = state.processed)
+                    _batchState.value = state.copy(isRunning = false)
                 }
             }
         }
@@ -2173,6 +2193,8 @@ class SourceRadar(
 
                 var foundCount = 0
                 val foundLines = mutableListOf<String>()
+                val timing = TakimiTimings.begin(TakimiTimings.Metric.RADAR_BATCH)
+                var timingOutcome = "returned"
                 try {
                     for ((index, libManga) in candidates.withIndex()) {
                         currentCoroutineContext().ensureActive()
@@ -2217,8 +2239,17 @@ class SourceRadar(
                     ) {
                         showBatchNotification(foundLines)
                     }
+                } catch (e: CancellationException) {
+                    timingOutcome = "cancelled"
+                    throw e
+                } catch (e: Throwable) {
+                    timingOutcome = "threw"
+                    throw e
                 } finally {
-                    _batchState.value = _batchState.value.copy(isRunning = false)
+                    val state = _batchState.value
+                    if (timingOutcome == "returned" && state.processed < state.total) timingOutcome = "partial"
+                    TakimiTimings.finish(timing, timingOutcome, units = state.processed)
+                    _batchState.value = state.copy(isRunning = false)
                 }
             }
             return true

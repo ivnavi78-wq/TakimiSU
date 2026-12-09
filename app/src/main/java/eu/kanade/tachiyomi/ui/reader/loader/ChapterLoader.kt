@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
 import android.content.Context
+import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.database.models.toDomainChapter
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
@@ -50,6 +51,7 @@ class ChapterLoader(
         chapter.loadMutex.withLock {
             withIOContext {
                 val attempt = chapter.beginLoad() ?: return@withIOContext
+                val timing = TakimiTimings.begin(TakimiTimings.Metric.CHAPTER_LOAD)
                 var createdLoader: PageLoader? = null
                 try {
                     attempt.previousLoader?.recycle()
@@ -77,7 +79,9 @@ class ChapterLoader(
                     if (!chapter.finishLoad(attempt, loader, pages, startPage)) {
                         throw CancellationException("Chapter load retired")
                     }
+                    TakimiTimings.finish(timing, units = pages.size)
                 } catch (e: Throwable) {
+                    TakimiTimings.finish(timing, if (e is CancellationException) "cancelled" else "threw")
                     chapter.failLoad(attempt, e)
                     try {
                         createdLoader?.recycle()

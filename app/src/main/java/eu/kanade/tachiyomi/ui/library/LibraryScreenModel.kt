@@ -11,6 +11,7 @@ import androidx.compose.ui.util.fastMap
 import androidx.compose.ui.util.fastMapNotNull
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
+import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.core.preference.PreferenceMutableState
 import eu.kanade.core.preference.asState
 import eu.kanade.core.util.fastFilterNot
@@ -199,67 +200,69 @@ class LibraryScreenModel(
                 // KMK <--
                 getLibraryItemPreferencesFlow(),
             ) { (searchQuery, categories, favorites), (tracksMap, trackingFilters), (includedCategories, excludedCategories), itemPreferences ->
-                val filteredFavorites = favorites
-                    .applyFilters(
-                        tracksMap,
-                        trackingFilters,
-                        itemPreferences,
-                        // KMK -->
-                        includedCategories,
-                        excludedCategories,
-                        // KMK <--
-                    )
-                    .let {
-                        if (searchQuery == null) {
-                            // Don't do anything
-                            it
-                        } else {
-                            // Filter query
-                            // SY -->
-                            // it.filter { m -> m.matches(searchQuery) }
-                            // Filter query
-                            // TakimiSU v2.6.3 --> Smart relevance-ranked search (ё->е, word boundaries, alt titles, notes)
-                            val trimmedQ = searchQuery.trim()
-                            val isSpecialQuery = trimmedQ.startsWith("id:", true) ||
-                                trimmedQ.startsWith("src:", true) ||
-                                trimmedQ.equals("mangadex-dmca", true) ||
-                                trimmedQ.contains(':') ||
-                                trimmedQ.contains('"') ||
-                                trimmedQ.split(' ').any { tok -> tok.startsWith("-") && tok.length > 1 }
-                            if (isSpecialQuery) {
-                                val baseFiltered = filterLibrary(it, trimmedQ, trackingFilters)
-                                val exactFilter = trimmedQ.startsWith("id:", true) ||
-                                    trimmedQ.startsWith("src:", true) ||
-                                    trimmedQ.equals("mangadex-dmca", true)
-                                val noteMatches = if (exactFilter) {
-                                    emptySet()
-                                } else {
-                                    eu.kanade.tachiyomi.ui.manga.MangaNotesStore.findMangaIdsMatching(trimmedQ)
-                                }
-                                if (noteMatches.isEmpty()) {
-                                    baseFiltered
-                                } else {
-                                    val existingIds = baseFiltered.mapTo(HashSet()) { item -> item.id }
-                                    val extraByNote = it.filter { item ->
-                                        item.id !in existingIds && item.libraryManga.manga.id in noteMatches
-                                    }
-                                    if (extraByNote.isEmpty()) baseFiltered else baseFiltered + extraByNote
-                                }
+                TakimiTimings.measure(TakimiTimings.Metric.LIBRARY_FILTER_SEARCH, favorites.size) {
+                    val filteredFavorites = favorites
+                        .applyFilters(
+                            tracksMap,
+                            trackingFilters,
+                            itemPreferences,
+                            // KMK -->
+                            includedCategories,
+                            excludedCategories,
+                            // KMK <--
+                        )
+                        .let {
+                            if (searchQuery == null) {
+                                // Don't do anything
+                                it
                             } else {
-                                takimiSmartSearchLibrary(it, trimmedQ)
+                                // Filter query
+                                // SY -->
+                                // it.filter { m -> m.matches(searchQuery) }
+                                // Filter query
+                                // TakimiSU v2.6.3 --> Smart relevance-ranked search (ё->е, word boundaries, alt titles, notes)
+                                val trimmedQ = searchQuery.trim()
+                                val isSpecialQuery = trimmedQ.startsWith("id:", true) ||
+                                    trimmedQ.startsWith("src:", true) ||
+                                    trimmedQ.equals("mangadex-dmca", true) ||
+                                    trimmedQ.contains(':') ||
+                                    trimmedQ.contains('"') ||
+                                    trimmedQ.split(' ').any { tok -> tok.startsWith("-") && tok.length > 1 }
+                                if (isSpecialQuery) {
+                                    val baseFiltered = filterLibrary(it, trimmedQ, trackingFilters)
+                                    val exactFilter = trimmedQ.startsWith("id:", true) ||
+                                        trimmedQ.startsWith("src:", true) ||
+                                        trimmedQ.equals("mangadex-dmca", true)
+                                    val noteMatches = if (exactFilter) {
+                                        emptySet()
+                                    } else {
+                                        eu.kanade.tachiyomi.ui.manga.MangaNotesStore.findMangaIdsMatching(trimmedQ)
+                                    }
+                                    if (noteMatches.isEmpty()) {
+                                        baseFiltered
+                                    } else {
+                                        val existingIds = baseFiltered.mapTo(HashSet()) { item -> item.id }
+                                        val extraByNote = it.filter { item ->
+                                            item.id !in existingIds && item.libraryManga.manga.id in noteMatches
+                                        }
+                                        if (extraByNote.isEmpty()) baseFiltered else baseFiltered + extraByNote
+                                    }
+                                } else {
+                                    takimiSmartSearchLibrary(it, trimmedQ)
+                                }
+                                // TakimiSU v2.6.3 <--
+                                // SY <--
                             }
-                            // TakimiSU v2.6.3 <--
-                            // SY <--
                         }
-                    }
 
-                LibraryData(
-                    isInitialized = true,
-                    categories = categories,
-                    favorites = filteredFavorites,
-                    tracksMap = tracksMap,
-                    loggedInTrackerIds = trackingFilters.keys,
-                )
+                    LibraryData(
+                        isInitialized = true,
+                        categories = categories,
+                        favorites = filteredFavorites,
+                        tracksMap = tracksMap,
+                        loggedInTrackerIds = trackingFilters.keys,
+                    )
+                }
             }
                 .distinctUntilChanged()
                 .collectLatest { libraryData ->
@@ -317,130 +320,132 @@ class LibraryScreenModel(
                 ),
                 // TakimiSU <--
             ) { (coreTriple, isSearching), (sort, showHiddenCategories, showEmptyCategoriesSearch), (filterCategory, includedCategories), (smartShelvesEnabled, smartShelvesJson, takimiMeta) ->
-                val (data, groupType, noActiveFilterOrSearch) = coreTriple
-                val (aheadIds, pinnedIds, _) = takimiMeta
-                TakimiMetadataStore.ensureLoaded()
-                eu.kanade.tachiyomi.ui.manga.SourceRadar.ensureAheadMapLoaded()
-                if (isSearching && groupType == LibraryGroup.BY_DEFAULT && !(filterCategory && includedCategories.isNotEmpty())) {
-                    val rankedIds = data.favorites.map { it.id }.distinct()
-                    val defaultSortFlags = data.categories.firstOrNull()?.flags ?: 0L
-                    mapOf(
-                        Category(
-                            -9902L,
-                            "Поиск",
-                            -1L,
-                            defaultSortFlags,
-                            false,
-                        ) to rankedIds,
-                    )
-                } else {
-                    data.favorites
-                        .applyGrouping(
-                            data.categories,
-                            // KMK -->
-                            if (filterCategory && includedCategories.isNotEmpty()) {
-                                LibraryGroup.UNGROUPED
-                            } else {
-                                groupType
-                            },
-                            showHiddenCategories,
-                            // KMK <--
+                TakimiTimings.measure(TakimiTimings.Metric.LIBRARY_GROUP_SORT, coreTriple.first.favorites.size) {
+                    val (data, groupType, noActiveFilterOrSearch) = coreTriple
+                    val (aheadIds, pinnedIds, _) = takimiMeta
+                    TakimiMetadataStore.ensureLoaded()
+                    eu.kanade.tachiyomi.ui.manga.SourceRadar.ensureAheadMapLoaded()
+                    if (isSearching && groupType == LibraryGroup.BY_DEFAULT && !(filterCategory && includedCategories.isNotEmpty())) {
+                        val rankedIds = data.favorites.map { it.id }.distinct()
+                        val defaultSortFlags = data.categories.firstOrNull()?.flags ?: 0L
+                        mapOf(
+                            Category(
+                                -9902L,
+                                "Поиск",
+                                -1L,
+                                defaultSortFlags,
+                                false,
+                            ) to rankedIds,
                         )
-                        // TakimiSU -->
-                        .let { regularGrouped ->
-                            if (
-                                !isSearching &&
-                                smartShelvesEnabled &&
-                                groupType == LibraryGroup.BY_DEFAULT &&
-                                !(filterCategory && includedCategories.isNotEmpty())
-                            ) {
-                                val defaultSortFlags = regularGrouped.keys.firstOrNull()?.flags
-                                    ?: data.categories.firstOrNull()?.flags
-                                    ?: 0L
-                                val radarMatchedIds = if (aheadIds.isNotEmpty()) {
-                                    data.favorites
-                                        .filter { it.libraryManga.manga.id in aheadIds }
-                                        .map { it.id }
+                    } else {
+                        data.favorites
+                            .applyGrouping(
+                                data.categories,
+                                // KMK -->
+                                if (filterCategory && includedCategories.isNotEmpty()) {
+                                    LibraryGroup.UNGROUPED
                                 } else {
-                                    emptyList()
-                                }
-                                val radarShelfMap = if (radarMatchedIds.isNotEmpty()) {
-                                    mapOf(
-                                        Category(
-                                            -9901L,
-                                            "⚡ Есть опережение (${radarMatchedIds.size})",
-                                            -1L,
-                                            0L,
-                                            false,
-                                        ) to radarMatchedIds,
+                                    groupType
+                                },
+                                showHiddenCategories,
+                                // KMK <--
+                            )
+                            // TakimiSU -->
+                            .let { regularGrouped ->
+                                if (
+                                    !isSearching &&
+                                    smartShelvesEnabled &&
+                                    groupType == LibraryGroup.BY_DEFAULT &&
+                                    !(filterCategory && includedCategories.isNotEmpty())
+                                ) {
+                                    val defaultSortFlags = regularGrouped.keys.firstOrNull()?.flags
+                                        ?: data.categories.firstOrNull()?.flags
+                                        ?: 0L
+                                    val radarMatchedIds = if (aheadIds.isNotEmpty()) {
+                                        data.favorites
+                                            .filter { it.libraryManga.manga.id in aheadIds }
+                                            .map { it.id }
+                                    } else {
+                                        emptyList()
+                                    }
+                                    val radarShelfMap = if (radarMatchedIds.isNotEmpty()) {
+                                        mapOf(
+                                            Category(
+                                                -9901L,
+                                                "⚡ Есть опережение (${radarMatchedIds.size})",
+                                                -1L,
+                                                0L,
+                                                false,
+                                            ) to radarMatchedIds,
+                                        )
+                                    } else {
+                                        emptyMap()
+                                    }
+                                    regularGrouped + radarShelfMap + buildSmartShelvesMap(
+                                        items = data.favorites,
+                                        shelvesJson = smartShelvesJson,
+                                        aheadMangaIds = aheadIds,
+                                        defaultFlags = defaultSortFlags,
                                     )
                                 } else {
-                                    emptyMap()
-                                }
-                                regularGrouped + radarShelfMap + buildSmartShelvesMap(
-                                    items = data.favorites,
-                                    shelvesJson = smartShelvesJson,
-                                    aheadMangaIds = aheadIds,
-                                    defaultFlags = defaultSortFlags,
-                                )
-                            } else {
-                                regularGrouped
-                            }
-                        }
-                        // TakimiSU <--
-                        .applySort(
-                            data.favoritesById,
-                            data.tracksMap,
-                            data.loggedInTrackerIds,
-                            // SY -->
-                            sort.takeIf { groupType != LibraryGroup.BY_DEFAULT },
-                            // SY <--
-                        )
-                        // TakimiSU -->
-                        .let { sortedMap ->
-                            val withSmartSort = if (!isSearching && smartShelvesEnabled && groupType == LibraryGroup.BY_DEFAULT) {
-                                applySmartShelvesSort(
-                                    grouped = sortedMap,
-                                    favoritesById = data.favoritesById,
-                                    shelvesJson = smartShelvesJson,
-                                )
-                            } else {
-                                sortedMap
-                            }
-                            if (pinnedIds.isEmpty()) {
-                                withSmartSort
-                            } else {
-                                withSmartSort.mapValues { (_, ids) ->
-                                    val (pinned, rest) = ids.partition { itemId ->
-                                        val mangaId = data.favoritesById[itemId]?.libraryManga?.manga?.id ?: itemId
-                                        mangaId in pinnedIds
-                                    }
-                                    if (pinned.isEmpty()) ids else pinned + rest
+                                    regularGrouped
                                 }
                             }
-                        }
-                }
-                    // TakimiSU <--
-                    // KMK -->
-                    .filter {
-                        // Hide empty categories unless the setting is enabled or there are no active filters/search
-                        showEmptyCategoriesSearch || noActiveFilterOrSearch || it.value.isNotEmpty()
-                    }
-                    .let {
-                        // Fall back to default category if no categories are present
-                        it.ifEmpty {
-                            mapOf(
-                                Category(
-                                    0,
-                                    preferences.context.stringResource(MR.strings.default_category),
-                                    0,
-                                    0,
-                                    false,
-                                ) to emptyList(),
+                            // TakimiSU <--
+                            .applySort(
+                                data.favoritesById,
+                                data.tracksMap,
+                                data.loggedInTrackerIds,
+                                // SY -->
+                                sort.takeIf { groupType != LibraryGroup.BY_DEFAULT },
+                                // SY <--
                             )
-                        }
+                            // TakimiSU -->
+                            .let { sortedMap ->
+                                val withSmartSort = if (!isSearching && smartShelvesEnabled && groupType == LibraryGroup.BY_DEFAULT) {
+                                    applySmartShelvesSort(
+                                        grouped = sortedMap,
+                                        favoritesById = data.favoritesById,
+                                        shelvesJson = smartShelvesJson,
+                                    )
+                                } else {
+                                    sortedMap
+                                }
+                                if (pinnedIds.isEmpty()) {
+                                    withSmartSort
+                                } else {
+                                    withSmartSort.mapValues { (_, ids) ->
+                                        val (pinned, rest) = ids.partition { itemId ->
+                                            val mangaId = data.favoritesById[itemId]?.libraryManga?.manga?.id ?: itemId
+                                            mangaId in pinnedIds
+                                        }
+                                        if (pinned.isEmpty()) ids else pinned + rest
+                                    }
+                                }
+                            }
                     }
-                // KMK <--
+                        // TakimiSU <--
+                        // KMK -->
+                        .filter {
+                            // Hide empty categories unless the setting is enabled or there are no active filters/search
+                            showEmptyCategoriesSearch || noActiveFilterOrSearch || it.value.isNotEmpty()
+                        }
+                        .let {
+                            // Fall back to default category if no categories are present
+                            it.ifEmpty {
+                                mapOf(
+                                    Category(
+                                        0,
+                                        preferences.context.stringResource(MR.strings.default_category),
+                                        0,
+                                        0,
+                                        false,
+                                    ) to emptyList(),
+                                )
+                            }
+                        }
+                    // KMK <--
+                }
             }
                 .collectLatest {
                     mutableState.update { state ->
