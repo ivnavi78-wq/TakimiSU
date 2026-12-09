@@ -92,6 +92,7 @@ internal data class LibraryUpdateSummary(
             preference(store).delete()
             historyPreference(store).delete()
             TakimiTimings.clear(store)
+            TakimiManualDiagnostics.clear(store)
             if (enabled) {
                 consentPreference(store).set(UUID.randomUUID().toString())
             } else {
@@ -103,6 +104,7 @@ internal data class LibraryUpdateSummary(
             preference(store).delete()
             historyPreference(store).delete()
             TakimiTimings.clear(store)
+            TakimiManualDiagnostics.clear(store)
             if (consentPreference(store).get().isNotEmpty()) {
                 consentPreference(store).set(UUID.randomUUID().toString())
             }

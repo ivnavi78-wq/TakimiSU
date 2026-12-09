@@ -84,6 +84,30 @@ class LibraryUpdateSummaryConsentTest {
     }
 
     @Test
+    fun `manual checks and probes survive reload but not clear or version change`() {
+        LibraryUpdateSummary.setEnabled(store, true)
+        val consent = requireNotNull(LibraryUpdateSummary.begin(store))
+        val library = TakimiManualDiagnostics.LibraryProbe(781, 10, 100)
+        val memory = TakimiManualDiagnostics.MemoryProbe(100, 200, 300)
+        TakimiManualDiagnostics.update(store, consent) { it.copy(observations = mapOf("BACKUP" to "fail"), libraryProbe = library) }
+        TakimiManualDiagnostics.update(store, consent) { it.copy(memoryProbe = memory) }
+        val restored = TakimiManualDiagnostics.read(store, consent)
+        assertEquals(mapOf("BACKUP" to "fail"), restored.observations)
+        assertEquals(library, restored.libraryProbe)
+        assertEquals(memory, restored.memoryProbe)
+        assertEquals(emptyMap<String, String>(), TakimiManualDiagnostics.read(store, consent, restored.versionCode + 1).observations)
+
+        LibraryUpdateSummary.clear(store)
+        val next = requireNotNull(LibraryUpdateSummary.begin(store))
+        assertNull(TakimiManualDiagnostics.update(store, consent) { restored })
+        assertEquals(TakimiManualDiagnostics(), TakimiManualDiagnostics.read(store, next))
+        TakimiManualDiagnostics.update(store, next) { restored }
+        LibraryUpdateSummary.setEnabled(store, false)
+        LibraryUpdateSummary.setEnabled(store, true)
+        assertEquals(TakimiManualDiagnostics(), TakimiManualDiagnostics.read(store, requireNotNull(LibraryUpdateSummary.begin(store))))
+    }
+
+    @Test
     fun `previous build measurements survive first new sample and are cleared with consent`() {
         val current = eu.kanade.tachiyomi.BuildConfig.VERSION_CODE
         val metric = TakimiTimings.Metric.STATISTICS

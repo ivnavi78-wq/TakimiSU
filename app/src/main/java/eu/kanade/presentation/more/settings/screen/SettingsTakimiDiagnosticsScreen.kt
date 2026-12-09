@@ -41,6 +41,9 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
+import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics
+import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics.LibraryProbe
+import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics.MemoryProbe
 import eu.kanade.tachiyomi.data.library.TakimiTimings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -74,21 +77,21 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         STARTUP("Запуск и фон", "Закрыть и снова открыть приложение, проверить обновление в фоне и возвращение в читалку. Время запуска и возврата измеряется автоматически. Закрытие процесса не считается временем в фоне."),
     }
 
-    private data class Observation(val result: String)
-    private data class LibraryProbe(val elapsedMs: Long, val titles: Int, val chapters: Long)
-    private data class MemoryProbe(val javaUsedBytes: Long, val nativeAllocatedBytes: Long, val pssKb: Int)
-
-    // Deliberately process-local. No raw logs, titles, URLs, IDs or reading history are retained.
-    private var observations by mutableStateOf<Map<Check, Observation>>(emptyMap())
-    private var libraryProbe by mutableStateOf<LibraryProbe?>(null)
-    private var memoryProbe by mutableStateOf<MemoryProbe?>(null)
+    private var manual by mutableStateOf(TakimiManualDiagnostics())
     private var sessionConsent by mutableStateOf("")
 
-    private fun resetSession(consent: String) {
-        observations = emptyMap()
-        libraryProbe = null
-        memoryProbe = null
+    private fun resetSession(store: PreferenceStore, consent: String) {
+        manual = TakimiManualDiagnostics.read(store, consent)
         sessionConsent = consent
+    }
+
+    private fun updateManual(
+        store: PreferenceStore,
+        consent: String,
+        transform: (TakimiManualDiagnostics) -> TakimiManualDiagnostics,
+    ) {
+        if (sessionConsent != consent) return
+        TakimiManualDiagnostics.update(store, consent, transform)?.let { manual = it }
     }
 
     private fun report(
@@ -99,7 +102,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         storageCost: TakimiTimings.StorageCost,
         libraryProbe: LibraryProbe?,
         memoryProbe: MemoryProbe?,
-        observations: Map<Check, Observation>,
+        observations: Map<String, String>,
     ): String {
         val json = JSONObject()
             .put("schema", 3)
@@ -214,11 +217,12 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             .put("main_total_ns", storageCost.mainTotalNs))
         json.put("metrics_without_samples", JSONArray(TakimiTimings.Metric.entries.filterNot { it in timings || it == TakimiTimings.Metric.LIBRARY_FILTER_SEARCH }.map { it.name }))
         val checks = JSONArray()
-        for ((check, observation) in observations) {
+        for (check in Check.entries) {
+            val result = observations[check.name] ?: continue
             checks.put(
                 JSONObject()
                     .put("check", check.name)
-                    .put("result", observation.result)
+                    .put("result", result)
                     .put("manual_elapsed_ms", JSONObject.NULL),
             )
         }
@@ -245,7 +249,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         var timings by remember { mutableStateOf<Map<TakimiTimings.Metric, TakimiTimings.Bucket>>(emptyMap()) }
         var history by remember { mutableStateOf<List<Pair<TakimiTimings.Metric, TakimiTimings.Bucket>>>(emptyList()) }
         LaunchedEffect(consent) {
-            if (sessionConsent != consent) resetSession(consent)
+            if (sessionConsent != consent) resetSession(store, consent)
             diagnosticApp?.refreshDiagnosticFrames()
             val (current, archived) = withIOContext { TakimiTimings.snapshot(store, consent) to TakimiTimings.history(store, consent) }
             if (consentPreference.get() == consent) {
@@ -300,11 +304,11 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text("Локальная проверка", style = MaterialTheme.typography.titleLarge)
-                        Text("По умолчанию выключена. Автоматические замеры сохраняются между перезапусками: до 24 последних результатов каждого типа для текущей и до двух предыдущих версий каждого показателя. Ручные отметки остаются в памяти. Экспорт только вручную после просмотра; названия, ссылки, идентификаторы, история и сырые ошибки не собираются.")
+                        Text("По умолчанию выключена. Автоматические замеры сохраняются между перезапусками: до 24 последних результатов каждого типа для текущей и до двух предыдущих версий каждого показателя. Ручные отметки и последние ручные замеры сохраняются для текущей версии между перезапусками. После обновления приложения они начинаются заново. Экспорт только вручную после просмотра; названия, ссылки, идентификаторы, история и сырые ошибки не собираются.")
                         Button(onClick = {
                             LibraryUpdateSummary.setEnabled(store, !enabled)
                             diagnosticApp?.refreshDiagnosticFrames()
-                            resetSession(consentPreference.get())
+                            resetSession(store, consentPreference.get())
                             timings = emptyMap()
                             history = emptyList()
                             preview = null
@@ -368,7 +372,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 if (frameCount > 0) {
                                     val dropped = bucket.samples.sumOf { it.droppedCallbacks ?: 0 }
                                     val avg = bucket.samples.sumOf { it.frameTotalNs ?: 0L } / frameCount / 1_000_000.0
-                                    Text("Кадров: $frameCount · среднее: ${"%.1f".format(avg)} мс · нарушено дедлайнов: $missed из $deadlines · потеряно событий: $dropped")
+                                    Text("Кадров в последних ${bucket.samples.size} окнах (всего окон: ${bucket.count}): $frameCount · среднее: ${"%.1f".format(avg)} мс · нарушено дедлайнов: $missed из $deadlines · потеряно событий: $dropped")
                                 } else if (bucket.maxSampledPssKb != null) {
                                     Text("Снимков: ${bucket.count} · максимум PSS: ${bucket.maxSampledPssKb / 1024} МиБ")
                                 } else {
@@ -431,7 +435,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                                 )
                                             }
                                             if (consentPreference.get() == token && sessionConsent == token) {
-                                                libraryProbe = result
+                                                updateManual(store, token) { it.copy(libraryProbe = result) }
                                             }
                                         } catch (e: CancellationException) {
                                             throw e
@@ -443,18 +447,19 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                     }
                                 },
                             ) { Text(if (busy) "Измеряем…" else "Измерить чтение библиотеки") }
-                            libraryProbe?.let {
+                            manual.libraryProbe?.let {
                                 Text("${it.titles} тайтлов · ${it.chapters} глав · ${it.elapsedMs} мс")
                             }
                             OutlinedButton(onClick = {
                                 val runtime = Runtime.getRuntime()
-                                memoryProbe = MemoryProbe(
+                                val result = MemoryProbe(
                                     runtime.totalMemory() - runtime.freeMemory(),
                                     Debug.getNativeHeapAllocatedSize(),
                                     Debug.getPss().toInt(),
                                 )
+                                updateManual(store, consent) { it.copy(memoryProbe = result) }
                             }) { Text("Снимок памяти") }
-                            memoryProbe?.let {
+                            manual.memoryProbe?.let {
                                 Text("Java: ${it.javaUsedBytes / 1_048_576} МиБ · native: ${it.nativeAllocatedBytes / 1_048_576} МиБ · PSS: ${it.pssKb / 1024} МиБ")
                             }
                         }
@@ -468,14 +473,14 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                     items(Check.entries, key = { it.name }) { check ->
                         DiagnosticCard(check.label) {
                             Text(check.instructions)
-                            observations[check]?.let {
-                                Text("Результат: ${it.result}")
+                            manual.observations[check.name]?.let {
+                                Text("Результат: $it")
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 for ((result, label) in listOf("pass" to "ОК", "fail" to "Проблема", "skip" to "Пропуск")) {
                                     TextButton(
                                         onClick = {
-                                            observations = observations + (check to Observation(result))
+                                            updateManual(store, consent) { it.copy(observations = it.observations + (check.name to result)) }
                                         },
                                     ) { Text(label) }
                                 }
@@ -495,9 +500,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                     if (consentPreference.get() == consent && sessionConsent == consent) {
                                         history = snapshot.history
                                         timings = snapshot.current
-                                        val localProbe = libraryProbe
-                                        val localMemory = memoryProbe
-                                        val localChecks = observations.toMap()
+                                        val localManual = manual
                                         val payload = withIOContext {
                                             report(
                                                 snapshot.lastUpdate,
@@ -505,9 +508,9 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                                 snapshot.history,
                                                 snapshot.updateHistory,
                                                 snapshot.storageCost,
-                                                localProbe,
-                                                localMemory,
-                                                localChecks,
+                                                localManual.libraryProbe,
+                                                localManual.memoryProbe,
+                                                localManual.observations,
                                             )
                                         }
                                         if (consentPreference.get() == consent && sessionConsent == consent) preview = consent to payload
@@ -517,7 +520,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             OutlinedButton(onClick = {
                                 LibraryUpdateSummary.clear(store)
                                 diagnosticApp?.refreshDiagnosticFrames()
-                                resetSession(consentPreference.get())
+                                resetSession(store, consentPreference.get())
                                 timings = emptyMap()
                                 history = emptyList()
                                 preview = null
