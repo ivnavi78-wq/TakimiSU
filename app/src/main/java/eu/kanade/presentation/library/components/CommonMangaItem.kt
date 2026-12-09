@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -354,16 +355,44 @@ private fun MangaGridCover(
     ) {
         cover()
         content?.invoke(this)
-        if (badgesStart != null) {
+        if (badgesStart != null && badgesEnd != null) {
+            Layout(
+                content = {
+                    BadgeGroup(content = badgesStart)
+                    BadgeGroup(content = badgesEnd)
+                },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(4.dp),
+            ) { measurables, constraints ->
+                val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+                val start = measurables[0].measure(childConstraints)
+                val end = measurables[1].measure(childConstraints)
+                val width = constraints.maxWidth
+                val gap = 3.dp.roundToPx()
+                val endY = if (start.width > 0 && end.width > 0 && start.width + end.width + gap > width) {
+                    start.height + gap
+                } else {
+                    0
+                }
+                val height = maxOf(
+                    if (start.width > 0) start.height else 0,
+                    if (end.width > 0) endY + end.height else 0,
+                ).coerceIn(constraints.minHeight, constraints.maxHeight)
+                layout(width, height) {
+                    if (start.width > 0) start.placeRelative(0, 0)
+                    if (end.width > 0) end.placeRelative(width - end.width, endY)
+                }
+            }
+        } else if (badgesStart != null) {
             BadgeGroup(
                 modifier = Modifier
                     .padding(4.dp)
                     .align(Alignment.TopStart),
                 content = badgesStart,
             )
-        }
-
-        if (badgesEnd != null) {
+        } else if (badgesEnd != null) {
             BadgeGroup(
                 modifier = Modifier
                     .padding(4.dp)
