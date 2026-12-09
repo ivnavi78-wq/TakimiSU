@@ -459,7 +459,7 @@ class MangaRestorer(
     private suspend fun restoreTracking(manga: Manga, backupTracks: List<BackupTracking>) {
         if (backupTracks.isEmpty()) return
         TrackerRestorePolicy.validate(backupTracks)
-        val localTracks = getTracks.await(manga.id)
+        val localTracks = getTracks.awaitStrict(manga.id)
         val dbTrackByTrackerId = localTracks.associateBy { it.trackerId }
         check(dbTrackByTrackerId.size == localTracks.size) { "Ambiguous local tracker identity" }
 
@@ -479,7 +479,7 @@ class MangaRestorer(
             .partition { it.id > 0 }
 
         if (newTracks.isNotEmpty()) {
-            insertTrack.awaitAll(newTracks)
+            insertTrack.awaitAllStrict(newTracks)
         }
         if (existingTracks.isNotEmpty()) {
             handler.await(true) {
