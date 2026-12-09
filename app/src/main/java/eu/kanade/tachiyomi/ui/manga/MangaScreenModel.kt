@@ -947,11 +947,32 @@ class MangaScreenModel(
 
     fun setFetchInterval(manga: Manga, interval: Int) {
         screenModelScope.launchIO {
-            if (
+            val saved = try {
                 updateManga.awaitSetFetchInterval(manga, interval)
-            ) {
-                val updatedManga = mangaRepository.getMangaById(manga.id)
-                updateSuccessState { it.copy(manga = updatedManga) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                logcat(LogPriority.WARN) { "Could not save manual fetch interval" }
+                false
+            }
+            val updatedManga = try {
+                mangaRepository.getMangaByIdOrNull(manga.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (updatedManga != null && updatedManga.source == manga.source && updatedManga.url == manga.url) {
+                updateSuccessState {
+                    if (it.manga.id == manga.id && it.manga.source == manga.source && it.manga.url == manga.url) {
+                        it.copy(manga = updatedManga)
+                    } else {
+                        it
+                    }
+                }
+            }
+            if (!saved) {
+                snackbarHostState.showSnackbar(context.stringResource(KMR.strings.takimi_fetch_interval_save_failed))
             }
         }
     }
