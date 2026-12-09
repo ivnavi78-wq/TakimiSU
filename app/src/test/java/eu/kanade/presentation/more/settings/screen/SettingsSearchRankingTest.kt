@@ -40,6 +40,6 @@ class SettingsSearchRankingTest {
         assertEquals(settings.size, settings.map { it.title }.distinct().size)
         assertEquals(TakimiSettingsGroup.LIBRARY_BADGES, TakimiSetting.BADGE_PIN.group)
         assertEquals(TakimiSettingsGroup.READER_ENGINE, TakimiSetting.READER_CRUISE.group)
-        assertEquals(0, settingsSearchRank("бейдж закрепления (📌)", TakimiSetting.BADGE_PIN.title, ""))
+        assertEquals(0, settingsSearchRank("значок закреплённого тайтла", TakimiSetting.BADGE_PIN.title, ""))
     }
 }

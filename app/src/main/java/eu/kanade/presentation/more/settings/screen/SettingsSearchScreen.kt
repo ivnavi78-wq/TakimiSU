@@ -317,6 +317,13 @@ private val takimiSearchSections = listOf(
         searchDescription = "Умное окно обновления, расписание автообновления, календарь релизов, автоповтор, троттлинг, авто-докачка, Wi-Fi, автоочистка",
     ),
     SearchResultItem(
+        route = SettingsTakimiDiagnosticsScreen,
+        title = "Диагностика и замеры",
+        breadcrumbs = "TakimiSU",
+        highlightKey = null,
+        searchDescription = "Скорость обновления библиотеки, производительность, память, проверка устройства, экспорт отчёта JSON",
+    ),
+    SearchResultItem(
         route = SettingsTakimiBackupScreen,
         title = "Бэкап и данные (v3)",
         breadcrumbs = "TakimiSU",
