@@ -91,8 +91,11 @@ class BackupRestorer(
             errors.add(Date() to "TakimiSU: legacy local-ID metadata cannot be safely restored without a portable snapshot")
         }
 
+        val portablePreferenceKeys = snapshot?.prefs?.let {
+            it.booleans.keys + it.ints.keys + it.floats.keys + it.strings.keys + it.stringSets.keys
+        }.orEmpty()
         currentCoroutineContext().ensureActive()
-        restoreFromBackup(backup, options)
+        restoreFromBackup(backup, options, portablePreferenceKeys)
         if (snapshot != null) {
             try {
                 TakimiBackupManager.restorePortableSnapshot(snapshot, Injekt.get<GetFavorites>().await())
@@ -121,7 +124,7 @@ class BackupRestorer(
         return errors.size
     }
 
-    private suspend fun restoreFromBackup(backup: Backup, options: RestoreOptions) {
+    private suspend fun restoreFromBackup(backup: Backup, options: RestoreOptions, portablePreferenceKeys: Set<String>) {
         if (options.libraryEntries) {
             restoreAmount += backup.backupManga.size
         }
@@ -158,7 +161,13 @@ class BackupRestorer(
             }
             // SY <--
             if (options.appSettings) {
-                restoreAppPreferences(backup.backupPreferences.filter { BackupPreferencePolicy.allowApp(it.key, includePrivate = true, forSync = isSync) }, backup.backupCategories.takeIf { options.categories })
+                restoreAppPreferences(
+                    backup.backupPreferences.filter {
+                        it.key !in portablePreferenceKeys &&
+                            BackupPreferencePolicy.allowApp(it.key, includePrivate = true, forSync = isSync)
+                    },
+                    backup.backupCategories.takeIf { options.categories },
+                )
             }
             if (options.sourceSettings) {
                 restoreSourcePreferences(backup.backupSourcePreferences.map { source ->
