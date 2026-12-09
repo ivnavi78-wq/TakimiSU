@@ -312,8 +312,10 @@ class GoogleDriveService(private val context: Context) {
             .setRedirectUri(REDIRECT_URI)
             .setApprovalPrompt("force")
             .setState(attempt.state)
-            .set("code_challenge", attempt.challenge)
-            .set("code_challenge_method", "S256")
+            .apply {
+                set("code_challenge", attempt.challenge)
+                set("code_challenge_method", "S256")
+            }
             .build()
     }
     internal suspend fun refreshToken(expectedRefreshToken: String = syncPreferences.googleDriveRefreshToken().get()) = withIOContext {
@@ -441,7 +443,10 @@ class GoogleDriveService(private val context: Context) {
                 secrets.installed.clientSecret,
                 authorizationCode,
                 REDIRECT_URI,
-            ).setGrantType("authorization_code").set("code_verifier", attempt.verifier).execute()
+            ).apply {
+                setGrantType("authorization_code")
+                set("code_verifier", attempt.verifier)
+            }.execute()
 
             // Save the access token and refresh token
             val accessToken = requireNotNull(tokenResponse.accessToken).also { require(it.isNotBlank()) }
