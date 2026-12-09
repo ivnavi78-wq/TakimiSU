@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: SIMPLE-06 sync simplification and UP-002 batched backup export
+# Control checkpoint: UP-001 bounded native batch serialization
 
 on:
   push:

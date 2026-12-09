@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #17 green; SIMPLE-06 first simplification and UP-002 bounded export authored, grouped Verify #18 requested.",
+  "snapshot": "Verify #18 green; UP-001 intermediate batch serialization authored; Verify #19 requested.",
   "phases": [
     "audit",
     "implementation",
@@ -1643,7 +1643,8 @@
           },
           {
             "task": "True streaming protobuf object/byte encoding and decoding",
-            "state": "open"
+            "state": "partial",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/efffd0e7485177c99d4efe4b94dec88d26551fdb...0f73446a924e2a5a5594485e69b8866bd9416a71 Native preparation encodes bounded batches; total buffer and ByteArray plus full decode remain. CI and peak heap unverified; true streaming still open."
           },
           {
             "task": "Cross-store snapshot consistency and object heap limits",
@@ -1684,6 +1685,11 @@
             "task": "Author batched export SQL comparisons against single owner and unfiltered chapter reads, category default and duplicate scanlator fixtures",
             "state": "done",
             "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/8b79a952c6a0c21cce6a964b14752dd46937ea45; authored, not executed."
+          },
+          {
+            "task": "Author native batched protobuf byte equivalence with metadata and cross-batch session owner fixtures",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/0f73446a924e2a5a5594485e69b8866bd9416a71; two methods authored, not executed."
           }
         ],
         "ci": [
@@ -1694,6 +1700,11 @@
           },
           {
             "task": "Verify grouped native export batch queries and source, including SQLDelight compilation",
+            "state": "done",
+            "evidence": "Verification Only #18 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48368409255, job 148533615272, checkout f019cd87d0866f7848313977a62e24543e8fa210: 504 JVM PASSED, SQLite 36/36, Spotless, ledger and synthetic benchmarks successful; two new batch SQL cases and both sync history fixtures passed; no APK/device/heap or SAF integration."
+          },
+          {
+            "task": "Verify UP-001 intermediate native batch encoding and both regression methods",
             "state": "open"
           }
         ],
@@ -2288,7 +2299,8 @@
           },
           {
             "task": "Verify SIMPLE-06 backup and sync simplification block, both added fixtures",
-            "state": "open"
+            "state": "done",
+            "evidence": "Verification Only #18 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48368409255, job 148533615272, checkout f019cd87d0866f7848313977a62e24543e8fa210: 504 JVM PASSED, SQLite 36/36, Spotless, ledger and synthetic benchmarks successful; two new batch SQL cases and both sync history fixtures passed; no APK/device/heap or SAF integration."
           }
         ],
         "integration": [
