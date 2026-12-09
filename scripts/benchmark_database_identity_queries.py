@@ -70,6 +70,7 @@ def main():
         benchmark_sync_comparison(db)
         benchmark_dependent_guards(db)
         benchmark_sync_identity_map(db)
+        benchmark_history_lookup(db)
 
 
 def benchmark_sync_comparison(db, title_count=2000):
@@ -197,6 +198,22 @@ def benchmark_sync_identity_map(db):
     assert sorted(expected) == sorted(rows)
     print(f"Sync identity map: materialized rows {len(all_rows)} -> {len(rows)}; "
           f"VM steps {all_steps} -> {steps}; SQL queries 1 -> {calls}; equivalent incoming matches")
+
+
+def benchmark_history_lookup(db):
+    urls = [f"/chapter/{i}" for i in range(100)]
+    baseline = []
+    steps = 0
+    old_sql = query("chapters", "getChapterByUrlAndMangaId")
+    columns = [col[0] for col in db.execute("SELECT * FROM chapters LIMIT 0").description]
+    for url in urls:
+        rows, count, _ = measure(db, old_sql, {"chapterUrl": url, "mangaId": 1})
+        baseline.extend((row[columns.index("_id")], row[columns.index("url")]) for row in rows)
+        steps += count
+    sql = query("chapters", "getHistoryChapterIdsByMangaAndUrls").replace(":urls", "(" + ",".join("?" for _ in urls) + ")")
+    rows, new_steps, _ = measure(db, sql, [1] + urls)
+    assert sorted(baseline) == sorted(rows)
+    print(f"History chapter lookup: {len(urls)} -> 1 queries; VM steps {steps} -> {new_steps}; equivalent IDs")
 
 
 if __name__ == "__main__":

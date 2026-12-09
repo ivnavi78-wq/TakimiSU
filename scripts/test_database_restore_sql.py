@@ -163,6 +163,29 @@ class RestoreSqlTest(unittest.TestCase):
         self.db.execute(sql, {"chapterId": 1, "readAt": 80, "durationMillis": 10})
         self.assertEqual(self.db.execute("SELECT last_read,time_read FROM history").fetchall(), [(100, 30)])
 
+    def test_history_restore_unchanged_positive_snapshot_does_not_write(self):
+        self.init_history()
+        self.db.executescript("""
+            CREATE TABLE history_write_count(n INTEGER);
+            INSERT INTO history_write_count VALUES(0);
+            CREATE TRIGGER count_history_writes AFTER UPDATE ON history
+            BEGIN UPDATE history_write_count SET n=n+1; END;
+        """)
+        sql = query("history", "restoreHistorySnapshot")
+        for read_at, duration in [(100, 30), (100, 30), (80, 10), (100, 40)]:
+            self.db.execute(sql, {"chapterId": 1, "readAt": read_at, "durationMillis": duration})
+        self.assertEqual(self.db.execute("SELECT n FROM history_write_count").fetchone(), (1,))
+        self.assertEqual(self.db.execute("SELECT last_read,time_read FROM history").fetchone(), (100, 40))
+
+    def test_batched_history_identity_preserves_duplicates_and_title_scope(self):
+        self.db.execute("""INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,
+                        chapter_number,source_order,date_fetch,date_upload)
+                        VALUES(3,1,'/chapter','fixture',0,0,0,2,2,0,0)""")
+        sql = query("chapters", "getHistoryChapterIdsByMangaAndUrls").replace(":urls", "(?,?)")
+        self.assertCountEqual(self.db.execute(sql, (1, "/chapter", "/missing")).fetchall(),
+                              [(1, "/chapter"), (3, "/chapter")])
+        self.assertEqual(self.db.execute(sql, (2, "/chapter", "/missing")).fetchall(), [(2, "/chapter")])
+
     def test_history_reset_and_delete_remove_sessions(self):
         self.init_history()
         self.db.execute("INSERT INTO history(chapter_id,last_read,time_read) VALUES(1,100,20)")

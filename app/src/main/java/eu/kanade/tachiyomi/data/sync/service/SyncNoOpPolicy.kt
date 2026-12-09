@@ -17,8 +17,8 @@ internal object SyncNoOpPolicy {
             val saved = byUrl[remote.url] ?: return@all false
             if (saved.lastRead < 0 || saved.readDuration < 0 || remote.lastRead < 0 || remote.readDuration < 0) return@all false
             if (saved.lastRead < remote.lastRead || saved.readDuration < remote.readDuration) return@all false
-            // A zero timestamp with sessions may require reset/repair; do not skip.
-            if (saved.lastRead == 0L && (saved.readingSessions.isNotEmpty() || remote.readingSessions.isNotEmpty())) return@all false
+            // Zero also represents a legacy null/reset timestamp. Preserve the restore path.
+            if (saved.lastRead == 0L) return@all false
             val sessions = saved.readingSessions.associateBy { it.id }
             if (sessions.size != saved.readingSessions.size) return@all false
             var recorded = 0L

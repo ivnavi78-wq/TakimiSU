@@ -70,7 +70,7 @@ class MangaRestorer(
                 buildSet {
                     for (urls in entries.map { it.url }.distinct().chunked(400)) {
                         currentCoroutineContext().ensureActive()
-                        addAll(mangasQueries.getSyncMangasBySourceAndUrls(source, urls).executeAsList().map { it.url })
+                        addAll(mangasQueries.getSyncExistingUrlsBySource(source, urls).executeAsList())
                     }
                 }
             }
@@ -443,28 +443,41 @@ class MangaRestorer(
     private suspend fun restoreHistory(manga: Manga, backupHistory: List<BackupHistory>) {
         if (backupHistory.isEmpty()) return
         handler.await(inTransaction = true) {
-            for ((chapterUrl, copies) in backupHistory.groupBy { it.url }) {
-                val candidates = chaptersQueries.getChapterByUrlAndMangaId(chapterUrl, manga.id).executeAsList()
-                check(candidates.size <= 1) { "Ambiguous history chapter identity" }
+            // KMK -->
+            val historyByUrl = backupHistory.groupBy { it.url }
+            val chapterIds = buildMap {
+                for (urls in historyByUrl.keys.chunked(400)) {
+                    currentCoroutineContext().ensureActive()
+                    for (row in chaptersQueries.getHistoryChapterIdsByMangaAndUrls(manga.id, urls).executeAsList()) {
+                        check(put(row.url, row._id) == null) { "Ambiguous history chapter identity" }
+                    }
+                }
+            }
+            for ((chapterUrl, copies) in historyByUrl) {
+                currentCoroutineContext().ensureActive()
                 // History-only imports may intentionally omit the referenced chapter.
-                val chapter = candidates.singleOrNull() ?: continue
+                val chapterId = chapterIds[chapterUrl] ?: continue
+                // KMK <--
                 val readAt = copies.maxOf { it.lastRead }.coerceAtLeast(0L)
                 val duration = copies.maxOf { it.readDuration }.coerceAtLeast(0L)
-                historyQueries.restoreHistorySnapshot(chapter._id, Date(readAt), duration)
+                historyQueries.restoreHistorySnapshot(chapterId, Date(readAt), duration)
                 for (session in copies.flatMap { it.readingSessions }.distinct()) {
                     ReadingSessionRestorePolicy.validateSession(session)
                     val existing = historyQueries.getReadingSessionById(session.id).executeAsOneOrNull()
                     if (existing != null) {
-                        check(existing.chapter_id == chapter._id &&
+                        check(existing.chapter_id == chapterId &&
                             existing.ended_at_millis == session.endedAtMillis &&
                             existing.duration_millis == session.durationMillis
                         ) { "Conflicting imported reading session" }
                     } else {
-                        historyQueries.insertReadingSession(chapter._id, session.id, session.endedAtMillis, session.durationMillis)
+                        historyQueries.insertReadingSession(chapterId, session.id, session.endedAtMillis, session.durationMillis)
                     }
                 }
-                val recorded = historyQueries.getRecordedSessionDuration(chapter._id).executeAsOne()
-                historyQueries.restoreHistorySnapshot(chapter._id, Date(readAt), maxOf(duration, recorded))
+                val recorded = historyQueries.getRecordedSessionDuration(chapterId).executeAsOne()
+                // The first upsert already applied the requested duration.
+                if (recorded > duration) {
+                    historyQueries.restoreHistorySnapshot(chapterId, Date(readAt), recorded)
+                }
             }
         }
     }

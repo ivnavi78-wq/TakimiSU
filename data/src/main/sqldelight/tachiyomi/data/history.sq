@@ -139,7 +139,12 @@ INSERT INTO history(chapter_id, last_read, time_read)
 VALUES (:chapterId, :readAt, :durationMillis)
 ON CONFLICT(chapter_id) DO UPDATE SET
     last_read = CASE WHEN history.last_read IS NULL OR history.last_read < :readAt THEN :readAt ELSE history.last_read END,
-    time_read = max(history.time_read, :durationMillis);
+    time_read = max(history.time_read, :durationMillis)
+-- KMK -->
+-- Preserve zero/reset behavior, but do not rewrite unchanged positive history.
+WHERE history.last_read IS NULL OR history.last_read <= 0
+    OR history.last_read < :readAt OR history.time_read < :durationMillis;
+-- KMK <--
 
 getReadingSessions:
 SELECT S.chapter_id, S.session_id, S.ended_at_millis, S.duration_millis

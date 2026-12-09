@@ -473,7 +473,7 @@ class SyncManager(
         // without manga.version. The original export is guarded against local
         // history/session changes again before any apply.
         if (syncOptions.history && remoteManga.history.isNotEmpty() &&
-            !SyncNoOpPolicy.historyAlreadyApplied(exportedLocal?.history, remoteManga.history)
+            (!syncOptions.chapters || !SyncNoOpPolicy.historyAlreadyApplied(exportedLocal?.history, remoteManga.history))
         ) return true
         if (syncOptions.tracking && remoteManga.tracking.isNotEmpty()) {
             val tracks = handler.await {
@@ -487,7 +487,9 @@ class SyncManager(
         if (remoteManga.excludedScanlators.isNotEmpty() &&
             exportedLocal?.excludedScanlators?.toSet() != remoteManga.excludedScanlators.toSet()
         ) return true
-        if (localManga.favoriteModifiedAt != remoteManga.favoriteModifiedAt || localManga.dateAdded != remoteManga.dateAdded) return true
+        if ((remoteManga.favoriteModifiedAt ?: 0L) > (localManga.favoriteModifiedAt ?: 0L) ||
+            (remoteManga.initialized && !localManga.initialized)
+        ) return true
         // KMK <--
 
         // Only inspect chapters when no cheaper condition already requires restore.

@@ -107,6 +107,14 @@ FROM chapters
 WHERE url = :chapterUrl
 AND manga_id = :mangaId;
 
+-- KMK -->
+-- History restore needs only IDs and URLs, with duplicates retained.
+getHistoryChapterIdsByMangaAndUrls:
+SELECT _id, url
+FROM chapters
+WHERE manga_id = :mangaId AND url IN :urls;
+-- KMK <--
+
 getMergedChaptersByMangaId:
 SELECT C.*
 FROM (

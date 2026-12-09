@@ -95,6 +95,11 @@ getSyncMangasBySourceAndUrls:
 SELECT *
 FROM mangas
 WHERE source = :source AND url IN :urls;
+
+getSyncExistingUrlsBySource:
+SELECT url
+FROM mangas
+WHERE source = :source AND url IN :urls;
 -- KMK <--
 
 getFavorites:
