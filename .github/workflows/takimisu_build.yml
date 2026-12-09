@@ -173,3 +173,4 @@ jobs:
 # Audit checkpoint: sync snapshot integrity, tracker binding and optimistic local guards; control CI only.
 # Audit retry: align SyncService merge fixture with upload guard and connection identity after CI 82.
 # Audit checkpoint: global session integrity, custom metadata CAS, local apply guards and remote protocol validation; control CI only.
+# Audit retry: implement strict custom metadata test repository contract after CI 84 attempt 2.
