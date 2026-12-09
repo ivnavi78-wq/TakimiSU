@@ -338,6 +338,11 @@ UPDATE mangas SET
     memo = coalesce(:memo, memo)
 WHERE _id = :mangaId;
 
+-- Scheduling metadata is independent of library ownership and sync flags.
+updateFetchSchedule:
+UPDATE mangas SET calculate_interval = :interval, next_update = :nextUpdate
+WHERE _id = :mangaId;
+
 selectLastInsertedRowId:
 SELECT last_insert_rowid();
 

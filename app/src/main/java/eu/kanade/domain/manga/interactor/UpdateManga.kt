@@ -25,8 +25,39 @@ class UpdateManga(
         dateTime: ZonedDateTime = ZonedDateTime.now(),
         window: Pair<Long, Long> = fetchInterval.getWindow(dateTime),
     ): Boolean {
-        return mangaRepository.update(
-            fetchInterval.toMangaUpdate(manga, dateTime, window),
+        val live = mangaRepository.getMangaByIdOrNull(manga.id) ?: return false
+        if (live.source != manga.source || live.url != manga.url ||
+            live.fetchInterval != manga.fetchInterval || live.nextUpdate != manga.nextUpdate
+        ) {
+            return false
+        }
+        return saveSchedule(live, live, dateTime, window)
+    }
+
+    /** Manual changes are explicit and must recalculate the next date immediately. */
+    suspend fun awaitSetFetchInterval(manga: Manga, interval: Int): Boolean {
+        require(interval >= 0)
+        val live = mangaRepository.getMangaByIdOrNull(manga.id) ?: return false
+        if (live.source != manga.source || live.url != manga.url ||
+            live.fetchInterval != manga.fetchInterval || live.nextUpdate != manga.nextUpdate
+        ) {
+            return false
+        }
+        val now = ZonedDateTime.now()
+        return saveSchedule(live, live.copy(fetchInterval = -interval, nextUpdate = 0L), now, fetchInterval.getWindow(now))
+    }
+
+    private suspend fun saveSchedule(
+        expected: Manga,
+        calculationInput: Manga,
+        dateTime: ZonedDateTime,
+        window: Pair<Long, Long>,
+    ): Boolean {
+        val update = fetchInterval.toMangaUpdate(calculationInput, dateTime, window)
+        return mangaRepository.updateFetchScheduleIfUnchanged(
+            expected,
+            checkNotNull(update.fetchInterval),
+            checkNotNull(update.nextUpdate),
         )
     }
 

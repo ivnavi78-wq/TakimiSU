@@ -49,6 +49,9 @@ interface MangaRepository {
         categoryIds: List<Long>,
     ): Boolean = false
 
+    /** Persist a calculated schedule only while its observed inputs are current. */
+    suspend fun updateFetchScheduleIfUnchanged(expected: Manga, interval: Int, nextUpdate: Long): Boolean = false
+
     suspend fun update(update: MangaUpdate): Boolean
 
     suspend fun updateAll(mangaUpdates: List<MangaUpdate>): Boolean

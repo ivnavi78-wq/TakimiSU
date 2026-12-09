@@ -129,6 +129,22 @@ class MangaRepositoryImpl(
         true
     }
 
+    override suspend fun updateFetchScheduleIfUnchanged(expected: Manga, interval: Int, nextUpdate: Long): Boolean =
+        handler.await(inTransaction = true) {
+            val live = mangasQueries.getMangaById(expected.id, MangaMapper::mapManga).executeAsOneOrNull()
+                ?: return@await false
+            if (live.source != expected.source || live.url != expected.url ||
+                live.fetchInterval != expected.fetchInterval || live.nextUpdate != expected.nextUpdate ||
+                live.lastUpdate != expected.lastUpdate || live.chapterFlags != expected.chapterFlags ||
+                live.favorite != expected.favorite || live.favoriteModifiedAt != expected.favoriteModifiedAt
+            ) {
+                return@await false
+            }
+            if (live.fetchInterval == interval && live.nextUpdate == nextUpdate) return@await true
+            mangasQueries.updateFetchSchedule(interval.toLong(), nextUpdate, expected.id)
+            true
+        }
+
     override suspend fun update(update: MangaUpdate): Boolean {
         return try {
             partialUpdate(update)
