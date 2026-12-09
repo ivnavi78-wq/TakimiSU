@@ -1,5 +1,7 @@
 # TakimiSU — единый реестр прогресса аудита
 
+**Входная точка для нового чата:** [AUDIT_HANDOFF.md](AUDIT_HANDOFF.md). Сначала сверить актуальные HEAD и CI по инструкции передачи; исторические срезы ниже не считать текущим состоянием без проверки.
+
 Срез 2026-12-08; ветка `fix/full-audit`, исходные документы на [e23ede2](https://github.com/ivnavi78-wq/TakimiSU/commit/e23ede23bbe39af945d87b244a6f3c368378095c). Последний подтверждённый CI: [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026), Build 160, [12b9bda](https://github.com/ivnavi78-wq/TakimiSU/commit/12b9bda208c638ac3cc5ca0728f8a4ff13bc460c), повторная попытка на том же SHA. Все 15 новых тестов явно PASSED в job 147784630906, 14 SQLite tests, APK/signature/upload success, publication skipped. Ошибка Build 159 исправлена, HTTP 429 первого запуска 160 не повторился. Реальные Android/DB/AtomicFile fault injection не проверены.
 
 [CI #79 / Build 161](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48160036900), SHA aa6137897f85270c215ccfeea6e8f702adbbe159, job 147809813298: VerifiedPayloadWriterTest 6/6 and PortableBookmarkPolicyTest 3/3 explicitly PASSED; SQLite, benchmark, regression, APK, signature and upload success; publication skipped. JVM protocol/identity tests only, not Android AtomicFile/DB/process death or UI integration.
