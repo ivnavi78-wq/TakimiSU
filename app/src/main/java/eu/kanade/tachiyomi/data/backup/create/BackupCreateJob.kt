@@ -64,7 +64,12 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
         } catch (e: Exception) {
             val category = crashCategory(e)
             logcat(LogPriority.ERROR) { "Backup failed: $category" }
-            if (!isAutoBackup) notifier.showBackupError("Не удалось создать резервную копию ($category)")
+            val incomplete = e as? eu.kanade.tachiyomi.ui.manga.PortableSnapshotPolicy.IncompleteExport
+            if (incomplete != null) {
+                notifier.showBackupError("Бэкап TakimiSU не записан: потерянных или неоднозначных связей — ${incomplete.missingReferences}. Предыдущие копии сохранены.")
+            } else if (!isAutoBackup) {
+                notifier.showBackupError("Не удалось создать резервную копию ($category)")
+            }
             Result.failure()
         } finally {
             try {
