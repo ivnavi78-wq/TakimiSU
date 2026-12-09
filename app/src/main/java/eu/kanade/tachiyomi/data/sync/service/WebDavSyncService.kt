@@ -102,6 +102,7 @@ class WebDavSyncService(
     }
 
     override suspend fun doSync(syncData: SyncData): Backup? {
+        requireUnchangedSyncSettings()
         check(validateSettings()) { "Invalid WebDAV settings" }
         ensureFolderExists()
         val (remoteData, etag) = pullSyncData()
@@ -146,6 +147,8 @@ class WebDavSyncService(
 
         val requestUrl = buildWebDavFileUrl()
         val request = PUT(requestUrl, headers = headersBuilder.build(), body = body)
+        requireUnchangedSyncSettings()
+        currentCoroutineContext().ensureActive()
         client.newCall(request).await().use { response ->
             when {
                 response.isSuccessful -> xLogI("WebDAV upload completed")
