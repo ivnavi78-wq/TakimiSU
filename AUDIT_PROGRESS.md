@@ -269,3 +269,6 @@ Eight additional source commits [b449927](https://github.com/ivnavi78-wq/TakimiS
 
 ### Post-162 chapter coverage continuation
 [6 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/27d6517aeb6a24a93b68e9ae0cb3d1a405f4e3bc...d13cb3a1f2e4321d8a652d5c7b910804c61699e9), five new JVM methods. Cumulative after Build 162: 44 source/test commits, 18 new JVM methods unexecuted. No new CI or device evidence; A/I/V/C 69/61/44/0 of 85 unchanged. Existing packages only.
+
+### Post-162 journal recovery continuation
+[12 source/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/eb5d9e01bd7297664197b6bd2ab2f5be9edcad1e...7d25f13828e2843efc770fbde4b13e78ad05b52c), nine JVM methods and two SQLite fixtures. Cumulative since Build 162: 56 code/test commits, 27 new JVM methods and two SQLite tests, unexecuted. No new CI/device evidence; existing packages only, A/I/V/C 69/61/44/0 of 85 unchanged. Last successful build 162.
