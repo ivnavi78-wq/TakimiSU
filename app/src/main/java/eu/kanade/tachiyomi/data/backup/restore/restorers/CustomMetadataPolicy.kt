@@ -8,7 +8,7 @@ internal object CustomMetadataPolicy {
     fun fromBackup(manga: BackupManga, id: Long): CustomMangaInfo? = with(manga) {
         if (customTitle == null && customArtist == null && customAuthor == null &&
             customThumbnailUrl == null && customDescription == null && customGenre == null && customStatus == 0) {
-            return null
+            return@with null
         }
         CustomMangaInfo(
             id = id,
