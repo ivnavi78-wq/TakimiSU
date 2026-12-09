@@ -231,6 +231,24 @@ object TakimiBootstrap {
     }
 }
 
+internal object TakimiSettingsGroup {
+    const val RADAR_SCAN = "Поиск и пакетный скан"
+    const val RADAR_CACHE = "Кэш и здоровье источников"
+    const val LIBRARY_UPDATE = "Ускоритель обновления библиотеки"
+    const val LIBRARY_RULES = "Автоправила категорий"
+    const val LIBRARY_FREEZE = "Авто-заморозка онгоингов и аудит"
+    const val LIBRARY_BADGES = "Бейджи на обложках"
+    const val READER_ENGINE = "Движок и плавность"
+    const val READER_SCANS = "Пресеты сканов по умолчанию"
+    const val READER_SCROLL = "Автоскролл и индикаторы"
+    const val NETWORK_SCHEDULE = "График релизов и ускоритель обновлений"
+    const val NETWORK_READER = "Устойчивость загрузки в читалке"
+    const val NETWORK_DOWNLOAD = "Умная авто-докачка активных тайтлов"
+    const val NETWORK_CLEANUP = "Автоочистка старых скачанных глав"
+    const val BACKUP_NATIVE = "Встроенный бэкап .tachibk (рекомендуется)"
+    const val BACKUP_PORTABLE = "Отдельный переносимый JSON-бэкап (v3)"
+}
+
 @Composable
 private fun TakimiPrefScaffold(
     title: String,
@@ -574,7 +592,7 @@ object SettingsTakimiRadarScreen : Screen() {
             onBack = navigator::pop,
             items = listOf(
                 Preference.PreferenceGroup(
-                    title = "Поиск и пакетный скан",
+                    title = TakimiSettingsGroup.RADAR_SCAN,
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.SwitchPreference(
                             preference = radarAutoScanPref,
@@ -630,7 +648,7 @@ object SettingsTakimiRadarScreen : Screen() {
                     ),
                 ),
                 Preference.PreferenceGroup(
-                    title = "Кэш и здоровье источников",
+                    title = TakimiSettingsGroup.RADAR_CACHE,
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.TextPreference(
                             title = "Источники на паузе (cooldown)",
@@ -701,7 +719,7 @@ object SettingsTakimiLibraryScreen : Screen() {
             onBack = navigator::pop,
             items = listOf(
                 Preference.PreferenceGroup(
-                    title = "Ускоритель обновления библиотеки",
+                    title = TakimiSettingsGroup.LIBRARY_UPDATE,
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.ListPreference(
                             preference = prefStore.getInt(TakimiUpdateAccelerator.CONCURRENT_SOURCES_KEY, 8),
@@ -740,7 +758,7 @@ object SettingsTakimiLibraryScreen : Screen() {
                     ),
                 ),
                 Preference.PreferenceGroup(
-                    title = "Автоправила категорий",
+                    title = TakimiSettingsGroup.LIBRARY_RULES,
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiCategoryRuleEngine.SILENT_ADD_ENABLED_PREF_KEY, true),
@@ -768,7 +786,7 @@ object SettingsTakimiLibraryScreen : Screen() {
                     ),
                 ),
                 Preference.PreferenceGroup(
-                    title = "Авто-заморозка онгоингов и аудит",
+                    title = TakimiSettingsGroup.LIBRARY_FREEZE,
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiLibraryAudit.AUTO_FREEZE_ENABLED_PREF_KEY, false),
@@ -815,7 +833,7 @@ object SettingsTakimiLibraryScreen : Screen() {
                     ),
                 ),
                 Preference.PreferenceGroup(
-                    title = "Бейджи на обложках",
+                    title = TakimiSettingsGroup.LIBRARY_BADGES,
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiMetadataStore.SHOW_PROGRESS_BAR_PREF_KEY, true),
@@ -876,7 +894,7 @@ object SettingsTakimiReaderScreen : Screen() {
             onBack = navigator::pop,
             items = listOf(
                 Preference.PreferenceGroup(
-                    title = "Движок и плавность",
+                    title = TakimiSettingsGroup.READER_ENGINE,
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiTextCruiseControl.ENABLED_PREF_KEY, false),
@@ -923,7 +941,7 @@ object SettingsTakimiReaderScreen : Screen() {
                     ),
                 ),
                 Preference.PreferenceGroup(
-                    title = "Пресеты сканов по умолчанию",
+                    title = TakimiSettingsGroup.READER_SCANS,
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.ListPreference(
                             preference = defaultPresetPref,
@@ -953,7 +971,7 @@ object SettingsTakimiReaderScreen : Screen() {
                     ),
                 ),
                 Preference.PreferenceGroup(
-                    title = "Автоскролл и индикаторы",
+                    title = TakimiSettingsGroup.READER_SCROLL,
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiReaderSession.VOL_KEYS_SPEED_PREF_KEY, true),
@@ -1041,7 +1059,7 @@ object SettingsTakimiNetworkScreen : Screen() {
             onBack = navigator::pop,
             items = listOf(
                 Preference.PreferenceGroup(
-                    title = "График релизов и ускоритель обновлений",
+                    title = TakimiSettingsGroup.NETWORK_SCHEDULE,
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiUpdateAccelerator.SMART_WINDOW_ENABLED_KEY, false),
@@ -1061,7 +1079,7 @@ object SettingsTakimiNetworkScreen : Screen() {
                     ),
                 ),
                 Preference.PreferenceGroup(
-                    title = "Устойчивость загрузки в читалке",
+                    title = TakimiSettingsGroup.NETWORK_READER,
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.ListPreference(
                             preference = retryPref,
@@ -1086,7 +1104,7 @@ object SettingsTakimiNetworkScreen : Screen() {
                     ),
                 ),
                 Preference.PreferenceGroup(
-                    title = "Умная авто-докачка активных тайтлов",
+                    title = TakimiSettingsGroup.NETWORK_DOWNLOAD,
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(SmartAheadDownloadPlanner.ENABLED_PREF_KEY, false),
@@ -1134,7 +1152,7 @@ object SettingsTakimiNetworkScreen : Screen() {
                     ),
                 ),
                 Preference.PreferenceGroup(
-                    title = "Автоочистка старых скачанных глав",
+                    title = TakimiSettingsGroup.NETWORK_CLEANUP,
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.ListPreference(
                             preference = daysPref,
@@ -1293,7 +1311,7 @@ object SettingsTakimiBackupScreen : Screen() {
             onBack = navigator::pop,
             items = listOf(
                 Preference.PreferenceGroup(
-                    title = "Встроенный бэкап .tachibk (рекомендуется)",
+                    title = TakimiSettingsGroup.BACKUP_NATIVE,
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.TextPreference(
                             title = "Сквозная интеграция с .tachibk активна",
@@ -1305,7 +1323,7 @@ object SettingsTakimiBackupScreen : Screen() {
                     ),
                 ),
                 Preference.PreferenceGroup(
-                    title = "Отдельный переносимый JSON-бэкап (v3)",
+                    title = TakimiSettingsGroup.BACKUP_PORTABLE,
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.TextPreference(
                             title = "Сохранить переносимый конфиг в файл (.json)",
