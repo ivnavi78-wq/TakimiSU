@@ -149,7 +149,7 @@ def benchmark_dependent_guards(db, title_count=2000):
     ids = list(range(1, title_count + 1))
     for table, batch, single, group_col, remove_group in cases:
         before = {}
-        old_sql = query(table, single).replace(":mangaIds", "(?)")
+        old_sql = query(table, single).replace(":mangaIds", "(?)").replace(":mangaId", "?")
         started = time.perf_counter()
         for manga_id in ids:
             rows = db.execute(old_sql, (manga_id,)).fetchall()
@@ -190,7 +190,7 @@ def benchmark_sync_identity_map(db):
         urls = [url for s, url in incoming if s == source]
         for offset in range(0, len(urls), 400):
             chunk = urls[offset:offset+400]
-            sql = query("mangas", "getSyncMangasBySourceAndUrls").replace(":urls", "(" + ",".join("?" for _ in chunk) + ")")
+            sql = query("mangas", "getSyncMangasBySourceAndUrls").replace(":source", "?").replace(":urls", "(" + ",".join("?" for _ in chunk) + ")")
             batch, count, _ = measure(db, sql, [source] + chunk)
             rows.extend(batch)
             steps += count
@@ -210,7 +210,7 @@ def benchmark_history_lookup(db):
         rows, count, _ = measure(db, old_sql, {"chapterUrl": url, "mangaId": 1})
         baseline.extend((row[columns.index("_id")], row[columns.index("url")]) for row in rows)
         steps += count
-    sql = query("chapters", "getHistoryChapterIdsByMangaAndUrls").replace(":urls", "(" + ",".join("?" for _ in urls) + ")")
+    sql = query("chapters", "getHistoryChapterIdsByMangaAndUrls").replace(":mangaId", "?").replace(":urls", "(" + ",".join("?" for _ in urls) + ")")
     rows, new_steps, _ = measure(db, sql, [1] + urls)
     assert sorted(baseline) == sorted(rows)
     print(f"History chapter lookup: {len(urls)} -> 1 queries; VM steps {steps} -> {new_steps}; equivalent IDs")

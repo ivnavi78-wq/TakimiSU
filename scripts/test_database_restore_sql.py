@@ -79,7 +79,7 @@ class RestoreSqlTest(unittest.TestCase):
                         viewer,chapter_flags,cover_last_modified,date_added)
                         VALUES(3,2,'/fixture/1','fixture',0,0,0,0,0,0,0),
                               (4,1,'/unrelated','fixture',0,0,0,0,0,0,0)""")
-        sql = query("mangas", "getSyncMangasBySourceAndUrls").replace(":urls", "(?,?)")
+        sql = query("mangas", "getSyncMangasBySourceAndUrls").replace(":source", "?").replace(":urls", "(?,?)")
         rows = self.db.execute(sql, (1, "/fixture/1", "/absent")).fetchall()
         expected = self.db.execute(query("mangas", "getAllByUrlAndSource"),
                                    {"source": 1, "url": "/fixture/1"}).fetchall()
@@ -177,11 +177,21 @@ class RestoreSqlTest(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT n FROM history_write_count").fetchone(), (1,))
         self.assertEqual(self.db.execute("SELECT last_read,time_read FROM history").fetchone(), (100, 40))
 
+    def test_history_snapshot_zero_reset_keeps_existing_session_cleanup(self):
+        self.init_history()
+        sql = query("history", "restoreHistorySnapshot")
+        args = {"chapterId": 1, "readAt": 0, "durationMillis": 20}
+        self.db.execute(sql, args)
+        self.db.execute("INSERT INTO reading_sessions(chapter_id,session_id,ended_at_millis,duration_millis) VALUES(1,'fixture',100,20)")
+        self.db.execute(sql, args)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM reading_sessions").fetchone(), (0,))
+        self.assertEqual(self.db.execute("SELECT last_read,time_read FROM history").fetchone(), (0, 20))
+
     def test_batched_history_identity_preserves_duplicates_and_title_scope(self):
         self.db.execute("""INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,
                         chapter_number,source_order,date_fetch,date_upload)
                         VALUES(3,1,'/chapter','fixture',0,0,0,2,2,0,0)""")
-        sql = query("chapters", "getHistoryChapterIdsByMangaAndUrls").replace(":urls", "(?,?)")
+        sql = query("chapters", "getHistoryChapterIdsByMangaAndUrls").replace(":mangaId", "?").replace(":urls", "(?,?)")
         self.assertCountEqual(self.db.execute(sql, (1, "/chapter", "/missing")).fetchall(),
                               [(1, "/chapter"), (3, "/chapter")])
         self.assertEqual(self.db.execute(sql, (2, "/chapter", "/missing")).fetchall(), [(2, "/chapter")])
