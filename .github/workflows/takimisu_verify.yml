@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: download cache generation, atomic index and queue ownership
+# Control checkpoint: persisted queue restoration, mutation and retiring downloader jobs
 
 on:
   push:

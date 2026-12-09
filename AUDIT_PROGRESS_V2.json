@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #9 green (483 JVM, 34 SQLite, Spotless); download cache, provider and queue ownership changes through a602908af711faac62b37fceb36708c046cc6977; two authored JVM tests; verification pending.",
+  "snapshot": "Verify #10 green (485 JVM, 34 SQLite, Spotless); queue restore, mutation, worker generation and cleanup changes through c0989336747b17182e1acdf3a2fc8e5b28c275b8; four authored JVM tests; verification pending.",
   "phases": [
     "audit",
     "implementation",
@@ -4058,7 +4058,12 @@
             "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/b26eab8cd046943a590de7a2c2d5f2f9065cf505...a602908af711faac62b37fceb36708c046cc6977"
           },
           {
-            "task": "Review durable queue replay and rename recovery, alias-safe delete and all provider semantics",
+            "task": "Review saved queue replay, mutation ordering and retiring downloader generation",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/5db86724ceefbc4405310e424d9269373602d036...c0989336747b17182e1acdf3a2fc8e5b28c275b8"
+          },
+          {
+            "task": "Review durable renamed-file reconciliation, same-ID reuse, alias-safe delete and provider semantics",
             "state": "open"
           }
         ],
@@ -4079,8 +4084,18 @@
             "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/b26eab8cd046943a590de7a2c2d5f2f9065cf505...a602908af711faac62b37fceb36708c046cc6977 Source code authored; current CI and Android behavior pending."
           },
           {
-            "task": "Durable failed rename reconciliation, queue replay atomicity, alias handling and nonblocking persistence",
+            "task": "Durable failed rename reconciliation, process-death fsync/commit guarantees, alias handling, unresolved records and provider races",
             "state": "open"
+          },
+          {
+            "task": "Non-destructive restore, serialized queue mutation, preserve unresolved records and atomic visible reorder editor",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/5db86724ceefbc4405310e424d9269373602d036...c0989336747b17182e1acdf3a2fc8e5b28c275b8"
+          },
+          {
+            "task": "Fence retiring worker generations, await retiring jobs, protect pending persisted ownership and avoid repeated queued membership lookups",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/5db86724ceefbc4405310e424d9269373602d036...c0989336747b17182e1acdf3a2fc8e5b28c275b8"
           }
         ],
         "tests": [
@@ -4092,11 +4107,21 @@
           {
             "task": "Exercise cache invalidation/restore concurrency, provider listing failure, queue restart/identity and rename recovery",
             "state": "open"
+          },
+          {
+            "task": "Author four saved queue regression fixtures for restore order, stale records, wrong owner and single editor reorder",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/c0989336747b17182e1acdf3a2fc8e5b28c275b8; authored, not run."
           }
         ],
         "ci": [
           {
             "task": "Verify current download code and targeted lookup regression tests",
+            "state": "done",
+            "evidence": "Verification Only #10 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48349756880, job 148466727794, checkout 5db86724ceefbc4405310e424d9269373602d036: all stages successful; 485 JVM PASSED lines, SQLite 34/34, Spotless and synthetic benchmarks passed; DownloadProviderTest 2/2. No APK/device/SAF."
+          },
+          {
+            "task": "Verify current queue restoration, mutation and worker generation changes and queue store tests",
             "state": "open"
           }
         ],
