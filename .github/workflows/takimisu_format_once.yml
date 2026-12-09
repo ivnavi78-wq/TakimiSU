@@ -1,0 +1,145 @@
+name: TakimiSU Formatting Repair (one-shot)
+
+on:
+  push:
+    branches: [fix/full-audit]
+    paths:
+      - '.github/workflows/takimisu_format_once.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: TakimiSU Verification Only-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  format:
+    if: github.ref == 'refs/heads/fix/full-audit' && github.event.before == '8142ccffeb47a11249495ffe981f13f16e576c58' && github.event.head_commit.message == 'ci(audit): one-shot verified formatting repair'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          java-version-file: .github/.java-version
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Format current checkout
+        run: ./gradlew spotlessApply --continue --no-daemon
+      - name: Require clean formatting
+        run: ./gradlew spotlessCheck --continue --no-daemon
+      - name: Collect tracked Kotlin-only patch
+        run: |
+          git diff --check
+          python3 - <<'PY'
+          import subprocess
+          data = subprocess.check_output(['git','diff','--name-status','-z']).split(b'\0')
+          fields = data[:-1] if data[-1] == b'' else data
+          assert len(fields) % 2 == 0
+          assert all(fields[i] == b'M' and fields[i+1].endswith(b'.kt') for i in range(0, len(fields), 2)), 'Unexpected non-Kotlin modification'
+          raw = subprocess.check_output(['git','diff','--raw','-z']).split(b'\0')
+          for header in raw[::2]:
+              if header:
+                  assert header.startswith(b':100644 100644 '), 'Unexpected file mode'
+          print('Tracked Kotlin files:', len(fields)//2)
+          PY
+          git diff --binary --no-ext-diff > "$RUNNER_TEMP/spotless-fixes.patch"
+          git diff --stat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: formatting-repair-patch
+          path: ${{ runner.temp }}/spotless-fixes.patch
+          if-no-files-found: error
+
+  publish:
+    needs: format
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.publish.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: formatting-repair-patch
+          path: ${{ runner.temp }}/format-repair
+      - name: Commit checked patch without executing project code
+        id: publish
+        env:
+          EXPECTED_HEAD: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          branch=refs/heads/fix/full-audit
+          test "$GITHUB_REF" = "$branch"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git ls-remote origin "$branch" | cut -f1)" = "$EXPECTED_HEAD"
+          patch="$RUNNER_TEMP/format-repair/spotless-fixes.patch"
+          if [ -s "$patch" ]; then
+            git apply --index --check "$patch"
+            git apply --index "$patch"
+            git diff --cached --check
+            python3 - <<'PY'
+          import subprocess
+          data = subprocess.check_output(['git','diff','--cached','--name-status','-z']).split(b'\0')
+          fields = data[:-1] if data[-1] == b'' else data
+          assert len(fields) % 2 == 0
+          assert all(fields[i] == b'M' and fields[i+1].endswith(b'.kt') for i in range(0, len(fields), 2)), 'Unexpected non-Kotlin modification'
+          raw = subprocess.check_output(['git','diff','--cached','--raw','-z']).split(b'\0')
+          for header in raw[::2]:
+              if header:
+                  assert header.startswith(b':100644 100644 '), 'Unexpected file mode'
+          PY
+            git diff --cached --stat
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' -c core.hooksPath=/dev/null commit -m 'style: apply verified Spotless formatting [skip ci]'
+            git push origin "HEAD:$branch"
+          fi
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: publish
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.publish.outputs.commit }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          java-version-file: .github/.java-version
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Audit ledger
+        run: python3 scripts/report_audit_progress.py
+      - name: SQLite restore integrity
+        run: python3 scripts/test_database_restore_sql.py -v
+      - name: Synthetic database benchmark
+        if: success() || failure()
+        run: python3 scripts/benchmark_database_identity_queries.py
+      - name: Formatting check
+        if: success() || failure()
+        run: ./gradlew spotlessCheck --continue --no-daemon
+      - name: JVM regression tests (no APK)
+        if: success() || failure()
+        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --no-daemon
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: formatting-repair-test-results
+          path: |
+            domain/build/test-results/testDebugUnitTest/
+            domain/build/reports/tests/testDebugUnitTest/
+            core/common/build/test-results/testDebugUnitTest/
+            core/common/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: warn
