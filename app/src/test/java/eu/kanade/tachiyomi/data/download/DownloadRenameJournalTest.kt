@@ -1,0 +1,70 @@
+package eu.kanade.tachiyomi.data.download
+
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.manga.model.Manga
+
+class DownloadRenameJournalTest {
+
+    private val entry = DownloadRenameJournal.Entry(
+        mangaId = 1L,
+        sourceId = 42L,
+        mangaUrl = "/fixture",
+        mangaTitle = "Fixture",
+        chapterId = 2L,
+        chapterUrl = "/chapter/2",
+        previousName = "Old chapter",
+        previousScanlator = null,
+        nextName = "New chapter",
+        nextScanlator = "Group",
+        directoryUri = "content://fixture/manga",
+        artifactUri = "content://fixture/artifact",
+        artifactName = "Old chapter.cbz",
+        artifactIsDirectory = false,
+    )
+
+    @Test
+    fun `intent retains exact owner and separates precommit from committed metadata`() {
+        val manga = Manga.create().copy(id = 1L, source = 42L, url = "/fixture", ogTitle = "Fixture")
+        val previous = Chapter.create().copy(id = 2L, mangaId = 1L, url = "/chapter/2", name = "Old chapter")
+        val next = previous.copy(name = "New chapter", scanlator = "Group")
+
+        assertTrue(entry.matchesOwner(manga))
+        assertFalse(entry.matchesOwner(manga.copy(source = 43L)))
+        assertFalse(entry.matchesOwner(manga.copy(ogTitle = "Other")))
+        assertTrue(entry.matchesPrevious(previous))
+        assertFalse(entry.matchesNext(previous))
+        assertTrue(entry.matchesNext(next))
+        assertFalse(entry.matchesNext(next.copy(url = "/other")))
+        assertFalse(entry.matchesNext(next.copy(mangaId = 3L)))
+    }
+
+    @Test
+    fun `duplicate chapter and physical artifact claims are rejected`() {
+        assertTrue(DownloadRenameJournal.validEntries(listOf(entry)))
+        assertFalse(DownloadRenameJournal.validEntries(listOf(entry, entry.copy(nextName = "Other"))))
+        assertFalse(DownloadRenameJournal.validEntries(listOf(entry, entry.copy(chapterId = 3L))))
+        val alias = entry.copy(chapterId = 3L, artifactUri = "content://fixture/other", artifactName = "OLD CHAPTER.cbz")
+        assertFalse(DownloadRenameJournal.validEntries(listOf(entry, alias)))
+    }
+
+    @Test
+    fun `invalid path components are not accepted as rename evidence`() {
+        assertFalse(DownloadRenameJournal.validEntries(listOf(entry.copy(artifactName = "../other.cbz"))))
+        assertFalse(DownloadRenameJournal.validEntries(listOf(entry.copy(artifactName = ".."))))
+        assertFalse(DownloadRenameJournal.validEntries(listOf(entry.copy(artifactUri = ""))))
+    }
+
+    @Test
+    fun `journal serialization preserves the observed artifact identity`() {
+        val encoded = Json.encodeToString(listOf(entry))
+        val decoded = Json.decodeFromString<List<DownloadRenameJournal.Entry>>(encoded)
+        assertEquals(listOf(entry), decoded)
+        assertTrue(DownloadRenameJournal.validEntries(decoded))
+    }
+}
