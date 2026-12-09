@@ -4,7 +4,8 @@ import android.content.Context
 import androidx.core.content.edit
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.online.HttpSource
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -34,13 +35,14 @@ class DownloadStore(
     /**
      * Counter used to keep the queue order.
      */
-    private var counter = 0
+    private var counter: Long? = null
 
     /**
      * Adds a list of downloads to the store.
      *
      * @param downloads the list of downloads to add.
      */
+    @Synchronized
     fun addAll(downloads: List<Download>) {
         preferences.edit {
             downloads.forEach { putString(getKey(it), serialize(it)) }
@@ -52,6 +54,7 @@ class DownloadStore(
      *
      * @param download the download to remove.
      */
+    @Synchronized
     fun remove(download: Download) {
         preferences.edit {
             remove(getKey(download))
@@ -63,6 +66,7 @@ class DownloadStore(
      *
      * @param downloads the download to remove.
      */
+    @Synchronized
     fun removeAll(downloads: List<Download>) {
         preferences.edit {
             downloads.forEach { remove(getKey(it)) }
@@ -72,6 +76,7 @@ class DownloadStore(
     /**
      * Removes all the downloads from the store.
      */
+    @Synchronized
     fun clear() {
         preferences.edit {
             clear()
@@ -88,40 +93,49 @@ class DownloadStore(
     }
 
     /**
-     * Returns the list of downloads to restore. It should be called in a background thread.
+     * Read the persisted queue without deleting it. A process may die before
+     * the resolved entries reach the in-memory queue.
      */
-    fun restore(): List<Download> {
-        val objs = preferences.all
-            .mapNotNull { it.value as? String }
-            .mapNotNull { deserialize(it) }
-            .sortedBy { it.order }
+    internal suspend fun restore(): List<RestoredDownload> {
+        val entries = preferences.all.mapNotNull { (key, value) ->
+            val raw = value as? String ?: return@mapNotNull null
+            val entry = deserialize(raw) ?: return@mapNotNull null
+            if (key != entry.chapterId.toString()) return@mapNotNull null
+            Triple(key, raw, entry)
+        }.sortedWith(compareBy({ it.third.order }, { it.third.chapterId }))
 
-        val downloads = mutableListOf<Download>()
-        if (objs.isNotEmpty()) {
-            val cachedManga = mutableMapOf<Long, Manga?>()
-            for ((mangaId, chapterId) in objs) {
-                val manga = cachedManga.getOrPut(mangaId) {
-                    runBlocking { getManga.await(mangaId) }
-                } ?: continue
-                val source = sourceManager.get(manga.source) as? HttpSource ?: continue
-                val chapter = runBlocking { getChapter.await(chapterId) } ?: continue
-                if (chapter.mangaId != manga.id) continue
-                downloads.add(Download(source, manga, chapter))
+        val cachedManga = mutableMapOf<Long, Manga?>()
+        val downloads = mutableListOf<RestoredDownload>()
+        for ((key, raw, entry) in entries) {
+            currentCoroutineContext().ensureActive()
+            if (entry.mangaId !in cachedManga) {
+                cachedManga[entry.mangaId] = getManga.await(entry.mangaId)
             }
+            val manga = cachedManga[entry.mangaId] ?: continue
+            val source = sourceManager.get(manga.source) as? HttpSource ?: continue
+            val chapter = getChapter.await(entry.chapterId) ?: continue
+            if (chapter.mangaId != manga.id) continue
+            downloads.add(RestoredDownload(key, raw, Download(source, manga, chapter)))
         }
-
-        // Clear the store, downloads will be added again immediately.
-        clear()
         return downloads
     }
 
+    internal fun isCurrent(entry: RestoredDownload): Boolean =
+        preferences.all[entry.key] == entry.raw
+
     /**
-     * Converts a download to a string.
-     *
-     * @param download the download to serialize.
+     * Preserve the persisted ordering across restarts. The old JSON integer
+     * order is also a valid Long, so existing entries remain readable.
      */
     private fun serialize(download: Download): String {
-        val obj = DownloadObject(download.manga.id, download.chapter.id, counter++)
+        val order = counter ?: preferences.all.values.asSequence()
+            .mapNotNull { (it as? String)?.let(::deserialize)?.order }
+            .maxOrNull()
+            ?.coerceIn(-1L, Long.MAX_VALUE - 1L)
+            ?.plus(1L)
+            ?: 0L
+        counter = if (order == Long.MAX_VALUE) order else order + 1L
+        val obj = DownloadObject(download.manga.id, download.chapter.id, order)
         return json.encodeToString(obj)
     }
 
@@ -147,4 +161,6 @@ class DownloadStore(
  * @param order the order of the download in the queue.
  */
 @Serializable
-private data class DownloadObject(val mangaId: Long, val chapterId: Long, val order: Int)
+private data class DownloadObject(val mangaId: Long, val chapterId: Long, val order: Long)
+
+internal data class RestoredDownload(val key: String, val raw: String, val download: Download)
