@@ -34,6 +34,7 @@ internal class DownloadRenameJournal(context: Context) {
         val directoryUri: String,
         val artifactUri: String,
         val artifactName: String,
+        val artifactIsDirectory: Boolean,
     ) {
         fun matchesOwner(manga: Manga): Boolean =
             manga.id == mangaId && manga.source == sourceId && manga.url == mangaUrl && manga.ogTitle == mangaTitle

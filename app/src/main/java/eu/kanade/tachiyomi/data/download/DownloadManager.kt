@@ -700,6 +700,7 @@ class DownloadManager(
                     directoryUri = directory.uri.toString(),
                     artifactUri = artifact.uri.toString(),
                     artifactName = artifactName,
+                    artifactIsDirectory = artifact.isDirectory,
                 )
             }
             if (additions.isNotEmpty()) {
@@ -728,17 +729,43 @@ class DownloadManager(
         }
     }
 
+    /** Retry only intents whose DB metadata was actually committed. */
+    internal suspend fun recoverChapterRenames(manga: Manga, source: Source, before: List<Chapter>) = withIOContext {
+        if (source.isLocal()) return@withIOContext
+        val pending = renameJournal.forManga(manga.id) ?: return@withIOContext
+        if (pending.isEmpty()) return@withIOContext
+        val chapterRepository = Injekt.get<ChapterRepository>()
+        for (entry in pending) {
+            currentCoroutineContext().ensureActive()
+            if (!entry.matchesOwner(manga)) continue
+            try {
+                val saved = chapterRepository.getChapterById(entry.chapterId) ?: continue
+                if (!entry.matchesNext(saved)) continue
+                val previous = saved.copy(name = entry.previousName, scanlator = entry.previousScanlator)
+                if (renameChapterAfterRefresh(source, manga, previous, saved, before, entry)) {
+                    renameJournal.finish(entry)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                logcat(LogPriority.WARN) { "Downloaded chapter rename recovery deferred" }
+            }
+        }
+    }
+
     /**
      * Post-commit rename for source refresh. Keep the old file when either path
      * has multiple possible owners; never create folders or replace a target.
      */
-    internal suspend fun renameChapterAfterRefresh(
+    private suspend fun renameChapterAfterRefresh(
         source: Source,
         manga: Manga,
         previous: Chapter,
         next: Chapter,
         before: List<Chapter>,
+        entry: DownloadRenameJournal.Entry,
     ): Boolean = withIOContext {
+        if (!entry.matchesOwner(manga) || !entry.matchesPrevious(previous) || !entry.matchesNext(next)) return@withIOContext false
         if (source !is HttpSource || source is MergedSource || source.isLocal() ||
             source.id != manga.source || previous.mangaId != manga.id || previous.url != next.url ||
             previous.id <= 0L
@@ -786,13 +813,26 @@ class DownloadManager(
         fun validNames(chapter: Chapter) = provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url)
         val oldNames = validNames(previous).toSet()
         val candidates = dir.listFiles()?.toList() ?: return@withIOContext false
-        val old = candidates.filter { it.name in oldNames }.singleOrNull() ?: return@withIOContext false
+        if (dir.uri.toString() != entry.directoryUri) return@withIOContext false
+        val oldMatches = candidates.filter { it.name in oldNames }
+        val newName = provider.getChapterDirName(saved.name, saved.scanlator, saved.url) +
+            if (entry.artifactIsDirectory) "" else ".cbz"
+        if (oldMatches.isEmpty()) {
+            // Some SAF providers preserve document identity across renames.
+            // Do not infer completion from a matching filename alone.
+            val target = candidates.singleOrNull { it.name == newName && it.uri.toString() == entry.artifactUri }
+            return@withIOContext target != null &&
+                target.isDirectory == entry.artifactIsDirectory &&
+                (target.isDirectory || target.isFile)
+        }
+        val old = oldMatches.singleOrNull() ?: return@withIOContext false
         val oldName = old.name ?: return@withIOContext false
-        if (!old.isDirectory && (!old.isFile || !oldName.endsWith(".cbz", ignoreCase = true))) {
+        if (oldName != entry.artifactName || old.uri.toString() != entry.artifactUri ||
+            old.isDirectory != entry.artifactIsDirectory ||
+            (!old.isDirectory && (!old.isFile || !oldName.endsWith(".cbz", ignoreCase = true)))
+        ) {
             return@withIOContext false
         }
-        val newName = provider.getChapterDirName(saved.name, saved.scanlator, saved.url) +
-            if (old.isFile) ".cbz" else ""
         if (oldName == newName) return@withIOContext true
         val otherNames = (before.asSequence() + chapters.asSequence())
             .filter { it.id != previous.id }
@@ -826,6 +866,14 @@ class DownloadManager(
         currentCoroutineContext().ensureActive()
         SmartAheadDownloadPlanner.unmarkAutoDownloaded(listOf(previous.id))
         if (!old.renameTo(newName)) {
+            cache.invalidateCache()
+            return@withIOContext false
+        }
+        val finalized = dir.findFile(newName)
+        if (finalized == null || finalized.name != newName ||
+            finalized.isDirectory != entry.artifactIsDirectory ||
+            (!finalized.isDirectory && !finalized.isFile) || dir.findFile(oldName) != null
+        ) {
             cache.invalidateCache()
             return@withIOContext false
         }

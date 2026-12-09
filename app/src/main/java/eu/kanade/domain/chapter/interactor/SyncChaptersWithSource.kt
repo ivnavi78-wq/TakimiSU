@@ -11,11 +11,8 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
 import exh.source.isEhBasedManga
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import logcat.LogPriority
-import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.chapter.ChapterSanitizer
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.ShouldUpdateDbChapter
@@ -78,6 +75,7 @@ class SyncChaptersWithSource(
             }
 
         val dbChapters = getChaptersByMangaId.awaitStrict(manga.id)
+        downloadManager.recoverChapterRenames(manga, source, dbChapters)
 
         val newChapters = mutableListOf<Chapter>()
         val updatedChapters = mutableListOf<Chapter>()
@@ -136,22 +134,6 @@ class SyncChaptersWithSource(
                 newChapters.add(toAddChapter)
             } else {
                 if (shouldUpdateDbChapter.await(dbChapter, chapter)) {
-                    val shouldRenameChapter = downloadProvider.isChapterDirNameChanged(dbChapter, chapter) &&
-                        downloadManager.isChapterDownloaded(
-                            dbChapter.name,
-                            dbChapter.scanlator,
-                            dbChapter.url,
-                            // SY -->
-                            // manga.title,
-                            manga.ogTitle,
-                            // SY <--
-                            manga.source,
-                        )
-
-                    if (shouldRenameChapter) {
-                        pendingRenames += dbChapter to chapter
-                    }
-
                     var toChangeChapter = dbChapter.copy(
                         name = chapter.name,
                         chapterNumber = chapter.chapterNumber,
@@ -163,8 +145,22 @@ class SyncChaptersWithSource(
                     if (chapter.dateUpload != 0L) {
                         toChangeChapter = toChangeChapter.copy(dateUpload = chapter.dateUpload)
                     }
+                    if (dbChapter.name != toChangeChapter.name || dbChapter.scanlator.orEmpty() != toChangeChapter.scanlator.orEmpty()) {
+                        pendingRenames += dbChapter to toChangeChapter
+                    }
                     updatedChapters.add(toChangeChapter)
                 }
+            }
+        }
+
+        val blockedRenames = downloadManager.prepareChapterRenames(manga, source, dbChapters, pendingRenames)
+        if (blockedRenames.isNotEmpty()) {
+            val previousById = pendingRenames.associate { it.first.id to it.first }
+            for (index in updatedChapters.indices) {
+                val updated = updatedChapters[index]
+                if (updated.id !in blockedRenames) continue
+                val previous = checkNotNull(previousById[updated.id])
+                updatedChapters[index] = updated.copy(name = previous.name, scanlator = previous.scanlator)
             }
         }
 
@@ -261,20 +257,9 @@ class SyncChaptersWithSource(
             updated = updatedChapters.map { it.toChapterUpdate() },
             preserveMissingState = !source.isLocal(),
         )
-        // A rejected DB snapshot must never rename an existing download.
-        // File operations are optional post-commit effects, not part of the DB transaction.
-        for ((previous, next) in pendingRenames) {
-            currentCoroutineContext().ensureActive()
-            try {
-                if (!downloadManager.renameChapterAfterRefresh(source, manga, previous, next, dbChapters)) {
-                    logcat(LogPriority.WARN) { "Downloaded chapter rename deferred after refresh" }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                logcat(LogPriority.WARN) { "Downloaded chapter rename failed after refresh" }
-            }
-        }
+        // The durable intent is written before the DB commit. Recovery rechecks
+        // the committed metadata and exact observed artifact before any move.
+        downloadManager.recoverChapterRenames(manga, source, dbChapters)
         // KMK <--
         updateManga.awaitUpdateFetchInterval(manga, now, fetchWindow)
 
