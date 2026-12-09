@@ -120,6 +120,8 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                     .put("circuit_breaker_enabled", it.circuitBreakerEnabled ?: JSONObject.NULL)
                     .put("circuit_breaker_threshold", it.circuitBreakerThreshold ?: JSONObject.NULL)
                     .put("deferred_reasons", JSONObject(it.deferredReasons))
+                    .put("failure_reasons", JSONObject(it.failureReasons))
+                    .put("measured_version_code", it.versionCode ?: JSONObject.NULL)
                     .put("source_deferrals", JSONArray().apply {
                         it.sourceDeferrals.forEach { source ->
                             put(JSONObject().put("queued", source.queued).put("reasons", JSONObject(source.reasons)))
@@ -268,6 +270,13 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             Text("Время фазы обновления глав, не полное время работы фоновой задачи.")
                             summary?.let {
                                 Text("Источников: ${it.sourceCount ?: "—"} · параллельность: ${it.concurrentSources ?: "—"} × ${it.perSourceConcurrency ?: "—"}")
+                                if (it.versionCode != BuildConfig.VERSION_CODE) {
+                                    Text("Версия последнего замера: ${it.versionCode ?: "не записана"}. Для сравнения запусти обновление на текущей версии.")
+                                }
+                                if (it.failed > 0) {
+                                    Text("Причины ошибок", style = MaterialTheme.typography.titleSmall)
+                                    Text(it.failureReasons.entries.sortedByDescending { entry -> entry.value }.joinToString("\n") { entry -> "${entry.key}: ${entry.value}" }.ifBlank { "Причины не записаны в этой версии отчёта" })
+                                }
                                 if (it.deferred > 0) {
                                     Text("Почему отложено", style = MaterialTheme.typography.titleSmall)
                                     Text(it.deferredReasonText())

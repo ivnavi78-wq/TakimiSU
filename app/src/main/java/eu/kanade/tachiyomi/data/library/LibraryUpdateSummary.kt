@@ -26,6 +26,8 @@ internal data class LibraryUpdateSummary(
     val circuitBreakerEnabled: Boolean? = null,
     val circuitBreakerThreshold: Int? = null,
     val sourceDeferrals: List<SourceDeferral> = emptyList(),
+    val failureReasons: Map<String, Int> = emptyMap(),
+    val versionCode: Int? = null,
 ) {
     @Serializable
     data class SourceDeferral(val queued: Int, val reasons: Map<String, Int>)

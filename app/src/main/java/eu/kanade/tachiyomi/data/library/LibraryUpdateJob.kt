@@ -579,6 +579,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val successfulCount = AtomicInteger(0)
         val deferredCount = AtomicInteger(0)
         val deferredReasons = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
+        val failureReasons = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
+        fun recordFailure(reason: String) {
+            failureReasons.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
+        }
         val sourceDeferrals = java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>>()
         fun recordDeferred(manga: Manga, reason: String) {
             markDeferred(manga.id)
@@ -759,6 +763,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             logcat { "Library update deferred by cooldown" }
                                                         } catch (e: TimeoutCancellationException) {
                                                             ensureActive()
+                                                            recordFailure("timeout")
                                                             val errorMessage = "Таймаут запроса источника"
                                                             writeErrorToDB(manga to errorMessage)
                                                             failedUpdates.add(manga to errorMessage)
@@ -807,6 +812,16 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                 )
                                                                 logcat { "Library update deferred by source restriction" }
                                                             } else {
+                                                                recordFailure(
+                                                                    when {
+                                                                        e is NoChaptersException -> "empty_chapters"
+                                                                        e is SourceNotInstalledException -> "missing_source"
+                                                                        signal.authentication -> "authentication"
+                                                                        signal.httpCode != null -> "http_${signal.httpCode}"
+                                                                        e is java.io.IOException -> "io"
+                                                                        else -> "other"
+                                                                    },
+                                                                )
                                                                 writeErrorToDB(manga to errorMessage)
                                                                 failedUpdates.add(manga to errorMessage)
                                                             }
@@ -896,6 +911,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             perSourceConcurrency = perSourceConcurrency,
                             titleTimeoutMillis = mangaTimeoutMillis.toLong(),
                             deferredReasons = deferredReasons.mapValues { it.value.get() },
+                            failureReasons = failureReasons.mapValues { it.value.get() },
+                            versionCode = eu.kanade.tachiyomi.BuildConfig.VERSION_CODE,
                             circuitBreakerEnabled = cbEnabled,
                             circuitBreakerThreshold = cbThreshold,
                             sourceDeferrals = mangaToUpdate.groupingBy { it.manga.source }.eachCount()
