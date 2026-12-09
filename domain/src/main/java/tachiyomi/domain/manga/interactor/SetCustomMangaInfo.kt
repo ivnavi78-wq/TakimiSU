@@ -8,4 +8,7 @@ class SetCustomMangaInfo(
 ) {
 
     fun set(mangaInfo: CustomMangaInfo) = customMangaRepository.set(mangaInfo)
+
+    fun compareAndSet(expected: CustomMangaInfo?, replacement: CustomMangaInfo) =
+        customMangaRepository.compareAndSet(expected, replacement)
 }
