@@ -632,8 +632,12 @@ class DownloadManager(
         if (saved.url != next.url || saved.name != next.name || saved.scanlator.orEmpty() != next.scanlator.orEmpty()) {
             return@withIOContext false
         }
-        val dir = provider.findMangaDir(current.ogTitle, source) ?: return@withIOContext false
-        if (!dir.isDirectory || dir.name != mangaName) return@withIOContext false
+        val sourceDir = provider.findSourceDir(source) ?: return@withIOContext false
+        val dir = sourceDir.findFile(mangaName) ?: return@withIOContext false
+        if (!sourceDir.isDirectory || sourceDir.name != sourceName || !dir.isDirectory || dir.name != mangaName) {
+            return@withIOContext false
+        }
+
         fun validNames(chapter: Chapter) = provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url)
         val oldNames = validNames(previous).toSet()
         val candidates = dir.listFiles()?.toList() ?: return@withIOContext false
@@ -656,12 +660,22 @@ class DownloadManager(
         currentCoroutineContext().ensureActive()
         // Last checks are deliberately non-suspending after the final DB read.
         val latest = chapterRepository.getChapterById(previous.id) ?: return@withIOContext false
-        if (latest.mangaId != saved.mangaId || latest.url != saved.url || latest.name != saved.name ||
+        val latestOwner = mangaRepository.getMangaByIdOrNull(current.id) ?: return@withIOContext false
+        if (latestOwner.source != current.source || latestOwner.url != current.url || latestOwner.ogTitle != current.ogTitle ||
+            latest.mangaId != saved.mangaId || latest.url != saved.url || latest.name != saved.name ||
             latest.scanlator != saved.scanlator || !idle() || sourceManager.get(source.id) !== source ||
             provider.getSourceDirName(source) != sourceName || provider.getMangaDirName(current.ogTitle) != mangaName ||
+            provider.findSourceDir(source)?.uri != sourceDir.uri ||
             provider.findMangaDir(current.ogTitle, source)?.uri != dir.uri ||
-            dir.findFile(oldName)?.uri != old.uri || dir.findFile(newName) != null
+            dir.findFile(oldName)?.uri != old.uri || dir.findFile(newName) != null ||
+            validNames(previous).toSet() != oldNames ||
+            provider.getChapterDirName(saved.name, saved.scanlator, saved.url) + (if (old.isFile) ".cbz" else "") != newName
         ) {
+            return@withIOContext false
+        }
+        val latestSiblings = dir.listFiles()?.filter { it.uri != old.uri }
+            ?.map { it.name ?: return@withIOContext false } ?: return@withIOContext false
+        if (!MigrationDownloadCleanupPolicy.canRename(oldName, newName, otherNames, latestSiblings) || !idle()) {
             return@withIOContext false
         }
         currentCoroutineContext().ensureActive()
