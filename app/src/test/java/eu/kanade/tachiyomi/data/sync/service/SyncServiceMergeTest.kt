@@ -17,10 +17,12 @@ class SyncServiceMergeTest {
     private val syncPreferences = mockk<SyncPreferences> {
         every { uniqueDeviceID() } returns "device"
         every { getSyncSettings() } returns SyncSettings(categories = true, privateSettings = false)
+        every { syncService() } returns mockk { every { get() } returns 0 }
+        every { connectionIdentity(0) } returns emptyList()
     }
 
     private val service = object : SyncService(mockk(), Json, syncPreferences) {
-        override suspend fun doSync(syncData: SyncData): Backup? = null
+        override suspend fun doSync(syncData: SyncData, beforeUpload: suspend () -> Unit): Backup? = null
 
         fun merge(local: Backup, remote: Backup) = mergeSyncData(SyncData(backup = local), SyncData(backup = remote))
     }
