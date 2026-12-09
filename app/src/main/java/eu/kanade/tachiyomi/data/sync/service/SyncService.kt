@@ -43,7 +43,7 @@ abstract class SyncService(
 
     protected open fun requireCurrentConnection() = Unit
 
-    abstract suspend fun doSync(syncData: SyncData): Backup?
+    abstract suspend fun doSync(syncData: SyncData, beforeUpload: suspend () -> Unit = {}): Backup?
 
     /**
      * Merges the local and remote sync data into a single JSON string.
