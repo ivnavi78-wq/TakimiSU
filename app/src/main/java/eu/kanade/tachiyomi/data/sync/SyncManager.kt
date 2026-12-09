@@ -90,6 +90,33 @@ class SyncManager(
                 "Sync settings or connection changed; retry required"
             }
         }
+        // Take a short DB snapshot, never hold its transaction across network calls.
+        suspend fun readLocalState(): List<List<*>> = handler.await(inTransaction = true) {
+            listOf(
+                if (syncOptions.libraryEntries) mangasQueries.getSyncMangaState().executeAsList() else emptyList(),
+                if (syncOptions.libraryEntries && syncOptions.chapters) {
+                    mangasQueries.getSyncChapterStructure().executeAsList()
+                } else {
+                    emptyList()
+                },
+                if (syncOptions.categories) categoriesQueries.getCategories().executeAsList() else emptyList(),
+                if (syncOptions.libraryEntries && syncOptions.categories) {
+                    mangasQueries.getSyncCategoryLinks().executeAsList()
+                } else {
+                    emptyList()
+                },
+            )
+        }
+
+        val localState = readLocalState()
+        suspend fun requireUnchangedLocalState() {
+            requireCurrentSelection()
+            currentCoroutineContext().ensureActive()
+            check(readLocalState() == localState) { "Local sync state changed; retry required" }
+            currentCoroutineContext().ensureActive()
+            requireCurrentSelection()
+        }
+
         val databaseManga = getAllMangaThatNeedsSync()
 
         val backupOptions = BackupOptions(
@@ -166,11 +193,11 @@ class SyncManager(
         }
 
         requireCurrentSelection()
-        val remoteBackup = syncService?.doSync(syncData)
+        val remoteBackup = syncService?.doSync(syncData, beforeUpload = ::requireUnchangedLocalState)
 
         checkNotNull(remoteBackup) { "Sync exchange did not complete" }
-        currentCoroutineContext().ensureActive()
-        requireCurrentSelection()
+        // A successful upload is not permission to overwrite changes made during it.
+        requireUnchangedLocalState()
 
         if (remoteBackup === syncData.backup) {
             // nothing changed
