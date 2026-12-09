@@ -20,11 +20,11 @@ class FetchInterval(
         window: Pair<Long, Long>,
     ): MangaUpdate {
         val interval = manga.fetchInterval.takeIf { it < 0 } ?: calculateInterval(
-            chapters = getChaptersByMangaId.await(manga.id, applyFilter = true),
+            chapters = getChaptersByMangaId.awaitStrict(manga.id, applyFilter = true),
             zone = dateTime.zone,
         )
         val currentWindow = if (window.first == 0L && window.second == 0L) {
-            getWindow(ZonedDateTime.now())
+            getWindow(dateTime)
         } else {
             window
         }
@@ -56,6 +56,7 @@ class FetchInterval(
             .toList()
 
         val fetchDates = chapters.asSequence()
+            .filter { it.dateFetch > 0L }
             .sortedByDescending { it.dateFetch }
             .map {
                 ZonedDateTime.ofInstant(Instant.ofEpochMilli(it.dateFetch), zone)
@@ -84,28 +85,32 @@ class FetchInterval(
         return interval.coerceIn(1, MAX_INTERVAL)
     }
 
-    private fun calculateNextUpdate(
+    internal fun calculateNextUpdate(
         manga: Manga,
         interval: Int,
         dateTime: ZonedDateTime,
         window: Pair<Long, Long>,
     ): Long {
-        if (manga.nextUpdate in window.first.rangeTo(window.second + 1)) {
+        if (manga.nextUpdate > 0L && manga.nextUpdate in window.first..window.second) {
             return manga.nextUpdate
         }
 
-        val latestDate = ZonedDateTime.ofInstant(
-            if (manga.lastUpdate > 0) Instant.ofEpochMilli(manga.lastUpdate) else Instant.now(),
-            dateTime.zone,
-        )
-            .toLocalDate()
-            .atStartOfDay()
-        val timeSinceLatest = ChronoUnit.DAYS.between(latestDate, dateTime).toInt()
-        val cycle = timeSinceLatest.floorDiv(
-            interval.absoluteValue.takeIf { interval < 0 }
-                ?: increaseInterval(interval, timeSinceLatest, increaseWhenOver = 10),
-        )
-        return latestDate.plusDays((cycle + 1) * interval.absoluteValue.toLong()).toEpochSecond(dateTime.offset) * 1000
+        val today = dateTime.toLocalDate()
+        val latestDate = if (manga.lastUpdate > 0) {
+            Instant.ofEpochMilli(manga.lastUpdate).atZone(dateTime.zone).toLocalDate().coerceAtMost(today)
+        } else {
+            today
+        }
+        val elapsedDays = ChronoUnit.DAYS.between(latestDate, today)
+        val step = if (interval < 0) {
+            interval.toLong().absoluteValue
+        } else {
+            increaseInterval(interval.coerceIn(1, MAX_INTERVAL), elapsedDays.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), increaseWhenOver = 10).toLong()
+        }
+        // Use the same effective step for both cycle selection and date arithmetic.
+        // Resolve the target midnight in its actual zone, including DST transitions.
+        val nextDate = latestDate.plusDays((elapsedDays / step + 1) * step)
+        return nextDate.atStartOfDay(dateTime.zone).toInstant().toEpochMilli()
     }
 
     private fun increaseInterval(delta: Int, timeSinceLatest: Int, increaseWhenOver: Int): Int {

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.manga.model.Manga
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import kotlin.time.Duration
@@ -130,6 +131,29 @@ class FetchIntervalTest {
             chapterWithTime(chapter, (43 * it).hours)
         }
         fetchInterval.calculateInterval(chapters, testZoneId) shouldBe 2
+    }
+
+    @Test
+    fun `backoff computes a future date using the effective interval`() {
+        val manga = Manga.create().copy(lastUpdate = testTime.toInstant().toEpochMilli())
+        val now = testTime.plusDays(100)
+        val next = fetchInterval.calculateNextUpdate(manga, 1, now, fetchInterval.getWindow(now))
+        next shouldBe testTime.plusDays(112).toInstant().toEpochMilli()
+    }
+
+    @Test
+    fun `next release midnight uses the target day offset`() {
+        val now = ZonedDateTime.parse("2025-03-08T12:00:00-05:00[America/New_York]")
+        val manga = Manga.create().copy(lastUpdate = now.toInstant().toEpochMilli())
+        val next = fetchInterval.calculateNextUpdate(manga, -2, now, fetchInterval.getWindow(now))
+        next shouldBe now.toLocalDate().plusDays(2).atStartOfDay(now.zone).toInstant().toEpochMilli()
+    }
+
+    @Test
+    fun `invalid zero interval and future last update do not schedule in the past`() {
+        val manga = Manga.create().copy(lastUpdate = testTime.plusDays(100).toInstant().toEpochMilli())
+        val next = fetchInterval.calculateNextUpdate(manga, 0, testTime, fetchInterval.getWindow(testTime))
+        next shouldBe testTime.plusDays(1).toInstant().toEpochMilli()
     }
 
     private fun chapterWithTime(chapter: Chapter, duration: Duration): Chapter {
