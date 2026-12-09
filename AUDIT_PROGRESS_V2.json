@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "After post-169 combined credentials, connection lifecycle and transport block; code d25296d65b6057d43903b570b12d44e04a795443, control CI pending",
+  "snapshot": "After verified Build170/CI88 and post-170 batched dependent guard code 4341a2f6509c7ff186c0aa3f61a948cd554ef4ad; batch CI pending",
   "phases": [
     "audit",
     "implementation",
@@ -1506,7 +1506,7 @@
           {
             "task": "Full key inventory fixture",
             "state": "partial",
-            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; New protected-key policy checks and two creator/restorer fixtures authored, not yet run"
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; two creator/restorer and protected-key policy passed; broader inventory open"
           }
         ],
         "ci": [
@@ -1518,7 +1518,7 @@
           {
             "task": "Loopback and remaining key coverage",
             "state": "partial",
-            "evidence": "CI87 / Build169: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48295473111; job 148273610122, checkout c6a2881ed6b502293253bb6de4bab8ba572f3b87; excluded private keys loopback passed; full allow/deny inventory still open"
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; private backup adapters and ciphertext policy passed; full key inventory open"
           }
         ],
         "integration": [
@@ -1687,7 +1687,8 @@
           },
           {
             "task": "Verify encrypted storage, backup adapters and disconnect/transport changes in post-169 CI",
-            "state": "open"
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; 4 crypto + 2 backup + 2 Drive + 4 HTTP methods passed; Android disconnect/Keystore integration still open"
           }
         ],
         "integration": [
@@ -1831,7 +1832,7 @@
           {
             "task": "Google Drive request/response transport fixtures",
             "state": "partial",
-            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; Two actual Google Java client loopback tests authored for direct media If-Match conflict and redirect; OAuth and live CAS/creation still unproven"
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; two loopback fixtures passed; actual OAuth and create cases remain"
           }
         ],
         "ci": [
@@ -1842,7 +1843,8 @@
           },
           {
             "task": "Verify new lifecycle guards and provider fixtures",
-            "state": "open"
+            "state": "partial",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; direct update precondition and redirect loopback passed; live provider, OAuth and create cases remain"
           }
         ],
         "integration": [
@@ -2196,7 +2198,7 @@
           {
             "task": "Transport failure and cancellation after send cases",
             "state": "partial",
-            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; Four additional HTTP loopback methods authored (503 upload/MKCOL, selection and generation change after send); true cancellation/disconnect after send remains open"
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; four additional HTTP methods passed, actual cancellation after send remains"
           }
         ],
         "ci": [
@@ -2212,7 +2214,8 @@
           },
           {
             "task": "Remaining transport checks",
-            "state": "open"
+            "state": "partial",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; four additional HTTP loopback tests passed; real cancellation/ambiguous failure remain"
           }
         ],
         "integration": [
@@ -5008,7 +5011,8 @@
           },
           {
             "task": "Measure whole snapshots and dependent-row N+1",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/commit/4341a2f6509c7ff186c0aa3f61a948cd554ef4ad; pending CI; batch dependent preflight reads into groups of 400, preserves per-title guard; full snapshot and device cost open"
           },
           {
             "task": "Measure Android startup, RAM, throughput, battery and jank; optimize by evidence",
@@ -5024,11 +5028,16 @@
           {
             "task": "Reproducible synthetic benchmark on repository schema",
             "state": "done",
-            "evidence": "CI86 / Build168 (SQLite/benchmark passed; JVM compilation failed): https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48292658453"
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; previous projection benchmark passed; new dependent guard benchmark authored Post-170: https://github.com/ivnavi78-wq/TakimiSU/commit/4341a2f6509c7ff186c0aa3f61a948cd554ef4ad; pending CI"
           },
           {
             "task": "Comparable device workload and percentile measurements",
             "state": "open"
+          },
+          {
+            "task": "Author batch dependent-row equivalence and query-count benchmark",
+            "state": "done",
+            "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/commit/4341a2f6509c7ff186c0aa3f61a948cd554ef4ad; pending CI"
           }
         ],
         "ci": [
@@ -5039,6 +5048,10 @@
           },
           {
             "task": "Complete JVM/APK and device measurement suite",
+            "state": "open"
+          },
+          {
+            "task": "Verify batch snapshot regression and dependent guard benchmark",
             "state": "open"
           }
         ],
