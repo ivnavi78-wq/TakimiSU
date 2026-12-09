@@ -697,7 +697,9 @@ object TakimiBackupManager {
         if (queriesMap.isNotEmpty()) currentAdapters.importRadarQueries(queriesMap, preferenceStore)
         if (presetsMap.isNotEmpty()) currentAdapters.importScanPresets(presetsMap, preferenceStore)
         if (speedsMap.isNotEmpty()) currentAdapters.importAutoScrollSpeeds(speedsMap, preferenceStore)
-        if (scanlatorPins.isNotEmpty()) TakimiScanlatorPinStore.importPins(scanlatorPins)
+        if (scanlatorPins.isNotEmpty() && !TakimiScanlatorPinStore.importPinsChecked(scanlatorPins)) {
+            warnings += "не удалось сохранить закрепления переводчиков"
+        }
         if (radarIgnoredIds.isNotEmpty()) {
             val prevIgnored = preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).get()
             preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).set(prevIgnored + radarIgnoredIds)
@@ -900,11 +902,17 @@ object TakimiBackupManager {
 
         // Баннер-фильтр (сохраняем подписи из v3, с фоллбэком на v2 bannerHashes)
         if (snapshot.bannerEntries.isNotEmpty()) {
-            TakimiBannerFilterStore.importEntries(snapshot.bannerEntries)
-            stats += "баннеров: ${snapshot.bannerEntries.size}"
+            if (TakimiBannerFilterStore.importEntriesChecked(snapshot.bannerEntries)) {
+                stats += "баннеров: ${snapshot.bannerEntries.size}"
+            } else {
+                warnings += "не удалось сохранить баннер-фильтр"
+            }
         } else if (snapshot.bannerHashes.isNotEmpty()) {
-            TakimiBannerFilterStore.importHashes(snapshot.bannerHashes)
-            stats += "баннеров: ${snapshot.bannerHashes.size}"
+            if (TakimiBannerFilterStore.importHashesChecked(snapshot.bannerHashes)) {
+                stats += "баннеров: ${snapshot.bannerHashes.size}"
+            } else {
+                warnings += "не удалось сохранить баннер-фильтр"
+            }
         }
 
         // Обновляем кэшированные в памяти настройки сразу без перезапуска приложения
@@ -1113,7 +1121,10 @@ object TakimiBackupManager {
             stats += "мостов: ${backup.chapterBridges.size}"
         }
         if (backup.scanlatorPins.isNotEmpty()) {
-            TakimiScanlatorPinStore.importPins(backup.scanlatorPins)
+            if (!TakimiScanlatorPinStore.importPinsChecked(backup.scanlatorPins)) {
+                refreshInMemoryPrefs(preferenceStore)
+                return TakimiBackupImportResult(false, "Конфиг восстановлен частично: не удалось сохранить закрепления переводчиков", schemaVersion = backup.schemaVersion)
+            }
             stats += "переводчиков: ${backup.scanlatorPins.size}"
         }
 
