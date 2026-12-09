@@ -1859,39 +1859,38 @@ class SourceRadar(
             } catch (_: Exception) {
                 return false
             }
+            if (backup.version != 1 || backup.maxSources !in 1..30) return false
+            var complete = true
+            fun <T> commit(pref: tachiyomi.core.common.preference.Preference<T>, value: T) {
+                if (pref !is tachiyomi.core.common.preference.AndroidPreference<T> || !pref.setCommitted(value)) {
+                    complete = false
+                }
+            }
             if (backup.smartShelvesJson.isNotBlank()) {
-                preferenceStore.getString(TakimiBackupManager.SMART_SHELVES_JSON_PREF_KEY, "").set(backup.smartShelvesJson)
+                commit(preferenceStore.getString(TakimiBackupManager.SMART_SHELVES_JSON_PREF_KEY, ""), backup.smartShelvesJson)
             }
-            preferenceStore.getBoolean(AUTO_SCAN_PREF_KEY, true).set(backup.autoScan)
-            preferenceStore.getInt(MAX_SOURCES_PREF_KEY, RADAR_MAX_SOURCES).set(backup.maxSources)
-            preferenceStore.getBoolean(SAME_LANG_ONLY_PREF_KEY, true).set(backup.sameLangOnly)
-            preferenceStore.getBoolean(AUTO_AFTER_UPDATE_PREF_KEY, false).set(backup.autoAfterUpdate)
-            preferenceStore.getBoolean(NOTIFY_BATCH_PREF_KEY, true).set(backup.notifyBatch)
-            preferenceStore.getBoolean(SHOW_BADGE_PREF_KEY, true).set(backup.showBadge)
-            preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet()).set(backup.ignoredMangaIds)
-            if (backup.mangaNotes.isNotEmpty()) {
-                MangaNotesStore.importMap(backup.mangaNotes, preferenceStore)
-            }
-            if (backup.pinnedMangaIds.isNotEmpty()) {
-                TakimiMetadataStore.importPinned(backup.pinnedMangaIds, preferenceStore)
-            }
-            if (backup.mangaRatings.isNotEmpty()) {
-                TakimiMetadataStore.importRatings(backup.mangaRatings, preferenceStore)
-            }
-            if (backup.customRadarQueries.isNotEmpty()) {
-                TakimiMetadataStore.importRadarQueries(backup.customRadarQueries, preferenceStore)
-            }
+            commit(preferenceStore.getBoolean(AUTO_SCAN_PREF_KEY, true), backup.autoScan)
+            commit(preferenceStore.getInt(MAX_SOURCES_PREF_KEY, RADAR_MAX_SOURCES), backup.maxSources)
+            commit(preferenceStore.getBoolean(SAME_LANG_ONLY_PREF_KEY, true), backup.sameLangOnly)
+            commit(preferenceStore.getBoolean(AUTO_AFTER_UPDATE_PREF_KEY, false), backup.autoAfterUpdate)
+            commit(preferenceStore.getBoolean(NOTIFY_BATCH_PREF_KEY, true), backup.notifyBatch)
+            commit(preferenceStore.getBoolean(SHOW_BADGE_PREF_KEY, true), backup.showBadge)
+            commit(preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet()), backup.ignoredMangaIds)
+            if (backup.mangaNotes.isNotEmpty() && !MangaNotesStore.importMapChecked(backup.mangaNotes, preferenceStore)) complete = false
+            if (backup.pinnedMangaIds.isNotEmpty() && !TakimiMetadataStore.importPinnedChecked(backup.pinnedMangaIds, preferenceStore)) complete = false
+            if (backup.mangaRatings.isNotEmpty() && !TakimiMetadataStore.importRatingsChecked(backup.mangaRatings, preferenceStore)) complete = false
+            if (backup.customRadarQueries.isNotEmpty() && !TakimiMetadataStore.importRadarQueriesChecked(backup.customRadarQueries, preferenceStore)) complete = false
             if (backup.priorityRadarSources.isNotBlank()) {
-                preferenceStore.getString(PRIORITY_SOURCES_PREF_KEY, "").set(backup.priorityRadarSources)
+                commit(preferenceStore.getString(PRIORITY_SOURCES_PREF_KEY, ""), backup.priorityRadarSources)
             }
-            if (backup.scanPresets.isNotEmpty()) {
-                eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.importPresets(backup.scanPresets, preferenceStore)
-            }
-            if (backup.mangaAutoScrollSpeeds.isNotEmpty()) {
-                eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.importSpeeds(backup.mangaAutoScrollSpeeds, preferenceStore)
-            }
-            preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet()).set(backup.ignoredSourceIds)
-            return true
+            if (backup.scanPresets.isNotEmpty() &&
+                !eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.importPresetsChecked(backup.scanPresets, preferenceStore)
+            ) complete = false
+            if (backup.mangaAutoScrollSpeeds.isNotEmpty() &&
+                !eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.importSpeedsChecked(backup.mangaAutoScrollSpeeds, preferenceStore)
+            ) complete = false
+            commit(preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet()), backup.ignoredSourceIds)
+            return complete
         }
 
         @Synchronized
