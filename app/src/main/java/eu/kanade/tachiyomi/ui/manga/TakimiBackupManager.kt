@@ -276,10 +276,13 @@ object TakimiBackupManager {
         preferenceStore: PreferenceStore = Injekt.get(),
     ): TakimiBackupImportResult = withIOContext {
         if (!RestoreMutationGate.mutex.tryLock()) {
-            return@withIOContext TakimiBackupImportResult(false, "Уже выполняется резервное копирование, восстановление или синхронизация")
+            return@withIOContext TakimiBackupImportResult(false, "Уже выполняется резервное копирование, восстановление, синхронизация или миграция")
         }
         try {
             currentCoroutineContext().ensureActive()
+            if (!RestoreMutationGate.canRestore(mihon.domain.migration.usecases.TakimiMigrationJournal.recoveryStatus())) {
+                return@withIOContext TakimiBackupImportResult(false, "Сначала завершите восстановление прерванной миграции в настройках TakimiSU")
+            }
             val trimmed = rawJson.trim()
             if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
                 return@withIOContext TakimiBackupImportResult(false, "Файл не содержит корректный JSON-объект")
@@ -353,6 +356,7 @@ object TakimiBackupManager {
         restoredMangas: List<Manga>,
         preferenceStore: PreferenceStore = Injekt.get(),
     ): Int {
+        RestoreMutationGate.requireNoPendingMigration()
         val raw = preferenceStore.getString(PORTABLE_SNAPSHOT_PREF_KEY, "").get().trim()
         if (raw.isBlank()) return 0
 
@@ -376,6 +380,7 @@ object TakimiBackupManager {
         restoredMangas: List<Manga>,
         preferenceStore: PreferenceStore = Injekt.get(),
     ): Int {
+        RestoreMutationGate.requireNoPendingMigration()
         val result = applyPortableSnapshot(snapshot, restoredMangas, preferenceStore)
         check(result.success) { "Portable metadata restore failed" }
         return result.matchedMangaCount
