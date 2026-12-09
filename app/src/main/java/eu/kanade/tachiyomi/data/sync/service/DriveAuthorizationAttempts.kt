@@ -22,6 +22,7 @@ internal class DriveAuthorizationAttempts(
 
     private var active: Attempt? = null
     private var consumed = false
+    private var connectionEpoch = 0L
 
     @Synchronized
     fun begin(previousRefreshToken: String): Attempt =
@@ -63,7 +64,11 @@ internal class DriveAuthorizationAttempts(
     fun invalidate() {
         active = null
         consumed = false
+        connectionEpoch++
     }
+
+    @Synchronized
+    fun connectionEpoch(): Long = connectionEpoch
 
     private fun isFresh(attempt: Attempt): Boolean =
         elapsedMillis() - attempt.startedAt in 0L..600_000L
