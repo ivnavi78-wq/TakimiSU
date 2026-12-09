@@ -48,7 +48,7 @@ class MangaBackupCreator(
 
     private suspend fun backupManga(selected: Manga, options: BackupOptions): BackupManga {
         // Custom edits live outside SQLite; do not claim atomicity across the two stores.
-        val customInfo = if (options.customInfo) getCustomMangaInfo.get(selected.id) else null
+        val customInfo = if (options.customInfo) getCustomMangaInfo.getStrict(selected.id) else null
         val source = sourceManager.get(selected.source)?.getMainSource<MetadataSource<*, *>>()
         return handler.await(inTransaction = true) {
             currentCoroutineContext().ensureActive()
