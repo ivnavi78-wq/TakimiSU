@@ -160,8 +160,12 @@ object TakimiScanlatorPinStore {
     fun exportPins(): List<ScanlatorPinEntry> = _pinsByManga.value.values.toList()
 
     fun importPins(entries: List<ScanlatorPinEntry>) {
-        if (entries.isEmpty()) return
-        synchronized(lock) {
+        importPinsChecked(entries)
+    }
+
+    fun importPinsChecked(entries: List<ScanlatorPinEntry>): Boolean {
+        return synchronized(lock) {
+            if (!loaded || entries.any { it.mangaId <= 0L || it.scanlator.isBlank() }) return@synchronized false
             val merged = _pinsByManga.value.toMutableMap()
             entries.forEach { entry ->
                 if (entry.mangaId > 0L && entry.scanlator.isNotBlank()) {
@@ -173,6 +177,7 @@ object TakimiScanlatorPinStore {
                     }
                 }
             }
+            if (merged == _pinsByManga.value) return@synchronized true
             updateStateLocked(merged)
         }
     }
@@ -203,13 +208,15 @@ object TakimiScanlatorPinStore {
             _pinsByManga.value = parsed.filter { it.mangaId > 0L && it.scanlator.isNotBlank() }.associateBy { it.mangaId }
             loaded = true
         } catch (e: java.io.FileNotFoundException) {
-            if (!file.exists() && !File(file.path + ".bak").exists()) {
+            val names = file.parentFile?.list()
+            if (names != null && names.none { it == file.name || it == file.name + ".bak" || it == file.name + ".new" }) {
+                _pinsByManga.value = emptyMap()
                 loaded = true
             } else {
-                Log.e("TakimiScanlatorPinStore", "Cannot read stored data", e)
+                Log.e("TakimiScanlatorPinStore", "Cannot read stored data")
             }
         } catch (e: Exception) {
-            Log.e("TakimiScanlatorPinStore", "Cannot read stored data", e)
+            Log.e("TakimiScanlatorPinStore", "Cannot read stored data")
         }
     }
 
@@ -218,18 +225,15 @@ object TakimiScanlatorPinStore {
         if (!loaded) return false
         val atomic = AtomicFile(file)
         return try {
-            val payload = json.encodeToString(map.values.toList())
-            val stream = atomic.startWrite()
-            try {
-                stream.write(payload.toByteArray(Charsets.UTF_8))
-                atomic.finishWrite(stream)
-            } catch (e: Exception) {
-                atomic.failWrite(stream)
-                throw e
-            }
-            true
+            val payload = json.encodeToString(map.values.toList()).toByteArray(Charsets.UTF_8)
+            val verified = eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter.write(
+                payload, atomic::startWrite, atomic::finishWrite, atomic::failWrite, atomic::readFully,
+            )
+            if (!verified) loaded = false
+            verified
         } catch (e: Exception) {
-            Log.e("TakimiScanlatorPinStore", "Cannot save stored data", e)
+            loaded = false
+            Log.e("TakimiScanlatorPinStore", "Cannot save stored data")
             false
         }
     }
