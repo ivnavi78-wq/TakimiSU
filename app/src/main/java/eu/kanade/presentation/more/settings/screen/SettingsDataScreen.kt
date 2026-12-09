@@ -568,6 +568,8 @@ object SettingsDataScreen : SearchableSettings {
                         ),
                         title = stringResource(SYMR.strings.pref_sync_service),
                         onValueChanged = {
+                            // Commit the selection and invalidate pending OAuth under the same monitor.
+                            GoogleDriveService.selectSyncService(syncPreferences, it)
                             // KMK -->
                             if (it != SyncManager.SyncService.NONE.value) {
                                 SyncDataJob.setupTask(context)
@@ -575,7 +577,7 @@ object SettingsDataScreen : SearchableSettings {
                                 SyncDataJob.setupTask(context, prefInterval = 0)
                             }
                             // KMK <--
-                            true
+                            false // Already stored; do not write the selection again outside the monitor.
                         },
                     ),
                 ),
@@ -645,8 +647,12 @@ object SettingsDataScreen : SearchableSettings {
             Preference.PreferenceItem.TextPreference(
                 title = stringResource(SYMR.strings.pref_google_drive_sign_in),
                 onClick = {
-                    val intent = googleDriveSync.getSignInIntent()
-                    context.startActivity(intent)
+                    try {
+                        googleDriveSync.launchSignIn { context.startActivity(it) }
+                    } catch (_: Exception) {
+                        logcat(LogPriority.WARN) { "Unable to launch Google Drive authorization" }
+                        context.toast(context.stringResource(SYMR.strings.google_drive_login_failed, "Google Drive authorization failed"))
+                    }
                 },
             ),
             getGoogleDrivePurge(),
@@ -657,15 +663,15 @@ object SettingsDataScreen : SearchableSettings {
     private fun getGoogleDrivePurge(): Preference.PreferenceItem.TextPreference {
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
-        val googleDriveSync = remember { GoogleDriveSyncService(context) }
-        var showPurgeDialog by remember { mutableStateOf(false) }
+        var pendingPurge by remember { mutableStateOf<GoogleDriveSyncService?>(null) }
 
-        if (showPurgeDialog) {
+        val confirmedTarget = pendingPurge
+        if (confirmedTarget != null) {
             PurgeConfirmationDialog(
                 onConfirm = {
-                    showPurgeDialog = false
+                    pendingPurge = null
                     scope.launch {
-                        val result = googleDriveSync.deleteSyncDataFromGoogleDrive()
+                        val result = confirmedTarget.deleteSyncDataFromGoogleDrive()
                         when (result) {
                             GoogleDriveSyncService.DeleteSyncDataStatus.NOT_INITIALIZED -> context.toast(
                                 SYMR.strings.google_drive_not_signed_in,
@@ -686,13 +692,14 @@ object SettingsDataScreen : SearchableSettings {
                         }
                     }
                 },
-                onDismissRequest = { showPurgeDialog = false },
+                onDismissRequest = { pendingPurge = null },
             )
         }
 
         return Preference.PreferenceItem.TextPreference(
             title = stringResource(SYMR.strings.pref_google_drive_purge_sync_data),
-            onClick = { showPurgeDialog = true },
+            // Bind the confirmation to the account selected when the dialog opens.
+            onClick = { pendingPurge = GoogleDriveSyncService(context) },
         )
     }
 
