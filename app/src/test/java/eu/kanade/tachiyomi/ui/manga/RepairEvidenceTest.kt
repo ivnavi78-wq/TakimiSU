@@ -110,4 +110,40 @@ class RepairEvidenceTest {
         evidence.finish(first)
         evidence.finish(second)
     }
+    @Test
+    fun `revoked authorization cannot run persistence callback`() {
+        val evidence = RepairEvidence()
+        check(evidence.begin(1, 2, "/a", changed, 1000) == null)
+        val lease = checkNotNull(evidence.begin(1, 2, "/a", changed, 61_000))
+        evidence.clear(1)
+        check(!evidence.commitIfCurrent(lease) { error("Revoked repair wrote data") })
+        evidence.finish(lease)
+    }
+
+    @Test
+    fun `commit authorization is single use even after a rejected write`() {
+        val evidence = RepairEvidence()
+        check(evidence.begin(1, 2, "/a", changed, 1000) == null)
+        val lease = checkNotNull(evidence.begin(1, 2, "/a", changed, 61_000))
+        var writes = 0
+        check(!evidence.commitIfCurrent(lease) { writes++; false })
+        check(!evidence.commitIfCurrent(lease) { writes++; true })
+        check(writes == 1)
+        evidence.finish(lease)
+    }
+
+    @Test
+    fun `persistence exception consumes authorization and owner can release`() {
+        val evidence = RepairEvidence()
+        check(evidence.begin(1, 2, "/a", changed, 1000) == null)
+        val lease = checkNotNull(evidence.begin(1, 2, "/a", changed, 61_000))
+        org.junit.jupiter.api.Assertions.assertThrows(IOException::class.java) {
+            evidence.commitIfCurrent(lease) { throw IOException("fixture") }
+        }
+        check(!evidence.isCurrent(lease))
+        check(!evidence.commitIfCurrent(lease) { error("Repeated repair") })
+        evidence.finish(lease)
+        check(evidence.begin(1, 2, "/a", changed, 62_000) == null)
+        checkNotNull(evidence.begin(1, 2, "/a", changed, 122_000))
+    }
 }
