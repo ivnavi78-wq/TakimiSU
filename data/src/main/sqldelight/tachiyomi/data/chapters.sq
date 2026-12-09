@@ -78,6 +78,13 @@ AND (
     -- KMK <--
 );
 
+-- Sync comparison needs only identity and progress, not full chapter objects.
+-- Intentionally retain duplicates so the caller can detect ambiguous identities.
+getSyncChapterComparisonByMangaId:
+SELECT url, version, read, bookmark, last_page_read
+FROM chapters
+WHERE manga_id = :mangaId;
+
 getScanlatorsByMangaId:
 SELECT scanlator
 FROM chapters
