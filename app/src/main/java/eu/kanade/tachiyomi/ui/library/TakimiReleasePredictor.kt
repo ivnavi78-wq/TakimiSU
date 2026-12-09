@@ -9,9 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -257,13 +255,14 @@ object TakimiReleasePredictor {
                     lm.totalChapters >= 3L
             }
 
-        val dbSem = Semaphore(6)
-        val results = coroutineScope {
-            ongoing.map { lm ->
-                async {
-                    dbSem.withPermit {
+        // Bound the number of live coroutines as well as concurrent database reads.
+        // A failed read must not publish an apparently complete prediction cache.
+        val results = ongoing.chunked(6).flatMap { batch ->
+            coroutineScope {
+                batch.map { lm ->
+                    async {
                         val manga = lm.manga
-                        val chapters = getChapters.await(manga.id, applyFilter = false)
+                        val chapters = getChapters.awaitStrict(manga.id, applyFilter = false)
                         val sourceName = sourceManager.getOrStub(manga.source).name.ifBlank { "#${manga.source}" }
                         computeForChapters(
                             mangaId = manga.id,
@@ -276,8 +275,8 @@ object TakimiReleasePredictor {
                             zoneId = zoneId,
                         )
                     }
-                }
-            }.awaitAll().filterNotNull()
+                }.awaitAll().filterNotNull()
+            }
         }
 
         val identities = ongoing.associate { it.manga.id to releasePredictionIdentity(it.manga.source, it.manga.url) }
