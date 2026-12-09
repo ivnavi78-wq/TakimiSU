@@ -39,13 +39,16 @@ object TakimiTitleEngine {
     }
 
     fun bestMatch(first: Iterable<String>, second: Iterable<String>): Match {
-        val right = second.toList()
+        val right = second.map(::normalize).filter(String::isNotEmpty).toSet()
+        if (right.isEmpty()) return Match.NONE
+        val compactRight = right.mapTo(hashSetOf()) { it.replace(" ", "") }
         var best = Match.NONE
-        for (a in first) {
-            for (b in right) {
-                val match = compare(a, b)
-                if (match == Match.NORMALIZED) return match
-                if (match.ordinal > best.ordinal) best = match
+        for (raw in first) {
+            val title = normalize(raw)
+            if (title in right) return Match.NORMALIZED
+            if (best == Match.NONE) {
+                val compact = title.replace(" ", "")
+                if (compact.length >= 6 && compact in compactRight) best = Match.COMPACT
             }
         }
         return best
@@ -62,7 +65,7 @@ object TakimiTitleEngine {
         val numbersB = numberRegex.findAll(b).map { it.value }.toList()
         val conflicting = numbersA != numbersB
         if (conflicting) return Similarity(Match.NONE, 0.0, true)
-        val match = compareNormalized(a, b)
+        val match = compare(a, b)
         if (match == Match.NORMALIZED) return Similarity(match, 1.0, false)
         if (match == Match.COMPACT) return Similarity(match, 0.98, false)
         // Limit quadratic work and avoid fuzzy matching very short names.
