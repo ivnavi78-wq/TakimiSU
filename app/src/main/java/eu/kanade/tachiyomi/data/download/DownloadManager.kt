@@ -70,6 +70,13 @@ class DownloadManager(
     private val pendingDeleter = DownloadPendingDeleter(context)
     private val renameJournal get() = provider.renameJournal
     private val renameRecoveryMutex = Mutex()
+    private val chapterRefreshGates = List(64) { Mutex() }
+
+    /** Serializes the metadata commit and its rename intent for the same title. */
+    internal suspend fun <T> withChapterRefreshGate(mangaId: Long, block: suspend () -> T): T {
+        val index = (mangaId.hashCode() and Int.MAX_VALUE) % chapterRefreshGates.size
+        return chapterRefreshGates[index].withLock { block() }
+    }
 
     private fun hasPendingRenames(mangaId: Long): Boolean = renameJournal.forManga(mangaId)?.isNotEmpty() != false
 

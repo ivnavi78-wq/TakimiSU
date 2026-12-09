@@ -55,6 +55,16 @@ class SyncChaptersWithSource(
         source: Source,
         manualFetch: Boolean = false,
         fetchWindow: Pair<Long, Long> = Pair(0, 0),
+    ): List<Chapter> = downloadManager.withChapterRefreshGate(manga.id) {
+        awaitLocked(rawSourceChapters, manga, source, manualFetch, fetchWindow)
+    }
+
+    private suspend fun awaitLocked(
+        rawSourceChapters: List<SChapter>,
+        manga: Manga,
+        source: Source,
+        manualFetch: Boolean,
+        fetchWindow: Pair<Long, Long>,
     ): List<Chapter> {
         if (rawSourceChapters.isEmpty() && !source.isLocal()) {
             throw NoChaptersException()
