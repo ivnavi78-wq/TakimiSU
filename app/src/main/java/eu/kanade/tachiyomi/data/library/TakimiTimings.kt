@@ -18,6 +18,7 @@ import uy.kohesive.injekt.api.get
 internal object TakimiTimings {
     enum class Metric(val label: String) {
         APP_INITIALIZATION("Инициализация Application"),
+        SYSTEM_COLD_FIRST_FRAME("Холодный запуск: первый кадр по данным Android"),
         MAIN_CREATE_PREDRAW("Главный экран: создание → подготовка кадра"),
         MAIN_RESUME_PREDRAW("Главный экран: возврат → подготовка кадра"),
         READER_CREATE_PREDRAW("Читалка: создание → подготовка кадра"),

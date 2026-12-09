@@ -1,7 +1,9 @@
 package eu.kanade.tachiyomi
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.Application
+import android.app.ApplicationStartInfo
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -75,6 +77,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import java.util.concurrent.Executor
 import logcat.AndroidLogcatLogger
 import logcat.LogPriority
 import logcat.LogcatLogger
@@ -166,6 +169,39 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 
         val scope = ProcessLifecycleOwner.get().lifecycleScope
+
+        if (initialization != null && android.os.Build.VERSION.SDK_INT >= 36) {
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val manager = getSystemService(ActivityManager::class.java)
+                    manager?.addApplicationStartInfoCompletionListener(
+                        Executor { task -> scope.launch(Dispatchers.IO) { task.run() } },
+                    ) { info ->
+                        if (info.startType == ApplicationStartInfo.START_TYPE_COLD &&
+                            info.startComponent == ApplicationStartInfo.START_COMPONENT_ACTIVITY
+                        ) {
+                            val timestamps = info.startupTimestamps
+                            val launch = timestamps[ApplicationStartInfo.START_TIMESTAMP_LAUNCH]
+                            val firstFrame = timestamps[ApplicationStartInfo.START_TIMESTAMP_FIRST_FRAME]
+                            if (launch != null && firstFrame != null && firstFrame >= launch) {
+                                try {
+                                    TakimiTimings.record(
+                                        initialization.store,
+                                        initialization.consent,
+                                        TakimiTimings.Metric.SYSTEM_COLD_FIRST_FRAME,
+                                        TakimiTimings.Sample((firstFrame - launch) / 1_000_000L, "returned", false),
+                                    )
+                                } catch (_: Exception) {
+                                    // System startup diagnostics must not affect application startup.
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Unsupported or unavailable platform startup record.
+                }
+            }
+        }
 
         // Show notification to disable Incognito Mode when it's enabled
         basePreferences.incognitoMode().changes()
