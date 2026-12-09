@@ -55,11 +55,17 @@ internal object PortableSnapshotPolicy {
     }
 
     /** Stable, count-only diagnostics; never put titles, URLs or local IDs in notifications. */
-    class IncompleteExport(val missingReferences: Int) :
-        IllegalStateException("Portable backup contains unresolved references")
+    class IncompleteExport(val reasons: Map<String, Int>) :
+        IllegalStateException("Portable backup contains unresolved references") {
+        val missingReferences: Int get() = reasons.values.sum()
+    }
 
-    fun requireCompleteExport(missingReferences: Int) {
-        if (missingReferences > 0) throw IncompleteExport(missingReferences)
+    fun requireCompleteExport(missingReferences: Int) =
+        requireCompleteExport(mapOf("unspecified" to missingReferences))
+
+    fun requireCompleteExport(reasons: Map<String, Int>) {
+        val positive = reasons.filterValues { it > 0 }
+        if (positive.isNotEmpty()) throw IncompleteExport(positive)
     }
 
     fun validate(snapshot: TakimiPortableTachibkSnapshot) {

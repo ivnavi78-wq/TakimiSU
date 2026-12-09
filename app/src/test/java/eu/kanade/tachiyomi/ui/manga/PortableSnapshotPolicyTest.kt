@@ -116,6 +116,11 @@ class PortableSnapshotPolicyTest {
             PortableSnapshotPolicy.requireCompleteExport(3)
         }
         assertEquals(3, error.missingReferences)
+        val detailed = assertThrows(PortableSnapshotPolicy.IncompleteExport::class.java) {
+            PortableSnapshotPolicy.requireCompleteExport(mapOf("manga_missing" to 2, "page_bookmarks" to 4, "category_rules" to 0))
+        }
+        assertEquals(6, detailed.missingReferences)
+        assertEquals(mapOf("manga_missing" to 2, "page_bookmarks" to 4), detailed.reasons)
         assertEquals("Portable backup contains unresolved references", error.message)
     }
 }

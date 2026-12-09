@@ -184,6 +184,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         .put("uid_rx_delta_bytes", sample.uidRxDeltaBytes ?: JSONObject.NULL)
                         .put("uid_tx_delta_bytes", sample.uidTxDeltaBytes ?: JSONObject.NULL)
                         .put("interval_ms", sample.intervalMs ?: JSONObject.NULL)
+                        .put("reason_counts", sample.reasonCounts?.let { JSONObject(it) } ?: JSONObject.NULL)
                         .put("conditions_age_ms", sample.conditionsAgeMs ?: JSONObject.NULL)
                         .put("conditions", sample.conditions?.let { conditions ->
                             JSONObject()

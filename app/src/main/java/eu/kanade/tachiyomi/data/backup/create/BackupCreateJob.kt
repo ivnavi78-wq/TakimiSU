@@ -118,9 +118,11 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
                 e is IllegalStateException -> "invalid_state"
                 else -> "other"
             }
-            TakimiTimings.finish(failureTiming, reason, units = incomplete?.missingReferences)
+            TakimiTimings.finish(failureTiming, reason, units = incomplete?.missingReferences, reasonCounts = incomplete?.reasons)
             if (incomplete != null) {
-                notifier.showBackupError("Бэкап TakimiSU не записан: потерянных или неоднозначных связей — ${incomplete.missingReferences}. Предыдущие копии сохранены.")
+                val detail = incomplete.reasons.entries.sortedByDescending { it.value }.take(4)
+                    .joinToString(", ") { "${it.key}: ${it.value}" }
+                notifier.showBackupError("Полный бэкап не записан: ${incomplete.missingReferences} несопоставленных ссылок ($detail). Предыдущие копии сохранены. Для срочной копии библиотеки отключите настройки приложения при ручном экспорте.")
             } else if (!isAutoBackup) {
                 notifier.showBackupError("Не удалось создать резервную копию ($category)")
             }

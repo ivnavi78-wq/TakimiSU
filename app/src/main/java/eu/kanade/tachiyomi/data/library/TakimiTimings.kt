@@ -87,6 +87,7 @@ internal object TakimiTimings {
         val uidRxDeltaBytes: Long? = null,
         val uidTxDeltaBytes: Long? = null,
         val intervalMs: Long? = null,
+        val reasonCounts: Map<String, Int>? = null,
     )
 
     @Serializable
@@ -246,7 +247,14 @@ internal object TakimiTimings {
         }
     }
 
-    fun finish(token: Token?, outcome: String = "returned", units: Int? = null, dataPath: String? = null, metric: Metric? = null) {
+    fun finish(
+        token: Token?,
+        outcome: String = "returned",
+        units: Int? = null,
+        dataPath: String? = null,
+        metric: Metric? = null,
+        reasonCounts: Map<String, Int>? = null,
+    ) {
         if (token == null) return
         val elapsed = (SystemClock.elapsedRealtime() - token.started).coerceAtLeast(0L)
         try {
@@ -261,6 +269,7 @@ internal object TakimiTimings {
                 conditions = token.conditions,
                 conditionsAgeMs = token.conditionsAgeMs,
                 dataPath = dataPath,
+                reasonCounts = reasonCounts,
             )
             record(token.store, token.consent, metric ?: token.metric, sample)
         } catch (_: Exception) {

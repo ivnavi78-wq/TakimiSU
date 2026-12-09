@@ -458,7 +458,10 @@ object TakimiBackupManager {
     ): TakimiPortableTachibkSnapshot = withIOContext {
         val handler = Injekt.get<DatabaseHandler>()
         val currentAdapters = adapters
-        var missingReferences = 0
+        val unresolved = linkedMapOf<String, Int>()
+        fun count(reason: String, amount: Int) {
+            if (amount > 0) unresolved[reason] = (unresolved[reason] ?: 0) + amount
+        }
 
         val notes = currentAdapters.exportNotes(preferenceStore)
         val pinned = currentAdapters.exportPinnedIds(preferenceStore)
@@ -470,7 +473,7 @@ object TakimiBackupManager {
 
         val rawRadarIgnoredIds = preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).get()
         val radarIgnoredIds = rawRadarIgnoredIds.mapNotNull { it.toLongOrNull()?.takeIf { id -> id > 0L } }.toSet()
-        missingReferences += rawRadarIgnoredIds.size - radarIgnoredIds.size
+        count("invalid_radar_ignored_id", rawRadarIgnoredIds.size - radarIgnoredIds.size)
         val freezeExemptIds = TakimiLibraryAudit.exportExemptIdsStrict()
         val categoryLockedIds = TakimiCategoryRuleEngine.exportManualLockedIdsStrict()
 
@@ -482,10 +485,17 @@ object TakimiBackupManager {
 
         // Собираем все ID тайтлов, у которых есть любые данные в сторах TakimiSU
         val referencedIds = LinkedHashSet<Long>()
-        for (keys in listOf(notes.keys, pinned, ratings.keys, queries.keys, presets.keys, speeds.keys)) {
+        for ((kind, keys) in listOf(
+            "notes" to notes.keys,
+            "pins" to pinned,
+            "ratings" to ratings.keys,
+            "radar_queries" to queries.keys,
+            "scan_presets" to presets.keys,
+            "scroll_speeds" to speeds.keys,
+        )) {
             for (key in keys) {
                 val id = key.toLongOrNull()?.takeIf { it > 0L && it.toString() == key }
-                if (id == null) missingReferences++ else referencedIds += id
+                if (id == null) count("invalid_$kind", 1) else referencedIds += id
             }
         }
         referencedIds += scanlators.keys
@@ -506,7 +516,7 @@ object TakimiBackupManager {
             val b = parts[1].toLongOrNull() ?: return@mapNotNull null
             if (a > 0L && b > 0L && a != b) a to b else null
         }
-        missingReferences += rawDismissedPairs.size - parsedDismissedPairs.size
+        count("invalid_duplicate_pair", rawDismissedPairs.size - parsedDismissedPairs.size)
         parsedDismissedPairs.forEach { (a, b) ->
             referencedIds += a
             referencedIds += b
@@ -524,12 +534,28 @@ object TakimiBackupManager {
             }
             rows.filter { it.url.isNotBlank() }.forEach { liveById[it.id] = it }
         }
+        // Query only rejected IDs to distinguish missing rows from ambiguous or blank identities.
+        val rejectedIds = referencedIds.filterNot { it in liveById }
+        val rejectedRows = mutableMapOf<Long, Manga>()
+        for (ids in rejectedIds.filter { it > 0L }.chunked(400)) {
+            currentCoroutineContext().ensureActive()
+            handler.awaitList { mangasQueries.getBackupMangasByIds(ids, MangaMapper::mapManga) }
+                .forEach { rejectedRows[it.id] = it }
+        }
         for (id in referencedIds) {
             currentCoroutineContext().ensureActive()
             val live = liveById[id]
             if (live == null) {
                 mangaById.remove(id)
-                missingReferences++
+                val rejected = rejectedRows[id]
+                count(
+                    when {
+                        rejected == null -> "manga_missing"
+                        rejected.url.isBlank() -> "manga_blank_url"
+                        else -> "manga_ambiguous_or_changed"
+                    },
+                    1,
+                )
             } else {
                 mangaById[id] = live
             }
@@ -594,16 +620,16 @@ object TakimiBackupManager {
             val name = portableCategoryName(rule.categoryId) ?: return@mapNotNull null
             PortableCategoryRule(categoryName = name, rule = rule)
         }
-        missingReferences += allRules.size - portableRules.size
+        count("category_rules", allRules.size - portableRules.size)
 
         val batchCategoryIds = preferenceStore.getStringSet(SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY, emptySet()).get()
         val radarBatchCatNames = batchCategoryIds
             .mapNotNull { it.toLongOrNull()?.let(::portableCategoryName) }
             .distinct()
-        missingReferences += batchCategoryIds.size - radarBatchCatNames.size
+        count("radar_categories", batchCategoryIds.size - radarBatchCatNames.size)
         val frozenCatId = preferenceStore.getLong(TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1L).get()
         val frozenCatName = portableCategoryName(frozenCatId).orEmpty()
-        if (frozenCatId > 0L && frozenCatName.isBlank()) missingReferences++
+        if (frozenCatId > 0L && frozenCatName.isBlank()) count("frozen_category", 1)
 
         // Only fetch the actual bookmarked chapters. SQL checks URL uniqueness
         // against all sibling chapters; never resolve by number or name.
@@ -688,12 +714,12 @@ object TakimiBackupManager {
             PortableMangaRef(sourceId = m.source, url = m.url)
         }
         val bannerEntries = TakimiBannerFilterStore.exportEntriesStrict()
-        missingReferences += allBookmarks.size - portableBookmarks.size
-        missingReferences += allBridges.size - portableBridges.size
-        missingReferences += allFrozen.size - portableFrozen.size
-        missingReferences += parsedDismissedPairs.size - portableDismissedPairs.size
-        missingReferences += marathonIds.size - portableMarathon.size
-        PortableSnapshotPolicy.requireCompleteExport(missingReferences)
+        count("page_bookmarks", allBookmarks.size - portableBookmarks.size)
+        count("chapter_bridges", allBridges.size - portableBridges.size)
+        count("frozen_records", allFrozen.size - portableFrozen.size)
+        count("duplicate_pairs", parsedDismissedPairs.size - portableDismissedPairs.size)
+        count("marathon_queue", marathonIds.size - portableMarathon.size)
+        PortableSnapshotPolicy.requireCompleteExport(unresolved)
 
         TakimiPortableTachibkSnapshot(
             schemaVersion = CURRENT_SCHEMA_VERSION,

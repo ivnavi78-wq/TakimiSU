@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
@@ -95,6 +96,9 @@ class CreateBackupScreen : Screen() {
                 item {
                     SectionCard(MR.strings.label_settings) {
                         Options(BackupOptions.settingsOptions, state, model)
+                        if (!state.options.appSettings) {
+                            Text("Настройки и дополнительные данные TakimiSU (заметки, закладки страниц, мосты и другие) не войдут в эту копию. Библиотека и выбранные разделы сохраняются отдельно.")
+                        }
                     }
                 }
             }
