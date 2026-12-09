@@ -178,7 +178,7 @@ class SyncHttpIntegrationTest {
                     }
                 }.use { server ->
                     val (service) = service(backend, server.url)
-                    assertThrows(Exception::class.java, "$backend/$scenario") { sync(service) }
+                    assertThrows(Exception::class.java, { sync(service) }, "$backend/$scenario")
                     assertEquals(listOf("GET"), server.content(backend).map { it.method }, "$backend/$scenario")
                 }
             }
