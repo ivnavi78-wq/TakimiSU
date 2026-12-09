@@ -170,14 +170,14 @@ object TakimiMarathonStore {
     fun exportQueue(): List<Long> = _queue.value
 
     fun importQueue(ids: List<Long>) {
-        val clean = ids.filter { it > 0L }.distinct()
-        if (clean.isEmpty()) return
-        synchronized(lock) {
-            val merged = (_queue.value + clean).distinct()
-            if (merged != _queue.value) {
-                updateStateLocked(merged)
-            }
-        }
+        importQueueChecked(ids)
+    }
+
+    fun importQueueChecked(ids: List<Long>): Boolean = synchronized(lock) {
+        if (!loaded || ids.any { it <= 0L }) return@synchronized false
+        val merged = (_queue.value + ids).distinct()
+        if (merged == _queue.value) return@synchronized true
+        updateStateLocked(merged)
     }
 
     private fun updateStateLocked(next: List<Long>): Boolean {
