@@ -1149,6 +1149,22 @@ object TakimiV21Coordinator {
         return live.takeIf { getManga.awaitAllExact(it.url, it.source).singleOrNull()?.id == it.id }
     }
 
+    private suspend fun verifyReaderDestination(
+        donorId: Long,
+        sourceId: Long,
+        donorUrl: String,
+        chapter: tachiyomi.domain.chapter.model.Chapter,
+    ): Boolean = withIOContext {
+        runBridgeCatching {
+            val saved = Injekt.get<tachiyomi.domain.chapter.interactor.GetChapter>().awaitStrict(chapter.id)
+            val donor = Injekt.get<GetManga>().awaitStrict(donorId)
+            saved != null && saved.mangaId == donorId && saved.url == chapter.url &&
+                saved.name == chapter.name && saved.chapterNumber == chapter.chapterNumber &&
+                donor != null && donor.source == sourceId && donor.url == donorUrl &&
+                uniqueLiveManga(donor) != null
+        }.getOrDefault(false)
+    }
+
     suspend fun openBridgeNextChapter(
         context: Context,
         primaryMangaId: Long,
@@ -1244,6 +1260,7 @@ object TakimiV21Coordinator {
                 next
             }
         } ?: return false
+        if (!verifyReaderDestination(donorManga.id, bridgeSourceId, bridgeUrl, prepared)) return false
         return withUIContext {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val liveLink = TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId)
@@ -1527,15 +1544,7 @@ object TakimiV21Coordinator {
         } ?: return false
 
         val (effectiveDonorId, targetChapter, expectedLink) = openTarget
-        val verified = withIOContext {
-            val saved = Injekt.get<tachiyomi.domain.chapter.interactor.GetChapter>().awaitStrict(targetChapter.id)
-            val donor = Injekt.get<GetManga>().awaitStrict(effectiveDonorId)
-            saved != null && saved.mangaId == effectiveDonorId && saved.url == targetChapter.url &&
-                saved.name == targetChapter.name && saved.chapterNumber == targetChapter.chapterNumber &&
-                donor != null && donor.source == expectedLink.bridgeSourceId && donor.url == expectedLink.bridgeUrl &&
-                uniqueLiveManga(donor) != null
-        }
-        if (!verified) return false
+        if (!verifyReaderDestination(effectiveDonorId, expectedLink.bridgeSourceId, expectedLink.bridgeUrl, targetChapter)) return false
         return withUIContext {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             if (expectedLink.primaryMangaId > 0L &&
@@ -1732,12 +1741,20 @@ object TakimiV21Coordinator {
                     )
                 }
                 if (!committed) return@withIOContext null
-                return@withIOContext Triple(donorManga.id, targetDonorChapter.id, candidate.sourceName)
+                val registered = TakimiChapterBridgeStore.getLinkForPrimary(effectivePrimaryId)
+                if (registered == null || registered.bridgeMangaId != donorManga.id ||
+                    registered.bridgeSourceId != candidate.sourceId || registered.bridgeUrl != candidate.remoteUrl
+                ) return@withIOContext null
+                return@withIOContext registered to targetDonorChapter
             }
             null
         } ?: return false
 
-        val (donorId, donorChapterId, donorSourceName) = openTarget
+        val (registered, chapter) = openTarget
+        val donorId = registered.bridgeMangaId
+        val donorChapterId = chapter.id
+        val donorSourceName = registered.bridgeSourceName
+        if (!verifyReaderDestination(donorId, registered.bridgeSourceId, registered.bridgeUrl, chapter)) return false
         var hostActivity: android.app.Activity? = null
         var curCtx: Context? = context
         while (curCtx is android.content.ContextWrapper) {
@@ -1755,9 +1772,11 @@ object TakimiV21Coordinator {
         }
         var launched = false
         withUIContext {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             if (hostActivity != null && (hostActivity.isFinishing || hostActivity.isDestroyed)) {
                 return@withUIContext
             }
+            if (TakimiChapterBridgeStore.getLinkForPrimary(registered.primaryMangaId) != registered) return@withUIContext
             context.toast("Переход на $donorSourceName")
             context.startActivity(ReaderActivity.newIntent(context, donorId, donorChapterId))
             launched = true
