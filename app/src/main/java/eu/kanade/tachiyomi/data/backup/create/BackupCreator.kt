@@ -187,11 +187,10 @@ class BackupCreator(
         var lastBatch = emptyList<BackupManga>()
         if (options.libraryEntries) {
             val sessions = ReadingSessionRestorePolicy.SnapshotValidator()
+            val categoryLinks = if (options.categories) BackupCategorySnapshotPolicy.LinkValidator(initialCategories) else null
             mangaBackupCreator.forEachBatch(allMangasForBackup, options) { batch ->
                 sessions.validate(batch) { caller.ensureActive() }
-                if (options.categories) {
-                    BackupCategorySnapshotPolicy.validateLinks(initialCategories, batch) { caller.ensureActive() }
-                }
+                categoryLinks?.validate(batch) { caller.ensureActive() }
                 batch.forEach { sourceIds.add(it.source) }
                 // Repeated protobuf message fields can be concatenated. Keep the final
                 // batch with the metadata, including the empty-library case.

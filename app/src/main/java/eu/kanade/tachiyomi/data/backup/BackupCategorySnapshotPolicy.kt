@@ -28,14 +28,21 @@ internal object BackupCategorySnapshotPolicy {
         mangas: List<BackupManga>,
         checkCancelled: () -> Unit = {},
     ) {
-        val byOrder = distinctDefinitions(categories).groupBy { it.order }
-        for (manga in mangas) {
-            checkCancelled()
-            for (order in manga.categories) {
-                if (order == -1L && order !in byOrder) continue // implicit default
-                check(byOrder[order]?.size == 1) { "Unresolved or ambiguous backup category order" }
+        LinkValidator(categories).validate(mangas, checkCancelled)
+    }
+
+    class LinkValidator(categories: List<BackupCategory>) {
+        private val byOrder = distinctDefinitions(categories).groupBy { it.order }
+
+        fun validate(mangas: List<BackupManga>, checkCancelled: () -> Unit = {}) {
+            for (manga in mangas) {
+                checkCancelled()
+                for (order in manga.categories) {
+                    if (order == -1L && order !in byOrder) continue // implicit default
+                    check(byOrder[order]?.size == 1) { "Unresolved or ambiguous backup category order" }
+                }
             }
+            checkCancelled()
         }
-        checkCancelled()
     }
 }
