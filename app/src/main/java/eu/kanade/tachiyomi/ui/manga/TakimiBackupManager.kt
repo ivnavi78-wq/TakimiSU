@@ -11,7 +11,10 @@ import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
 import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
 import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
 import eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl
+import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -252,48 +255,61 @@ object TakimiBackupManager {
     suspend fun exportPortableJson(
         preferenceStore: PreferenceStore = Injekt.get(),
     ): String = withIOContext {
-        val favorites = Injekt.get<GetFavorites>().await()
-        val snapshot = buildPortableSnapshot(favorites, preferenceStore)
-        prettyJson.encodeToString(snapshot)
+        if (!RestoreMutationGate.mutex.tryLock()) throw IllegalStateException("Another backup or restore is active")
+        try {
+            val favorites = Injekt.get<GetFavorites>().await()
+            val snapshot = buildPortableSnapshot(favorites, preferenceStore)
+            prettyJson.encodeToString(snapshot)
+        } finally {
+            RestoreMutationGate.mutex.unlock()
+        }
     }
 
     suspend fun importPortableJson(
         rawJson: String,
         preferenceStore: PreferenceStore = Injekt.get(),
     ): TakimiBackupImportResult = withIOContext {
-        val trimmed = rawJson.trim()
-        if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
-            return@withIOContext TakimiBackupImportResult(false, "Файл не содержит корректный JSON-объект")
+        if (!RestoreMutationGate.mutex.tryLock()) {
+            return@withIOContext TakimiBackupImportResult(false, "Уже выполняется резервное копирование, восстановление или синхронизация")
         }
-
-        val root = runCatching {
-            parseJson.parseToJsonElement(trimmed) as? JsonObject
-        }.getOrNull() ?: return@withIOContext TakimiBackupImportResult(false, "Не удалось разобрать JSON конфига")
-
-        val schemaVersion = try {
-            PortableSnapshotPolicy.validateApp(root)
-            PortableSnapshotPolicy.schemaVersion(root)
-        } catch (_: IllegalArgumentException) {
-            return@withIOContext TakimiBackupImportResult(false, "Некорректный или несовместимый заголовок бэкапа")
-        }
-
-        // Переносимый формат v3 (или выгруженный portable-снимок v2 с полем mangaMeta)
-        if (schemaVersion >= 3 || (schemaVersion == 2 && isPortableEnvelope(root))) {
-            val snapshot = runCatching {
-                parseJson.decodeFromJsonElement<TakimiPortableTachibkSnapshot>(root).also(PortableSnapshotPolicy::validate)
-            }.getOrElse {
-                return@withIOContext TakimiBackupImportResult(
-                    success = false,
-                    message = "Повреждённый или несовместимый переносимый бэкап v$schemaVersion",
-                    schemaVersion = schemaVersion,
-                )
+        try {
+            currentCoroutineContext().ensureActive()
+            val trimmed = rawJson.trim()
+            if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
+                return@withIOContext TakimiBackupImportResult(false, "Файл не содержит корректный JSON-объект")
             }
-            val favorites = Injekt.get<GetFavorites>().await()
-            return@withIOContext applyPortableSnapshot(snapshot, favorites, preferenceStore)
-        }
 
-        // Обратная совместимость со старым JSON v2 (по локальным ID) и v1.x
-        importFromJson(trimmed, preferenceStore)
+            val root = runCatching {
+                parseJson.parseToJsonElement(trimmed) as? JsonObject
+            }.getOrNull() ?: return@withIOContext TakimiBackupImportResult(false, "Не удалось разобрать JSON конфига")
+
+            val schemaVersion = try {
+                PortableSnapshotPolicy.validateApp(root)
+                PortableSnapshotPolicy.schemaVersion(root)
+            } catch (_: IllegalArgumentException) {
+                return@withIOContext TakimiBackupImportResult(false, "Некорректный или несовместимый заголовок бэкапа")
+            }
+
+            // Переносимый формат v3 (или выгруженный portable-снимок v2 с полем mangaMeta)
+            if (schemaVersion >= 3 || (schemaVersion == 2 && isPortableEnvelope(root))) {
+                val snapshot = runCatching {
+                    parseJson.decodeFromJsonElement<TakimiPortableTachibkSnapshot>(root).also(PortableSnapshotPolicy::validate)
+                }.getOrElse {
+                    return@withIOContext TakimiBackupImportResult(
+                        success = false,
+                        message = "Повреждённый или несовместимый переносимый бэкап v$schemaVersion",
+                        schemaVersion = schemaVersion,
+                    )
+                }
+                val favorites = Injekt.get<GetFavorites>().await()
+                return@withIOContext applyPortableSnapshot(snapshot, favorites, preferenceStore)
+            }
+
+            // Обратная совместимость со старым JSON v2 (по локальным ID) и v1.x
+            importFromJson(trimmed, preferenceStore)
+        } finally {
+            RestoreMutationGate.mutex.unlock()
+        }
     }
 
     private fun isPortableEnvelope(root: JsonObject): Boolean =
@@ -472,6 +488,7 @@ object TakimiBackupManager {
         val mangaById = LinkedHashMap<Long, Manga>()
         seedMangas.forEach { mangaById[it.id] = it }
         for (id in referencedIds) {
+            currentCoroutineContext().ensureActive()
             val live = if (id > 0L) getManga.awaitStrict(id) else null
             val exact = live?.takeIf { it.url.isNotBlank() }?.let {
                 getManga.awaitAllExact(it.url, it.source).singleOrNull()
@@ -677,6 +694,7 @@ object TakimiBackupManager {
         // Favorites are not an identity index: a non-favorite duplicate may also exist.
         val ambiguousKeys = HashSet<Pair<Long, String>>(seedMangas.size.coerceAtMost(64))
         suspend fun resolveMangaId(sourceId: Long, url: String): Long? {
+            currentCoroutineContext().ensureActive()
             if (url.isBlank()) return null
             val key = sourceId to url
             val matches = getManga.awaitAllExact(url, sourceId)
