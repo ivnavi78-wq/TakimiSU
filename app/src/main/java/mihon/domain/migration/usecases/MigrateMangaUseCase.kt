@@ -152,6 +152,19 @@ class MigrateMangaUseCase(
         // SY -->
         throttleFunc: suspend () -> Unit = {},
         // SY <--
+    ) = migrateWithLock(current, target, replace, presetFlags, throttleFunc, requireUniqueIdentity = false)
+
+    /** A Radar result identifies a work by source and URL, not a user-selected local duplicate. */
+    suspend fun migrateVerifiedRadar(current: Manga, target: Manga, presetFlags: Set<MigrationFlag>) =
+        migrateWithLock(current, target, true, presetFlags, {}, requireUniqueIdentity = true)
+
+    private suspend fun migrateWithLock(
+        current: Manga,
+        target: Manga,
+        replace: Boolean,
+        presetFlags: Set<MigrationFlag>?,
+        throttleFunc: suspend () -> Unit,
+        requireUniqueIdentity: Boolean,
     ) {
         require(current.id != target.id) { "Cannot migrate a manga into itself" }
         migrationLock.lock()
@@ -165,7 +178,12 @@ class MigrateMangaUseCase(
                 "Migration identity changed"
             }
             check(original.favorite) { "Migration original is no longer in the library" }
-            migrateLocked(original, destination, replace, presetFlags, throttleFunc)
+            if (requireUniqueIdentity) {
+                check(getManga.awaitAllExact(original.url, original.source).singleOrNull()?.id == original.id &&
+                    getManga.awaitAllExact(destination.url, destination.source).singleOrNull()?.id == destination.id
+                ) { "Radar migration identity is ambiguous" }
+            }
+            migrateLocked(original, destination, replace, presetFlags, throttleFunc, requireUniqueIdentity)
         } finally {
             migrationLock.unlock()
         }
@@ -177,6 +195,7 @@ class MigrateMangaUseCase(
         replace: Boolean,
         presetFlags: Set<MigrationFlag>?,
         throttleFunc: suspend () -> Unit,
+        requireUniqueIdentity: Boolean,
     ) {
         val targetSource = sourceManager.get(target.source) ?: error("Migration target source is unavailable")
         val currentSource = sourceManager.get(current.source)
@@ -525,6 +544,13 @@ class MigrateMangaUseCase(
                     check(originalIdentity.matches(original) && destinationIdentity.matches(destination) &&
                         original.favorite && destination.favorite
                     ) { "Library identity or favorite state changed during migration" }
+                    if (requireUniqueIdentity) {
+                        val exactOriginal = mangasQueries.getAllByUrlAndSource(current.url, current.source, MangaMapper::mapManga).executeAsList()
+                        val exactDestination = mangasQueries.getAllByUrlAndSource(target.url, target.source, MangaMapper::mapManga).executeAsList()
+                        check(exactOriginal.singleOrNull()?.id == current.id && exactDestination.singleOrNull()?.id == target.id) {
+                            "Radar migration identity became ambiguous; original retained"
+                        }
+                    }
                     check(original.dateAdded == current.dateAdded && destination.dateAdded == targetMangaUpdate.dateAdded) {
                         "Library date changed during migration"
                     }
