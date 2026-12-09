@@ -51,8 +51,13 @@ internal object PortableSnapshotPolicy {
         require(snapshot.bridges.groupBy { it.bridgeSourceId to it.bridgeUrl }.values.all { it.size == 1 }) {
             "Duplicate portable bridge donor"
         }
-        require(snapshot.bridges.none { it.primarySourceId == it.bridgeSourceId && it.primaryUrl == it.bridgeUrl }) {
-            "Self-referencing portable bridge"
-        }
+        val primaries = snapshot.bridges.map { it.primarySourceId to it.primaryUrl }.toSet()
+        val donors = snapshot.bridges.map { it.bridgeSourceId to it.bridgeUrl }.toSet()
+        require(primaries.intersect(donors).isEmpty()) { "Overlapping portable bridge ownership" }
+        require(snapshot.bridges.all { bridge ->
+            bridge.primaryUrl.isNotBlank() && bridge.bridgeUrl.isNotBlank() &&
+                bridge.maxBridgedChapter.isFinite() && bridge.maxReadBridgedChapter.isFinite() &&
+                bridge.readChapterNumbers.all { it.isFinite() && it >= 0.0 }
+        }) { "Invalid portable bridge data" }
     }
 }
