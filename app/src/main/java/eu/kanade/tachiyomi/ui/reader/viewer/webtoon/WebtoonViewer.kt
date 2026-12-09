@@ -479,10 +479,14 @@ class WebtoonViewer(
     private fun refreshAdapter() {
         val position = layoutManager.findLastEndVisibleItemPosition()
         adapter.refresh()
-        adapter.notifyItemRangeChanged(
-            max(0, position - 3),
-            min(position + 3, adapter.itemCount - 1),
-        )
+        if (adapter.itemCount == 0) return
+        if (position !in 0 until adapter.itemCount) {
+            adapter.notifyDataSetChanged()
+            return
+        }
+        val start = max(0, position - 3)
+        val end = min(position + 3, adapter.itemCount - 1)
+        adapter.notifyItemRangeChanged(start, end - start + 1)
     }
 
     fun forceReloadPages() {
