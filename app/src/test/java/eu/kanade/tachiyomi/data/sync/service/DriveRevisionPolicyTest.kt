@@ -9,6 +9,14 @@ import org.junit.jupiter.api.Test
 
 class DriveRevisionPolicyTest {
     @Test
+    fun `existing remote file cannot be replaced without strong validator`() {
+        assertEquals("\"fixture\"", DriveRevisionPolicy.requireWriteValidator("\"fixture\""))
+        for (value in listOf(null, "", "*", "W/\"fixture\"")) {
+            assertThrows(IllegalStateException::class.java) { DriveRevisionPolicy.requireWriteValidator(value) }
+        }
+    }
+
+    @Test
     fun `only one remote snapshot is acceptable`() {
         val revision = DriveRevision("fixture", 1)
         assertNull(DriveRevisionPolicy.single(emptyList()))
