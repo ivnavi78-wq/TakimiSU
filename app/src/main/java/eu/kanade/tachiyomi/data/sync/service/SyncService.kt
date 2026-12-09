@@ -154,9 +154,7 @@ abstract class SyncService(
         val mergedCategoriesMapByName = mergedCategories.associateBy { it.name }
 
         fun remapCategories(manga: BackupManga, original: Map<Long, BackupCategory>): List<Long> =
-            manga.categories.mapNotNull { order ->
-                original[order]?.let { mergedCategoriesMapByName[it.name]?.order }
-            }.distinct()
+            SyncMergePolicy.remapCategoryOrders(manga.categories, original, mergedCategoriesMapByName)
 
         val syncCategories = exchangeSettings.categories
         val mergedList = (localMangaMap.keys + remoteMangaMap.keys).map { key ->
