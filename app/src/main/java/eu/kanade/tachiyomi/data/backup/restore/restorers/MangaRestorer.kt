@@ -27,7 +27,6 @@ import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.InsertTrack
-import tachiyomi.domain.track.model.Track
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.time.ZonedDateTime
@@ -459,7 +458,10 @@ class MangaRestorer(
 
     private suspend fun restoreTracking(manga: Manga, backupTracks: List<BackupTracking>) {
         if (backupTracks.isEmpty()) return
-        val dbTrackByTrackerId = getTracks.await(manga.id).associateBy { it.trackerId }
+        TrackerRestorePolicy.validate(backupTracks)
+        val localTracks = getTracks.await(manga.id)
+        val dbTrackByTrackerId = localTracks.associateBy { it.trackerId }
+        check(dbTrackByTrackerId.size == localTracks.size) { "Ambiguous local tracker identity" }
 
         val (existingTracks, newTracks) = backupTracks
             .mapNotNull {
@@ -471,17 +473,8 @@ class MangaRestorer(
                         mangaId = manga.id,
                     )
 
-                if (track.forComparison() == dbTrack.forComparison()) {
-                    // Same state; skip
-                    return@mapNotNull null
-                }
-
-                // Update to an existing track
-                dbTrack.copy(
-                    remoteId = track.remoteId,
-                    libraryId = track.libraryId,
-                    lastChapterRead = max(dbTrack.lastChapterRead, track.lastChapterRead),
-                )
+                val merged = TrackerRestorePolicy.mergeExisting(dbTrack, track)
+                merged.takeUnless { it == dbTrack }
             }
             .partition { it.id > 0 }
 
@@ -606,8 +599,6 @@ class MangaRestorer(
         return null
     }
     // SY <--
-
-    private fun Track.forComparison() = this.copy(id = 0L, mangaId = 0L)
 
     /**
      * Restores the excluded scanlators for the manga.
