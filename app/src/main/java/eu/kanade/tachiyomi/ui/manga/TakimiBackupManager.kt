@@ -278,7 +278,7 @@ object TakimiBackupManager {
         }
 
         // Переносимый формат v3 (или выгруженный portable-снимок v2 с полем mangaMeta)
-        if (schemaVersion >= 3 || (schemaVersion == 2 && "mangaMeta" in root)) {
+        if (schemaVersion >= 3 || (schemaVersion == 2 && isPortableEnvelope(root))) {
             val snapshot = runCatching {
                 parseJson.decodeFromJsonElement<TakimiPortableTachibkSnapshot>(root).also(PortableSnapshotPolicy::validate)
             }.getOrElse {
@@ -295,6 +295,11 @@ object TakimiBackupManager {
         // Обратная совместимость со старым JSON v2 (по локальным ID) и v1.x
         importFromJson(trimmed, preferenceStore)
     }
+
+    private fun isPortableEnvelope(root: JsonObject): Boolean =
+        listOf("mangaMeta", "pageBookmarks", "bridges", "categoryRules", "frozenRecords", "bannerHashes",
+            "bannerEntries", "marathonQueue", "dismissedDuplicatePairs", "radarBatchCategoryNames",
+            "frozenCategoryName").any { it in root }
 
     /** Build the portable payload without putting transient export data into SharedPreferences. */
     suspend fun encodePortableSnapshotForTachibk(
@@ -1125,7 +1130,7 @@ object TakimiBackupManager {
         }
 
         if (schemaVersion >= 2) {
-            if (schemaVersion != 2 || "mangaMeta" in root) {
+            if (schemaVersion != 2 || isPortableEnvelope(root)) {
                 return TakimiBackupImportResult(false, "Для этого формата нужен переносимый импорт")
             }
             val parsed = runCatching {
@@ -1142,6 +1147,13 @@ object TakimiBackupManager {
             "notes",
             "ratings",
             "pinnedIds",
+            "mangaNotes",
+            "mangaRatings",
+            "pinnedMangaIds",
+            "smartShelvesJson",
+            "mangaAutoScrollSpeeds",
+            "ignoredMangaIds",
+            "ignoredSourceIds",
             "customRadarQueries",
             "scanPresets",
             "priorityRadarSources",
@@ -1153,19 +1165,20 @@ object TakimiBackupManager {
 
         val legacyImporter = adapters.importLegacyV1
         if (legacyImporter != null) {
-            val ok = runCatching { legacyImporter(trimmed, preferenceStore) }.getOrDefault(false)
-            if (ok) {
-                // Синхронизируем Живые полки из старого ключа v1 в актуальный
-                val legacyShelves = preferenceStore.getString(SourceRadar.SMART_SHELVES_BACKUP_KEY, "").get()
-                if (legacyShelves.isNotBlank()) {
-                    preferenceStore.getString(SMART_SHELVES_JSON_PREF_KEY, "").set(legacyShelves)
-                }
-                refreshInMemoryPrefs(preferenceStore)
+            val ok = try {
+                legacyImporter(trimmed, preferenceStore)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
             }
+            // The v1 importer already restores the current shelf key. Never overwrite it
+            // from a stale pre-existing legacy key.
+            refreshInMemoryPrefs(preferenceStore)
             return if (ok) {
-                TakimiBackupImportResult(true, "Конфиг старого формата (v1) успешно восстановлен", schemaVersion = 1)
+                TakimiBackupImportResult(true, "Конфиг v1 восстановлен по локальным ID. Подходит только для исходной базы.", schemaVersion = 1)
             } else {
-                TakimiBackupImportResult(false, "Ошибка восстановления конфига v1", schemaVersion = 1)
+                TakimiBackupImportResult(false, "Конфиг v1 не восстановлен полностью; часть данных могла быть применена.", schemaVersion = 1)
             }
         }
 
