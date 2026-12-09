@@ -318,9 +318,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
      */
     private suspend fun addMangaToQueue(categoryId: Long, group: Int, groupExtra: String?) {
         val libraryManga = getLibraryManga.await()
-        if (inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } != Target.SYNC_FOLLOWS &&
-            inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } != Target.PUSH_FAVORITES
-        ) {
+        val target = inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS
+        val automaticChapterUpdate = WORK_NAME_AUTO in tags && target == Target.CHAPTERS
+        if (target == Target.CHAPTERS) {
             val favorites = libraryManga.mapTo(HashSet()) { it.manga.id.toString() }
             synchronized(deferredIdsLock) {
                 val previous = deferredIdsPref.get()
@@ -377,8 +377,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             }
 
             libraryManga.filter {
-                val included = includedCategories.isEmpty() || it.categories.intersect(includedCategories).isNotEmpty()
-                val excluded = it.categories.intersect(excludedCategories).isNotEmpty()
+                val included = includedCategories.isEmpty() || it.categories.any { category -> category in includedCategories }
+                val excluded = it.categories.any { category -> category in excludedCategories }
                 included && !excluded
             }
             // SY -->
@@ -422,9 +422,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val restrictions = libraryPreferences.autoUpdateMangaRestrictions().get()
         val skippedUpdates = mutableListOf<Pair<Manga, String?>>()
         val (_, fetchWindowUpperBound) = fetchInterval.getWindow(ZonedDateTime.now())
-        val smartWindowActive = tags.contains(WORK_NAME_AUTO) && categoryId == -1L &&
+        val smartWindowActive = automaticChapterUpdate && categoryId == -1L &&
             group == LibraryGroup.BY_DEFAULT &&
-            (inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS) == Target.CHAPTERS &&
             TakimiUpdateAccelerator.isSmartWindowEnabled(Injekt.get<PreferenceStore>())
         val nowForSmartWindowMs = System.currentTimeMillis()
         val failedMangaIds = if (smartWindowActive) {
@@ -433,9 +432,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         } else {
             emptySet<Long>()
         }
-        releasePriorityIds = if (smartWindowActive && group == LibraryGroup.BY_DEFAULT) {
-            listToUpdate.asSequence()
-                .distinctBy { it.manga.id }
+        val uniqueManga = listToUpdate.distinctBy { it.manga.id }
+        releasePriorityIds = if (smartWindowActive) {
+            uniqueManga.asSequence()
                 .filter {
                     it.manga.status.toInt() == SManga.ONGOING &&
                         it.manga.fetchInterval >= 0 &&
@@ -451,10 +450,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             emptySet()
         }
 
-        mangaToUpdate = listToUpdate
-            // SY -->
-            .distinctBy { it.manga.id }
-            // SY <--
+        mangaToUpdate = uniqueManga
             .filter {
                 when {
                     it.manga.updateStrategy == UpdateStrategy.ONLY_FETCH_ONCE && it.totalChapters > 0L -> {
@@ -480,9 +476,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         false
                     }
 
-                    tags.contains(WORK_NAME_AUTO) &&
-                        (inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS) == Target.CHAPTERS &&
-                        it.manga.fetchInterval == -FetchInterval.MANUAL_DISABLE -> {
+                    automaticChapterUpdate && it.manga.fetchInterval == -FetchInterval.MANUAL_DISABLE -> {
                         skippedUpdates.add(it.manga to context.stringResource(MR.strings.skipped_reason_not_in_release_period))
                         false
                     }
