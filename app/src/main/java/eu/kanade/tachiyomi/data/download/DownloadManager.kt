@@ -217,18 +217,7 @@ class DownloadManager(
             if (!MigrationDownloadCleanupPolicy.hasExclusiveName(entry.artifactName, otherNames)) return@withIOContext null
             if (downloader.hasQueuedDownloads(owner.id)) return@withIOContext null
             val inventory = provider.inventoryForRename(owner, source) ?: return@withIOContext null
-            if (inventory.directory?.uri?.toString() != entry.directoryUri) return@withIOContext null
-            val old = inventory.files.singleOrNull {
-                it.name == entry.artifactName && it.uri.toString() == entry.artifactUri &&
-                    it.isDirectory == entry.artifactIsDirectory && (it.isDirectory || it.isFile)
-            } ?: return@withIOContext null
-            if (!MigrationDownloadCleanupPolicy.hasExclusiveName(
-                    entry.artifactName,
-                    inventory.files.filter { it.uri != old.uri }.map { checkNotNull(it.name) },
-                )
-            ) {
-                return@withIOContext null
-            }
+            val old = provider.findObservedRenameArtifact(inventory, entry) ?: return@withIOContext null
             currentCoroutineContext().ensureActive()
             if (renameJournal.forManga(manga.id)?.contains(entry) != true) return@withIOContext null
             old
@@ -860,11 +849,7 @@ class DownloadManager(
                             continue
                         }
                         val inventory = provider.inventoryForRename(owner, source) ?: continue
-                        if (inventory.directory?.uri?.toString() != entry.directoryUri) continue
-                        val artifact = inventory.files.singleOrNull {
-                            it.name == entry.artifactName && it.uri.toString() == entry.artifactUri &&
-                                it.isDirectory == entry.artifactIsDirectory && (it.isDirectory || it.isFile)
-                        } ?: continue
+                        val artifact = provider.findObservedRenameArtifact(inventory, entry) ?: continue
                         val oldNames = provider.getValidChapterDirNames(saved.name, saved.scanlator, saved.url)
                         if (artifact.name !in oldNames) continue
                         val latest = chapterRepository.getChapterById(entry.chapterId) ?: continue
@@ -959,10 +944,7 @@ class DownloadManager(
         }
         val old = oldMatches.singleOrNull() ?: return@withIOContext false
         val oldName = old.name ?: return@withIOContext false
-        if (oldName != entry.artifactName || old.uri.toString() != entry.artifactUri ||
-            old.isDirectory != entry.artifactIsDirectory ||
-            (!old.isDirectory && (!old.isFile || !oldName.endsWith(".cbz", ignoreCase = true)))
-        ) {
+        if (provider.findObservedRenameArtifact(DownloadProvider.RenameInventory(dir, candidates), entry)?.uri != old.uri) {
             return@withIOContext false
         }
         if (oldName == newName) return@withIOContext true

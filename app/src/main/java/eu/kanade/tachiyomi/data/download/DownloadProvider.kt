@@ -131,6 +131,20 @@ class DownloadProvider(
         return RenameInventory(directory, files)
     }
 
+    internal fun findObservedRenameArtifact(
+        inventory: RenameInventory,
+        entry: DownloadRenameJournal.Entry,
+    ): UniFile? {
+        val directory = inventory.directory ?: return null
+        val aliases = inventory.files.filter {
+            it.name?.let(MigrationDownloadCleanupPolicy::nameKey) == MigrationDownloadCleanupPolicy.nameKey(entry.artifactName)
+        }
+        val file = aliases.singleOrNull() ?: return null
+        return file.takeIf {
+            entry.matchesArtifact(directory.uri.toString(), it.name, it.uri.toString(), it.isDirectory, it.isFile)
+        }
+    }
+
     /**
      * Returns the download directory for a chapter if it exists.
      *

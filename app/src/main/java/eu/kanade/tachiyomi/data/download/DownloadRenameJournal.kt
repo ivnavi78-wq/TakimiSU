@@ -45,6 +45,12 @@ internal class DownloadRenameJournal(context: Context) {
         fun matchesNext(chapter: Chapter): Boolean =
             matchesChapter(chapter) && chapter.name == nextName && chapter.scanlator.orEmpty() == nextScanlator.orEmpty()
 
+        /** A filename alone, including a normalized alias, is not ownership evidence. */
+        fun matchesArtifact(directory: String, name: String?, uri: String, isDirectory: Boolean, isFile: Boolean): Boolean =
+            directory == directoryUri && name == artifactName && uri == artifactUri &&
+                isDirectory == artifactIsDirectory &&
+                if (isDirectory) !isFile else isFile && artifactName.endsWith(".cbz", ignoreCase = true)
+
         private fun matchesChapter(chapter: Chapter): Boolean =
             chapter.id == chapterId && chapter.mangaId == mangaId && chapter.url == chapterUrl
     }
