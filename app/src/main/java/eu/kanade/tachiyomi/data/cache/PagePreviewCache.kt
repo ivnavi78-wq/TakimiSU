@@ -112,8 +112,7 @@ class PagePreviewCache(private val context: Context) {
 
             // Write page preview urls to cache.
             editor.newOutputStream(0).sink().buffer().use {
-                it.write(cachedValue.toByteArray())
-                it.flush()
+                it.writeUtf8(cachedValue)
             }
 
             editor.commit()
