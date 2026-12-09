@@ -463,25 +463,30 @@ object TakimiV21Coordinator {
         primaryMangaId: Long,
         preloadedChapters: List<tachiyomi.domain.chapter.model.Chapter>? = null,
     ): Set<Long> {
+        if (!TakimiChapterBridgeStore.isStorageAvailable()) return emptySet()
         var recoveringLink = TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) ?: return emptySet()
-        val chapters = preloadedChapters ?: Injekt.get<GetChaptersByMangaId>()
-            .await(primaryMangaId, applyFilter = false)
+        val getManga = Injekt.get<GetManga>()
+        val primaryManga = getManga.awaitStrict(primaryMangaId) ?: return emptySet()
+        if (!primaryManga.favorite || uniqueLiveManga(primaryManga) == null) return emptySet()
+        val chapters = Injekt.get<GetChaptersByMangaId>().awaitStrict(primaryMangaId, applyFilter = false)
         if (chapters.isEmpty()) return emptySet()
 
         if (recoveringLink.pendingPortableReads.isNotEmpty()) {
             val donors = recoveringLink.pendingPortableReads.map { it.donorSourceId to it.donorUrl }.distinct()
             for ((sourceId, url) in donors) {
-                val donor = Injekt.get<GetManga>().await(url, sourceId) ?: continue
-                val donorChapters = Injekt.get<GetChaptersByMangaId>().await(donor.id, applyFilter = false)
+                val donor = getManga.awaitAllExact(url, sourceId).singleOrNull() ?: continue
+                val donorChapters = Injekt.get<GetChaptersByMangaId>().awaitStrict(donor.id, applyFilter = false)
                 val recovered = TakimiChapterBridgeStore.resolvePortableReads(recoveringLink, donor, donorChapters)
                 if (TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) != recovered) return emptySet()
                 recoveringLink = recovered
             }
         }
         if (recoveringLink.readChapterNumbers.any { number -> recoveringLink.readRecords.none { it.chapterNumber == number } }) {
-            val donor = Injekt.get<GetManga>().await(recoveringLink.bridgeMangaId)
-            if (donor != null && donor.source == recoveringLink.bridgeSourceId && donor.url == recoveringLink.bridgeUrl) {
-                val donorChapters = Injekt.get<GetChaptersByMangaId>().await(donor.id, applyFilter = false)
+            val donor = getManga.awaitStrict(recoveringLink.bridgeMangaId)
+            if (donor != null && donor.source == recoveringLink.bridgeSourceId && donor.url == recoveringLink.bridgeUrl &&
+                uniqueLiveManga(donor) != null
+            ) {
+                val donorChapters = Injekt.get<GetChaptersByMangaId>().awaitStrict(donor.id, applyFilter = false)
                 val recovered = TakimiChapterBridgeStore.recoverLegacyReads(recoveringLink, donor, donorChapters)
                 if (TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) != recovered) return emptySet()
                 recoveringLink = recovered
@@ -493,19 +498,23 @@ object TakimiV21Coordinator {
         if (link.readRecords.isNotEmpty()) {
             // Structured reads must be resolved against complete, unfiltered local lists.
             val getChapters = Injekt.get<GetChaptersByMangaId>()
-            val primary = getChapters.await(primaryMangaId, applyFilter = false)
+            val primary = getChapters.awaitStrict(primaryMangaId, applyFilter = false)
             if (primary.isEmpty()) return emptySet()
             fun item(ch: tachiyomi.domain.chapter.model.Chapter, read: Boolean) =
                 ChapterCoverage.Item(ch.id, ChapterIdentity.identify(ch.name, ch.chapterNumber), read)
             val destination = primary.map { item(it, it.read) }
             val requested = mutableSetOf<Long>()
+            val donorSnapshots = mutableMapOf<Manga, List<tachiyomi.domain.chapter.model.Chapter>>()
             // Never combine parts belonging to different donor editions.
             for ((donorId, records) in link.readRecords.groupBy { it.donorMangaId }) {
-                val donor = Injekt.get<GetManga>().await(donorId) ?: continue
+                val donor = getManga.awaitStrict(donorId) ?: continue
+                if (uniqueLiveManga(donor) == null) continue
                 val valid = records.filter { it.donorSourceId == donor.source && it.donorUrl == donor.url }
                 if (valid.isEmpty() || donorId == primaryMangaId) continue
                 val byChapter = valid.groupBy { it.chapterId }
-                val source = getChapters.await(donorId, applyFilter = false).map { ch ->
+                val donorChapters = getChapters.awaitStrict(donorId, applyFilter = false)
+                donorSnapshots[donor] = donorChapters
+                val source = donorChapters.map { ch ->
                     val tracked = byChapter[ch.id].orEmpty().any {
                         it.chapterUrl == ch.url && it.chapterName == ch.name &&
                             it.chapterNumber == ch.chapterNumber
@@ -524,9 +533,11 @@ object TakimiV21Coordinator {
                 // Close only when the current donor's entire known chapter list is
                 // represented on primary, including internal gaps, and all tracked reads
                 // are confirmed there. Unknown mappings keep the bridge alive.
-                val donor = Injekt.get<GetManga>().await(link.bridgeMangaId) ?: return emptySet()
-                if (donor.source != link.bridgeSourceId || donor.url != link.bridgeUrl) return emptySet()
-                val donorChapters = getChapters.await(donor.id, applyFilter = false)
+                val donor = getManga.awaitStrict(link.bridgeMangaId) ?: return emptySet()
+                if (donor.source != link.bridgeSourceId || donor.url != link.bridgeUrl ||
+                    uniqueLiveManga(donor) == null
+                ) return emptySet()
+                val donorChapters = getChapters.awaitStrict(donor.id, applyFilter = false)
                 val donorItems = donorChapters.map { item(it, it.read) }
                 if (donorItems.isEmpty()) return emptySet()
                 if (link.readRecords.any { it.donorMangaId != donor.id ||
@@ -547,46 +558,37 @@ object TakimiV21Coordinator {
                     evidence != null && (target.id !in trackedIds || evidence.allRead)
                 }
                 if (covered &&
-                    getChapters.await(primaryMangaId, applyFilter = false) == primary &&
-                    getChapters.await(donor.id, applyFilter = false) == donorChapters
+                    uniqueLiveManga(primaryManga) != null && uniqueLiveManga(donor) != null &&
+                    getChapters.awaitStrict(primaryMangaId, applyFilter = false) == primary &&
+                    getChapters.awaitStrict(donor.id, applyFilter = false) == donorChapters
                 ) TakimiChapterBridgeStore.completeVerifiedBridge(link)
                 return emptySet()
             }
-            val latest = getChapters.await(primaryMangaId, applyFilter = false)
-            val original = primary.associateBy { it.id }
-            val safeIds = latest.filter { ch ->
-                val old = original[ch.id]
-                ch.id in requested && !ch.read && old != null &&
-                    ch.mangaId == primaryMangaId && ch.url == old.url &&
-                    ch.name == old.name && ch.chapterNumber == old.chapterNumber
-            }.map { it.id }.toSet()
-            if (safeIds.isEmpty() || TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) != link) return emptySet()
-            Injekt.get<UpdateChapter>().awaitAll(safeIds.map { ChapterUpdate(id = it, read = true) })
-            // Retain the bridge until a separate coverage-based completion check is available.
-            return getChapters.await(primaryMangaId, applyFilter = false)
-                .filter { it.read && it.id in safeIds }.map { it.id }.toSet()
+            // Revalidate both sides inside the DB transaction, not only the chapter IDs.
+            // The bridge file remains a separate store; do not hold its lock across DB calls.
+            return Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                if (uniqueLiveManga(primaryManga) == null ||
+                    getChapters.awaitStrict(primaryMangaId, applyFilter = false) != primary
+                ) return@await emptySet<Long>()
+                for ((donor, expected) in donorSnapshots) {
+                    if (uniqueLiveManga(donor) == null ||
+                        getChapters.awaitStrict(donor.id, applyFilter = false) != expected
+                    ) return@await emptySet<Long>()
+                }
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (!TakimiChapterBridgeStore.isStorageAvailable() ||
+                    TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) != link
+                ) return@await emptySet<Long>()
+                Injekt.get<UpdateChapter>().awaitAllStrict(requested.map { ChapterUpdate(id = it, read = true) })
+                val confirmed = getChapters.awaitStrict(primaryMangaId, applyFilter = false)
+                    .filter { it.read && it.id in requested }.map { it.id }.toSet()
+                check(confirmed == requested) { "Bridge progress write was incomplete" }
+                confirmed
+            }
         }
 
-        val candidates = chapters.map { ch ->
-            BridgeChapterCandidate(
-                chapterId = ch.id,
-                chapterNumber = ch.chapterNumber,
-                isRead = ch.read,
-            )
-        }
-        val res = TakimiChapterBridgeStore.reconcilePrimaryChapters(primaryMangaId, candidates)
-        if (res.chapterIdsToMarkRead.isEmpty()) return emptySet()
-        val updates = res.chapterIdsToMarkRead.map { ChapterUpdate(id = it, read = true) }
-        Injekt.get<UpdateChapter>().awaitAll(updates)
-        // UpdateChapter logs database failures internally; verify actual persisted flags.
-        val refreshed = Injekt.get<GetChaptersByMangaId>().await(primaryMangaId, applyFilter = false)
-        val requestedIds = res.chapterIdsToMarkRead.toSet()
-        val confirmedIds = refreshed.filter { it.read && it.id in requestedIds }.map { it.id }.toSet()
-        TakimiChapterBridgeStore.reconcilePrimaryChapters(
-            primaryMangaId,
-            refreshed.map { BridgeChapterCandidate(it.id, it.chapterNumber, it.read) },
-        )
-        return confirmedIds
+        // Unresolved numeric-only records are not evidence for marking chapters read.
+        return emptySet()
     }
 
     suspend fun findLibraryDuplicates(forceRefresh: Boolean = false): List<DuplicateDisplayItem> = withIOContext {
