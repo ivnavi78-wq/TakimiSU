@@ -10,15 +10,28 @@ internal class RepairEvidence(private val maxEntries: Int = 1000) {
     private val failures = LinkedHashMap<Triple<Long, Long, String>, Failure>()
 
     /** Ownership is independent of evidence invalidation, and release is token-scoped. */
-    class Lease internal constructor(internal val mangaId: Long)
+    class Lease internal constructor(
+        internal val mangaId: Long,
+        internal val sourceId: Long,
+        internal val url: String,
+        internal val category: RadarErrorCategory,
+    ) {
+        internal var valid = true
+    }
     private val active = mutableMapOf<Long, Lease>()
 
     @Synchronized
     fun begin(mangaId: Long, sourceId: Long, url: String, category: RadarErrorCategory?, now: Long): Lease? {
-        if (mangaId in active) return null
-        if (!observe(mangaId, sourceId, url, category, now)) return null
-        return Lease(mangaId).also { active[mangaId] = it }
+        active[mangaId]?.let {
+            if (it.sourceId != sourceId || it.url != url || it.category != category) it.valid = false
+            return null
+        }
+        if (!observe(mangaId, sourceId, url, category, now) || category == null) return null
+        return Lease(mangaId, sourceId, url, category).also { active[mangaId] = it }
     }
+
+    @Synchronized
+    fun isCurrent(lease: Lease): Boolean = active[lease.mangaId] === lease && lease.valid
 
     @Synchronized
     fun finish(lease: Lease) {
@@ -27,6 +40,10 @@ internal class RepairEvidence(private val maxEntries: Int = 1000) {
 
     @Synchronized
     fun observe(mangaId: Long, sourceId: Long, url: String, category: RadarErrorCategory?, now: Long): Boolean {
+        active[mangaId]?.let {
+            if (it.sourceId != sourceId || it.url != url || it.category != category) it.valid = false
+            return false
+        }
         val key = Triple(mangaId, sourceId, url)
         // A new identity must not inherit earlier observations for this manga.
         failures.keys.removeAll { it.first == mangaId && it != key }
@@ -53,6 +70,7 @@ internal class RepairEvidence(private val maxEntries: Int = 1000) {
 
     @Synchronized
     fun clear(mangaId: Long) {
+        active[mangaId]?.valid = false
         failures.keys.removeAll { it.first == mangaId }
     }
 }
