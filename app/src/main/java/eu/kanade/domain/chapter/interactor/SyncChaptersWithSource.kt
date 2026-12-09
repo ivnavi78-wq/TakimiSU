@@ -11,6 +11,8 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
 import exh.source.isEhBasedManga
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import tachiyomi.data.chapter.ChapterSanitizer
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.ShouldUpdateDbChapter
@@ -76,17 +78,19 @@ class SyncChaptersWithSource(
 
         val newChapters = mutableListOf<Chapter>()
         val updatedChapters = mutableListOf<Chapter>()
-        val removedChapters = dbChapters.filterNot { dbChapter ->
-            sourceChapters.any { sourceChapter ->
-                dbChapter.url == sourceChapter.url
-            }
-        }
+        // KMK -->
+        val chapterIndex = ChapterRefreshUrlIndex(dbChapters, sourceChapters, Chapter::url)
+        val removedChapters = chapterIndex.removed
+        // KMK <--
 
         // Used to not set upload date of older chapters
         // to a higher value than newer chapters
         var maxSeenUploadDate = 0L
 
         for (sourceChapter in sourceChapters) {
+            // KMK -->
+            currentCoroutineContext().ensureActive()
+            // KMK <--
             var chapter = sourceChapter
 
             // Update metadata from source if necessary.
@@ -108,7 +112,7 @@ class SyncChaptersWithSource(
             )
             chapter = chapter.copy(chapterNumber = chapterNumber)
 
-            val dbChapter = dbChapters.find { it.url == chapter.url }
+            val dbChapter = chapterIndex.firstExisting(chapter.url)
 
             if (dbChapter == null) {
                 val toAddChapter = if (chapter.dateUpload == 0L) {
