@@ -157,6 +157,17 @@ class FetchIntervalTest {
     }
 
     @Test
+    fun `sufficient upload dates take precedence over more frequent fetch dates`() {
+        val chapters = (0..4).map {
+            chapterWithTime(chapter, (it * 7).days).copy(
+                dateFetch = testTime.plusDays(it.toLong()).toInstant().toEpochMilli(),
+            )
+        }
+        val now = testTime.plusDays(28).toInstant().toEpochMilli()
+        fetchInterval.calculateInterval(chapters, testZoneId, now) shouldBe 7
+    }
+
+    @Test
     fun `future source dates do not replace observed release intervals`() {
         val observed = (0..4).map { chapterWithTime(chapter, (it * 7).days) }
         val future = (1..10).map { chapterWithTime(chapter, (100 + it).days) }

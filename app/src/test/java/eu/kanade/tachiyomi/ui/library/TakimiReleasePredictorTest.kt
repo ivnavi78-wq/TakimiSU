@@ -41,6 +41,17 @@ class TakimiReleasePredictorTest {
     }
 
     @Test
+    fun `unordered release dates keep the latest upload on each day`() {
+        val result = requireNotNull(
+            predict(now - day - 1000, now - 8 * day, now - day, (now - 15 * day) / 1000, now - 8 * day - 1000),
+        )
+        assertEquals(3, result.sampleCount)
+        assertEquals(now - day, result.lastReleaseMs)
+        assertEquals(7.0, result.medianCycleDays)
+        assertEquals(now + 6 * day, result.predictedNextMs)
+    }
+
+    @Test
     fun `future timestamps are excluded rather than clamped to today`() {
         assertNull(predict(now - 14 * day, now - 7 * day, now + 60_000L))
     }
