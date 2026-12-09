@@ -1286,66 +1286,70 @@ object TakimiV21Coordinator {
 
             var donorFetchError: Throwable? = null
             var donorSourceMissing = false
+            val repairPreferences = Injekt.get<PreferenceStore>()
+            var repairCategory: RadarErrorCategory? = null
+            var repairLease: eu.kanade.tachiyomi.ui.manga.RepairEvidence.Lease? = null
 
             val hasCandidate = chapters.any { inRequestedRange(it) && !it.read }
             if (!hasCandidate) {
-                val source = sourceManager.get(donor.source)
-                if (source == null) {
-                    donorSourceMissing = true
-                } else {
-                    val fetchRes = runBridgeCatching {
-                        eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
-                            SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.USER_ACTION) {
-                                updateFromRemote(
-                                    source = source,
-                                    manga = donor,
-                                    fetchDetails = false,
-                                    fetchChapters = true,
-                                    manualFetch = true,
-                                ).getOrThrow()
+                // A competing request is not another independent observation.
+                val probe = SourceRadar.startRepairProbe(donor.id, donor.source, donor.url)
+                    ?: return@withIOContext null
+                try {
+                    val source = sourceManager.get(donor.source)
+                    if (source == null) {
+                        donorSourceMissing = true
+                    } else {
+                        val fetchRes = runBridgeCatching {
+                            eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
+                                SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.USER_ACTION) {
+                                    updateFromRemote(
+                                        source = source,
+                                        manga = donor,
+                                        fetchDetails = false,
+                                        fetchChapters = true,
+                                        manualFetch = true,
+                                    ).getOrThrow()
+                                }
                             }
                         }
+                        donorFetchError = fetchRes.exceptionOrNull()
+                        chapters = runBridgeCatching { getChapters.awaitStrict(donor.id, applyFilter = false) }.getOrNull()
+                            ?: return@withIOContext null
                     }
-                    donorFetchError = fetchRes.exceptionOrNull()
-                    chapters = runBridgeCatching { getChapters.awaitStrict(donor.id, applyFilter = false) }.getOrNull()
-                        ?: return@withIOContext null
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if (uniqueLiveManga(donor) == null ||
+                        (link.primaryMangaId > 0L && TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId) != link)
+                    ) return@withIOContext null
+                    val automaticEnabled = repairPreferences.getBoolean(SourceRadar.AUTO_SCAN_PREF_KEY, true).get()
+                    val ignored = repairPreferences.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).get()
+                    repairCategory = eu.kanade.tachiyomi.ui.manga.AutomaticRepairPolicy.category(
+                        error = donorFetchError,
+                        sourceMissing = donorSourceMissing,
+                        coolingDown = SourceRateLimiter.remainingCooldownMillis(link.bridgeSourceId) > 0L,
+                    ).takeIf {
+                        automaticEnabled && link.primaryMangaId > 0L &&
+                            link.primaryMangaId.toString() !in ignored &&
+                            link.bridgeMangaId.toString() !in ignored &&
+                            pickNextChapter(chapters) == null
+                    }
+                    repairLease = SourceRadar.completeRepairProbe(probe, repairCategory)
+                } finally {
+                    SourceRadar.abandonRepairProbe(probe)
                 }
             }
 
             val existingNext = pickNextChapter(chapters)
             if (existingNext != null) {
-                val liveDonor = runBridgeCatching { getManga.awaitStrict(donor.id) }.getOrNull()
-                    ?: return@withIOContext null
-                if (liveDonor.source != link.bridgeSourceId || liveDonor.url != link.bridgeUrl ||
+                if (uniqueLiveManga(donor) == null ||
                     (link.primaryMangaId > 0L && TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId) != link)
                 ) return@withIOContext null
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                if (donorFetchError == null && !donorSourceMissing) {
-                    SourceRadar.confirmRepairFailure(link.bridgeMangaId, link.bridgeSourceId, link.bridgeUrl, null)
-                }
                 return@withIOContext donor.id to existingNext
             }
 
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-
-            // Авто-починка донора Моста при 404 / смене slug / удалённом источнике / пустых главах
-            val repairCategory = eu.kanade.tachiyomi.ui.manga.AutomaticRepairPolicy.category(
-                error = donorFetchError,
-                sourceMissing = donorSourceMissing,
-                coolingDown = SourceRateLimiter.remainingCooldownMillis(link.bridgeSourceId) > 0L,
-            )
-            val repairPreferences = Injekt.get<PreferenceStore>()
-            val automaticEnabled = repairPreferences.getBoolean(SourceRadar.AUTO_SCAN_PREF_KEY, true).get()
-            val ignored = repairPreferences.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet()).get()
-            val repairLease = SourceRadar.beginAutomaticRepair(
-                link.bridgeMangaId, link.bridgeSourceId, link.bridgeUrl,
-                repairCategory.takeIf {
-                    automaticEnabled && link.primaryMangaId.toString() !in ignored &&
-                        link.bridgeMangaId.toString() !in ignored
-                },
-            )
-
-            if (repairLease != null) {
+            val acquiredLease = repairLease
+            if (acquiredLease != null) {
                 try {
                     withUIContext {
                         context.toast("Мост: чиню донора (${link.bridgeSourceName})...")
@@ -1466,7 +1470,7 @@ object TakimiV21Coordinator {
                                             SourceRateLimiter.remainingCooldownMillis(candidate.sourceId) > 0L
                                         ) return@withLock false
                                         kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                                        SourceRadar.commitAutomaticRepair(repairLease) {
+                                        SourceRadar.commitAutomaticRepair(acquiredLease) {
                                             TakimiChapterBridgeStore.registerBridge(
                                                 primaryMangaId = link.primaryMangaId,
                                                 bridgeMangaId = repairedDonor.id,
@@ -1494,7 +1498,7 @@ object TakimiV21Coordinator {
                         }
                     }
                 } finally {
-                    SourceRadar.finishAutomaticRepair(repairLease)
+                    SourceRadar.finishAutomaticRepair(acquiredLease)
                 }
             }
 
