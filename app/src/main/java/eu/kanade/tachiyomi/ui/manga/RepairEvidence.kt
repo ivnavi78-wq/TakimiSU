@@ -33,6 +33,13 @@ internal class RepairEvidence(private val maxEntries: Int = 1000) {
     @Synchronized
     fun isCurrent(lease: Lease): Boolean = active[lease.mangaId] === lease && lease.valid
 
+    /** Serialize the final non-suspending mutation with evidence revocation. */
+    @Synchronized
+    fun commitIfCurrent(lease: Lease, commit: () -> Boolean): Boolean {
+        if (!isCurrent(lease)) return false
+        return commit().also { lease.valid = false }
+    }
+
     @Synchronized
     fun finish(lease: Lease) {
         if (active[lease.mangaId] === lease) active.remove(lease.mangaId)
