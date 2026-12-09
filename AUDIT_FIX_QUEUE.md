@@ -52,3 +52,6 @@ Build 161 recovery/portable backup checkpoint: [21 code/test commits](https://gi
 [CI #79 / Build 161](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48160036900), SHA aa6137897f85270c215ccfeea6e8f702adbbe159, job 147809813298: VerifiedPayloadWriterTest 6/6 and PortableBookmarkPolicyTest 3/3 explicitly PASSED; SQLite, benchmark, regression, APK, signature and upload success; publication skipped. JVM protocol/identity tests only, not Android AtomicFile/DB/process death or UI integration.
 
 A/I/V/C 69/61/44/0 из 85 (+P-005, writer protocol only); P-023 remains V=0. Next: automatic migration/repair call-site inventory, bookmark write-result callers, SAF staging and real fault fixtures. No device acceptance.
+
+### RAD-01 / P-019 / P-024 follow-up after Build 161 (pending CI)
+- [d6fbd93](https://github.com/ivnavi78-wq/TakimiSU/commit/d6fbd932adab89cd84bade610fab23773cbc2fdc), [778fb3d](https://github.com/ivnavi78-wq/TakimiSU/commit/778fb3d647f12325484dcc1ec0c4d9e6f82dcb10): reader intercept expected-link CAS including null, strict live identity/reverse ownership checks; normal next-donor path verifies snapshot after refresh. Status: implemented, uncompiled; previous CI evidence unchanged. Add concurrent mutation/cancellation and stale DB identity fixtures; no cross-store atomicity claim. Remaining triggers/preferences and storage-fault tests open.
