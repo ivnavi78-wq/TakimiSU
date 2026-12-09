@@ -1,0 +1,194 @@
+{
+  "registry_schema": 1,
+  "report_schema": 2,
+  "version_code": 174,
+  "app_version": "1.14.2-12419",
+  "android_api": 37,
+  "build_commit": "6be5c23ee09b16a271d1482f5dce5a770835c5de",
+  "scenario": "normal device use; manually installed signed CI artifact; uncontrolled network/cache/thermal conditions",
+  "library_update": {
+    "scope": "chapter_update_phase",
+    "measured_version_code": null,
+    "elapsed_ms": 304543,
+    "queued": 1813,
+    "successful": 817,
+    "deferred": 913,
+    "skipped": 0,
+    "failed": 83,
+    "unfinished": 0,
+    "new_titles": 9,
+    "new_chapters": 11,
+    "status": "completed",
+    "automatic": false,
+    "source_count": 22,
+    "concurrent_sources": 8,
+    "per_source_concurrency": 2,
+    "title_timeout_ms": 20000,
+    "successful_fraction": 0.4506343077771649,
+    "deferred_fraction": 0.5035852178709321,
+    "failed_fraction": 0.045780474351902925
+  },
+  "metrics": [
+    {
+      "metric": "APP_INITIALIZATION",
+      "total_count": 2,
+      "recent_count": 2,
+      "outcomes": {
+        "returned": 2
+      },
+      "min_ms": 56,
+      "median_ms": 73,
+      "max_ms": 90
+    },
+    {
+      "metric": "MAIN_CREATE_PREDRAW",
+      "total_count": 2,
+      "recent_count": 2,
+      "outcomes": {
+        "returned": 2
+      },
+      "min_ms": 74,
+      "median_ms": 88,
+      "max_ms": 102
+    },
+    {
+      "metric": "MAIN_RESUME_PREDRAW",
+      "total_count": 5,
+      "recent_count": 5,
+      "outcomes": {
+        "returned": 5
+      },
+      "min_ms": 3,
+      "median_ms": 7,
+      "max_ms": 13
+    },
+    {
+      "metric": "READER_CREATE_PREDRAW",
+      "total_count": 4,
+      "recent_count": 4,
+      "outcomes": {
+        "returned": 4
+      },
+      "min_ms": 21,
+      "median_ms": 33,
+      "max_ms": 70
+    },
+    {
+      "metric": "READER_FIRST_IMAGE",
+      "total_count": 4,
+      "recent_count": 4,
+      "outcomes": {
+        "returned": 4
+      },
+      "min_ms": 115,
+      "median_ms": 580.5,
+      "max_ms": 786
+    },
+    {
+      "metric": "PROCESS_BACKGROUND",
+      "total_count": 1,
+      "recent_count": 1,
+      "outcomes": {
+        "returned": 1
+      },
+      "min_ms": 1122,
+      "median_ms": 1122,
+      "max_ms": 1122
+    },
+    {
+      "metric": "LIBRARY_FILTER_SEARCH",
+      "total_count": 66,
+      "recent_count": 24,
+      "outcomes": {
+        "returned": 24
+      },
+      "min_ms": 0,
+      "median_ms": 0,
+      "max_ms": 1
+    },
+    {
+      "metric": "LIBRARY_GROUP_SORT",
+      "total_count": 10,
+      "recent_count": 10,
+      "outcomes": {
+        "returned": 10
+      },
+      "min_ms": 27,
+      "median_ms": 38.5,
+      "max_ms": 62
+    },
+    {
+      "metric": "STATISTICS",
+      "total_count": 2,
+      "recent_count": 2,
+      "outcomes": {
+        "returned": 2
+      },
+      "min_ms": 1380,
+      "median_ms": 1387.5,
+      "max_ms": 1395
+    },
+    {
+      "metric": "CHAPTER_LOAD",
+      "total_count": 5,
+      "recent_count": 5,
+      "outcomes": {
+        "returned": 5
+      },
+      "min_ms": 20,
+      "median_ms": 304,
+      "max_ms": 323
+    },
+    {
+      "metric": "BACKUP_CREATE",
+      "total_count": 1,
+      "recent_count": 1,
+      "outcomes": {
+        "worker_failure": 1
+      },
+      "min_ms": 5269,
+      "median_ms": 5269,
+      "max_ms": 5269
+    }
+  ],
+  "metrics_without_samples": [
+    "SYSTEM_COLD_FIRST_FRAME",
+    "READER_RESUME_PREDRAW",
+    "RADAR_SINGLE",
+    "RADAR_BATCH",
+    "LIBRARY_UPDATE_MANUAL",
+    "LIBRARY_UPDATE_AUTO",
+    "BACKUP_RESTORE",
+    "SYNC",
+    "DOWNLOAD_WORKER"
+  ],
+  "max_recent_sampled_java_plus_native_bytes": 319538176,
+  "manual_checks": {
+    "pass": [
+      "STARTUP",
+      "RADAR",
+      "READER",
+      "SCHEDULE"
+    ],
+    "fail": [
+      "BACKUP",
+      "LIBRARY",
+      "STATISTICS",
+      "MIGRATION"
+    ],
+    "skip": [
+      "ARCHIVE",
+      "SYNC",
+      "NETWORK"
+    ]
+  },
+  "limitations": [
+    "No raw report, screenshots or IDs stored",
+    "Update summary may predate build 174; no measured version in schema 2 baseline",
+    "Only recent bounded samples, not all lifetime operations",
+    "LIBRARY_FILTER_SEARCH includes ordinary filtering; not typed search",
+    "Backup timing reflects failure, not successful backup performance",
+    "PSS, frame deadlines, actual presentation, full worker elapsed and exact failure causes unavailable",
+    "No controlled before/after experiment"
+  ]
+}
