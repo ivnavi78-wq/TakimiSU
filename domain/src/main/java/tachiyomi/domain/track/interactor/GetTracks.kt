@@ -49,6 +49,9 @@ class GetTracks(
         }
     }
 
+    /** Restore must distinguish a missing binding from a database failure. */
+    suspend fun awaitStrict(mangaId: Long): List<Track> = trackRepository.getTracksByMangaId(mangaId)
+
     fun subscribe(mangaId: Long): Flow<List<Track>> {
         return trackRepository.getTracksByMangaIdAsFlow(mangaId)
     }
