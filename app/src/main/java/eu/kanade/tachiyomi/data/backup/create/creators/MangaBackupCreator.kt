@@ -60,6 +60,16 @@ class MangaBackupCreator(
                 } else {
                     emptyMap()
                 }
+                val tracks = if (options.tracking) {
+                    manga_syncQueries.getTracksByMangaIds(ids) { id, mangaId, syncId, mediaId, libraryId, title, lastChapterRead, totalChapters, status, score, remoteUrl, startDate, finishDate, isPrivate ->
+                        mangaId to backupTrackMapper(
+                            id, mangaId, syncId, mediaId, libraryId, title, lastChapterRead, totalChapters,
+                            status, score, remoteUrl, startDate, finishDate, isPrivate,
+                        )
+                    }.executeAsList().groupBy({ it.first }, { it.second })
+                } else {
+                    emptyMap()
+                }
                 val history = if (options.history) {
                     val sessions = historyQueries.getSyncSessionsByMangaIds(ids).executeAsList().groupBy { it.chapter_id }
                     historyQueries.getSyncHistoryByMangaIds(ids).executeAsList()
@@ -87,6 +97,7 @@ class MangaBackupCreator(
                     backupManga(manga, customInfo[manga.id], options).apply {
                         this.history = history[manga.id].orEmpty()
                         this.chapters = chapters[manga.id].orEmpty()
+                        this.tracking = tracks[manga.id].orEmpty()
                     }
                 }
             }
@@ -124,13 +135,6 @@ class MangaBackupCreator(
             val categoriesForManga = getCategories.await(manga.id)
             if (categoriesForManga.isNotEmpty()) {
                 mangaObject.categories = categoriesForManga.filterNot { it.isSystemCategory }.map { it.order }
-            }
-        }
-
-        if (options.tracking) {
-            val tracks = handler.awaitList { manga_syncQueries.getTracksByMangaId(manga.id, backupTrackMapper) }
-            if (tracks.isNotEmpty()) {
-                mangaObject.tracking = tracks
             }
         }
 
