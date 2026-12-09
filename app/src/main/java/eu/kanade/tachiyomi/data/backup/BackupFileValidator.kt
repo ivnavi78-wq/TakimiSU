@@ -20,9 +20,17 @@ class BackupFileValidator(
      *
      * @return List of missing sources or missing trackers.
      */
-    fun validate(uri: Uri, checkCancelled: () -> Unit = {}): Results {
+    fun validate(uri: Uri, checkCancelled: () -> Unit = {}): Results =
+        validateInternal(uri, null, checkCancelled)
+
+    internal fun validateWritten(uri: Uri, expectedPayload: ByteArray, checkCancelled: () -> Unit = {}): Results =
+        validateInternal(uri, expectedPayload, checkCancelled)
+
+    private fun validateInternal(uri: Uri, expectedPayload: ByteArray?, checkCancelled: () -> Unit): Results {
         val backup = try {
-            BackupDecoder(context).decode(uri, checkCancelled)
+            val decoder = BackupDecoder(context)
+            if (expectedPayload == null) decoder.decode(uri, checkCancelled)
+            else decoder.decodeWritten(uri, expectedPayload, checkCancelled)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
