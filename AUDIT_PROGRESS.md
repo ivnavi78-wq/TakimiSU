@@ -275,3 +275,6 @@ Eight additional source commits [b449927](https://github.com/ivnavi78-wq/TakimiS
 
 ### Build 163 control checkpoint
 [16 new source/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/08a5d39c0b2d5ad0262c6c3780d3fbc7ee1bec55...13cafc5578b49e0c179614db641471ca9db2b678), five JVM methods. Cumulative post-162: 72 source/test commits, 32 new JVM methods and 2 SQLite tests unexecuted. A/I/V/C 69/61/44/0 of 85 unchanged; existing packages only. Build 162 remains last successful, new linked block ready for non-publishing control CI, not accepted. No trigger.
+
+### UX feedback before Build 163 result
+User reports confusing settings and dated visuals despite prolonged use. Preliminary source check at 574aeaf: SettingsSearchScreen excludes TakimiSU screens; SettingsMainScreen has separate TakimiSU entry. Scope added to existing P-051/UI-01 (UX-1…4 ROADMAP): searchable settings, task-oriented navigation, conservative Material 3 visual refresh, accessibility and device acceptance. Planning only, no UI code or new CI evidence. A/I/V/C 69/61/44/0 of 85 unchanged; Build 163 checkout unaffected.
