@@ -116,7 +116,10 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                     .put("source_count", it.sourceCount ?: JSONObject.NULL)
                     .put("concurrent_sources", it.concurrentSources ?: JSONObject.NULL)
                     .put("per_source_concurrency", it.perSourceConcurrency ?: JSONObject.NULL)
-                    .put("title_timeout_ms", it.titleTimeoutMillis ?: JSONObject.NULL),
+                    .put("title_timeout_ms", it.titleTimeoutMillis ?: JSONObject.NULL)
+                    .put("circuit_breaker_enabled", it.circuitBreakerEnabled ?: JSONObject.NULL)
+                    .put("circuit_breaker_threshold", it.circuitBreakerThreshold ?: JSONObject.NULL)
+                    .put("deferred_reasons", JSONObject(it.deferredReasons)),
             )
         }
         libraryProbe?.let {
@@ -259,6 +262,10 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             Text("Время фазы обновления глав, не полное время работы фоновой задачи.")
                             summary?.let {
                                 Text("Источников: ${it.sourceCount ?: "—"} · параллельность: ${it.concurrentSources ?: "—"} × ${it.perSourceConcurrency ?: "—"}")
+                                if (it.deferred > 0) {
+                                    Text("Почему отложено", style = MaterialTheme.typography.titleSmall)
+                                    Text(it.deferredReasonText())
+                                }
                             }
                         }
                     }

@@ -578,6 +578,12 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val hasDownloads = AtomicBoolean(false)
         val successfulCount = AtomicInteger(0)
         val deferredCount = AtomicInteger(0)
+        val deferredReasons = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
+        fun recordDeferred(mangaId: Long, reason: String) {
+            markDeferred(mangaId)
+            deferredCount.incrementAndGet()
+            deferredReasons.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
+        }
         val skippedCount = AtomicInteger(0)
         var summaryStatus = "failed"
         // SY -->
@@ -654,11 +660,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                 val executeOne: suspend () -> Unit = executeOne@{
                                                     ensureActive()
                                                     // Recheck before execution; another worker may have tripped the circuit.
-                                                    if ((cbEnabled && circuitTripped.get()) ||
-                                                        SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
-                                                    ) {
-                                                        markDeferred(manga.id)
-                                                        deferredCount.incrementAndGet()
+                                                    val sourceCoolingDown = SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
+                                                    if (sourceCoolingDown || (cbEnabled && circuitTripped.get())) {
+                                                        recordDeferred(manga.id, if (sourceCoolingDown) "source_cooldown" else "circuit_breaker")
                                                         logcat { "Library update deferred by source protection" }
                                                         val done = progressCount.incrementAndFetch()
                                                         maybeShowProgressNotification(
@@ -748,8 +752,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             }
                                                             successfulCount.incrementAndGet()
                                                         } catch (e: SourceRateLimiter.SourceCooldownException) {
-                                                            markDeferred(manga.id)
-                                                            deferredCount.incrementAndGet()
+                                                            recordDeferred(manga.id, "limiter_defer")
                                                             logcat { "Library update deferred by cooldown" }
                                                         } catch (e: TimeoutCancellationException) {
                                                             ensureActive()
@@ -789,8 +792,16 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                         SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
                                                                     )
                                                             if (isTemporaryRestriction) {
-                                                                markDeferred(manga.id)
-                                                                deferredCount.incrementAndGet()
+                                                                recordDeferred(
+                                                                    manga.id,
+                                                                    when {
+                                                                        signal.rateLimited -> "rate_limit"
+                                                                        signal.challenge -> "challenge"
+                                                                        signal.deferred -> "limiter_defer"
+                                                                        signal.sourceWideAccessDenied -> "access_denied"
+                                                                        else -> "other"
+                                                                    },
+                                                                )
                                                                 logcat { "Library update deferred by source restriction" }
                                                             } else {
                                                                 writeErrorToDB(manga to errorMessage)
@@ -871,6 +882,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             concurrentSources = maxConcurrentSources,
                             perSourceConcurrency = perSourceConcurrency,
                             titleTimeoutMillis = mangaTimeoutMillis.toLong(),
+                            deferredReasons = deferredReasons.mapValues { it.value.get() },
+                            circuitBreakerEnabled = cbEnabled,
+                            circuitBreakerThreshold = cbThreshold,
                         ),
                     )
                 }

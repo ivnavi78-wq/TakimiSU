@@ -22,8 +22,28 @@ internal data class LibraryUpdateSummary(
     val concurrentSources: Int? = null,
     val perSourceConcurrency: Int? = null,
     val titleTimeoutMillis: Long? = null,
+    val deferredReasons: Map<String, Int> = emptyMap(),
+    val circuitBreakerEnabled: Boolean? = null,
+    val circuitBreakerThreshold: Int? = null,
 ) {
     val unfinished: Int get() = (queued - successful - deferred - skipped - failed).coerceAtLeast(0)
+
+    fun deferredReasonText(): String = if (deferredReasons.isEmpty()) {
+        if (deferred > 0) "Причины не записаны в этой версии отчёта" else "Нет отложенных"
+    } else {
+        deferredReasons.entries.sortedByDescending { it.value }.joinToString("\n") { (reason, count) ->
+            val label = when (reason) {
+                "source_cooldown" -> "Активная пауза источника"
+                "circuit_breaker" -> "Предохранитель сетевых ошибок"
+                "limiter_defer" -> "Ограничитель запросов / авторизации"
+                "rate_limit" -> "Лимит запросов"
+                "challenge" -> "Защита сайта"
+                "access_denied" -> "Ограничение доступа"
+                else -> "Другая временная блокировка"
+            }
+            "$label: $count"
+        }
+    }
 
     fun displayText(): String {
         val seconds = elapsedMillis / 1000
