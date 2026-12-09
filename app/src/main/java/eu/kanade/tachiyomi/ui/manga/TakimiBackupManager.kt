@@ -281,11 +281,11 @@ object TakimiBackupManager {
         // Переносимый формат v3 (или выгруженный portable-снимок v2 с полем mangaMeta)
         if (schemaVersion >= 3 || (schemaVersion == 2 && "mangaMeta" in root)) {
             val snapshot = runCatching {
-                parseJson.decodeFromJsonElement<TakimiPortableTachibkSnapshot>(root)
+                parseJson.decodeFromJsonElement<TakimiPortableTachibkSnapshot>(root).also(PortableSnapshotPolicy::validate)
             }.getOrElse { err ->
                 return@withIOContext TakimiBackupImportResult(
                     success = false,
-                    message = "Повреждённый переносимый бэкап v$schemaVersion: ${err.message}",
+                    message = "Повреждённый или несовместимый переносимый бэкап v$schemaVersion",
                     schemaVersion = schemaVersion,
                 )
             }
@@ -330,7 +330,7 @@ object TakimiBackupManager {
         val raw = preferenceStore.getString(PORTABLE_SNAPSHOT_PREF_KEY, "").get().trim()
         if (raw.isBlank()) return 0
 
-        val snapshot = parseJson.decodeFromString<TakimiPortableTachibkSnapshot>(raw)
+        val snapshot = decodePortableSnapshot(raw)
         val res = applyPortableSnapshot(snapshot, restoredMangas, preferenceStore)
         check(res.success) { res.message }
         clearPortableSnapshotPref(preferenceStore)
@@ -339,7 +339,7 @@ object TakimiBackupManager {
 
     /** Decode before any restore writes; the native backup payload need not enter SharedPreferences. */
     internal fun decodePortableSnapshot(raw: String): TakimiPortableTachibkSnapshot =
-        parseJson.decodeFromString<TakimiPortableTachibkSnapshot>(raw)
+        parseJson.decodeFromString<TakimiPortableTachibkSnapshot>(raw).also(PortableSnapshotPolicy::validate)
 
     internal suspend fun restorePortableSnapshot(
         snapshot: TakimiPortableTachibkSnapshot,
@@ -627,6 +627,7 @@ object TakimiBackupManager {
         seedMangas: List<Manga>,
         preferenceStore: PreferenceStore,
     ): TakimiBackupImportResult = withIOContext {
+        PortableSnapshotPolicy.validate(snapshot)
         val stats = mutableListOf<String>()
         val warnings = mutableListOf<String>()
         val prefCount = applyPrefs(snapshot.prefs, preferenceStore, skipNonPortable = true)
