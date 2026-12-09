@@ -44,7 +44,7 @@ class PagePreviewCache(private val context: Context) {
     private val json: Json by injectLazy()
 
     /** Cache class used for cache management.  */
-    private var diskCache = setupDiskCache(75)
+    private val diskCache = setupDiskCache(75)
 
     /**
      * Returns directory of cache.
@@ -116,9 +116,7 @@ class PagePreviewCache(private val context: Context) {
                 it.flush()
             }
 
-            diskCache.flush()
             editor.commit()
-            editor.abortUnlessCommitted()
         } catch (e: Exception) {
             // Ignore.
         } finally {
@@ -172,11 +170,13 @@ class PagePreviewCache(private val context: Context) {
             // Get OutputStream and write page with Okio.
             source.buffer().saveTo(editor.newOutputStream(0))
 
-            diskCache.flush()
             editor.commit()
         } finally {
-            source.close()
-            editor?.abortUnlessCommitted()
+            try {
+                source.close()
+            } finally {
+                editor?.abortUnlessCommitted()
+            }
         }
     }
 
