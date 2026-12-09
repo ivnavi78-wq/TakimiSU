@@ -76,9 +76,6 @@ class BackupCreator(
 ) {
 
     suspend fun backup(uri: Uri, options: BackupOptions): String {
-        var file: UniFile? = null
-        var validated = false
-        var outputStarted = false
         try {
             // Resolve the destination before gathering data, but never rotate existing backups yet.
             val autoDirectory = if (isAutoBackup) {
@@ -86,39 +83,8 @@ class BackupCreator(
             } else {
                 null
             }
-            if (autoDirectory == null) {
-                file = UniFile.fromUri(context, uri)
-                if (file == null || !file.isFile) {
-                    throw IllegalStateException(context.stringResource(MR.strings.create_backup_file_error))
-                }
-            }
-
-            val byteArray = preparePayload(options)
-            if (autoDirectory != null) {
-                // A unique filename avoids overwriting a good backup on a same-minute retry.
-                file = autoDirectory.createFile(getAutomaticFilename())
-            }
-            val destination = file?.takeIf { it.isFile }
-                ?: throw IllegalStateException(context.stringResource(MR.strings.create_backup_file_error))
-            // SAF cannot promise atomic replacement across all providers. Never
-            // deliberately truncate an existing backup; require a fresh empty file.
-            val existing = context.contentResolver.openInputStream(destination.uri)
-                ?: throw IOException("Backup destination cannot be inspected")
-            existing.use {
-                if (it.read() != -1) throw IOException("Backup destination is not empty; choose a new file")
-            }
-            currentCoroutineContext().ensureActive()
-            outputStarted = true
+            val fileUri = createVerifiedBackup(uri, autoDirectory, options)
             val caller = currentCoroutineContext()
-            destination.openOutputStream()
-                .sink().gzip().buffer().use {
-                    BoundedBackupPayload.write(it, byteArray) { caller.ensureActive() }
-                }
-            val fileUri = destination.uri
-
-            // Never prune previous good backups until the new file decodes to the exact prepared payload.
-            BackupDecoder(context, parser).decodeWritten(fileUri, byteArray) { caller.ensureActive() }
-            validated = true
 
             if (autoDirectory != null) {
                 backupPreferences.lastAutoBackupTimestamp().set(Instant.now().toEpochMilli())
@@ -159,12 +125,56 @@ class BackupCreator(
                 }
             }
 
+
             return fileUri.toString()
         } catch (e: Exception) {
-            if (!validated && isAutoBackup && outputStarted) {
+            if (e !is CancellationException) logcat(LogPriority.ERROR) { "Backup creation failed" }
+            throw e
+        }
+    }
+
+    // Keep the prepared payload and decoded readback out of the rotation call frame.
+    private suspend fun createVerifiedBackup(uri: Uri, autoDirectory: UniFile?, options: BackupOptions): Uri {
+        var file: UniFile? = null
+        var outputStarted = false
+        try {
+            if (autoDirectory == null) {
+                file = UniFile.fromUri(context, uri)
+                if (file == null || !file.isFile) {
+                    throw IllegalStateException(context.stringResource(MR.strings.create_backup_file_error))
+                }
+            }
+
+            val byteArray = preparePayload(options)
+            if (autoDirectory != null) {
+                // A unique filename avoids overwriting a good backup on a same-minute retry.
+                file = autoDirectory.createFile(getAutomaticFilename())
+            }
+            val destination = file?.takeIf { it.isFile }
+                ?: throw IllegalStateException(context.stringResource(MR.strings.create_backup_file_error))
+            // SAF cannot promise atomic replacement across all providers. Never
+            // deliberately truncate an existing backup; require a fresh empty file.
+            val existing = context.contentResolver.openInputStream(destination.uri)
+                ?: throw IOException("Backup destination cannot be inspected")
+            existing.use {
+                if (it.read() != -1) throw IOException("Backup destination is not empty; choose a new file")
+            }
+            currentCoroutineContext().ensureActive()
+            outputStarted = true
+            val caller = currentCoroutineContext()
+            destination.openOutputStream()
+                .sink().gzip().buffer().use {
+                    BoundedBackupPayload.write(it, byteArray) { caller.ensureActive() }
+                }
+            val fileUri = destination.uri
+
+            // Never prune previous good backups until the new file decodes to the exact prepared payload.
+            BackupDecoder(context, parser).decodeWritten(fileUri, byteArray) { caller.ensureActive() }
+            return fileUri
+        } catch (e: Exception) {
+            if (isAutoBackup && outputStarted) {
                 runCatching { file?.delete() }
             }
-            if (e !is CancellationException) logcat(LogPriority.ERROR) { "Backup creation failed" }
             throw e
         }
     }
