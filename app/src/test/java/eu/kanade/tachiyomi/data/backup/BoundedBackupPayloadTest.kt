@@ -57,6 +57,7 @@ class BoundedBackupPayloadTest {
             BoundedBackupPayload.checkEncodedSize(ByteArray(0))
         }
     }
+
     @Test
     fun `readback verifies exact multi-chunk payload`() {
         val expected = ByteArray(20000) { it.toByte() }
@@ -83,6 +84,7 @@ class BoundedBackupPayloadTest {
             }
         }
     }
+
     @Test
     fun `bounded write preserves bytes and checks cancellation between chunks`() {
         val bytes = ByteArray(20000) { it.toByte() }
@@ -104,7 +106,8 @@ class BoundedBackupPayloadTest {
         val encoded = ByteArrayOutputStream().also { output ->
             GZIPOutputStream(output).use { it.write(bytes) }
         }.toByteArray()
-        Buffer().write(encoded).gzip().buffer().use {
+        val encodedSource: Source = Buffer().write(encoded)
+        encodedSource.gzip().buffer().use {
             BoundedBackupPayload.verifyWritten(it, bytes)
         }
         for (damaged in listOf(
@@ -113,7 +116,8 @@ class BoundedBackupPayloadTest {
             encoded + byteArrayOf(1),
         )) {
             assertThrows(IOException::class.java) {
-                Buffer().write(damaged).gzip().buffer().use {
+                val damagedSource: Source = Buffer().write(damaged)
+                damagedSource.gzip().buffer().use {
                     BoundedBackupPayload.verifyWritten(it, bytes)
                 }
             }

@@ -43,10 +43,12 @@ jobs:
         if: always() && steps.formatting.outcome == 'failure'
         run: |
           trap 'git restore --worktree -- .' EXIT
-          ./gradlew spotlessApply --continue --no-daemon
+          format_status=0
+          ./gradlew spotlessApply --continue --no-daemon || format_status=$?
           git diff --binary > "$RUNNER_TEMP/spotless-fixes.patch"
           git diff --stat
           cat "$RUNNER_TEMP/spotless-fixes.patch"
+          exit "$format_status"
       - name: Upload formatting patch
         if: always() && steps.formatting.outcome == 'failure'
         uses: actions/upload-artifact@v4

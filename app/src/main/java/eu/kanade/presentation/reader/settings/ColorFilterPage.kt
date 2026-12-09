@@ -115,7 +115,7 @@ internal fun ColorFilterPage(screenModel: ReaderSettingsScreenModel) {
             }
             ScanGpuPreset.entries.forEach { preset ->
                 FilterChip(
-                    selected = hasOverride && activePreset == preset || (mangaId <= 0L && activePreset == preset),
+                    selected = (hasOverride && activePreset == preset) || (mangaId <= 0L && activePreset == preset),
                     onClick = {
                         TakimiScanEnhancer.setPresetForManga(mangaId, preset, prefStore)
                         hasOverride = TakimiScanEnhancer.hasExplicitPresetForManga(mangaId)

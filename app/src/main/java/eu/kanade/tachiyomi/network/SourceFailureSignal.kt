@@ -40,7 +40,7 @@ internal data class SourceFailureSignal(
             val auth = code == 401 || messages.any {
                 "авториз" in it || "authentication" in it || "unauthorized" in it ||
                     "login required" in it || "log in" in it || "sign in" in it ||
-                    "webview" in it && ("login" in it || "auth" in it || "авториз" in it)
+                    ("webview" in it && ("login" in it || "auth" in it || "авториз" in it))
             }
             val challenge = causes.any { it.javaClass.simpleName == "CloudflareBypassException" } ||
                 messages.any {
