@@ -15,6 +15,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.chapter.model.Chapter
@@ -117,6 +118,15 @@ class UpdateMangaFromRemoteTest {
         updateMangaFromRemote.applyMigrationRefresh(prepared)
         coVerify(exactly = 1) { mangaRepository.update(any()) }
         coVerify(exactly = 1) { syncChaptersWithSource.await(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `cancelled migration preparation performs no host writes`() = runBlocking<Unit> {
+        val source = migrationSource()
+        coEvery { source.getMangaUpdate(any(), any(), false, true) } throws CancellationException("cancelled")
+        val failure = runCatching { updateMangaFromRemote.prepareMigrationRefresh(source, manga) {} }.exceptionOrNull()
+        (failure is CancellationException) shouldBe true
+        verifyNoWrites()
     }
 
     @Test
