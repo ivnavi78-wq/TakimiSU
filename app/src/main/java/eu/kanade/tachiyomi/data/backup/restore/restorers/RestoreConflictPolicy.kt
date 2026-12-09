@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.data.backup.restore.restorers
 
+import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.chapter.model.Chapter
 
 internal object RestoreConflictPolicy {
@@ -43,6 +45,21 @@ internal object RestoreConflictPolicy {
         } else {
             localDate
         }
+
+    /** Refuse a partial mapping rather than deleting the user's remaining category links. */
+    fun resolveCategoryIds(
+        orders: List<Long>,
+        backup: List<BackupCategory>,
+        local: List<Category>,
+    ): List<Long> {
+        val byOrder = backup.groupBy { it.order }
+        val byName = local.filterNot { it.isSystemCategory }.groupBy { it.name }
+        return orders.distinct().map { order ->
+            val source = checkNotNull(byOrder[order]?.singleOrNull()) { "Unresolved backup category" }
+            val target = checkNotNull(byName[source.name]?.singleOrNull()) { "Unresolved local category" }
+            target.id
+        }.distinct()
+    }
 
     /** A manual import is additive, not an instruction to reset current reading progress. */
     fun mergeManualProgress(incoming: Chapter, local: Chapter): Chapter =
