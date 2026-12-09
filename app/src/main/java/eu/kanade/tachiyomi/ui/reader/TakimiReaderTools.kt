@@ -1457,21 +1457,37 @@ fun TakimiControlsPage(
         val repairScope = rememberCoroutineScope()
         var isRepairingSource by remember { mutableStateOf(false) }
         OutlinedButton(
-            enabled = !isRepairingSource && TakimiReaderSession.activeRawMangaId > 0L,
+            enabled = !isRepairingSource && TakimiReaderSession.activeRawMangaId > 0L &&
+                TakimiReaderSession.activeChapterId > 0L,
             onClick = {
+                val requestedMangaId = TakimiReaderSession.activeRawMangaId
+                val requestedChapterId = TakimiReaderSession.activeChapterId
                 isRepairingSource = true
                 repairScope.launch {
-                    val ok = eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
-                        .interceptAndOpenChapterOnAlternativeSource(
-                            context = context,
-                            mangaId = TakimiReaderSession.activeRawMangaId,
-                            chapterId = TakimiReaderSession.activeChapterId,
-                        )
-                    isRepairingSource = false
-                    if (ok) {
-                        onDismissSheet()
-                    } else {
-                        context.toast("Альтернативный источник с этой главой не найден")
+                    try {
+                        val ok = eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
+                            .interceptAndOpenChapterOnAlternativeSource(
+                                context = context,
+                                mangaId = requestedMangaId,
+                                chapterId = requestedChapterId,
+                            )
+                        if (ok) {
+                            onDismissSheet()
+                        } else if (TakimiReaderSession.activeRawMangaId == requestedMangaId &&
+                            TakimiReaderSession.activeChapterId == requestedChapterId
+                        ) {
+                            context.toast("Альтернативный источник с этой главой не найден")
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (TakimiReaderSession.activeRawMangaId == requestedMangaId &&
+                            TakimiReaderSession.activeChapterId == requestedChapterId
+                        ) {
+                            context.toast("Не удалось выполнить поиск замены")
+                        }
+                    } finally {
+                        isRepairingSource = false
                     }
                 }
             },
