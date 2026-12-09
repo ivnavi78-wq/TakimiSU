@@ -215,7 +215,8 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             .put("total_ns", storageCost.totalNs)
             .put("max_ns", storageCost.maxNs)
             .put("main_writes", storageCost.mainWrites)
-            .put("main_total_ns", storageCost.mainTotalNs))
+            .put("main_total_ns", storageCost.mainTotalNs)
+            .put("dropped_samples", storageCost.droppedSamples))
         json.put("metrics_without_samples", JSONArray(TakimiTimings.Metric.entries.filterNot { it in timings || it == TakimiTimings.Metric.LIBRARY_FILTER_SEARCH }.map { it.name }))
         val checks = JSONArray()
         for (check in Check.entries) {
@@ -252,7 +253,10 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         LaunchedEffect(consent) {
             if (sessionConsent != consent) resetSession(store, consent)
             diagnosticApp?.refreshDiagnosticFrames()
-            val (current, archived) = withIOContext { TakimiTimings.snapshot(store, consent) to TakimiTimings.history(store, consent) }
+            val (current, archived) = withIOContext {
+                TakimiTimings.flushPending()
+                TakimiTimings.snapshot(store, consent) to TakimiTimings.history(store, consent)
+            }
             if (consentPreference.get() == consent) {
                 timings = current
                 history = archived
@@ -353,7 +357,10 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             OutlinedButton(onClick = {
                                 scope.launch {
                                     diagnosticApp?.refreshDiagnosticFrames()
-                                    val (latest, archived) = withIOContext { TakimiTimings.snapshot(store, consent) to TakimiTimings.history(store, consent) }
+                                    val (latest, archived) = withIOContext {
+                TakimiTimings.flushPending()
+                TakimiTimings.snapshot(store, consent) to TakimiTimings.history(store, consent)
+            }
                                     if (consentPreference.get() == consent) {
                                         timings = latest
                                         history = archived
@@ -389,7 +396,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 Text("Без замеров: ${missing.size}", style = MaterialTheme.typography.titleSmall)
                                 Text(missing.joinToString("\n") { it.label }, style = MaterialTheme.typography.bodySmall)
                             }
-                            Text("Условия: тип сети, зарядка, энергосбережение, температура батареи и системный тепловой статус. Это периодический снимок, а не точное состояние в течение всей операции. Отчёт включает стоимость записи диагностики в текущем процессе.")
+                            Text("Условия: тип сети, зарядка, энергосбережение, температура батареи и системный тепловой статус. Это периодический снимок, а не точное состояние в течение всей операции. Отчёт включает стоимость записи диагностики и число потерянных образцов в текущем процессе. Запись выполняется в фоне; при принудительном завершении процесса последние ожидающие образцы могут не сохраниться.")
                             Text("Ток и изменение заряда/энергии относятся ко всему устройству, не только TakimiSU. CPU — время процесса, трафик — счётчики UID. Недоступные значения не заменяются нулями.")
                             Text("Java/native и PSS измеряются периодически; максимумы — только среди снимков, не абсолютный пик. Кадры: последние окна наблюдения, не FPS дисплея. Первый кадр новой разметки исключён.")
                         }
@@ -496,7 +503,10 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             Button(onClick = {
                                 scope.launch {
                                     diagnosticApp?.refreshDiagnosticFrames()
-                                    val snapshot = withIOContext { TakimiTimings.exportSnapshot(store, consent) }
+                                    val snapshot = withIOContext {
+                                        TakimiTimings.flushPending()
+                                        TakimiTimings.exportSnapshot(store, consent)
+                                    }
                                         ?: return@launch
                                     if (consentPreference.get() == consent && sessionConsent == consent) {
                                         history = snapshot.history

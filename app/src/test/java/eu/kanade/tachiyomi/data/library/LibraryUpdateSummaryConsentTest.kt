@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.library
 
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -81,6 +82,25 @@ class LibraryUpdateSummaryConsentTest {
         val third = requireNotNull(LibraryUpdateSummary.begin(store))
         TakimiTimings.record(store, second, metric, TakimiTimings.Sample(70L, "returned", true))
         assertEquals(emptyMap<TakimiTimings.Metric, TakimiTimings.Bucket>(), TakimiTimings.snapshot(store, third))
+    }
+
+    @Test
+    fun `queued samples flush in order and cannot restore revoked consent`() = runBlocking {
+        LibraryUpdateSummary.setEnabled(store, true)
+        val consent = requireNotNull(LibraryUpdateSummary.begin(store))
+        val metric = TakimiTimings.Metric.STATISTICS
+        repeat(10) { index ->
+            TakimiTimings.enqueue(store, consent, metric, TakimiTimings.Sample(index.toLong(), "returned", true))
+        }
+        TakimiTimings.flushPending()
+        val bucket = requireNotNull(TakimiTimings.snapshot(store, consent)[metric])
+        assertEquals(10L, bucket.count)
+        assertEquals((0L..9L).toList(), bucket.samples.map { it.elapsedMs })
+        TakimiTimings.enqueue(store, consent, metric, TakimiTimings.Sample(100L, "returned", true))
+        LibraryUpdateSummary.clear(store)
+        val next = requireNotNull(LibraryUpdateSummary.begin(store))
+        TakimiTimings.flushPending()
+        assertEquals(emptyMap<TakimiTimings.Metric, TakimiTimings.Bucket>(), TakimiTimings.snapshot(store, next))
     }
 
     @Test

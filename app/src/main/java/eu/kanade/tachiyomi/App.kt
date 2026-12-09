@@ -199,7 +199,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                         val launch = info.startupTimestamps[ApplicationStartInfo.START_TIMESTAMP_LAUNCH]
                         val firstFrame = info.startupTimestamps[ApplicationStartInfo.START_TIMESTAMP_FIRST_FRAME]
                         if (launch != null && firstFrame != null && firstFrame >= launch) {
-                            TakimiTimings.record(
+                            TakimiTimings.enqueue(
                                 initialization.store,
                                 initialization.consent,
                                 TakimiTimings.Metric.SYSTEM_COLD_FIRST_FRAME,
@@ -216,7 +216,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                     outcome = "api_error"
                 }
                 try {
-                    TakimiTimings.record(
+                    TakimiTimings.enqueue(
                         initialization.store,
                         initialization.consent,
                         TakimiTimings.Metric.SYSTEM_STARTUP_STATUS,

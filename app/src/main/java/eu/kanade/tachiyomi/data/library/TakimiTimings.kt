@@ -4,12 +4,19 @@ import android.os.SystemClock
 import androidx.work.ListenableWorker
 import eu.kanade.tachiyomi.BuildConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Opt-in local operation timings. No query, title, source ID, wall-clock timestamp,
@@ -177,15 +184,81 @@ internal object TakimiTimings {
 
     private const val SAMPLE_LIMIT = 24
 
-    data class StorageCost(val writes: Long = 0, val totalNs: Long = 0, val maxNs: Long = 0, val mainWrites: Long = 0, val mainTotalNs: Long = 0)
+    data class StorageCost(
+        val writes: Long = 0,
+        val totalNs: Long = 0,
+        val maxNs: Long = 0,
+        val mainWrites: Long = 0,
+        val mainTotalNs: Long = 0,
+        val droppedSamples: Long = 0,
+    )
     private var storageCost = StorageCost()
+    private val droppedSamples = AtomicLong(0L)
+
+    private sealed interface PendingWrite {
+        data class Measurement(
+            val store: PreferenceStore,
+            val consent: String,
+            val metric: Metric,
+            val sample: Sample,
+            val versionCode: Int,
+        ) : PendingWrite
+
+        data class Barrier(val completed: CompletableDeferred<Unit>) : PendingWrite
+    }
+
+    // Only created after the first opt-in measurement. The rendering thread
+    // never waits for encoding, preferences, or a full queue.
+    private val writer = lazy {
+        Channel<PendingWrite>(256).also { channel ->
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                for (pending in channel) {
+                    when (pending) {
+                        is PendingWrite.Barrier -> pending.completed.complete(Unit)
+                        is PendingWrite.Measurement -> {
+                            try {
+                                record(pending.store, pending.consent, pending.metric, pending.sample, pending.versionCode)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                if (LibraryUpdateSummary.consentPreference(pending.store).get() == pending.consent) {
+                                    droppedSamples.incrementAndGet()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    internal fun enqueue(
+        store: PreferenceStore,
+        consent: String,
+        metric: Metric,
+        sample: Sample,
+        versionCode: Int = BuildConfig.VERSION_CODE,
+    ) {
+        if (consent.isEmpty() || LibraryUpdateSummary.consentPreference(store).get() != consent) return
+        if (writer.value.trySend(PendingWrite.Measurement(store, consent, metric, sample, versionCode)).isFailure) {
+            droppedSamples.incrementAndGet()
+        }
+    }
+
+    /** Export includes all previously queued samples without blocking the UI thread. */
+    suspend fun flushPending() {
+        if (!writer.isInitialized()) return
+        val completed = CompletableDeferred<Unit>()
+        writer.value.send(PendingWrite.Barrier(completed))
+        completed.await()
+    }
     private data class DecodedBucket(val raw: String, val bucket: Bucket?)
     private var cachedStore: PreferenceStore? = null
     private val decodedBuckets = mutableMapOf<Metric, DecodedBucket>()
 
     fun storageCost(store: PreferenceStore, consent: String): StorageCost {
         var cost = StorageCost()
-        LibraryUpdateSummary.withConsent(store, consent) { cost = storageCost }
+        LibraryUpdateSummary.withConsent(store, consent) { cost = storageCost.copy(droppedSamples = droppedSamples.get()) }
         return cost
     }
 
@@ -214,6 +287,7 @@ internal object TakimiTimings {
         conditionsSnapshot = null
         previousCounters = null
         storageCost = StorageCost()
+        droppedSamples.set(0L)
         cachedStore = null
         decodedBuckets.clear()
         Metric.entries.forEach {
@@ -271,7 +345,7 @@ internal object TakimiTimings {
                 dataPath = dataPath,
                 reasonCounts = reasonCounts,
             )
-            record(token.store, token.consent, metric ?: token.metric, sample)
+            enqueue(token.store, token.consent, metric ?: token.metric, sample)
         } catch (_: Exception) {
             // Diagnostics are best-effort; never alter the measured operation's result.
         }
@@ -337,7 +411,7 @@ internal object TakimiTimings {
             fun delta(before: Long?, after: Long?): Long? =
                 if (before != null && after != null && after >= before) after - before else null
             val sameCharging = previous?.charging != null && previous.charging == now.charging
-            record(token.store, token.consent, metric, Sample(
+            enqueue(token.store, token.consent, metric, Sample(
                 elapsedMs = 0L,
                 outcome = "snapshot",
                 foregroundAtStart = token.foregroundAtStart,
