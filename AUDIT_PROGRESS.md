@@ -260,3 +260,6 @@ Eight additional source commits [b449927](https://github.com/ivnavi78-wq/TakimiS
 
 ### Build 162 / CI #80 confirmed
 [CI #80](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48242729905), SHA 708b864c946ed9f953070e22673d2f77498a7ec2, job 148093541121: all configured stages passed; SQLite 15/15 including exact duplicate lookup; explicit logs show 14 newly added JVM methods passed (PortableSnapshotPolicyTest 9, BoundedBackupPayloadTest 4 new, BackupPreferencePolicyTest 1 new). APK build/signature/upload success; publishing skipped. This does not cover subsequent Radar/migration commits, real device, Android SAF/AtomicFile/process-death, or old backup acceptance. A/I/V/C 69/61/44/0 of 85 retained (existing packages, no new fully accepted package).
+
+### Post-162 bridge/reader/migration concurrency continuation
+[11 new source/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/37d49a67d501e56854f0549dcb0eec2a9d904720...fe31d36249db580c8a9ae884d838fbdb3752479f), three new JVM methods; cumulative 26 code/test commits and six new tests after Build 162, uncompiled. Last successful CI #80 covers only Build 162 SHA. Existing packages only; A/I/V/C 69/61/44/0 of 85 retained. No new CI or device evidence.
