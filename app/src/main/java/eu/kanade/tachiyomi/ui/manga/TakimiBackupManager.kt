@@ -62,17 +62,17 @@ data class TakimiBackupV2(
  */
 data class TakimiBackupAdapters(
     val exportNotes: (PreferenceStore) -> Map<String, String> = { emptyMap() },
-    val importNotes: (Map<String, String>, PreferenceStore) -> Unit = { _, _ -> },
+    val importNotes: (Map<String, String>, PreferenceStore) -> Boolean = { _, _ -> false },
     val exportPinnedIds: (PreferenceStore) -> Set<String> = { emptySet() },
-    val importPinnedIds: (Set<String>, PreferenceStore) -> Unit = { _, _ -> },
+    val importPinnedIds: (Set<String>, PreferenceStore) -> Boolean = { _, _ -> false },
     val exportRatings: (PreferenceStore) -> Map<String, Int> = { emptyMap() },
-    val importRatings: (Map<String, Int>, PreferenceStore) -> Unit = { _, _ -> },
+    val importRatings: (Map<String, Int>, PreferenceStore) -> Boolean = { _, _ -> false },
     val exportRadarQueries: (PreferenceStore) -> Map<String, String> = { emptyMap() },
-    val importRadarQueries: (Map<String, String>, PreferenceStore) -> Unit = { _, _ -> },
+    val importRadarQueries: (Map<String, String>, PreferenceStore) -> Boolean = { _, _ -> false },
     val exportScanPresets: (PreferenceStore) -> Map<String, String> = { emptyMap() },
-    val importScanPresets: (Map<String, String>, PreferenceStore) -> Unit = { _, _ -> },
+    val importScanPresets: (Map<String, String>, PreferenceStore) -> Boolean = { _, _ -> false },
     val exportAutoScrollSpeeds: (PreferenceStore) -> Map<String, Float> = { emptyMap() },
-    val importAutoScrollSpeeds: (Map<String, Float>, PreferenceStore) -> Unit = { _, _ -> },
+    val importAutoScrollSpeeds: (Map<String, Float>, PreferenceStore) -> Boolean = { _, _ -> false },
     val importLegacyV1: ((String, PreferenceStore) -> Boolean)? = null,
 )
 
@@ -691,12 +691,24 @@ object TakimiBackupManager {
         }
 
         val currentAdapters = adapters
-        if (notesMap.isNotEmpty()) currentAdapters.importNotes(notesMap, preferenceStore)
-        if (pinnedSet.isNotEmpty()) currentAdapters.importPinnedIds(pinnedSet, preferenceStore)
-        if (ratingsMap.isNotEmpty()) currentAdapters.importRatings(ratingsMap, preferenceStore)
-        if (queriesMap.isNotEmpty()) currentAdapters.importRadarQueries(queriesMap, preferenceStore)
-        if (presetsMap.isNotEmpty()) currentAdapters.importScanPresets(presetsMap, preferenceStore)
-        if (speedsMap.isNotEmpty()) currentAdapters.importAutoScrollSpeeds(speedsMap, preferenceStore)
+        if (notesMap.isNotEmpty() && !currentAdapters.importNotes(notesMap, preferenceStore)) {
+            warnings += "не удалось сохранить заметки"
+        }
+        if (pinnedSet.isNotEmpty() && !currentAdapters.importPinnedIds(pinnedSet, preferenceStore)) {
+            warnings += "не удалось сохранить закрепления"
+        }
+        if (ratingsMap.isNotEmpty() && !currentAdapters.importRatings(ratingsMap, preferenceStore)) {
+            warnings += "не удалось сохранить оценки"
+        }
+        if (queriesMap.isNotEmpty() && !currentAdapters.importRadarQueries(queriesMap, preferenceStore)) {
+            warnings += "не удалось сохранить запросы Радара"
+        }
+        if (presetsMap.isNotEmpty() && !currentAdapters.importScanPresets(presetsMap, preferenceStore)) {
+            warnings += "не удалось сохранить пресеты сканов"
+        }
+        if (speedsMap.isNotEmpty() && !currentAdapters.importAutoScrollSpeeds(speedsMap, preferenceStore)) {
+            warnings += "не удалось сохранить скорости автопрокрутки"
+        }
         if (scanlatorPins.isNotEmpty() && !TakimiScanlatorPinStore.importPinsChecked(scanlatorPins)) {
             warnings += "не удалось сохранить закрепления переводчиков"
         }
@@ -1086,32 +1098,49 @@ object TakimiBackupManager {
         preferenceStore: PreferenceStore,
     ): TakimiBackupImportResult {
         val stats = mutableListOf<String>()
+        val warnings = mutableListOf<String>()
 
         val prefCount = applyPrefs(backup.prefs, preferenceStore, skipNonPortable = false)
         if (prefCount > 0) stats += "настроек: $prefCount"
 
         val currentAdapters = adapters
         if (backup.notes.isNotEmpty()) {
-            currentAdapters.importNotes(backup.notes, preferenceStore)
-            stats += "заметок: ${backup.notes.size}"
+            if (!currentAdapters.importNotes(backup.notes, preferenceStore)) {
+                warnings += "не удалось сохранить заметки"
+            } else {
+                stats += "заметок: ${backup.notes.size}"
+            }
         }
         if (backup.pinnedMangaIds.isNotEmpty()) {
-            currentAdapters.importPinnedIds(backup.pinnedMangaIds, preferenceStore)
-            stats += "закрепов: ${backup.pinnedMangaIds.size}"
+            if (!currentAdapters.importPinnedIds(backup.pinnedMangaIds, preferenceStore)) {
+                warnings += "не удалось сохранить закрепления"
+            } else {
+                stats += "закрепов: ${backup.pinnedMangaIds.size}"
+            }
         }
         if (backup.ratings.isNotEmpty()) {
-            currentAdapters.importRatings(backup.ratings, preferenceStore)
-            stats += "оценок: ${backup.ratings.size}"
+            if (!currentAdapters.importRatings(backup.ratings, preferenceStore)) {
+                warnings += "не удалось сохранить оценки"
+            } else {
+                stats += "оценок: ${backup.ratings.size}"
+            }
         }
         if (backup.customRadarQueries.isNotEmpty()) {
-            currentAdapters.importRadarQueries(backup.customRadarQueries, preferenceStore)
+            if (!currentAdapters.importRadarQueries(backup.customRadarQueries, preferenceStore)) {
+                warnings += "не удалось сохранить запросы Радара"
+            }
         }
         if (backup.scanPresets.isNotEmpty()) {
-            currentAdapters.importScanPresets(backup.scanPresets, preferenceStore)
-            stats += "пресетов сканов: ${backup.scanPresets.size}"
+            if (!currentAdapters.importScanPresets(backup.scanPresets, preferenceStore)) {
+                warnings += "не удалось сохранить пресеты сканов"
+            } else {
+                stats += "пресетов сканов: ${backup.scanPresets.size}"
+            }
         }
         if (backup.mangaAutoScrollSpeeds.isNotEmpty()) {
-            currentAdapters.importAutoScrollSpeeds(backup.mangaAutoScrollSpeeds, preferenceStore)
+            if (!currentAdapters.importAutoScrollSpeeds(backup.mangaAutoScrollSpeeds, preferenceStore)) {
+                warnings += "не удалось сохранить скорости автопрокрутки"
+            }
         }
         if (backup.chapterBridges.isNotEmpty()) {
             if (!TakimiChapterBridgeStore.importLinks(backup.chapterBridges)) {
@@ -1135,6 +1164,10 @@ object TakimiBackupManager {
         } else {
             "Восстановлено (${stats.joinToString(", ")})"
         }
-        return TakimiBackupImportResult(true, summary, schemaVersion = backup.schemaVersion)
+        return TakimiBackupImportResult(
+            success = warnings.isEmpty(),
+            message = if (warnings.isEmpty()) summary else "Частичное восстановление: ${warnings.joinToString("; ")}",
+            schemaVersion = backup.schemaVersion,
+        )
     }
 }
