@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verification Only #1 run 48328002942: SQLite 30/30 and benchmark passed; Spotless/app compile failed; targeted retry pending; no score change; Build170 last APK. Target 80% long-term.",
+  "snapshot": "Verify #3 JVM/SQLite and benchmarks passed at 45fe388, Spotless failed (156-file diagnostic patch generated), no APK; new Radar work through bda73f40bf6952f4e739f6dc2f11b0bd35197da9, isolated copied pure policy 11/11, full Gradle pending; 30/85 packages detailed",
   "phases": [
     "audit",
     "implementation",
@@ -240,7 +240,8 @@
           },
           {
             "task": "Verify new readback/write tests and device-size workload",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; BoundedBackupPayloadTest 11/11 (2 new), device workload pending"
           }
         ],
         "integration": [
@@ -328,7 +329,8 @@
           },
           {
             "task": "Verify new SAF and worker lifecycle fixtures",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; bounded-write/retention policy fixtures passed, actual SAF and lifecycle pending"
           }
         ],
         "integration": [
@@ -411,7 +413,8 @@
           },
           {
             "task": "Verify new input and notification cases",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; BackupRequestPolicyTest 4/4, actual notification/worker behavior pending"
           }
         ],
         "integration": [
@@ -1437,7 +1440,8 @@
           },
           {
             "task": "Verify new category and full round-trip fixtures",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; BackupCategorySnapshotPolicyTest 4/4, full round trip pending"
           }
         ],
         "integration": [
@@ -1515,7 +1519,8 @@
         "ci": [
           {
             "task": "Verify retention tests in Gradle and provider fixtures",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; BackupRetentionPolicyTest 5/5, provider fixtures pending"
           }
         ],
         "integration": [
@@ -1664,7 +1669,8 @@
         "ci": [
           {
             "task": "Verify current JVM/Gradle and benchmark results",
-            "state": "open"
+            "state": "done",
+            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; code through 45fe388 compiled and JVM tests passed, portable owner/chapter SQL and bookmark index fixtures passed. Formatting gate not passed; actual heap tests remain open"
           }
         ],
         "integration": [
@@ -2353,7 +2359,8 @@
           },
           {
             "task": "Verify complete selected-section matrix and current JVM",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; SyncNoOpPolicyTest 4/4, complete option matrix pending"
           }
         ],
         "integration": [
@@ -2441,7 +2448,8 @@
           },
           {
             "task": "Verify new scheduling policy and lifecycle tests",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; SyncWorkPolicyTest 2/2, Android WorkManager cases pending"
           }
         ],
         "integration": [
@@ -3067,31 +3075,54 @@
         "V": 0,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-016, v1 A=1; [TODO:180](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L180)"
+            "task": "Review demand-driven early exit, cache lookup, priority gates and duplicate batch chapter reads",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-016, v1 A=1; [TODO:180](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L180); Radar source commits https://github.com/ivnavi78-wq/TakimiSU/commit/8d80e4cfb576c91a9aad679a94941bf6266d701a and https://github.com/ivnavi78-wq/TakimiSU/commit/bda73f40bf6952f4e739f6dc2f11b0bd35197da9; not included in Verify #3; copied pure Kotlin cache policy 11/11 standalone checks, two JUnit methods authored; Gradle/Android pending"
+          },
+          {
+            "task": "Review all real callers, stale bridge reference chapters and manual/batch criteria",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-016, v1 I=1; [TODO:180](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L180)"
+            "task": "Existing gap/completed/unread gating and source priority behavior",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-016, v1 I=1; [TODO:180](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L180); source reviewed"
+          },
+          {
+            "task": "Remove redundant chapter read by both batch entry points and reject stale repair configuration",
+            "state": "done",
+            "evidence": "Radar source commits https://github.com/ivnavi78-wq/TakimiSU/commit/8d80e4cfb576c91a9aad679a94941bf6266d701a and https://github.com/ivnavi78-wq/TakimiSU/commit/bda73f40bf6952f4e739f6dc2f11b0bd35197da9; not included in Verify #3; copied pure Kotlin cache policy 11/11 standalone checks, two JUnit methods authored; Gradle/Android pending"
+          },
+          {
+            "task": "Complete real library update priority, process cancellation and stale candidate checks",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
+            "task": "Existing boundary and gap numeric policy fixtures",
+            "state": "done",
+            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; RadarChapterPolicyTest 6/6"
+          },
+          {
+            "task": "Actual batch read count, library priority, manual and automatic integration fixtures",
             "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
+            "task": "Verify existing Radar chapter policy fixtures",
+            "state": "done",
+            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; 6/6"
+          },
+          {
+            "task": "Verify new call-site behavior and device scenarios",
             "state": "open"
           }
         ],
@@ -3189,31 +3220,49 @@
         "V": 0,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-018, v1 A=1; [TODO:191](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L191)"
+            "task": "Review cache freshness, generation invalidation, publication ordering, readback and negative-cache deferral",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-018, v1 A=1; [TODO:191](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L191); Radar source commits https://github.com/ivnavi78-wq/TakimiSU/commit/8d80e4cfb576c91a9aad679a94941bf6266d701a and https://github.com/ivnavi78-wq/TakimiSU/commit/bda73f40bf6952f4e739f6dc2f11b0bd35197da9; not included in Verify #3; copied pure Kotlin cache policy 11/11 standalone checks, two JUnit methods authored; Gradle/Android pending"
+          },
+          {
+            "task": "Review ignore/clear persistence failure, stale badges and complete TTL lifecycle",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-018, v1 I=1; [TODO:191](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L191)"
+            "task": "Existing bounded cache and atomic file storage",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-018, v1 I=1; [TODO:191](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L191); source reviewed"
+          },
+          {
+            "task": "Serialize generation/ignore/cache/donor operations; verify persisted bytes; unify freshness; include installed source/pin stamp and exclude deferred negative results",
+            "state": "done",
+            "evidence": "Radar source commits https://github.com/ivnavi78-wq/TakimiSU/commit/8d80e4cfb576c91a9aad679a94941bf6266d701a and https://github.com/ivnavi78-wq/TakimiSU/commit/bda73f40bf6952f4e739f6dc2f11b0bd35197da9; not included in Verify #3; copied pure Kotlin cache policy 11/11 standalone checks, two JUnit methods authored; Gradle/Android pending"
+          },
+          {
+            "task": "Complete restart/TTL UI expiry, failed clear/ignore persistence, configuration ABA and storage recovery",
+            "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
+            "task": "Author freshness and complete-negative-cache fixtures",
+            "state": "done",
+            "evidence": "Radar source commits https://github.com/ivnavi78-wq/TakimiSU/commit/8d80e4cfb576c91a9aad679a94941bf6266d701a and https://github.com/ivnavi78-wq/TakimiSU/commit/bda73f40bf6952f4e739f6dc2f11b0bd35197da9; not included in Verify #3; copied pure Kotlin cache policy 11/11 standalone checks, two JUnit methods authored; Gradle/Android pending"
+          },
+          {
+            "task": "Concurrent clear/save, verified write failures, real preference and UI expiry fixtures",
             "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
+            "task": "Verify new Radar cache tests and actual storage integration",
             "state": "open"
           }
         ],
@@ -5385,7 +5434,8 @@
           },
           {
             "task": "Verify batch snapshot regression and dependent guard benchmark",
-            "state": "open"
+            "state": "done",
+            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; synthetic preflight 8000->20 queries, identity 22000->2000 rows and 638006->82243 VM steps, history 100->1 query and 3305->1321 VM steps"
           }
         ],
         "integration": [
