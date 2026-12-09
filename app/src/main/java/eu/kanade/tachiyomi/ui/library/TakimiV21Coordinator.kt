@@ -554,11 +554,15 @@ object TakimiV21Coordinator {
                     evidence != null && (match.target.id !in trackedIds || evidence.allRead)
                 }
                 if (covered &&
-                    mihon.domain.migration.usecases.TakimiMigrationJournal.permitsBridgeChange(primaryMangaId, donor.id) &&
                     uniqueLiveManga(primaryManga) != null && uniqueLiveManga(donor) != null &&
                     getChapters.awaitStrict(primaryMangaId, applyFilter = false) == primary &&
                     getChapters.awaitStrict(donor.id, applyFilter = false) == donorChapters
-                ) TakimiChapterBridgeStore.completeVerifiedBridge(link)
+                ) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    mihon.domain.migration.usecases.TakimiMigrationJournal.commitBridgeChangeIfPermitted(primaryMangaId, donor.id) {
+                        TakimiChapterBridgeStore.completeVerifiedBridge(link)
+                    }
+                }
                 return emptySet()
             }
             // Revalidate both sides inside the DB transaction, not only the chapter IDs.
