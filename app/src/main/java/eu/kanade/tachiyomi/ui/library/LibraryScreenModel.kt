@@ -226,8 +226,15 @@ class LibraryScreenModel(
                                 trimmedQ.contains('"') ||
                                 trimmedQ.split(' ').any { tok -> tok.startsWith("-") && tok.length > 1 }
                             if (isSpecialQuery) {
-                                val baseFiltered = filterLibrary(it, searchQuery, trackingFilters)
-                                val noteMatches = eu.kanade.tachiyomi.ui.manga.MangaNotesStore.findMangaIdsMatching(searchQuery)
+                                val baseFiltered = filterLibrary(it, trimmedQ, trackingFilters)
+                                val exactFilter = trimmedQ.startsWith("id:", true) ||
+                                    trimmedQ.startsWith("src:", true) ||
+                                    trimmedQ.equals("mangadex-dmca", true)
+                                val noteMatches = if (exactFilter) {
+                                    emptySet()
+                                } else {
+                                    eu.kanade.tachiyomi.ui.manga.MangaNotesStore.findMangaIdsMatching(trimmedQ)
+                                }
                                 if (noteMatches.isEmpty()) {
                                     baseFiltered
                                 } else {
