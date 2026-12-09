@@ -121,7 +121,10 @@ class MigrateMangaUseCase(
             if (entry.replace && originalBridge != null && !MigrationRecoveryPolicy.mayHaveMovedBridge(entry)) {
                 // Before the metadata checkpoint this operation cannot have moved the bridge.
                 // Never roll back an unrelated later bridge edit.
-                if (TakimiChapterBridgeStore.getLinkForPrimary(original.id) != originalBridge) continue
+                val liveBridge = TakimiChapterBridgeStore.getLinkForPrimary(original.id)
+                if (liveBridge == null || liveBridge.bridgeMangaId != originalBridge.bridgeMangaId ||
+                    liveBridge.bridgeSourceId != originalBridge.bridgeSourceId || liveBridge.bridgeUrl != originalBridge.bridgeUrl
+                ) continue
             }
             if (originalBridge != null && MigrationRecoveryPolicy.mayHaveMovedBridge(entry)) {
                 val donor = getManga.awaitStrict(originalBridge.bridgeMangaId)
@@ -533,7 +536,6 @@ class MigrateMangaUseCase(
                     TakimiChapterBridgeStore.migratePrimaryMangaIdChecked(current.id, target.id, replace, originalBridge)
                 }) { "Unable to persist migrated chapter bridge" }
                 advance(TakimiMigrationJournal.Stage.BRIDGE_SAVED)
-                eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.reconcileBridgeForPrimary(target.id)
                 eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateManga(target.id)
                 eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateCache()
                 eu.kanade.tachiyomi.ui.manga.SourceRadar.clearCacheForManga(target.id)
@@ -618,6 +620,15 @@ class MigrateMangaUseCase(
                 downloadManager.deleteManga(current, currentSource)
             }
             check(TakimiMigrationJournal.finish(checkpoint)) { "Unable to clear migration checkpoint" }
+            // Reconciliation may retire a bridge, so run it only after recovery no longer
+            // needs the moved graph. A post-commit reconciliation failure is not a failed migration.
+            try {
+                eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.reconcileBridgeForPrimary(target.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                android.util.Log.w("MigrateMangaUseCase", "Post-migration bridge reconciliation deferred")
+            }
             // TakimiSU <--
         } catch (e: CancellationException) {
             throw e
