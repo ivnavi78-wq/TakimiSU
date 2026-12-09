@@ -822,8 +822,18 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                         error = e,
                                                                     )
                                                                 }
-                                                                if (cbEnabled && isCbTrippable && consecutiveFailures.incrementAndGet() >= cbThreshold) {
+                                                                // An explicit source cooldown already enforces backoff.
+                                                                // Do not additionally latch the source off for the entire run
+                                                                // because of the very same rate-limit/challenge signal.
+                                                                val coveredByCooldown = isRateOrCf &&
+                                                                    SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
+                                                                if (cbEnabled && isCbTrippable && !coveredByCooldown &&
+                                                                    consecutiveFailures.incrementAndGet() >= cbThreshold
+                                                                ) {
                                                                     circuitTripped.set(true)
+                                                                } else if (signal.httpCode in setOf(404, 410, 451) && !isCbTrippable) {
+                                                                    // A title-specific HTTP response interrupts a transport-failure streak.
+                                                                    consecutiveFailures.set(0)
                                                                 }
                                                             }
                                                         }
