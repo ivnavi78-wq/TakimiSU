@@ -52,15 +52,17 @@ class WebDavSyncService(
         }
     }
 
-    private fun buildWebDavFileUrl(fileName: String = "backup.proto"): String {
-        val cleanBase = url.trimEnd('/')
-        return if (folder.isNotEmpty()) "$cleanBase/$folder/$fileName" else "$cleanBase/$fileName"
-    }
+    private val baseUrl by lazy { SyncEndpointPolicy.parseBase(url) }
+    private val folderSegments by lazy { SyncEndpointPolicy.folderSegments(folder) }
+
+    private fun buildWebDavFileUrl(fileName: String = "backup.proto"): String =
+        SyncEndpointPolicy.append(baseUrl, folderSegments + fileName).toString()
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .followRedirects(false)
             .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
@@ -69,7 +71,7 @@ class WebDavSyncService(
     }
 
     private fun validateSettings(): Boolean {
-        if (url.isEmpty() || !url.startsWith("http")) {
+        if (runCatching { baseUrl; folderSegments }.isFailure) {
             notifier.showSyncError("Invalid WebDAV URL. Please check your settings.")
             return false
         }
@@ -83,14 +85,10 @@ class WebDavSyncService(
     private suspend fun ensureFolderExists() {
         if (folder.isEmpty()) return
         if (!validateSettings()) return
-        val baseUrl = url.trimEnd('/')
-        val folderParts = folder.split('/').filter { it.isNotEmpty() }
-        if (folderParts.isEmpty()) return
-
         var currentPath = baseUrl
-        for (part in folderParts) {
-            currentPath = "$currentPath/$part"
-            if (!createSingleFolder(currentPath)) {
+        for (part in folderSegments) {
+            currentPath = SyncEndpointPolicy.append(currentPath, listOf(part))
+            if (!createSingleFolder(currentPath.toString())) {
                 throw WebDavException("Failed to create folder")
             }
         }
@@ -107,7 +105,7 @@ class WebDavSyncService(
         requireUnchangedSyncSettings()
         currentCoroutineContext().ensureActive()
         val response = client.newCall(request).await()
-        val success = response.isSuccessful || response.code == 405 || response.code == 409
+        val success = response.isSuccessful || response.code == 405
         response.close()
         return success
     }
