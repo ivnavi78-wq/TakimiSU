@@ -33,6 +33,8 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
+import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
 
 class MigrateMangaUseCase(
     private val sourcePreferences: SourcePreferences,
@@ -55,32 +57,29 @@ class MigrateMangaUseCase(
 ) {
     companion object {
         internal val migrationLock = kotlinx.coroutines.sync.Mutex()
+
+        // Global order: backup/sync gate -> migration mutex -> short journal/store writes.
+        // Never acquire the backup gate from a caller holding migrationLock.
+        internal suspend fun <T> withMigrationLocks(block: suspend () -> T): T =
+            RestoreMutationGate.mutex.withLock {
+                migrationLock.withLock { block() }
+            }
     }
 
     /**
      * Recover conservatively: keep both library entries when interrupted.
      * Never replay network calls, history writes, bridge moves or download deletion.
      */
-    suspend fun recoverInterruptedMigrations() {
-        migrationLock.lock()
-        try {
-            recoverLocked()
-        } finally {
-            migrationLock.unlock()
-        }
+    suspend fun recoverInterruptedMigrations() = withMigrationLocks {
+        recoverLocked()
     }
 
     /** Explicit local retry. Never delete or replace unreadable recovery files. */
-    suspend fun retryInterruptedMigrations(context: android.content.Context) {
-        migrationLock.lock()
-        try {
-            TakimiMigrationJournal.init(context.applicationContext)
-            TakimiChapterBridgeStore.init(context.applicationContext)
-            eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore.init(context.applicationContext)
-            recoverLocked()
-        } finally {
-            migrationLock.unlock()
-        }
+    suspend fun retryInterruptedMigrations(context: android.content.Context) = withMigrationLocks {
+        TakimiMigrationJournal.init(context.applicationContext)
+        TakimiChapterBridgeStore.init(context.applicationContext)
+        eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore.init(context.applicationContext)
+        recoverLocked()
     }
 
     internal suspend fun recoverLocked() {
@@ -173,8 +172,7 @@ class MigrateMangaUseCase(
         requireUniqueIdentity: Boolean,
     ) {
         require(current.id != target.id) { "Cannot migrate a manga into itself" }
-        migrationLock.lock()
-        try {
+        withMigrationLocks {
             recoverLocked()
             val getManga = Injekt.get<GetManga>()
             val original = getManga.awaitStrict(current.id) ?: error("Migration original is missing")
@@ -190,8 +188,6 @@ class MigrateMangaUseCase(
                 ) { "Radar migration identity is ambiguous" }
             }
             migrateLocked(original, destination, replace, presetFlags, throttleFunc, requireUniqueIdentity)
-        } finally {
-            migrationLock.unlock()
         }
     }
 
