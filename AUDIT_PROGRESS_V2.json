@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-09",
-  "snapshot": "Verify #25 offline missing dependencies; five production cache/network resource fixes authored; no new CI; score unchanged.",
+  "snapshot": "Reader queue/archive/cancellation and cache path cleanup authored; no new CI; score unchanged.",
   "phases": [
     "audit",
     "implementation",
@@ -4549,14 +4549,14 @@
           {
             "task": "Complete source and requirement review",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-031, v1 A=1; [TODO:386](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L386); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PageRequestQueueTest; ReaderCooldownTest"
+            "evidence": "AUDIT_PROGRESS.md: P-031, v1 A=1; [TODO:386](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L386); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PageRequestQueueTest; ReaderCooldownTest https://github.com/ivnavi78-wq/TakimiSU/compare/fe4ca040ea069727fd4d1068e9936f8406574aa3...a19bcf9d6c83b08f70422f5cc66a5ace1c59fde2 reader queue/archive/cancellation/cache lifecycle; CI/device pending."
           }
         ],
         "implementation": [
           {
             "task": "Implement and review all required changes",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-031, v1 I=1; [TODO:386](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L386); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PageRequestQueueTest; ReaderCooldownTest"
+            "evidence": "AUDIT_PROGRESS.md: P-031, v1 I=1; [TODO:386](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L386); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PageRequestQueueTest; ReaderCooldownTest https://github.com/ivnavi78-wq/TakimiSU/compare/fe4ca040ea069727fd4d1068e9936f8406574aa3...a19bcf9d6c83b08f70422f5cc66a5ace1c59fde2 reader queue/archive/cancellation/cache lifecycle; CI/device pending."
           }
         ],
         "tests": [
@@ -4611,14 +4611,14 @@
           {
             "task": "Complete source and requirement review",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-032, v1 A=1; [TODO:606](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L606); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PageListCacheSessionsTest https://github.com/ivnavi78-wq/TakimiSU/compare/2b416f66bbc43663868bb91c702c8cba87ab1f3d...0179784a35b11838d44aa02810f750b0c7f83e07 cache/response ownership and UTF-8 allocation cleanup, pinned upstream review; device/CI pending."
+            "evidence": "AUDIT_PROGRESS.md: P-032, v1 A=1; [TODO:606](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L606); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PageListCacheSessionsTest https://github.com/ivnavi78-wq/TakimiSU/compare/2b416f66bbc43663868bb91c702c8cba87ab1f3d...0179784a35b11838d44aa02810f750b0c7f83e07 cache/response ownership and UTF-8 allocation cleanup, pinned upstream review; device/CI pending. https://github.com/ivnavi78-wq/TakimiSU/compare/fe4ca040ea069727fd4d1068e9936f8406574aa3...a19bcf9d6c83b08f70422f5cc66a5ace1c59fde2 reader queue/archive/cancellation/cache lifecycle; CI/device pending."
           }
         ],
         "implementation": [
           {
             "task": "Implement and review all required changes",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-032, v1 I=1; [TODO:606](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L606); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PageListCacheSessionsTest https://github.com/ivnavi78-wq/TakimiSU/compare/2b416f66bbc43663868bb91c702c8cba87ab1f3d...0179784a35b11838d44aa02810f750b0c7f83e07 cache/response ownership and UTF-8 allocation cleanup, pinned upstream review; device/CI pending."
+            "evidence": "AUDIT_PROGRESS.md: P-032, v1 I=1; [TODO:606](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L606); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PageListCacheSessionsTest https://github.com/ivnavi78-wq/TakimiSU/compare/2b416f66bbc43663868bb91c702c8cba87ab1f3d...0179784a35b11838d44aa02810f750b0c7f83e07 cache/response ownership and UTF-8 allocation cleanup, pinned upstream review; device/CI pending. https://github.com/ivnavi78-wq/TakimiSU/compare/fe4ca040ea069727fd4d1068e9936f8406574aa3...a19bcf9d6c83b08f70422f5cc66a5ace1c59fde2 reader queue/archive/cancellation/cache lifecycle; CI/device pending."
           }
         ],
         "tests": [
@@ -4735,14 +4735,14 @@
           {
             "task": "Complete source and requirement review",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-034, v1 A=1; [TODO:62](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L62)"
+            "evidence": "AUDIT_PROGRESS.md: P-034, v1 A=1; [TODO:62](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L62) https://github.com/ivnavi78-wq/TakimiSU/compare/fe4ca040ea069727fd4d1068e9936f8406574aa3...a19bcf9d6c83b08f70422f5cc66a5ace1c59fde2 reader queue/archive/cancellation/cache lifecycle; CI/device pending."
           }
         ],
         "implementation": [
           {
             "task": "Implement and review all required changes",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-034, v1 I=1; [TODO:62](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L62)"
+            "evidence": "AUDIT_PROGRESS.md: P-034, v1 I=1; [TODO:62](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L62) https://github.com/ivnavi78-wq/TakimiSU/compare/fe4ca040ea069727fd4d1068e9936f8406574aa3...a19bcf9d6c83b08f70422f5cc66a5ace1c59fde2 reader queue/archive/cancellation/cache lifecycle; CI/device pending."
           }
         ],
         "tests": [
