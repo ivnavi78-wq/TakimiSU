@@ -16,6 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,7 +47,6 @@ import logcat.LogPriority
 import tachiyomi.core.common.storage.extension
 import tachiyomi.core.common.storage.nameWithoutExtension
 import tachiyomi.core.common.util.lang.launchIO
-import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.download.service.DownloadPreferences
@@ -80,7 +80,7 @@ class DownloadCache(
     private val downloadPreferences: DownloadPreferences = Injekt.get()
     // KMK <--
 
-    private val _changes: Channel<Unit> = Channel(Channel.UNLIMITED)
+    private val _changes: Channel<Unit> = Channel(Channel.CONFLATED)
     val changes = _changes.receiveAsFlow()
         .onStart { emit(Unit) }
         .shareIn(scope, SharingStarted.Lazily, 1)
@@ -114,6 +114,7 @@ class DownloadCache(
     private val diskCacheFile = AtomicFile(File(context.cacheDir, "dl_index_cache_v3"))
 
     private val rootDownloadsDirMutex = Mutex()
+
     @Volatile
     private var rootDownloadsDir = RootDirectory(storageManager.getDownloadsDirectory())
 
@@ -418,9 +419,10 @@ class DownloadCache(
                 val sourceIdsByDirName = sources.groupBy({ provider.getSourceDirName(it).lowercase() }, { it.id })
 
                 rootDownloadsDirMutex.withLock {
-                    val updatedRootDir = RootDirectory(storageManager.getDownloadsDirectory())
+                    val root = storageManager.getDownloadsDirectory() ?: return@withLock
+                    val updatedRootDir = RootDirectory(root)
 
-                    updatedRootDir.sourceDirs = updatedRootDir.dir?.listFiles().orEmpty()
+                    updatedRootDir.sourceDirs = checkNotNull(root.listFiles())
                         .filter { it.isDirectory && !it.name.isNullOrBlank() }
                         .flatMap { dir ->
                             val sourceDir = SourceDirectory(dir)
@@ -428,36 +430,40 @@ class DownloadCache(
                         }
                         .toMap()
 
-                    updatedRootDir.sourceDirs.values.distinct().map { sourceDir ->
-                        async {
-                            sourceDir.mangaDirs = sourceDir.dir?.listFiles().orEmpty()
-                                .filter { it.isDirectory && !it.name.isNullOrBlank() }
-                                .associate { it.name!! to MangaDirectory(it) }
+                    coroutineScope {
+                        updatedRootDir.sourceDirs.values.distinct().map { sourceDir ->
+                            async {
+                                sourceDir.mangaDirs = checkNotNull(sourceDir.dir?.listFiles())
+                                    .filter { it.isDirectory && !it.name.isNullOrBlank() }
+                                    .associate { it.name!! to MangaDirectory(it) }
 
-                            sourceDir.mangaDirs.values.forEach { mangaDir ->
-                                val chapterDirs = mangaDir.dir?.listFiles().orEmpty()
-                                    .mapNotNull {
-                                        when {
-                                            // Ignore incomplete downloads
-                                            it.name?.endsWith(Downloader.TMP_DIR_SUFFIX) == true -> null
-                                            // Folder of images
-                                            it.isDirectory -> it.name
-                                            // CBZ files
-                                            it.isFile && it.extension == "cbz" -> it.nameWithoutExtension
-                                            // Anything else is irrelevant
-                                            else -> null
+                                sourceDir.mangaDirs.values.forEach { mangaDir ->
+                                    val chapterDirs = checkNotNull(mangaDir.dir?.listFiles())
+                                        .mapNotNull {
+                                            when {
+                                                // Ignore incomplete downloads
+                                                it.name?.endsWith(Downloader.TMP_DIR_SUFFIX, ignoreCase = true) == true -> null
+                                                // Folder of images
+                                                it.isDirectory -> it.name
+                                                // CBZ files
+                                                it.isFile && it.extension.equals("cbz", ignoreCase = true) -> it.nameWithoutExtension
+                                                // Anything else is irrelevant
+                                                else -> null
+                                            }
                                         }
-                                    }
-                                    .toSet()
+                                        .toSet()
 
-                                mangaDir.chapterDirs = chapterDirs
+                                    mangaDir.chapterDirs = chapterDirs
+                                }
                             }
                         }
+                            .awaitAll()
                     }
-                        .awaitAll()
 
                     synchronized(this@DownloadCache) {
-                        if (generation != renewalGeneration) return@withLock
+                        if (generation != renewalGeneration || storageManager.getDownloadsDirectory()?.uri != root.uri) {
+                            return@withLock
+                        }
                         rootDownloadsDir = updatedRootDir
                         lastRenew = System.currentTimeMillis()
                     }
@@ -488,9 +494,7 @@ class DownloadCache(
     }
 
     private fun notifyChanges() {
-        scope.launchNonCancellable {
-            _changes.send(Unit)
-        }
+        _changes.trySend(Unit)
         updateDiskCache()
     }
 
