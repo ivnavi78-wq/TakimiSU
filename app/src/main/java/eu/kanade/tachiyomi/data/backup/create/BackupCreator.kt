@@ -125,7 +125,6 @@ class BackupCreator(
                 }
             }
 
-
             return fileUri.toString()
         } catch (e: Exception) {
             if (e !is CancellationException) logcat(LogPriority.ERROR) { "Backup creation failed" }
