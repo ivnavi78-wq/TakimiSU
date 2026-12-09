@@ -97,7 +97,7 @@ class SyncYomiSyncService(
             when {
                 response.code == HttpStatus.SC_NOT_FOUND -> Pair(null, "")
                 response.isSuccessful -> {
-                    val etag = response.headers.values("ETag").singleOrNull()?.takeIf(DriveRevisionPolicy::isStrongEtag)
+                    val etag = DriveRevisionPolicy.singleStrongEtag(response.headers.values("ETag"))
                         ?: throw SyncYomiException("Missing strong ETag")
                     val caller = currentCoroutineContext()
                     val bytes = BoundedBackupPayload.read(response.body.source()) { caller.ensureActive() }
