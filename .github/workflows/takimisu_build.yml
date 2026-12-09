@@ -169,3 +169,4 @@ jobs:
 # Audit retry: fix stale donor error notification variable after CI 77.
 # Audit checkpoint: local recovery status, verified payload writer and portable bookmark/bridge restore.
 # Audit checkpoint: verified reader and portable backup hardening; control CI only.
+# Audit checkpoint: Radar, migration recovery and concurrency; control CI only.
