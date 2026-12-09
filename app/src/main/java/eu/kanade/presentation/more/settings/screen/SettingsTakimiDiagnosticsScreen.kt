@@ -179,7 +179,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             )
         }
         json.put("automatic_timings", automatic)
-        json.put("metrics_without_samples", JSONArray(TakimiTimings.Metric.entries.filterNot { it in timings }.map { it.name }))
+        json.put("metrics_without_samples", JSONArray(TakimiTimings.Metric.entries.filterNot { it in timings || it == TakimiTimings.Metric.LIBRARY_FILTER_SEARCH }.map { it.name }))
         val checks = JSONArray()
         for ((check, observation) in observations) {
             checks.put(
@@ -197,6 +197,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
         val context = LocalContext.current
+        val diagnosticApp = context.applicationContext as? eu.kanade.tachiyomi.App
         val scope = rememberCoroutineScope()
         val store = remember { Injekt.get<PreferenceStore>() }
         val consentPreference = remember { LibraryUpdateSummary.consentPreference(store) }
@@ -211,6 +212,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         var timings by remember { mutableStateOf<Map<TakimiTimings.Metric, TakimiTimings.Bucket>>(emptyMap()) }
         LaunchedEffect(consent) {
             if (sessionConsent != consent) resetSession(consent)
+            diagnosticApp?.refreshDiagnosticFrames()
             timings = withIOContext { TakimiTimings.snapshot(store, consent) }
         }
         var busy by remember { mutableStateOf(false) }
@@ -263,6 +265,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         Text("По умолчанию выключена. Автоматические замеры сохраняются между перезапусками: до 24 последних результатов каждого типа для текущей версии. Ручные отметки остаются в памяти. Экспорт только вручную после просмотра; названия, ссылки, идентификаторы, история и сырые ошибки не собираются.")
                         Button(onClick = {
                             LibraryUpdateSummary.setEnabled(store, !enabled)
+                            diagnosticApp?.refreshDiagnosticFrames()
                             resetSession(consentPreference.get())
                             timings = emptyMap()
                             preview = null
@@ -305,6 +308,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             Text("Фоновый интервал — время между событиями жизненного цикла процесса, а не время запуска. Замеры очередей включают ожидания внутри задачи, но не ожидание её запуска системой.")
                             OutlinedButton(onClick = {
                                 scope.launch {
+                                    diagnosticApp?.refreshDiagnosticFrames()
                                     val latest = withIOContext { TakimiTimings.snapshot(store, consent) }
                                     if (consentPreference.get() == consent) timings = latest
                                 }
@@ -419,6 +423,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         ) {
                             Button(onClick = {
                                 scope.launch {
+                                    diagnosticApp?.refreshDiagnosticFrames()
                                     val latest = withIOContext { TakimiTimings.snapshot(store, consent) }
                                     if (consentPreference.get() == consent && sessionConsent == consent) {
                                         timings = latest
@@ -429,6 +434,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             }) { Text("Просмотреть отчёт JSON") }
                             OutlinedButton(onClick = {
                                 LibraryUpdateSummary.clear(store)
+                                diagnosticApp?.refreshDiagnosticFrames()
                                 resetSession(consentPreference.get())
                                 timings = emptyMap()
                                 preview = null

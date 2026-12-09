@@ -17,6 +17,19 @@ internal class TakimiActivityTimings(
     private var firstProcessFrame: TakimiTimings.Token?,
 ) : Application.ActivityLifecycleCallbacks {
     private val frameSessions = mutableMapOf<Activity, FrameSession>()
+    private val resumedActivities = mutableSetOf<Activity>()
+
+    /** Called on main before an export or after a consent change. */
+    fun refreshFrames() {
+        for (activity in resumedActivities) {
+            val session = frameSessions[activity]
+            if (session != null && LibraryUpdateSummary.consentPreference(session.token.store).get() != session.token.consent) {
+                stopFrames(activity, flush = false)
+            }
+            startFrames(activity)
+        }
+        frameSessions.values.forEach { it.flush() }
+    }
     private class FrameSession(val token: TakimiTimings.Token, val window: Window) {
         var count = 0
         var deadlineCount = 0
@@ -124,6 +137,7 @@ internal class TakimiActivityTimings(
     }
 
     override fun onActivityResumed(activity: Activity) {
+        resumedActivities.add(activity)
         startFrames(activity)
         val created = creation[activity]
         val resumed = resumes[activity]
@@ -147,12 +161,14 @@ internal class TakimiActivityTimings(
     }
 
     override fun onActivityPaused(activity: Activity) {
+        resumedActivities.remove(activity)
         stopFrames(activity)
         TakimiTimings.finish(resumes.remove(activity), "cancelled")
         TakimiTimings.finish(creation.remove(activity), "cancelled")
     }
 
     override fun onActivityDestroyed(activity: Activity) {
+        resumedActivities.remove(activity)
         stopFrames(activity)
         TakimiTimings.finish(creation.remove(activity), "cancelled")
         TakimiTimings.finish(resumes.remove(activity), "cancelled")

@@ -97,6 +97,11 @@ import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 
 class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factory {
+    private var diagnosticActivityTimings: TakimiActivityTimings? = null
+
+    internal fun refreshDiagnosticFrames() {
+        diagnosticActivityTimings?.refreshFrames()
+    }
 
     private val basePreferences: BasePreferences by injectLazy()
     private val privacyPreferences: PrivacyPreferences by injectLazy()
@@ -140,7 +145,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         }
         if (process == packageName) {
             val firstFrame = TakimiTimings.begin(TakimiTimings.Metric.PROCESS_FIRST_ACTIVITY_PREDRAW, android.os.Process.getStartElapsedRealtime())
-            registerActivityLifecycleCallbacks(TakimiActivityTimings(firstFrame))
+            diagnosticActivityTimings = TakimiActivityTimings(firstFrame).also { registerActivityLifecycleCallbacks(it) }
         }
 
         // Remove summaries written by older builds before explicit consent existed.
