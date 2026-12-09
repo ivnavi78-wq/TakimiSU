@@ -43,6 +43,7 @@ class SyncYomiSyncService(
             OkHttpClient.Builder()
                 .followRedirects(false)
                 .followSslRedirects(false)
+                .retryOnConnectionFailure(false)
                 .build()
         }
     }
@@ -51,6 +52,10 @@ class SyncYomiSyncService(
     // Keep one endpoint and credential for the entire exchange, including events.
     private val host = syncPreferences.clientHost().get().trimEnd('/')
     private val apiKey = syncPreferences.clientAPIKey().get()
+    private val baseUrl by lazy { SyncEndpointPolicy.parseBase(host) }
+
+    private fun endpoint(name: String): String =
+        SyncEndpointPolicy.append(baseUrl, listOf("api", "sync", name)).toString()
 
     override fun requireCurrentConnection() {
         check(syncPreferences.clientHost().get().trimEnd('/') == host &&
@@ -80,6 +85,8 @@ class SyncYomiSyncService(
 
     override suspend fun doSync(syncData: SyncData, beforeUpload: suspend () -> Unit): Backup? {
         requireUnchangedSyncSettings()
+        check(apiKey.isNotBlank()) { "Missing SyncYomi API key" }
+        endpoint("content") // Validate before sending an event or credentials.
         reportSyncEvent(SyncEventStatus.SYNC_STARTED)
         try {
             val (remoteData, etag) = pullSyncData()
@@ -103,7 +110,7 @@ class SyncYomiSyncService(
         currentCoroutineContext().ensureActive()
         val headers = Headers.Builder().add("X-API-Token", apiKey).build()
         // A successful upload does not prove local restoration completed.
-        return client.newCall(GET("$host/api/sync/content", headers = headers)).await().use { response ->
+        return client.newCall(GET(endpoint("content"), headers = headers)).await().use { response ->
             when {
                 response.code == HttpStatus.SC_NOT_FOUND -> Pair(null, "")
                 response.isSuccessful -> {
@@ -124,7 +131,7 @@ class SyncYomiSyncService(
     private suspend fun pushSyncData(syncData: SyncData, eTag: String, beforeUpload: suspend () -> Unit): Boolean {
         val backup = requireNotNull(syncData.backup)
 
-        val uploadUrl = "$host/api/sync/content"
+        val uploadUrl = endpoint("content")
 
         val headersBuilder = Headers.Builder().add("X-API-Token", apiKey)
         if (eTag.isNotEmpty()) {
@@ -172,7 +179,7 @@ class SyncYomiSyncService(
     private suspend fun reportSyncEvent(event: SyncEventStatus, message: String? = null) {
         kotlinx.coroutines.withTimeoutOrNull(5_000L) {
             try {
-                val url = "$host/api/sync/event"
+                val url = endpoint("event")
 
                 val headersBuilder = Headers.Builder().add("X-API-Token", apiKey)
                 val headers = headersBuilder.build()
