@@ -224,12 +224,10 @@ abstract class SyncService(
             }
         }
 
-        // Counting favorites and non-favorites
-        val (favorites, nonFavorites) = mergedList.partition { it.favorite }
-
         logcat(LogPriority.DEBUG, logTag) {
-            "Merge completed. Total merged manga: ${mergedList.size}, Favorites: ${favorites.size}, " +
-                "Non-Favorites: ${nonFavorites.size}"
+            val favorites = mergedList.count { it.favorite }
+            "Merge completed. Total merged manga: ${mergedList.size}, Favorites: $favorites, " +
+                "Non-Favorites: ${mergedList.size - favorites}"
         }
 
         return mergedList
@@ -271,7 +269,7 @@ abstract class SyncService(
         }
 
         // Merge both chapter maps based on version numbers
-        val mergedChapters = (localChapterMap.keys + remoteChapterMap.keys).distinct().mapNotNull { compositeKey ->
+        val mergedChapters = (localChapterMap.keys + remoteChapterMap.keys).mapNotNull { compositeKey ->
             val localChapter = localChapterMap[compositeKey]
             val remoteChapter = remoteChapterMap[compositeKey]
 
