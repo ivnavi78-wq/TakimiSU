@@ -151,9 +151,9 @@ class BackupCreator(
                 }
             val fileUri = destination.uri
 
-            // Never prune previous good backups until the new file can be decoded.
+            // Never prune previous good backups until the new file decodes to the exact prepared payload.
             val caller = currentCoroutineContext()
-            BackupFileValidator(context).validate(fileUri) { caller.ensureActive() }
+            BackupFileValidator(context).validateWritten(fileUri, byteArray) { caller.ensureActive() }
             validated = true
 
             if (autoDirectory != null) {
