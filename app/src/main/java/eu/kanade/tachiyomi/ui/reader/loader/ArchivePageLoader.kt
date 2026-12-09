@@ -69,6 +69,7 @@ internal class ArchivePageLoader(private val reader: ArchiveReader) : PageLoader
                                 caller.ensureActive()
                                 val count = it.read(buffer)
                                 if (count == -1) break
+                                caller.ensureActive()
                                 output.write(buffer, 0, count)
                             }
                         }
@@ -84,11 +85,17 @@ internal class ArchivePageLoader(private val reader: ArchiveReader) : PageLoader
             if (!diskExtracted) extractToDisk()
             return DirectoryPageLoader(UniFile.fromFile(tmpDir)!!).getPages()
         }
+        val caller = currentCoroutineContext()
+        caller.ensureActive()
         return reader.useEntries { entries ->
             entries
-                .filter { it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! } }
+                .filter {
+                    caller.ensureActive()
+                    it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! }
+                }
                 .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
                 .mapIndexed { i, entry ->
+                    caller.ensureActive()
                     // SY -->
                     val imageBytes by lazy {
                         if (archiveMode == ReaderPreferences.ArchiveReaderMode.LOAD_INTO_MEMORY) {
