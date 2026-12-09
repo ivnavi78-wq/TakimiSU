@@ -28,7 +28,9 @@ import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,6 +44,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import logcat.LogPriority
@@ -111,6 +114,8 @@ class Downloader(
     private var downloaderJob: Job? = null
 
     private var queueReady = false
+    private var downloadGeneration = 0L
+    private val retiringJobs = mutableListOf<Job>()
 
     /**
      * Whether the downloader is running.
@@ -148,7 +153,7 @@ class Downloader(
     /** Destructive background operations must also consider the persisted queue. */
     @Synchronized
     fun hasQueuedDownloads(mangaId: Long? = null): Boolean {
-        if (!queueReady) return true
+        if (!queueReady || retiringJobs.any { !it.isCompleted }) return true
         return queueState.value.any { mangaId == null || it.manga.id == mangaId } || store.hasDownloads(mangaId)
     }
 
@@ -158,6 +163,7 @@ class Downloader(
      *
      * @return true if the downloader is started, false otherwise.
      */
+    @Synchronized
     fun start(): Boolean {
         if (isRunning || queueState.value.isEmpty()) {
             return false
@@ -180,6 +186,7 @@ class Downloader(
     /**
      * Stops the downloader.
      */
+    @Synchronized
     fun stop(reason: String? = null) {
         cancelDownloaderJob()
         queueState.value
@@ -205,6 +212,7 @@ class Downloader(
     /**
      * Pauses the downloader
      */
+    @Synchronized
     fun pause() {
         cancelDownloaderJob()
         queueState.value
@@ -216,6 +224,7 @@ class Downloader(
     /**
      * Removes everything from the queue.
      */
+    @Synchronized
     fun clearQueue() {
         cancelDownloaderJob()
 
@@ -229,7 +238,19 @@ class Downloader(
     private fun launchDownloaderJob() {
         if (isRunning) return
 
+        val generation = downloadGeneration
+        retiringJobs.removeAll { it.isCompleted }
+        val previousJobs = retiringJobs.toList()
         downloaderJob = scope.launch {
+            // Cancellation alone does not guarantee that old provider I/O stopped.
+            // Do not start another downloader until the retiring workers exit.
+            previousJobs.joinAll()
+            currentCoroutineContext().ensureActive()
+            synchronized(this@Downloader) {
+                if (generation != downloadGeneration) return@launch
+                queueState.value.filter { it.status != Download.State.DOWNLOADED }
+                    .forEach { it.status = Download.State.QUEUE }
+            }
             val activeDownloadsFlow = combine(
                 queueState,
                 downloadPreferences.parallelSourceLimit().changes(),
@@ -268,37 +289,50 @@ class Downloader(
 
                     val downloadsToStart = activeDownloads.filter { it !in downloadJobs }
                     downloadsToStart.forEach { download ->
-                        downloadJobs[download] = launchDownloadJob(download)
+                        downloadJobs[download] = launchDownloadJob(download, generation)
                     }
                 }
             }
         }
     }
 
-    private fun CoroutineScope.launchDownloadJob(download: Download) = launchIO {
+    private fun CoroutineScope.launchDownloadJob(download: Download, generation: Long) = launchIO {
+        val worker = currentCoroutineContext()[Job]
         try {
-            downloadChapter(download)
-
-            // Remove successful download from queue
-            if (download.status == Download.State.DOWNLOADED) {
-                removeFromQueue(download)
-            }
-            if (areAllDownloadsFinished()) {
-                stop()
+            downloadChapter(download, generation)
+            currentCoroutineContext().ensureActive()
+            synchronized(this@Downloader) {
+                if (generation != downloadGeneration || worker?.isActive != true) return@synchronized
+                if (download.status == Download.State.DOWNLOADED) {
+                    removeFromQueue(download)
+                }
+                if (areAllDownloadsFinished()) {
+                    stop()
+                }
             }
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
-            logcat(LogPriority.ERROR, e)
-            notifier.onError(e.message)
-            stop()
+            currentCoroutineContext().ensureActive()
+            synchronized(this@Downloader) {
+                if (generation != downloadGeneration || worker?.isActive != true) return@synchronized
+                logcat(LogPriority.ERROR, e)
+                notifier.onError(e.message)
+                stop()
+            }
         }
     }
 
     /**
-     * Destroys the downloader subscriptions.
+     * Destroys the downloader subscriptions, retaining unfinished jobs until
+     * their provider and filesystem work really exits.
      */
     private fun cancelDownloaderJob() {
-        downloaderJob?.cancel()
+        downloadGeneration++
+        retiringJobs.removeAll { it.isCompleted }
+        downloaderJob?.let { job ->
+            job.cancel()
+            if (!job.isCompleted) retiringJobs += job
+        }
         downloaderJob = null
     }
 
@@ -406,7 +440,8 @@ class Downloader(
         }
     }
 
-    private suspend fun downloadChapter(download: Download) {
+    private suspend fun downloadChapter(download: Download, generation: Long) {
+        currentCoroutineContext().ensureActive()
         // KMK -->
         if (download.source.id == MERGED_SOURCE_ID) return
         // KMK <--
@@ -502,6 +537,7 @@ class Downloader(
                 download.source,
             )
 
+            currentCoroutineContext().ensureActive()
             // Only rename the directory if it's downloaded
             val archive = downloadPreferences.saveChaptersAsCBZ().get()
             val finalName = if (archive) "$chapterDirname.cbz" else chapterDirname
@@ -516,8 +552,10 @@ class Downloader(
             check(if (archive) finalized.isFile else finalized.isDirectory) { "Invalid finalized artifact" }
             cache.addChapter(chapterDirname, mangaDir, download.manga)
 
+            currentCoroutineContext().ensureActive()
             synchronized(this) {
-                if (download.smartAheadOrigin && queueState.value.any { it === download }) {
+                if (generation != downloadGeneration || queueState.value.none { it === download }) return
+                if (download.smartAheadOrigin) {
                     SmartAheadDownloadPlanner.recordVerifiedCompletion(
                         SmartAheadCompletion(
                             chapterId = download.chapter.id,
@@ -533,10 +571,11 @@ class Downloader(
                         ),
                     )
                 }
+                download.status = Download.State.DOWNLOADED
             }
-            download.status = Download.State.DOWNLOADED
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
+            currentCoroutineContext().ensureActive()
             // If the page list threw, it will resume here
             logcat(LogPriority.ERROR, error)
             download.status = Download.State.ERROR
