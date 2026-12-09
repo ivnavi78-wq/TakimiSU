@@ -82,12 +82,14 @@ fun PreferenceScreen(
     }
 }
 
-private fun List<Preference>.findHighlightedIndex(highlightKey: String): Int {
+internal fun List<Preference>.findHighlightedIndex(highlightKey: String): Int {
     var index = 0
+    var groupIndex = -1
     for (preference in this) {
         when (preference) {
             is Preference.PreferenceGroup -> {
                 if (!preference.enabled) continue
+                if (groupIndex < 0 && preference.title == highlightKey) groupIndex = index
                 index++ // Header
                 for (item in preference.preferenceItems) {
                     if (item.enabled && item.title == highlightKey) return index
@@ -101,5 +103,6 @@ private fun List<Preference>.findHighlightedIndex(highlightKey: String): Int {
             }
         }
     }
-    return -1
+    // Keep existing item navigation if a group and an item have the same title.
+    return groupIndex
 }
