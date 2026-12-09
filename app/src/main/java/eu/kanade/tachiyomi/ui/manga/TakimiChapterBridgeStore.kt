@@ -177,21 +177,27 @@ object TakimiChapterBridgeStore {
     fun onBridgeChapterRead(bridgeMangaId: Long, chapterNumber: Double) =
         recordBridgeRead(bridgeMangaId, chapterNumber, null)
 
-    fun onBridgeChapterRead(chapter: tachiyomi.domain.chapter.model.Chapter) {
+    fun onBridgeChapterRead(chapter: tachiyomi.domain.chapter.model.Chapter, expectedOwner: ChapterBridgeLink? = null) {
         if (!chapter.read || chapter.id <= 0L || chapter.url.isBlank()) return
-        recordBridgeRead(chapter.mangaId, chapter.chapterNumber, chapter)
+        recordBridgeRead(chapter.mangaId, chapter.chapterNumber, chapter, expectedOwner)
     }
 
     private fun recordBridgeRead(
         bridgeMangaId: Long,
         chapterNumber: Double,
         chapter: tachiyomi.domain.chapter.model.Chapter?,
+        expectedOwner: ChapterBridgeLink? = null,
     ) {
         if (bridgeMangaId <= 0L || !chapterNumber.isFinite() || chapterNumber < 0.0) return
         synchronized(lock) {
             val primaryId = primaryByBridge[bridgeMangaId] ?: return
             val link = _linksByPrimary.value[primaryId] ?: return
-            if (link.bridgeMangaId != bridgeMangaId) return
+            if (link.bridgeMangaId != bridgeMangaId || !loaded) return
+            // Concurrent progress on the same bridge is fine; reassignment is not.
+            if (expectedOwner != null && (link.primaryMangaId != expectedOwner.primaryMangaId ||
+                    link.bridgeMangaId != expectedOwner.bridgeMangaId ||
+                    link.bridgeSourceId != expectedOwner.bridgeSourceId || link.bridgeUrl != expectedOwner.bridgeUrl)
+            ) return
             val record = chapter?.let {
                 BridgeReadRecord(
                     donorMangaId = bridgeMangaId,
