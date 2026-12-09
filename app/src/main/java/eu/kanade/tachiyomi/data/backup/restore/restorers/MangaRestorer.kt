@@ -132,11 +132,17 @@ class MangaRestorer(
     }
 
     private suspend fun restoreExistingManga(manga: Manga, dbManga: Manga): Manga {
-        return if (manga.version > dbManga.version) {
-            updateManga(dbManga.copyFrom(manga).copy(id = dbManga.id))
-        } else {
-            updateManga(manga.copyFrom(dbManga).copy(id = dbManga.id))
-        }
+        val newer = if (manga.version > dbManga.version) manga else dbManga
+        // A backup does not carry the existing row's update/cover scheduling state.
+        val merged = dbManga.copyFrom(newer).copy(
+            favorite = dbManga.favorite || manga.favorite,
+            initialized = dbManga.initialized || manga.initialized,
+            dateAdded = RestoreConflictPolicy.restoredDateAdded(
+                dbManga.favorite, dbManga.dateAdded, dbManga.favoriteModifiedAt,
+                manga.favorite, manga.dateAdded, manga.favoriteModifiedAt, isSync,
+            ),
+        )
+        return updateManga(merged)
     }
 
     private fun Manga.copyFrom(newer: Manga): Manga {
@@ -239,7 +245,7 @@ class MangaRestorer(
         return if (isSync) {
             chapter.copy(
                 id = dbChapter.id,
-                bookmark = chapter.bookmark || dbChapter.bookmark,
+                bookmark = RestoreConflictPolicy.syncedBookmark(dbChapter.bookmark, dbChapter.version, chapter.bookmark, chapter.version),
                 read = when {
                     dbChapter.version > chapter.version -> dbChapter.read
                     dbChapter.version == chapter.version -> chapter.read || dbChapter.read
