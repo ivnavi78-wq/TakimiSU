@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.data.library
 
+import eu.kanade.tachiyomi.network.SourceFailureSignal
+import eu.kanade.tachiyomi.source.CatalogueUpdatePlan
 import java.util.concurrent.atomic.AtomicLongArray
 
 /** Run-local anonymous worker-time sums. Concurrent phases can overlap in wall time. */
@@ -10,6 +12,10 @@ internal class LibrarySourcePhaseTimings(
         LIMITER_WAIT("limiter_wait"),
         CHAPTER_SNAPSHOT("chapter_snapshot"),
         REMOTE_FETCH("remote_fetch"),
+        METADATA("remote_metadata"),
+        CHAPTERS("remote_chapters"),
+        METADATA_404("remote_metadata_404"),
+        CHAPTERS_404("remote_chapters_404"),
         LOCAL_APPLY("local_apply"),
         TITLE_REFRESH("title_refresh"),
     }
@@ -20,7 +26,19 @@ internal class LibrarySourcePhaseTimings(
     fun start(): Long = clock()
 
     fun finish(phase: Phase, started: Long) {
-        totals.addAndGet(phase.ordinal, (clock() - started).coerceAtLeast(0L))
+        record(phase, (clock() - started).coerceAtLeast(0L))
+    }
+
+    fun recordRemotePart(part: CatalogueUpdatePlan.Part, elapsed: Long, failure: Exception?) {
+        val details = part == CatalogueUpdatePlan.Part.DETAILS
+        record(if (details) Phase.METADATA else Phase.CHAPTERS, elapsed)
+        if (failure != null && SourceFailureSignal.from(failure).httpCode == 404) {
+            record(if (details) Phase.METADATA_404 else Phase.CHAPTERS_404, elapsed)
+        }
+    }
+
+    private fun record(phase: Phase, elapsed: Long) {
+        totals.addAndGet(phase.ordinal, elapsed)
         counts.incrementAndGet(phase.ordinal)
     }
 

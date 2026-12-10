@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimings
 import eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimings.Phase
 import eu.kanade.tachiyomi.data.library.measurePhase
+import eu.kanade.tachiyomi.source.CatalogueUpdatePlan
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
@@ -16,6 +17,7 @@ import eu.kanade.tachiyomi.source.online.all.EHentai
 import eu.kanade.tachiyomi.source.online.all.MergedSource
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import mihon.domain.source.models.RemoteMangaUpdate
@@ -158,13 +160,22 @@ class UpdateMangaFromRemote(
         return try {
             val chapters = phaseTimings.measurePhase(Phase.CHAPTER_SNAPSHOT) { readChapterSnapshot(manga.id) }
             val update = try {
+                // ReManga's details parser fills the translation-branch cache used by its chapter list.
+                val detailsFirst = onSourceFailure != null && fetchDetails && fetchChapters &&
+                    source.javaClass.name == "eu.kanade.tachiyomi.extension.ru.remanga.Remanga"
+                suspend fun fetch() = fetchRemote(source, manga, chapters, fetchDetails, fetchChapters, throttleFunc)
+                suspend fun plannedFetch() = if (detailsFirst || phaseTimings != null) {
+                    val plan = CatalogueUpdatePlan(detailsFirst, phaseTimings?.let { it::recordRemotePart })
+                    withContext(plan) { fetch() }
+                } else {
+                    fetch()
+                }
                 phaseTimings.measurePhase(Phase.REMOTE_FETCH) {
                     if (remoteTimeoutMillis > 0L) {
-                        withTimeoutOrNull(remoteTimeoutMillis) {
-                            fetchRemote(source, manga, chapters, fetchDetails, fetchChapters, throttleFunc)
-                        } ?: throw java.net.SocketTimeoutException("Таймаут запроса источника")
+                        withTimeoutOrNull(remoteTimeoutMillis) { plannedFetch() }
+                            ?: throw java.net.SocketTimeoutException("Таймаут запроса источника")
                     } else {
-                        fetchRemote(source, manga, chapters, fetchDetails, fetchChapters, throttleFunc)
+                        plannedFetch()
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {

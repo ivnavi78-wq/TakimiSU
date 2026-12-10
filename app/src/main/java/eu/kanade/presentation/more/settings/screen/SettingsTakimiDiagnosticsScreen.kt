@@ -552,13 +552,17 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                                 "limiter_wait" to "Ожидание разрешения",
                                                 "chapter_snapshot" to "Чтение глав из БД",
                                                 "remote_fetch" to "Запрос расширения",
+                                                "remote_metadata" to "Метаданные",
+                                                "remote_metadata_404" to "Из них с HTTP 404",
+                                                "remote_chapters" to "Список глав",
+                                                "remote_chapters_404" to "Из них с HTTP 404",
                                                 "local_apply" to "Локальная обработка",
                                                 "title_refresh" to "Обновление тайтла целиком",
                                             )
                                             phaseLabels.forEach { (code, label) ->
                                                 source.phases[code]?.takeIf { it.count > 0L }?.let { timing ->
                                                     Text(
-                                                        "$label: ${timing.workerMillis / timing.count} мс в среднем · ${timing.count} замеров",
+                                                        "$label: ${timing.workerMillis / 1000} с суммарно · ${timing.workerMillis / timing.count} мс в среднем · ${timing.count} замеров",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )

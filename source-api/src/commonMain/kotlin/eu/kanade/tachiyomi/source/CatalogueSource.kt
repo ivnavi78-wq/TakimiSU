@@ -10,6 +10,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import rx.Observable
 import tachiyomi.core.common.util.lang.awaitSingle
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 
 interface CatalogueSource : Source {
 
@@ -38,11 +40,18 @@ interface CatalogueSource : Source {
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate = coroutineScope {
-        // KMK --> Both responses are required. Cancel the sibling request when either fails.
-        val asyncManga = if (fetchDetails) async { fetchMangaDetails(manga).awaitSingle() } else null
-        val asyncChapters = if (fetchChapters) async { fetchChapterList(manga).awaitSingle() } else null
-        SMangaUpdate(asyncManga?.await() ?: manga, asyncChapters?.await() ?: chapters)
-        // KMK <--
+        val plan = coroutineContext[CatalogueUpdatePlan]
+        suspend fun details() = plan.measure(CatalogueUpdatePlan.Part.DETAILS) { fetchMangaDetails(manga).awaitSingle() }
+        suspend fun chapterList() = plan.measure(CatalogueUpdatePlan.Part.CHAPTERS) { fetchChapterList(manga).awaitSingle() }
+
+        if (plan?.detailsFirst == true && fetchDetails && fetchChapters) {
+            val updated = details()
+            SMangaUpdate(updated, chapterList())
+        } else {
+            val asyncManga = if (fetchDetails) async { details() } else null
+            val asyncChapters = if (fetchChapters) async { chapterList() } else null
+            SMangaUpdate(asyncManga?.await() ?: manga, asyncChapters?.await() ?: chapters)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -77,4 +86,27 @@ interface CatalogueSource : Source {
      */
     @Deprecated("Use the suspend API instead", ReplaceWith("getLatestUpdates"))
     fun fetchLatestUpdates(page: Int): Observable<MangasPage> = throw UnsupportedOperationException()
+}
+
+/** Operation-local settings for the default catalogue update; custom combined updates remain opaque. */
+class CatalogueUpdatePlan(
+    val detailsFirst: Boolean,
+    internal val record: ((Part, Long, Exception?) -> Unit)?,
+) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<CatalogueUpdatePlan>
+    enum class Part { DETAILS, CHAPTERS }
+}
+
+private suspend fun <T> CatalogueUpdatePlan?.measure(part: CatalogueUpdatePlan.Part, block: suspend () -> T): T {
+    val report = this?.record ?: return block()
+    val start = kotlin.time.TimeSource.Monotonic.markNow()
+    var failure: Exception? = null
+    try {
+        return block()
+    } catch (e: Exception) {
+        failure = e
+        throw e
+    } finally {
+        report(part, start.elapsedNow().inWholeMilliseconds, failure)
+    }
 }
