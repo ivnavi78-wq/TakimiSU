@@ -44,6 +44,17 @@
 
 Библиотека, тайтл, читалка, источники, расширения, загрузки, история, все настройки/подменю, Радар, миграция, автоматизация, диалоги и панели: разработать индивидуальную компоновку, не унифицировать всё одинаковыми карточками. Для экранов без утверждённого макета не утверждать, что он был согласован; показать конкретную композицию и явно зафиксировать решения. Сохранять существующие функции.
 
+### Additional composition candidates (2026-12-10; not individually approved)
+
+- «Ещё»: featured settings entry, tonal container for offline/incognito switches, open library/activity and maintenance lists. Check conditional routes and actual queue status.
+- Categories: title and drag handle above wrapping management buttons, visible hidden/active-rule state, error color for deletion. Check reordering, rename, hide/show, rules, deletion and long names.
+- TakimiSU: actual Radar cache/ahead and cooldown metrics with direct action, then reading/releases, automation and maintenance. Check all routes and dialogs.
+- Downloads: fixed adaptive header with real queue count, source count, downloader state and pause/resume; original grouped draggable queue below; clear-all confirmation. Check empty/repopulate, rotation, large text, order, progress and cancellation.
+- History: latest entry highlighted in normal unfiltered list with explicit resume; no duplicate history entries; search, filters and selection retain original rows. Check resume, cover, favorite, selection and deletion.
+- Sources: move actions beneath names only when width/font scale requires; normal options grouped, disable separated. Check all source/listing and pin paths, settings and categories, large font and low-brightness AMOLED.
+
+All these candidates require compilation and real rendered acceptance, not a claim of completed UI. Other screens/dialogs remain subject to the same acceptance rules.
+
 ## Условие закрытия каждого экрана
 
 1. Зафиксировать эталон и реализовать всю композицию.
