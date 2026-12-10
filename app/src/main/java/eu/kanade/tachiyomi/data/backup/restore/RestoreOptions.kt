@@ -47,6 +47,15 @@ data class RestoreOptions(
                 getter = RestoreOptions::categories,
                 setter = { options, enabled -> options.copy(categories = enabled) },
             ),
+            // SY -->
+            Entry(
+                // KMK-->
+                label = KMR.strings.saved_searches_feeds,
+                // KMK <--
+                getter = RestoreOptions::savedSearchesFeeds,
+                setter = { options, enabled -> options.copy(savedSearchesFeeds = enabled) },
+            ),
+            // SY <--
             Entry(
                 label = MR.strings.app_settings,
                 getter = RestoreOptions::appSettings,
@@ -62,15 +71,6 @@ data class RestoreOptions(
                 getter = RestoreOptions::sourceSettings,
                 setter = { options, enabled -> options.copy(sourceSettings = enabled) },
             ),
-            // SY -->
-            Entry(
-                // KMK-->
-                label = KMR.strings.saved_searches_feeds,
-                // KMK <--
-                getter = RestoreOptions::savedSearchesFeeds,
-                setter = { options, enabled -> options.copy(savedSearchesFeeds = enabled) },
-            ),
-            // SY <--
         )
 
         fun fromBooleanArray(array: BooleanArray): RestoreOptions {

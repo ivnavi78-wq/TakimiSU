@@ -222,4 +222,10 @@
     <string name="backup_group_collapsed">Свёрнуто</string>
     <string name="backup_omits_takimi_settings">Настройки и дополнительные данные TakimiSU, включая заметки, закладки страниц и мосты, не войдут в копию.</string>
     <string name="backup_includes_private_settings">В копию войдут приватные настройки. Храните файл в безопасном месте.</string>
+    <string name="restore_checking">Проверяем файл копии…</string>
+    <string name="restore_sources_count">Отсутствуют источники: %1$d</string>
+    <string name="restore_trackers_count">Отсутствуют трекеры: %1$d</string>
+    <string name="restore_sections">Что восстановить</string>
+    <string name="restore_count">%1$d из %2$d</string>
+    <string name="restore_available">Восстановление доступно</string>
 </resources>

@@ -2,12 +2,23 @@ package eu.kanade.presentation.more.settings.screen.data
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -16,12 +27,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import cafe.adriel.voyager.core.model.StateScreenModel
@@ -43,11 +57,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
-import tachiyomi.presentation.core.components.LabeledCheckbox
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.LazyColumnWithAction
-import tachiyomi.presentation.core.components.SectionCard
 import tachiyomi.presentation.core.components.material.Scaffold
-import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 
 class RestoreBackupScreen(
@@ -65,6 +77,7 @@ class RestoreBackupScreen(
             topBar = {
                 AppBar(
                     title = stringResource(MR.strings.pref_restore_backup),
+                    subtitle = state.fileName,
                     navigateUp = navigator::pop,
                     scrollBehavior = it,
                 )
@@ -85,54 +98,72 @@ class RestoreBackupScreen(
                     }
                 }
 
-                item(key = "validation") {
-                    val colors = MaterialTheme.colorScheme
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        shape = MaterialTheme.shapes.extraLarge,
-                        color = if (!state.validating && !state.canRestore) colors.errorContainer else colors.surfaceContainer,
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                if (state.validating) {
+                    item {
+                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                            Text(stringResource(KMR.strings.restore_checking))
+                            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                        }
+                    }
+                }
+                state.failure?.let { reason ->
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.errorContainer,
                         ) {
-                            Text(
-                                text = when {
-                                    state.validating -> "Проверка резервной копии"
-                                    !state.canRestore -> "Файл не прошёл проверку"
-                                    state.error != null -> "Копия доступна, есть предупреждения"
-                                    else -> "Копия прошла предварительную проверку"
-                                },
-                                style = MaterialTheme.typography.titleLarge,
-                            )
-                            if (state.validating) {
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                            } else if (state.canRestore) {
-                                Text(
-                                    "Выбрано разделов: ${RestoreOptions.options.count { it.getter(state.options) }} из ${RestoreOptions.options.size}",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                )
-                                Text("Проверка файла не гарантирует успешное восстановление всех данных.")
+                            SelectionContainer {
+                                Column(Modifier.padding(16.dp)) {
+                                    Text(stringResource(MR.strings.invalid_backup_file), style = MaterialTheme.typography.titleMedium)
+                                    Text(reason)
+                                }
                             }
                         }
                     }
                 }
-                if (state.error != null) {
-                    errorMessageItem(state.error)
+                if (state.sources.isNotEmpty()) {
+                    item(key = "sources") {
+                        MissingComponents(stringResource(KMR.strings.restore_sources_count, state.sources.size), state.sources)
+                    }
                 }
-
+                if (state.trackers.isNotEmpty()) {
+                    item(key = "trackers") {
+                        MissingComponents(stringResource(KMR.strings.restore_trackers_count, state.trackers.size), state.trackers)
+                    }
+                }
                 if (state.canRestore) {
                     item {
-                        SectionCard(MR.strings.label_backup) {
-                            Text("Выберите, какие данные восстановить из копии.")
-                            RestoreOptions.options.forEach { option ->
-                                LabeledCheckbox(
-                                    label = stringResource(option.label),
-                                    checked = option.getter(state.options),
-                                    onCheckedChange = {
-                                        model.toggle(option.setter, it)
-                                    },
-                                )
+                        val entries = RestoreOptions.options
+                        Row(
+                            Modifier.fillMaxWidth().padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(stringResource(KMR.strings.restore_sections), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                            Text(stringResource(KMR.strings.restore_count, entries.count { it.getter(state.options) }, entries.size))
+                        }
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Column {
+                                entries.forEachIndexed { index, entry ->
+                                    if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                                    val checked = entry.getter(state.options)
+                                    Row(
+                                        Modifier.fillMaxWidth().toggleable(
+                                            value = checked,
+                                            role = Role.Checkbox,
+                                            onValueChange = { model.toggle(entry.setter, it) },
+                                        ).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Checkbox(checked = checked, onCheckedChange = null)
+                                        Text(stringResource(entry.label))
+                                    }
+                                }
                             }
                         }
                     }
@@ -140,68 +171,34 @@ class RestoreBackupScreen(
             }
         }
     }
+}
 
-    private fun LazyListScope.errorMessageItem(
-        error: Any?,
+@Composable
+private fun MissingComponents(title: String, names: List<String>) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val description = stringResource(if (expanded) KMR.strings.backup_group_expanded else KMR.strings.backup_group_collapsed)
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.tertiaryContainer,
     ) {
-        item {
-            SectionCard {
-                Column(
-                    modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium),
-                    verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
-                ) {
-                    val msg = buildAnnotatedString {
-                        when (error) {
-                            is MissingRestoreComponents -> {
-                                appendLine(stringResource(MR.strings.backup_restore_content_full))
-                                if (error.sources.isNotEmpty()) {
-                                    appendLine()
-                                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                                        appendLine(stringResource(MR.strings.backup_restore_missing_sources))
-                                    }
-                                    error.sources.joinTo(
-                                        this,
-                                        separator = "\n- ",
-                                        prefix = "- ",
-                                    )
-                                }
-                                if (error.trackers.isNotEmpty()) {
-                                    appendLine()
-                                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                                        appendLine(stringResource(MR.strings.backup_restore_missing_trackers))
-                                    }
-                                    error.trackers.joinTo(
-                                        this,
-                                        separator = "\n- ",
-                                        prefix = "- ",
-                                    )
-                                }
-                            }
-
-                            is InvalidRestore -> {
-                                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                                    appendLine(stringResource(MR.strings.invalid_backup_file))
-                                }
-                                appendLine(error.uri.toString())
-
-                                appendLine()
-
-                                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                                    appendLine(stringResource(MR.strings.invalid_backup_file_error))
-                                }
-                                appendLine(error.message)
-                            }
-
-                            else -> {
-                                appendLine(error.toString())
-                            }
-                        }
-                    }
-
-                    SelectionContainer {
-                        Text(text = msg)
-                    }
+        Column {
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
+                    .semantics { stateDescription = description }
+                    .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.Warning, null)
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(KMR.strings.restore_available), style = MaterialTheme.typography.bodySmall)
                 }
+                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
+            }
+            if (expanded) SelectionContainer {
+                Text(names.joinToString("\n"), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
             }
         }
     }
@@ -214,7 +211,19 @@ private class RestoreBackupScreenModel(
 
     init {
         screenModelScope.launch(Dispatchers.IO) {
-            validate(uri.toUri())
+            val file = uri.toUri()
+            val name = try {
+                context.contentResolver.query(file, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                    val column = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (column >= 0 && it.moveToFirst()) it.getString(column) else null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: RuntimeException) {
+                null
+            }
+            mutableState.update { it.copy(fileName = name?.takeIf(String::isNotBlank) ?: file.lastPathSegment?.substringAfterLast('/')) }
+            validate(file)
         }
     }
 
@@ -241,50 +250,23 @@ private class RestoreBackupScreenModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            setError(
-                error = InvalidRestore(uri, e.message.toString()),
-                canRestore = false,
-            )
+            mutableState.update { it.copy(validating = false, failure = e.localizedMessage?.takeIf(String::isNotBlank) ?: e.javaClass.simpleName) }
             return
         }
-
-        if (results.missingSources.isNotEmpty() || results.missingTrackers.isNotEmpty()) {
-            setError(
-                error = MissingRestoreComponents(uri, results.missingSources, results.missingTrackers),
-                canRestore = true,
-            )
-            return
-        }
-
-        setError(error = null, canRestore = true)
-    }
-
-    private fun setError(error: Any?, canRestore: Boolean) {
         mutableState.update {
-            it.copy(
-                error = error,
-                canRestore = canRestore,
-                validating = false,
-            )
+            it.copy(validating = false, sources = results.missingSources, trackers = results.missingTrackers)
         }
     }
 
     @Immutable
     data class State(
-        val error: Any? = null,
-        val canRestore: Boolean = false,
+        val fileName: String? = null,
         val validating: Boolean = true,
+        val failure: String? = null,
+        val sources: List<String> = emptyList(),
+        val trackers: List<String> = emptyList(),
         val options: RestoreOptions = RestoreOptions(),
-    )
+    ) {
+        val canRestore: Boolean get() = !validating && failure == null
+    }
 }
-
-private data class MissingRestoreComponents(
-    val uri: Uri,
-    val sources: List<String>,
-    val trackers: List<String>,
-)
-
-private data class InvalidRestore(
-    val uri: Uri? = null,
-    val message: String,
-)
