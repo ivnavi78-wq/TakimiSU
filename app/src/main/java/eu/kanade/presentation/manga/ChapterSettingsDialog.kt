@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,6 +17,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.manga.model.downloadedFilter
@@ -41,6 +44,7 @@ import tachiyomi.presentation.core.components.SortItem
 import tachiyomi.presentation.core.components.TriStateItem
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.active
+import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -66,7 +70,7 @@ fun ChapterSettingsDialog(
         )
     }
 
-    val downloadedOnly = remember { Injekt.get<BasePreferences>().downloadedOnly().get() }
+    val downloadedOnly by remember { Injekt.get<BasePreferences>().downloadedOnly() }.collectAsState()
 
     TabbedDialog(
         onDismissRequest = onDismissRequest,
@@ -140,21 +144,23 @@ private fun ColumnScope.FilterPage(
     scanlatorFilterActive: Boolean,
     onScanlatorFilterClicked: () -> Unit,
 ) {
-    TriStateItem(
-        label = stringResource(MR.strings.label_downloaded),
-        state = downloadFilter,
-        onClick = onDownloadFilterChanged,
-    )
-    TriStateItem(
-        label = stringResource(MR.strings.action_filter_unread),
-        state = unreadFilter,
-        onClick = onUnreadFilterChanged,
-    )
-    TriStateItem(
-        label = stringResource(MR.strings.action_filter_bookmarked),
-        state = bookmarkedFilter,
-        onClick = onBookmarkedFilterChanged,
-    )
+    ChapterPanelSection("Главы", "Нажатие переключает включение, исключение и сброс фильтра") {
+        TriStateItem(
+            label = stringResource(MR.strings.label_downloaded),
+            state = downloadFilter,
+            onClick = onDownloadFilterChanged,
+        )
+        TriStateItem(
+            label = stringResource(MR.strings.action_filter_unread),
+            state = unreadFilter,
+            onClick = onUnreadFilterChanged,
+        )
+        TriStateItem(
+            label = stringResource(MR.strings.action_filter_bookmarked),
+            state = bookmarkedFilter,
+            onClick = onBookmarkedFilterChanged,
+        )
+    }
     ScanlatorFilterItem(
         active = scanlatorFilterActive,
         onClick = onScanlatorFilterClicked,
@@ -168,8 +174,9 @@ fun ScanlatorFilterItem(
 ) {
     Row(
         modifier = Modifier
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .fillMaxWidth()
+            .heightIn(min = 56.dp)
             .padding(horizontal = TabbedDialogPaddings.Horizontal, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(24.dp),
@@ -183,10 +190,17 @@ fun ScanlatorFilterItem(
                 LocalContentColor.current
             },
         )
-        Text(
-            text = stringResource(MR.strings.scanlator),
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(MR.strings.scanlator),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                text = if (active) "Фильтр включён" else "Все команды перевода",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -196,17 +210,19 @@ private fun ColumnScope.SortPage(
     sortDescending: Boolean,
     onItemSelected: (Long) -> Unit,
 ) {
-    listOf(
-        MR.strings.sort_by_source to Manga.CHAPTER_SORTING_SOURCE,
-        MR.strings.sort_by_number to Manga.CHAPTER_SORTING_NUMBER,
-        MR.strings.sort_by_upload_date to Manga.CHAPTER_SORTING_UPLOAD_DATE,
-        MR.strings.action_sort_alpha to Manga.CHAPTER_SORTING_ALPHABET,
-    ).map { (titleRes, mode) ->
-        SortItem(
-            label = stringResource(titleRes),
-            sortDescending = sortDescending.takeIf { sortingMode == mode },
-            onClick = { onItemSelected(mode) },
-        )
+    ChapterPanelSection("Порядок глав", "Повторный выбор меняет направление сортировки") {
+        listOf(
+            MR.strings.sort_by_source to Manga.CHAPTER_SORTING_SOURCE,
+            MR.strings.sort_by_number to Manga.CHAPTER_SORTING_NUMBER,
+            MR.strings.sort_by_upload_date to Manga.CHAPTER_SORTING_UPLOAD_DATE,
+            MR.strings.action_sort_alpha to Manga.CHAPTER_SORTING_ALPHABET,
+        ).map { (titleRes, mode) ->
+            SortItem(
+                label = stringResource(titleRes),
+                sortDescending = sortDescending.takeIf { sortingMode == mode },
+                onClick = { onItemSelected(mode) },
+            )
+        }
     }
 }
 
@@ -215,15 +231,17 @@ private fun ColumnScope.DisplayPage(
     displayMode: Long,
     onItemSelected: (Long) -> Unit,
 ) {
-    listOf(
-        MR.strings.show_title to Manga.CHAPTER_DISPLAY_NAME,
-        MR.strings.show_chapter_number to Manga.CHAPTER_DISPLAY_NUMBER,
-    ).map { (titleRes, mode) ->
-        RadioItem(
-            label = stringResource(titleRes),
-            selected = displayMode == mode,
-            onClick = { onItemSelected(mode) },
-        )
+    ChapterPanelSection("Названия глав", "Выберите, что показывать в списке глав") {
+        listOf(
+            MR.strings.show_title to Manga.CHAPTER_DISPLAY_NAME,
+            MR.strings.show_chapter_number to Manga.CHAPTER_DISPLAY_NUMBER,
+        ).map { (titleRes, mode) ->
+            RadioItem(
+                label = stringResource(titleRes),
+                selected = displayMode == mode,
+                onClick = { onItemSelected(mode) },
+            )
+        }
     }
 }
 
@@ -266,4 +284,24 @@ private fun SetAsDefaultDialog(
             }
         },
     )
+}
+
+@Composable
+private fun ChapterPanelSection(title: String, description: String, content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Column(modifier = Modifier.padding(vertical = 4.dp)) { content() }
+        }
+    }
 }
