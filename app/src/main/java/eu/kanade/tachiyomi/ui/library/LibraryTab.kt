@@ -60,6 +60,7 @@ import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.util.system.toast
 import exh.favorites.FavoritesSyncStatus
@@ -326,11 +327,12 @@ data object LibraryTab : Tab {
                             SourceRadar.startBatchScanForMangaIds(selection)
                         }
                     },
+                    selectionPinned = { state.selectedManga.all { TakimiMetadataStore.isPinned(it.id) } },
                     onTogglePinClicked = {
                         val ids = state.selectedManga.map { it.id }
                         screenModel.clearSelection()
                         if (ids.isNotEmpty()) {
-                            val pinned = eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.togglePinBatch(ids)
+                            val pinned = TakimiMetadataStore.togglePinBatch(ids)
                             context.toast(if (pinned) "Закреплено: ${ids.size}" else "Откреплено: ${ids.size}")
                         }
                     },

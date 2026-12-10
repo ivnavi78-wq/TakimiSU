@@ -80,6 +80,7 @@ fun StatsScreenContent(
     section: Int,
     // KMK -->
     readingPeriod: Int,
+    onSelectPeriod: (Int) -> Unit,
     // KMK <--
 ) {
     val overviewScroll = rememberLazyListState()
@@ -170,7 +171,10 @@ fun StatsScreenContent(
                             val period = analytics.readingPeriods.firstOrNull { it.days == readingPeriod }
                                 ?: analytics.readingPeriods.firstOrNull()
                             if (period != null) {
-                                ReadingDashboard(period)
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ReadingPeriodSelector(period.days, onSelectPeriod)
+                                    ReadingDashboard(period)
+                                }
                             } else {
                                 StatsPanel("Время за чтением") {
                                     Text("Данные по периодам недоступны", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -605,8 +609,12 @@ private fun RankedPanel(title: String, subtitle: String, entries: List<Pair<Stri
     StatsPanel(title) {
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val numberFormat = remember { NumberFormat.getIntegerInstance() }
+        val maximum = entries.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
         entries.forEachIndexed { index, (name, count) ->
-            RankedStatRow(name, numberFormat.format(count), rank = index + 1)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                RankedStatRow(name, numberFormat.format(count), rank = index + 1)
+                StatsValueBar(count.toFloat() / maximum)
+            }
         }
     }
 }

@@ -3,6 +3,7 @@ package eu.kanade.presentation.manga.components
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,10 +33,12 @@ fun MangaInfoButtons(
             }
             if (showRecommendsButton) {
                 // KMK -->
-                OutlinedButtonWithArrow(
-                    text = stringResource(SYMR.strings.az_recommends),
+                Button(
                     onClick = onRecommendClicked,
-                )
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Text(stringResource(SYMR.strings.az_recommends))
+                }
                 // KMK <--
             }
         }

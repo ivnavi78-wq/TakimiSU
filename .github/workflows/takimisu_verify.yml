@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: open AMOLED menus, shared sheets, migration and library update details
+# Control checkpoint: build 190 device feedback on selection, bottom bars, reader and statistics
 
 on:
   push:

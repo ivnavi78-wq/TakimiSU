@@ -175,9 +175,14 @@ fun AppBar(
             title = titleContent,
             actions = actions,
             colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceColorAtElevation(
-                    elevation = if (isActionMode) 3.dp else 0.dp,
-                ),
+                scrolledContainerColor = if (MaterialTheme.colorScheme.surface == Color.Black) Color.Black else TopAppBarDefaults.topAppBarColors().scrolledContainerColor,
+                containerColor = if (isActionMode && MaterialTheme.colorScheme.surface == Color.Black) {
+                    Color.Black
+                } else {
+                    backgroundColor ?: MaterialTheme.colorScheme.surfaceColorAtElevation(
+                        elevation = if (isActionMode) 3.dp else 0.dp,
+                    )
+                },
             ),
             scrollBehavior = scrollBehavior,
         )

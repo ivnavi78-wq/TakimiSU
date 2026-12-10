@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import eu.kanade.domain.manga.model.readerOrientation
 import eu.kanade.domain.manga.model.readingMode
+import eu.kanade.presentation.more.settings.widget.ListPreferenceWidget
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
@@ -34,26 +35,23 @@ internal fun ReadingModePage(screenModel: ReaderSettingsScreenModel) {
         stringResource(MR.strings.pref_category_for_this_series),
         "Режим и ориентация сохраняются для этого тайтла",
     ) {
-        SettingsChipRow(MR.strings.pref_category_reading_mode) {
-            ReadingMode.entries.forEach {
-                FilterChip(
-                    selected = it == readingMode,
-                    onClick = { screenModel.onChangeReadingMode(it) },
-                    label = { Text(stringResource(it.stringRes)) },
-                )
-            }
-        }
-
+        ListPreferenceWidget(
+            title = stringResource(MR.strings.pref_category_reading_mode),
+            subtitle = stringResource(readingMode.stringRes),
+            value = readingMode,
+            entries = ReadingMode.entries.associateWith { stringResource(it.stringRes) },
+            icon = null,
+            onValueChange = screenModel.onChangeReadingMode,
+        )
         val orientation = remember(manga) { ReaderOrientation.fromPreference(manga?.readerOrientation?.toInt()) }
-        SettingsChipRow(MR.strings.rotation_type) {
-            ReaderOrientation.entries.forEach {
-                FilterChip(
-                    selected = it == orientation,
-                    onClick = { screenModel.onChangeOrientation(it) },
-                    label = { Text(stringResource(it.stringRes)) },
-                )
-            }
-        }
+        ListPreferenceWidget(
+            title = stringResource(MR.strings.rotation_type),
+            subtitle = stringResource(orientation.stringRes),
+            value = orientation,
+            entries = ReaderOrientation.entries.associateWith { stringResource(it.stringRes) },
+            icon = null,
+            onValueChange = screenModel.onChangeOrientation,
+        )
     }
 
     val viewer by screenModel.viewerFlow.collectAsState()

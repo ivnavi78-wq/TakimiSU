@@ -9,41 +9,50 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.ZeroCornerSize
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.BookmarkRemove
+import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.MergeType
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RemoveDone
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SwapCalls
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,7 +72,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.DownloadDropdownMenu
-import eu.kanade.presentation.components.DropdownMenu
 import eu.kanade.presentation.manga.DownloadAction
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.util.system.isTabletUi
@@ -99,21 +107,14 @@ fun MangaBottomActionMenu(
             shape = MaterialTheme.shapes.large.copy(bottomEnd = ZeroCornerSize, bottomStart = ZeroCornerSize),
             color = MaterialTheme.colorScheme.surface,
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
             ) {
-                Text(
-                    "Действия с главами",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).widthIn(min = maxWidth),
+                    horizontalArrangement = Arrangement.SpaceAround,
                 ) {
                     onBookmarkClicked?.let {
                         ChapterAction(stringResource(MR.strings.action_bookmark), Icons.Outlined.BookmarkAdd, it)
@@ -145,12 +146,8 @@ fun MangaBottomActionMenu(
 @Composable
 private fun ChapterAction(title: String, icon: ImageVector, onClick: () -> Unit, destructive: Boolean = false) {
     val color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-    TextButton(
-        modifier = Modifier.heightIn(min = 48.dp),
-        onClick = onClick,
-    ) {
-        Icon(icon, contentDescription = null, tint = color)
-        Text(title, modifier = Modifier.padding(start = 6.dp), color = color)
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+        Icon(icon, contentDescription = title, tint = color)
     }
 }
 
@@ -246,6 +243,7 @@ fun LibraryBottomActionMenu(
     onClickResetInfo: (() -> Unit)?,
     onRadarScanClicked: (() -> Unit)? = null,
     onTogglePinClicked: (() -> Unit)? = null,
+    selectionPinned: () -> Boolean = { false },
     // SY <--
     modifier: Modifier = Modifier,
 ) {
@@ -352,6 +350,9 @@ fun LibraryBottomActionMenu(
                 ) {
                     DropdownMenu(
                         expanded = overflowMenuOpen,
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp,
+                        shape = MaterialTheme.shapes.large,
                         onDismissRequest = { overflowMenuOpen = false },
                         offset = BottomBarMenuDpOffset,
                     ) {
@@ -360,63 +361,101 @@ fun LibraryBottomActionMenu(
                             if (onDownloadClicked != null) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(KMR.strings.action_update)) },
-                                    onClick = onSelectionUpdateClicked,
+                                    leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null) },
+                                    onClick = {
+                                        overflowMenuOpen = false
+                                        onSelectionUpdateClicked()
+                                    },
                                 )
                             }
                             // KMK <--
                             DropdownMenuItem(
                                 text = { Text(stringResource(MR.strings.migrate)) },
-                                onClick = onMigrateClicked,
+                                leadingIcon = { Icon(Icons.Outlined.SwapCalls, contentDescription = null) },
+                                onClick = {
+                                    overflowMenuOpen = false
+                                    onMigrateClicked()
+                                },
                             )
                         }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(MR.strings.action_delete), color = MaterialTheme.colorScheme.error) },
-                            onClick = {
-                                overflowMenuOpen = false
-                                onDeleteClicked()
-                            },
-                        )
                         // KMK -->
                         DropdownMenuItem(
                             text = { Text(stringResource(SYMR.strings.merge)) },
-                            onClick = onMergeClicked,
+                            leadingIcon = { Icon(Icons.Outlined.MergeType, contentDescription = null) },
+                            onClick = {
+                                overflowMenuOpen = false
+                                onMergeClicked()
+                            },
                         )
                         if (onClickCleanTitles != null) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(SYMR.strings.action_clean_titles)) },
-                                onClick = onClickCleanTitles,
+                                leadingIcon = { Icon(Icons.Outlined.CleaningServices, contentDescription = null) },
+                                onClick = {
+                                    overflowMenuOpen = false
+                                    onClickCleanTitles()
+                                },
                             )
                         }
                         if (onClickCollectRecommendations != null) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(SYMR.strings.rec_search_short)) },
-                                onClick = onClickCollectRecommendations,
+                                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                                onClick = {
+                                    overflowMenuOpen = false
+                                    onClickCollectRecommendations()
+                                },
                             )
                         }
                         if (onClickAddToMangaDex != null) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(SYMR.strings.mangadex_add_to_follows)) },
-                                onClick = onClickAddToMangaDex,
+                                leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                                onClick = {
+                                    overflowMenuOpen = false
+                                    onClickAddToMangaDex()
+                                },
                             )
                         }
                         if (onClickResetInfo != null) {
                             DropdownMenuItem(
                                 text = { Text(text = stringResource(SYMR.strings.reset_info)) },
-                                onClick = onClickResetInfo,
+                                leadingIcon = { Icon(Icons.Outlined.Restore, contentDescription = null) },
+                                onClick = {
+                                    overflowMenuOpen = false
+                                    onClickResetInfo()
+                                },
                             )
                         }
                         if (onTogglePinClicked != null) {
                             DropdownMenuItem(
-                                text = { Text("Закрепить / Открепить (📌)") },
-                                onClick = onTogglePinClicked,
+                                text = { Text(stringResource(if (selectionPinned()) MR.strings.action_unpin else MR.strings.action_pin)) },
+                                leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
+                                onClick = {
+                                    overflowMenuOpen = false
+                                    onTogglePinClicked()
+                                },
                             )
                         }
                         if (onRadarScanClicked != null) {
                             DropdownMenuItem(
-                                text = { Text("⚡ Проверить Радаром") },
-                                onClick = onRadarScanClicked,
+                                text = { Text("Проверить Радаром") },
+                                leadingIcon = { Icon(Icons.Outlined.Radar, contentDescription = null) },
+                                onClick = {
+                                    overflowMenuOpen = false
+                                    onRadarScanClicked()
+                                },
                             )
                         }
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text(stringResource(MR.strings.action_delete), color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                            onClick = {
+                                overflowMenuOpen = false
+                                onDeleteClicked()
+                            },
+                        )
                         // KMK <--
                     }
                 }
