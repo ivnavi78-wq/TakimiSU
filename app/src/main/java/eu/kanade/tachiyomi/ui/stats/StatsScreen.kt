@@ -37,7 +37,7 @@ class StatsScreen : Screen() {
 
         val screenModel = rememberScreenModel { StatsScreenModel() }
         val state by screenModel.state.collectAsState()
-        var section by rememberSaveable { mutableIntStateOf(0) }
+        var section by rememberSaveable { mutableIntStateOf(1) }
 
         Scaffold(
             topBar = { scrollBehavior ->

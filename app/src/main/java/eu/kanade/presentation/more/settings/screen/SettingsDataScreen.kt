@@ -22,7 +22,6 @@ import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -339,9 +338,9 @@ object SettingsDataScreen : SearchableSettings {
                             true
                         },
                     ),
-                    Preference.PreferenceItem.InfoPreference(
-                        "Последняя автоматическая копия: " +
-                            if (lastAutoBackup > 0L) relativeTimeSpanString(lastAutoBackup) else "Ещё не создана",
+                    Preference.PreferenceItem.TextPreference(
+                        title = "Последняя автоматическая копия",
+                        subtitle = if (lastAutoBackup > 0L) relativeTimeSpanString(lastAutoBackup) else "Ещё не создана",
                     ),
                     Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.backup_info)),
                     // KMK -->

@@ -3,10 +3,12 @@ package eu.kanade.presentation.more.stats
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +22,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -34,7 +37,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import eu.kanade.presentation.more.rememberRadarHealthNow
@@ -145,34 +152,37 @@ fun StatsScreenContent(
                         item { Text("Нет данных об активности чтения", style = MaterialTheme.typography.bodyLarge) }
                     } else {
                         item(key = "periods") {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
-                                        selected = readingPeriod == 7,
-                                        onClick = { readingPeriod = 7 },
-                                        label = { Text("7 дней") },
-                                    )
-                                    FilterChip(
-                                        selected = readingPeriod == 30,
-                                        onClick = { readingPeriod = 30 },
-                                        label = { Text("30 дней") },
-                                    )
-                                }
-                                val chapters = if (readingPeriod == 7) analytics.chaptersLast7Days else analytics.chaptersLast30Days
-                                val readTime = if (readingPeriod == 7) analytics.readDurationLast7DaysMs else analytics.readDurationLast30DaysMs
-                                StatsPanel("Время за чтением", featured = true) {
-                                    Text(
-                                        text = compactDuration(readTime),
-                                        style = MaterialTheme.typography.displaySmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    Text("Главы с сессиями: ${number(chapters)}", style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        "В среднем %.1f главы в день за %d дней".format(Locale.ENGLISH, chapters.toDouble() / readingPeriod, readingPeriod),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
+                            val period = analytics.readingPeriods.firstOrNull { it.days == readingPeriod }
+                                ?: analytics.readingPeriods.firstOrNull()
+                            if (period != null) {
+                                ReadingDashboard(
+                                    period = period,
+                                    onSelectPeriod = { readingPeriod = it },
+                                )
+                            } else {
+                                StatsPanel("Время за чтением") {
+                                    Text("Данные по периодам недоступны", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
+                        }
+                        if (analytics.topGenres.isNotEmpty()) {
+                            item(key = "preferences") {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text("Предпочтения", style = MaterialTheme.typography.titleLarge)
+                                    Text(
+                                        "Популярные жанры среди начатых тайтлов · за всё время",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    val maximum = analytics.topGenres.maxOf { it.second }.coerceAtLeast(1)
+                                    analytics.topGenres.forEach { (genre, count) ->
+                                        BarRow(genre, number(count), count.toFloat() / maximum)
+                                    }
+                                }
+                            }
+                        }
+                        item(key = "details_heading") {
+                            Text("Расширенная статистика", style = MaterialTheme.typography.titleLarge)
                         }
                         item(key = "activity") {
                             StatsPanel("Серия чтения") {
@@ -187,9 +197,6 @@ fun StatsScreenContent(
                                 val hours = if (analytics.estimatedBacklogHours >= 10.0) "~${analytics.estimatedBacklogHours.toInt()} ч" else "~%.1f ч".format(Locale.ENGLISH, analytics.estimatedBacklogHours)
                                 MetricPair(number(analytics.unreadChaptersBacklog), "Непрочитанные главы", hours, "Оценка времени")
                             }
-                        }
-                        if (analytics.topGenres.isNotEmpty()) {
-                            item(key = "genres") { RankedPanel("Популярные жанры", "Начатые тайтлы", analytics.topGenres) }
                         }
                         if (analytics.topRatedGenres.isNotEmpty()) {
                             item(key = "rated_genres") {
@@ -255,6 +262,131 @@ fun StatsScreenContent(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ReadingDashboard(
+    period: StatsData.ReadingPeriod,
+    onSelectPeriod: (Int) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(7 to "Неделя", 30 to "Месяц", 365 to "Год").forEach { (days, label) ->
+                FilterChip(
+                    selected = period.days == days,
+                    onClick = { onSelectPeriod(days) },
+                    label = { Text(label, textAlign = TextAlign.Center) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.extraLarge,
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Время за чтением", color = colors.primary, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    compactDuration(period.durationMs),
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    if (period.days == 365) "Последние 12 календарных месяцев" else "Последние ${period.days} дней",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                ReadingActivityChart(period.activity)
+            }
+        }
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            if (maxWidth.value >= 240f * LocalDensity.current.fontScale) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ReadingCountTile("Главы с сессиями", period.chapterCount, colors.secondaryContainer, colors.onSecondaryContainer, Modifier.weight(1f))
+                    ReadingCountTile("Тайтлы с сессиями", period.titleCount, colors.tertiaryContainer, colors.onTertiaryContainer, Modifier.weight(1f))
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ReadingCountTile("Главы с сессиями", period.chapterCount, colors.secondaryContainer, colors.onSecondaryContainer, Modifier.fillMaxWidth())
+                    ReadingCountTile("Тайтлы с сессиями", period.titleCount, colors.tertiaryContainer, colors.onTertiaryContainer, Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadingActivityChart(buckets: List<StatsData.ReadingActivityBucket>) {
+    if (buckets.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    val maximum = buckets.maxOf { it.durationMs }.coerceAtLeast(1L)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (buckets.all { it.durationMs == 0L }) {
+            Text("Нет записанных сессий за этот период", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().height(108.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            buckets.forEach { bucket ->
+                val fraction = (bucket.durationMs.toDouble() / maximum).toFloat().coerceIn(0f, 1f)
+                val description = "${bucket.label}: ${compactDuration(bucket.durationMs)}"
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = description },
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(fraction)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (bucket.durationMs == maximum) colors.primary else colors.primary.copy(alpha = 0.65f)),
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            buckets.forEachIndexed { index, bucket ->
+                Text(
+                    text = if (buckets.size <= 7 || index % 3 == 0 || index == buckets.lastIndex) bucket.label else "",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadingCountTile(label: String, count: Int, background: Color, foreground: Color, modifier: Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        color = background,
+        contentColor = foreground,
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(NumberFormat.getIntegerInstance().format(count), style = MaterialTheme.typography.headlineMedium)
+            Text(label, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
