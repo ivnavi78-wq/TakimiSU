@@ -294,4 +294,8 @@
     <string name="takimi_radar_processed">Проверено: %1$d / %2$d · найдено: %3$d</string>
     <string name="takimi_radar_scope">Проверка тайтлов с 0–1 непрочитанной главой</string>
     <string name="category_drag_hint">Тяните за ручку, чтобы изменить порядок</string>
+    <string name="queue_counts">Глав: %1$d · Источников: %2$d</string>
+    <string name="queue_active_group">Скачиваются</string>
+    <string name="queue_failed_group">Ошибки · %1$d</string>
+    <string name="queue_waiting_group">Ожидают · %1$d</string>
 </resources>
