@@ -50,8 +50,10 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.more.rememberRadarHealthNow
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.PreferenceScreen
-import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
+import eu.kanade.presentation.more.settings.widget.SettingsNavigationTile
+import eu.kanade.presentation.more.settings.widget.SettingsSectionTitle
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
 import eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner
 import eu.kanade.tachiyomi.data.download.TakimiDownloadCleaner
@@ -310,7 +312,7 @@ object SettingsTakimiScreen : Screen() {
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = "TakimiSU v2.6.3",
+                                text = "TakimiSU ${BuildConfig.VERSION_NAME} · ${BuildConfig.VERSION_CODE}",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -322,76 +324,97 @@ object SettingsTakimiScreen : Screen() {
                         }
                     }
                 }
+                item { SettingsSectionTitle("Чтение и релизы") }
                 item {
-                    TextPreferenceWidget(
+                    SettingsNavigationTile(
                         title = "Очередь чтения «Марафон» (${marathonQueue.size})",
                         subtitle = "Плейлист тайтлов, автопереход в читалке и подборщик «На вечер»",
                         icon = Icons.Outlined.PlayArrow,
-                        onPreferenceClick = { showMarathonDialog = true },
+                        first = true,
+                        last = false,
+                        onClick = { showMarathonDialog = true },
                     )
                 }
                 item {
-                    TextPreferenceWidget(
+                    SettingsNavigationTile(
                         title = "Календарь релизов и прогноз",
                         subtitle = "Медианный график онгоингов, пропавшие тайтлы и умное окно обновлений",
                         icon = Icons.Outlined.DateRange,
-                        onPreferenceClick = { navigator.push(TakimiReleaseCalendarScreen) },
+                        first = false,
+                        last = true,
+                        onClick = { navigator.push(TakimiReleaseCalendarScreen) },
                     )
                 }
+                item { SettingsSectionTitle("Настройки TakimiSU") }
                 item {
-                    TextPreferenceWidget(
-                        title = "Радар и здоровье источников",
-                        subtitle = "Автоскан, фильтр категорий, приоритетные источники, cooldown",
-                        icon = Icons.Outlined.Explore,
-                        onPreferenceClick = { navigator.push(SettingsTakimiRadarScreen) },
-                    )
-                }
-                item {
-                    TextPreferenceWidget(
+                    SettingsNavigationTile(
                         title = "Библиотека, автоправила и аудит",
                         subtitle = "Автоправила полок, авто-заморозка, поиск дублей, бейджи обложек",
                         icon = Icons.Outlined.CollectionsBookmark,
-                        onPreferenceClick = { navigator.push(SettingsTakimiLibraryScreen) },
+                        first = true,
+                        last = false,
+                        onClick = { navigator.push(SettingsTakimiLibraryScreen) },
                     )
                 }
                 item {
-                    TextPreferenceWidget(
+                    SettingsNavigationTile(
                         title = "Читалка, 144 Гц и сканы",
                         subtitle = "Герцовка, пресет сканов по умолчанию, слоты автоскролла, лента",
                         icon = Icons.AutoMirrored.Outlined.ChromeReaderMode,
-                        onPreferenceClick = { navigator.push(SettingsTakimiReaderScreen) },
+                        first = false,
+                        last = false,
+                        onClick = { navigator.push(SettingsTakimiReaderScreen) },
                     )
                 }
                 item {
-                    TextPreferenceWidget(
+                    SettingsNavigationTile(
+                        title = "Радар и здоровье источников",
+                        subtitle = "Автоскан, фильтр категорий, приоритетные источники, cooldown",
+                        icon = Icons.Outlined.Explore,
+                        first = false,
+                        last = false,
+                        onClick = { navigator.push(SettingsTakimiRadarScreen) },
+                    )
+                }
+                item {
+                    SettingsNavigationTile(
                         title = "Сеть, предзагрузка и очистка",
                         subtitle = "Тихий автоповтор, троттлинг, предзагрузка следующей главы, автоочистка",
                         icon = Icons.Outlined.Sync,
-                        onPreferenceClick = { navigator.push(SettingsTakimiNetworkScreen) },
+                        first = false,
+                        last = true,
+                        onClick = { navigator.push(SettingsTakimiNetworkScreen) },
                     )
                 }
+                item { SettingsSectionTitle("Данные и обслуживание") }
                 item {
-                    TextPreferenceWidget(
-                        title = "Диагностика и замеры",
-                        subtitle = "Скорость обновления, память, проверки на устройстве и экспорт отчёта",
-                        icon = Icons.Outlined.Storage,
-                        onPreferenceClick = { navigator.push(SettingsTakimiDiagnosticsScreen) },
-                    )
-                }
-                item {
-                    TextPreferenceWidget(
-                        title = "Восстановление миграций и мостов",
-                        subtitle = "Проверка локального журнала и безопасный повтор восстановления",
-                        icon = Icons.Outlined.Storage,
-                        onPreferenceClick = { showRecoveryDialog = true },
-                    )
-                }
-                item {
-                    TextPreferenceWidget(
+                    SettingsNavigationTile(
                         title = TakimiSettingsGroup.BACKUP_SCREEN_TITLE,
                         subtitle = "Дополнительные настройки и данные (.json), без библиотеки",
                         icon = Icons.Outlined.Storage,
-                        onPreferenceClick = { navigator.push(SettingsTakimiBackupScreen) },
+                        first = true,
+                        last = false,
+                        onClick = { navigator.push(SettingsTakimiBackupScreen) },
+                    )
+                }
+                item {
+                    SettingsNavigationTile(
+                        title = "Диагностика и замеры",
+                        subtitle = "Скорость обновления, память, проверки на устройстве и экспорт отчёта",
+                        icon = Icons.Outlined.Storage,
+                        first = false,
+                        last = false,
+                        onClick = { navigator.push(SettingsTakimiDiagnosticsScreen) },
+                    )
+                }
+                item {
+                    SettingsNavigationTile(
+                        title = "Восстановление миграций и мостов",
+                        subtitle = "Проверка локального журнала и безопасный повтор восстановления",
+                        icon = Icons.Outlined.Storage,
+                        first = false,
+                        last = true,
+                        onClick = { showRecoveryDialog = true },
                     )
                 }
             }
