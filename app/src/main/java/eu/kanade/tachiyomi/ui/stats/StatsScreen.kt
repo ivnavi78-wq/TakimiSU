@@ -38,6 +38,9 @@ class StatsScreen : Screen() {
         val screenModel = rememberScreenModel { StatsScreenModel() }
         val state by screenModel.state.collectAsState()
         var section by rememberSaveable { mutableIntStateOf(1) }
+        // KMK -->
+        var readingPeriod by rememberSaveable { mutableIntStateOf(7) }
+        // KMK <--
 
         Scaffold(
             topBar = { scrollBehavior ->
@@ -88,6 +91,10 @@ class StatsScreen : Screen() {
                 state = state as? StatsScreenState.Success ?: return@Scaffold,
                 paddingValues = paddingValues,
                 section = section,
+                // KMK -->
+                readingPeriod = readingPeriod,
+                onSelectPeriod = { readingPeriod = it },
+                // KMK <--
             )
         }
     }

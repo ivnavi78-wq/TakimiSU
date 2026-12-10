@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -17,10 +18,12 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -60,11 +63,14 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -256,6 +262,11 @@ fun MangaScreen(
     // TakimiSU <--
 ) {
     val context = LocalContext.current
+    // KMK --> Keep dialog drafts above the small/large layout branches and separate between manga.
+    val toolsDialogState = key(state.manga.id) {
+        rememberSaveable(saver = MangaToolsDialogState.Saver) { MangaToolsDialogState() }
+    }
+    // KMK <--
     var pendingTagForRuleDialog by remember { mutableStateOf<String?>(null) }
     val onCopyTagToClipboard: (tag: String) -> Unit = {
         if (it.isNotEmpty()) {
@@ -273,6 +284,9 @@ fun MangaScreen(
     if (!isTabletUi) {
         MangaScreenSmallImpl(
             state = state,
+            // KMK -->
+            toolsDialogState = toolsDialogState,
+            // KMK <--
             snackbarHostState = snackbarHostState,
             nextUpdate = nextUpdate,
             chapterSwipeStartAction = chapterSwipeStartAction,
@@ -343,6 +357,9 @@ fun MangaScreen(
     } else {
         MangaScreenLargeImpl(
             state = state,
+            // KMK -->
+            toolsDialogState = toolsDialogState,
+            // KMK <--
             snackbarHostState = snackbarHostState,
             chapterSwipeStartAction = chapterSwipeStartAction,
             chapterSwipeEndAction = chapterSwipeEndAction,
@@ -416,6 +433,9 @@ fun MangaScreen(
 @Composable
 private fun MangaScreenSmallImpl(
     state: MangaScreenModel.State.Success,
+    // KMK -->
+    toolsDialogState: MangaToolsDialogState,
+    // KMK <--
     snackbarHostState: SnackbarHostState,
     nextUpdate: Instant?,
     chapterSwipeStartAction: LibraryPreferences.ChapterSwipeAction,
@@ -506,6 +526,27 @@ private fun MangaScreenSmallImpl(
             third = state.isAnySelected,
         )
     }
+    // KMK --> Render restored dialogs even when the tools row is outside the lazy viewport.
+    val toolsDialogScope = rememberCoroutineScope()
+    TakimiMangaToolsDialogs(
+        mangaId = state.manga.id,
+        mangaTitle = state.manga.title,
+        chapters = chapters,
+        dialogState = toolsDialogState,
+        onOpenChapter = onChapterClicked,
+        onScrollToChapter = { targetChapter ->
+            val listIdx = listItem.indexOfFirst {
+                it is ChapterList.Item && it.chapter.id == targetChapter.id
+            }
+            if (listIdx >= 0) {
+                toolsDialogScope.launch {
+                    chapterListState.animateScrollToItem((listIdx + 6).coerceAtLeast(0))
+                }
+            }
+        },
+        onCheckRadar = onCheckRadarClicked,
+    )
+    // KMK <--
     // SY -->
     val metadataDescription = metadataDescription(state.source)
     var maxWidth by remember {
@@ -748,30 +789,19 @@ private fun MangaScreenSmallImpl(
                     // TakimiSU v2.1 <--
 
                     // TakimiSU -->
+                    // KMK -->
                     item(key = "takimisu_manga_note") {
-                        val takimiScope = rememberCoroutineScope()
                         TakimiMangaToolsSection(
                             mangaId = state.manga.id,
-                            mangaTitle = state.manga.title,
+                            dialogState = toolsDialogState,
                             chapters = chapters,
-                            onOpenChapter = onChapterClicked,
-                            onScrollToChapter = { targetChapter ->
-                                val listIdx = listItem.indexOfFirst {
-                                    it is ChapterList.Item && it.chapter.id == targetChapter.id
-                                }
-                                if (listIdx >= 0) {
-                                    takimiScope.launch {
-                                        chapterListState.animateScrollToItem((listIdx + 6).coerceAtLeast(0))
-                                    }
-                                }
-                            },
-                            onCheckRadar = onCheckRadarClicked,
                             modifier = Modifier.padding(
                                 horizontal = MaterialTheme.padding.medium,
                                 vertical = 2.dp,
                             ),
                         )
                     }
+                    // KMK <--
                     // TakimiSU <--
 
                     item(
@@ -950,6 +980,9 @@ private fun MangaScreenSmallImpl(
 @Composable
 private fun MangaScreenLargeImpl(
     state: MangaScreenModel.State.Success,
+    // KMK -->
+    toolsDialogState: MangaToolsDialogState,
+    // KMK <--
     snackbarHostState: SnackbarHostState,
     nextUpdate: Instant?,
     chapterSwipeStartAction: LibraryPreferences.ChapterSwipeAction,
@@ -1063,6 +1096,28 @@ private fun MangaScreenLargeImpl(
     var topBarHeight by remember { mutableIntStateOf(0) }
 
     val chapterListState = rememberLazyListState()
+
+    // KMK --> Keep dialog state and callbacks independent of the detail-pane composition.
+    val toolsDialogScope = rememberCoroutineScope()
+    TakimiMangaToolsDialogs(
+        mangaId = state.manga.id,
+        mangaTitle = state.manga.title,
+        chapters = chapters,
+        dialogState = toolsDialogState,
+        onOpenChapter = onChapterClicked,
+        onScrollToChapter = { targetChapter ->
+            val listIdx = listItem.indexOfFirst {
+                it is ChapterList.Item && it.chapter.id == targetChapter.id
+            }
+            if (listIdx >= 0) {
+                toolsDialogScope.launch {
+                    chapterListState.animateScrollToItem((listIdx + 1).coerceAtLeast(0))
+                }
+            }
+        },
+        onCheckRadar = onCheckRadarClicked,
+    )
+    // KMK <--
 
     BackHandler(enabled = isAnySelected) {
         onAllChapterSelected(false)
@@ -1262,28 +1317,17 @@ private fun MangaScreenLargeImpl(
                                 vertical = 2.dp,
                             ),
                         )
-                        val takimiLargeScope = rememberCoroutineScope()
+                        // KMK -->
                         TakimiMangaToolsSection(
                             mangaId = state.manga.id,
-                            mangaTitle = state.manga.title,
+                            dialogState = toolsDialogState,
                             chapters = chapters,
-                            onOpenChapter = onChapterClicked,
-                            onScrollToChapter = { targetChapter ->
-                                val listIdx = listItem.indexOfFirst {
-                                    it is ChapterList.Item && it.chapter.id == targetChapter.id
-                                }
-                                if (listIdx >= 0) {
-                                    takimiLargeScope.launch {
-                                        chapterListState.animateScrollToItem((listIdx + 1).coerceAtLeast(0))
-                                    }
-                                }
-                            },
-                            onCheckRadar = onCheckRadarClicked,
                             modifier = Modifier.padding(
                                 horizontal = MaterialTheme.padding.medium,
                                 vertical = 2.dp,
                             ),
                         )
+                        // KMK <--
                         // TakimiSU <--
                         MangaActionRow(
                             favorite = state.manga.favorite,
@@ -1781,12 +1825,16 @@ private fun SourceRadarSection(
             }
         }
 
+        // KMK -->
         if (showAutoMigrateDialog) {
             AlertDialog(
                 onDismissRequest = { if (!isMigrating) showAutoMigrateDialog = false },
                 title = { Text("Миграция на ${activeMatch.sourceName}") },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Text(
                             text = "Перенести тайтл на «${activeMatch.remoteTitle.ifBlank { activeMatch.queryTitle }}» (${activeMatch.sourceName}, до гл. ${activeMatch.remoteMaxChapter.toInt()})?",
                             style = MaterialTheme.typography.bodyMedium,
@@ -1834,7 +1882,7 @@ private fun SourceRadarSection(
                     }
                 },
                 dismissButton = {
-                    Column {
+                    FlowRow(horizontalArrangement = Arrangement.End) {
                         if (onAutoMigrate != null) {
                             TextButton(
                                 enabled = !isMigrating,
@@ -1871,6 +1919,7 @@ private fun SourceRadarSection(
                 },
             )
         }
+        // KMK <--
     } else {
         Row(
             modifier = modifier
@@ -2064,15 +2113,60 @@ private fun MangaNoteSection(
 }
 // TakimiSU <--
 
+// KMK -->
+private class MangaToolsDialogState(
+    showNoteEditor: Boolean = false,
+    showRatingDialog: Boolean = false,
+    showJumpDialog: Boolean = false,
+    showRadarQueryDialog: Boolean = false,
+    noteDraft: String = "",
+    chapterInput: String = "",
+    radarQueryDraft: String = "",
+) {
+    var showNoteEditor by mutableStateOf(showNoteEditor)
+    var showRatingDialog by mutableStateOf(showRatingDialog)
+    var showJumpDialog by mutableStateOf(showJumpDialog)
+    var showRadarQueryDialog by mutableStateOf(showRadarQueryDialog)
+    var noteDraft by mutableStateOf(noteDraft)
+    var chapterInput by mutableStateOf(chapterInput)
+    var radarQueryDraft by mutableStateOf(radarQueryDraft)
+
+    companion object {
+        val Saver = listSaver<MangaToolsDialogState, Any>(
+            save = {
+                listOf(
+                    it.showNoteEditor,
+                    it.showRatingDialog,
+                    it.showJumpDialog,
+                    it.showRadarQueryDialog,
+                    it.noteDraft,
+                    it.chapterInput,
+                    it.radarQueryDraft,
+                )
+            },
+            restore = {
+                MangaToolsDialogState(
+                    showNoteEditor = it[0] as Boolean,
+                    showRatingDialog = it[1] as Boolean,
+                    showJumpDialog = it[2] as Boolean,
+                    showRadarQueryDialog = it[3] as Boolean,
+                    noteDraft = it[4] as String,
+                    chapterInput = it[5] as String,
+                    radarQueryDraft = it[6] as String,
+                )
+            },
+        )
+    }
+}
+// KMK <--
+
 // TakimiSU -->
+// KMK -->
 @Composable
 private fun TakimiMangaToolsSection(
     mangaId: Long,
-    mangaTitle: String,
+    dialogState: MangaToolsDialogState,
     chapters: List<ChapterList.Item>,
-    onOpenChapter: (Chapter) -> Unit,
-    onScrollToChapter: (Chapter) -> Unit,
-    onCheckRadar: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     remember {
@@ -2089,11 +2183,6 @@ private fun TakimiMangaToolsSection(
     val isPinned = mangaId in pinnedIds
     val currentRating = ratingsMap[mangaId] ?: 0
     val currentRadarQuery = radarQueriesMap[mangaId].orEmpty()
-
-    var showNoteEditor by remember(mangaId) { mutableStateOf(false) }
-    var showRatingDialog by remember(mangaId) { mutableStateOf(false) }
-    var showJumpDialog by remember(mangaId) { mutableStateOf(false) }
-    var showRadarQueryDialog by remember(mangaId) { mutableStateOf(false) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -2119,7 +2208,7 @@ private fun TakimiMangaToolsSection(
             )
             FilterChip(
                 selected = currentRating > 0,
-                onClick = { showRatingDialog = true },
+                onClick = { dialogState.showRatingDialog = true },
                 label = { Text(if (currentRating > 0) "★ $currentRating/10" else "Оценка") },
                 leadingIcon = {
                     Icon(
@@ -2131,7 +2220,10 @@ private fun TakimiMangaToolsSection(
             )
             if (chapters.size >= 5) {
                 AssistChip(
-                    onClick = { showJumpDialog = true },
+                    onClick = {
+                        dialogState.chapterInput = ""
+                        dialogState.showJumpDialog = true
+                    },
                     label = { Text("К главе №") },
                     leadingIcon = {
                         Icon(
@@ -2144,7 +2236,10 @@ private fun TakimiMangaToolsSection(
             }
             FilterChip(
                 selected = currentRadarQuery.isNotEmpty(),
-                onClick = { showRadarQueryDialog = true },
+                onClick = {
+                    dialogState.radarQueryDraft = currentRadarQuery
+                    dialogState.showRadarQueryDialog = true
+                },
                 label = { Text(if (currentRadarQuery.isNotEmpty()) "Радар: свой" else "Запрос Радара") },
                 leadingIcon = {
                     Icon(
@@ -2156,7 +2251,10 @@ private fun TakimiMangaToolsSection(
             )
             if (currentNote.isEmpty()) {
                 AssistChip(
-                    onClick = { showNoteEditor = true },
+                    onClick = {
+                        dialogState.noteDraft = currentNote
+                        dialogState.showNoteEditor = true
+                    },
                     label = { Text("Заметка") },
                     leadingIcon = {
                         Icon(
@@ -2173,7 +2271,10 @@ private fun TakimiMangaToolsSection(
             ElevatedCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { showNoteEditor = true },
+                    .clickable {
+                        dialogState.noteDraft = currentNote
+                        dialogState.showNoteEditor = true
+                    },
             ) {
                 Row(
                     modifier = Modifier
@@ -2205,45 +2306,80 @@ private fun TakimiMangaToolsSection(
             }
         }
     }
+}
+// KMK <--
+// TakimiSU <--
 
-    if (showNoteEditor) {
-        var draft by remember(mangaId, currentNote) { mutableStateOf(currentNote) }
+// KMK -->
+@Composable
+private fun TakimiMangaToolsDialogs(
+    mangaId: Long,
+    mangaTitle: String,
+    chapters: List<ChapterList.Item>,
+    dialogState: MangaToolsDialogState,
+    onOpenChapter: (Chapter) -> Unit,
+    onScrollToChapter: (Chapter) -> Unit,
+    onCheckRadar: () -> Unit,
+) {
+    if (!dialogState.showNoteEditor &&
+        !dialogState.showRatingDialog &&
+        !dialogState.showJumpDialog &&
+        !dialogState.showRadarQueryDialog
+    ) {
+        return
+    }
+
+    remember(mangaId) {
+        MangaNotesStore.ensureLoaded()
+        TakimiMetadataStore.ensureLoaded()
+        true
+    }
+    val notesMap by MangaNotesStore.notesMap.collectAsState()
+    val ratingsMap by TakimiMetadataStore.ratingsMap.collectAsState()
+    val radarQueriesMap by TakimiMetadataStore.radarQueriesMap.collectAsState()
+    val currentNote = notesMap[mangaId].orEmpty()
+    val currentRating = ratingsMap[mangaId] ?: 0
+    val currentRadarQuery = radarQueriesMap[mangaId].orEmpty()
+
+    if (dialogState.showNoteEditor) {
         AlertDialog(
-            onDismissRequest = { showNoteEditor = false },
+            onDismissRequest = { dialogState.showNoteEditor = false },
             title = { Text("Личная заметка") },
             text = {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 3,
-                    maxLines = 6,
-                    placeholder = { Text("Теги для поиска, заметка о сюжете или переводчике...") },
-                )
+                Column(modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(
+                        value = dialogState.noteDraft,
+                        onValueChange = { dialogState.noteDraft = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3,
+                        maxLines = 6,
+                        placeholder = { Text("Теги для поиска, заметка о сюжете или переводчике...") },
+                    )
+                }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        MangaNotesStore.setNote(mangaId, draft)
-                        showNoteEditor = false
+                        MangaNotesStore.setNote(mangaId, dialogState.noteDraft)
+                        dialogState.showNoteEditor = false
                     },
                 ) {
                     Text("Сохранить")
                 }
             },
             dismissButton = {
-                Row {
+                FlowRow(horizontalArrangement = Arrangement.End) {
                     if (currentNote.isNotEmpty()) {
                         TextButton(
                             onClick = {
                                 MangaNotesStore.setNote(mangaId, "")
-                                showNoteEditor = false
+                                dialogState.showNoteEditor = false
                             },
                         ) {
                             Text("Удалить")
                         }
                     }
-                    TextButton(onClick = { showNoteEditor = false }) {
+                    TextButton(onClick = { dialogState.showNoteEditor = false }) {
                         Text("Отмена")
                     }
                 }
@@ -2251,48 +2387,33 @@ private fun TakimiMangaToolsSection(
         )
     }
 
-    if (showRatingDialog) {
+    if (dialogState.showRatingDialog) {
         AlertDialog(
-            onDismissRequest = { showRatingDialog = false },
+            onDismissRequest = { dialogState.showRatingDialog = false },
             title = { Text("Локальная оценка ★") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        (1..5).forEach { score ->
-                            FilterChip(
-                                selected = currentRating == score,
-                                onClick = {
-                                    TakimiMetadataStore.setRating(mangaId, score)
-                                    showRatingDialog = false
-                                },
-                                label = { Text("$score") },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        (6..10).forEach { score ->
-                            FilterChip(
-                                selected = currentRating == score,
-                                onClick = {
-                                    TakimiMetadataStore.setRating(mangaId, score)
-                                    showRatingDialog = false
-                                },
-                                label = { Text("$score") },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+                val minimumChipWidth = (48f * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    maxItemsInEachRow = 5,
+                ) {
+                    (1..10).forEach { score ->
+                        FilterChip(
+                            selected = currentRating == score,
+                            onClick = {
+                                TakimiMetadataStore.setRating(mangaId, score)
+                                dialogState.showRatingDialog = false
+                            },
+                            label = { Text("$score") },
+                            modifier = Modifier.sizeIn(minWidth = minimumChipWidth, minHeight = 48.dp),
+                        )
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showRatingDialog = false }) {
+                TextButton(onClick = { dialogState.showRatingDialog = false }) {
                     Text("Закрыть")
                 }
             },
@@ -2301,7 +2422,7 @@ private fun TakimiMangaToolsSection(
                     TextButton(
                         onClick = {
                             TakimiMetadataStore.setRating(mangaId, 0)
-                            showRatingDialog = false
+                            dialogState.showRatingDialog = false
                         },
                     ) {
                         Text("Сбросить")
@@ -2311,9 +2432,8 @@ private fun TakimiMangaToolsSection(
         )
     }
 
-    if (showJumpDialog) {
-        var chapterInput by remember(mangaId) { mutableStateOf("") }
-        val targetNum = chapterInput.replace(',', '.').toDoubleOrNull()
+    if (dialogState.showJumpDialog) {
+        val targetNum = dialogState.chapterInput.replace(',', '.').toDoubleOrNull()
         val matchedItem = remember(targetNum, chapters) {
             if (targetNum == null) {
                 null
@@ -2324,14 +2444,17 @@ private fun TakimiMangaToolsSection(
             }
         }
         AlertDialog(
-            onDismissRequest = { showJumpDialog = false },
+            onDismissRequest = { dialogState.showJumpDialog = false },
             title = { Text("Перейти к главе") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     OutlinedTextField(
-                        value = chapterInput,
+                        value = dialogState.chapterInput,
                         onValueChange = { raw ->
-                            chapterInput = raw.filter { it.isDigit() || it == '.' || it == ',' }.take(8)
+                            dialogState.chapterInput = raw.filter { it.isDigit() || it == '.' || it == ',' }.take(8)
                         },
                         label = { Text("Номер главы") },
                         singleLine = true,
@@ -2345,7 +2468,7 @@ private fun TakimiMangaToolsSection(
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 2,
                         )
-                    } else if (chapterInput.isNotBlank()) {
+                    } else if (dialogState.chapterInput.isNotBlank()) {
                         Text(
                             text = "Введите номер главы",
                             style = MaterialTheme.typography.bodySmall,
@@ -2355,12 +2478,12 @@ private fun TakimiMangaToolsSection(
                 }
             },
             confirmButton = {
-                Row {
+                FlowRow(horizontalArrangement = Arrangement.End) {
                     TextButton(
                         enabled = matchedItem != null,
                         onClick = {
                             matchedItem?.let {
-                                showJumpDialog = false
+                                dialogState.showJumpDialog = false
                                 onScrollToChapter(it.chapter)
                             }
                         },
@@ -2371,7 +2494,7 @@ private fun TakimiMangaToolsSection(
                         enabled = matchedItem != null,
                         onClick = {
                             matchedItem?.let {
-                                showJumpDialog = false
+                                dialogState.showJumpDialog = false
                                 onOpenChapter(it.chapter)
                             }
                         },
@@ -2381,28 +2504,30 @@ private fun TakimiMangaToolsSection(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showJumpDialog = false }) {
+                TextButton(onClick = { dialogState.showJumpDialog = false }) {
                     Text("Отмена")
                 }
             },
         )
     }
 
-    if (showRadarQueryDialog) {
-        var queryDraft by remember(mangaId, currentRadarQuery) { mutableStateOf(currentRadarQuery) }
+    if (dialogState.showRadarQueryDialog) {
         AlertDialog(
-            onDismissRequest = { showRadarQueryDialog = false },
+            onDismissRequest = { dialogState.showRadarQueryDialog = false },
             title = { Text("Свой запрос для Радара") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(
                         text = "Если на других сайтах «$mangaTitle» называется иначе, укажите синоним (EN или RU):",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedTextField(
-                        value = queryDraft,
-                        onValueChange = { queryDraft = it },
+                        value = dialogState.radarQueryDraft,
+                        onValueChange = { dialogState.radarQueryDraft = it },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         placeholder = { Text("Например: Damn Reincarnation") },
@@ -2412,8 +2537,8 @@ private fun TakimiMangaToolsSection(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        TakimiMetadataStore.setRadarQuery(mangaId, queryDraft)
-                        showRadarQueryDialog = false
+                        TakimiMetadataStore.setRadarQuery(mangaId, dialogState.radarQueryDraft)
+                        dialogState.showRadarQueryDialog = false
                         onCheckRadar()
                     },
                 ) {
@@ -2421,18 +2546,18 @@ private fun TakimiMangaToolsSection(
                 }
             },
             dismissButton = {
-                Row {
+                FlowRow(horizontalArrangement = Arrangement.End) {
                     if (currentRadarQuery.isNotEmpty()) {
                         TextButton(
                             onClick = {
                                 TakimiMetadataStore.setRadarQuery(mangaId, "")
-                                showRadarQueryDialog = false
+                                dialogState.showRadarQueryDialog = false
                             },
                         ) {
                             Text("Сбросить")
                         }
                     }
-                    TextButton(onClick = { showRadarQueryDialog = false }) {
+                    TextButton(onClick = { dialogState.showRadarQueryDialog = false }) {
                         Text("Отмена")
                     }
                 }
@@ -2440,4 +2565,4 @@ private fun TakimiMangaToolsSection(
         )
     }
 }
-// TakimiSU <--
+// KMK <--

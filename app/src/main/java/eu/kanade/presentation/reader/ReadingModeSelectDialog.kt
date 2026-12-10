@@ -9,6 +9,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -54,7 +55,9 @@ private fun DialogContent(
     readingMode: ReadingMode,
     onChangeReadingMode: (ReadingMode) -> Unit,
 ) {
-    var selected by remember(readingMode) { mutableStateOf(readingMode) }
+    // KMK -->
+    var selected by rememberSaveable(readingMode) { mutableStateOf(readingMode) }
+    // KMK <--
 
     ModeSelectionDialog(
         onUseDefault = { onChangeReadingMode(ReadingMode.DEFAULT) }.takeIf { readingMode != ReadingMode.DEFAULT },

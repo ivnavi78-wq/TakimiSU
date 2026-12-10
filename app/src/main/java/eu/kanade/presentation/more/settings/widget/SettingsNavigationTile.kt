@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -47,6 +48,9 @@ internal fun SettingsNavigationTile(
     first: Boolean = true,
     last: Boolean = true,
     featured: Boolean = false,
+    // KMK -->
+    tonalBackground: Boolean = true,
+    // KMK <--
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(
@@ -68,7 +72,11 @@ internal fun SettingsNavigationTile(
             .padding(bottom = if (last) 0.dp else 2.dp)
             .semantics { this.selected = selected },
         shape = shape,
-        color = if (selected || featured) colors.secondaryContainer else colors.surfaceContainer,
+        color = when {
+            selected || featured -> colors.secondaryContainer
+            tonalBackground -> colors.surfaceContainer
+            else -> Color.Transparent
+        },
         contentColor = foreground,
     ) {
         Row(

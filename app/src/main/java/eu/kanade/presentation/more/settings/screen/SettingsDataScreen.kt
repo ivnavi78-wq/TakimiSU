@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -42,6 +45,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +54,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -88,7 +94,6 @@ import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
@@ -101,7 +106,7 @@ import tachiyomi.domain.backup.service.BackupPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetFavorites
 import tachiyomi.domain.storage.service.StorageManager.Companion.allowAccessStorage
-import tachiyomi.domain.storage.service.StorageManager.Companion.directoryAccessible
+import tachiyomi.domain.storage.service.StorageManager.Companion.isAccessibleDirectory
 import tachiyomi.domain.storage.service.StoragePreferences
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
@@ -190,27 +195,44 @@ object SettingsDataScreen : SearchableSettings {
         val storageDir by storageDirPref.collectAsState()
 
         // KMK -->
-        var locationValid by remember(storageDir) {
-            mutableStateOf(directoryAccessible(context, storageDir))
+        if (storageDir.isBlank()) return stringResource(MR.strings.no_location_set)
+
+        var location by remember(storageDir, context) {
+            mutableStateOf<StorageLocationState>(StorageLocationState.Loading)
         }
 
-        LaunchedEffect(storageDir) {
-            storageDirPref.changes()
-                .collectLatest {
-                    locationValid = directoryAccessible(context, storageDir)
+        LaunchedEffect(storageDir, context) {
+            location = try {
+                withContext(Dispatchers.IO) {
+                    val file = UniFile.fromUri(context, storageDir.toUri())
+                    if (file?.isAccessibleDirectory == true) {
+                        StorageLocationState.Available(file.displayablePath)
+                    } else {
+                        StorageLocationState.Unavailable
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                StorageLocationState.Unavailable
+            }
         }
 
-        if (!locationValid) {
-            // KMK <--
-            return stringResource(MR.strings.no_location_set)
+        return when (val result = location) {
+            StorageLocationState.Loading -> stringResource(MR.strings.loading)
+            StorageLocationState.Unavailable -> stringResource(MR.strings.invalid_location, storageDir)
+            is StorageLocationState.Available -> result.path
         }
-
-        return remember(storageDir) {
-            val file = UniFile.fromUri(context, storageDir.toUri())
-            file?.displayablePath
-        } ?: stringResource(MR.strings.invalid_location, storageDir)
+        // KMK <--
     }
+
+    // KMK -->
+    private sealed interface StorageLocationState {
+        data object Loading : StorageLocationState
+        data object Unavailable : StorageLocationState
+        data class Available(val path: String) : StorageLocationState
+    }
+    // KMK <--
 
     @Composable
     private fun getStorageLocationPref(
@@ -463,8 +485,14 @@ object SettingsDataScreen : SearchableSettings {
 
     @Composable
     private fun getExportGroup(): Preference.PreferenceGroup {
-        var showDialog by remember { mutableStateOf(false) }
-        var exportOptions by remember {
+        // KMK -->
+        var showDialog by rememberSaveable { mutableStateOf(false) }
+        var exportOptions by rememberSaveable(
+            stateSaver = listSaver<ExportOptions, Boolean>(
+                save = { listOf(it.includeTitle, it.includeAuthor, it.includeArtist) },
+                restore = { ExportOptions(includeTitle = it[0], includeAuthor = it[1], includeArtist = it[2]) },
+            ),
+        ) {
             mutableStateOf(
                 ExportOptions(
                     includeTitle = true,
@@ -473,6 +501,7 @@ object SettingsDataScreen : SearchableSettings {
                 ),
             )
         }
+        // KMK <--
 
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
@@ -542,9 +571,10 @@ object SettingsDataScreen : SearchableSettings {
         onConfirm: (ExportOptions) -> Unit,
         onDismissRequest: () -> Unit,
     ) {
-        var titleSelected by remember { mutableStateOf(options.includeTitle) }
-        var authorSelected by remember { mutableStateOf(options.includeAuthor) }
-        var artistSelected by remember { mutableStateOf(options.includeArtist) }
+        // KMK -->
+        var titleSelected by rememberSaveable(options.includeTitle) { mutableStateOf(options.includeTitle) }
+        var authorSelected by rememberSaveable(options.includeAuthor) { mutableStateOf(options.includeAuthor) }
+        var artistSelected by rememberSaveable(options.includeArtist) { mutableStateOf(options.includeArtist) }
 
         AlertDialog(
             onDismissRequest = onDismissRequest,
@@ -552,42 +582,18 @@ object SettingsDataScreen : SearchableSettings {
                 Text(text = stringResource(MR.strings.migration_dialog_what_to_include))
             },
             text = {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = titleSelected,
-                            onCheckedChange = { checked ->
-                                titleSelected = checked
-                                if (!checked) {
-                                    authorSelected = false
-                                    artistSelected = false
-                                }
-                            },
-                        )
-                        Text(text = stringResource(MR.strings.title))
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = authorSelected,
-                            onCheckedChange = { authorSelected = it },
-                            enabled = titleSelected,
-                        )
-                        Text(text = stringResource(MR.strings.author))
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = artistSelected,
-                            onCheckedChange = { artistSelected = it },
-                            enabled = titleSelected,
-                        )
-                        Text(text = stringResource(MR.strings.artist))
-                    }
+                Column(
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ExportColumnRow(stringResource(MR.strings.title), titleSelected) { titleSelected = it }
+                    ExportColumnRow(stringResource(MR.strings.author), authorSelected) { authorSelected = it }
+                    ExportColumnRow(stringResource(MR.strings.artist), artistSelected) { artistSelected = it }
                 }
             },
             confirmButton = {
                 TextButton(
+                    enabled = titleSelected || authorSelected || artistSelected,
                     onClick = {
                         onConfirm(
                             ExportOptions(
@@ -608,7 +614,25 @@ object SettingsDataScreen : SearchableSettings {
                 }
             },
         )
+        // KMK <--
     }
+
+    // KMK -->
+    @Composable
+    private fun ExportColumnRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .toggleable(value = checked, role = Role.Checkbox, onValueChange = onCheckedChange)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Checkbox(checked = checked, onCheckedChange = null)
+            Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+    // KMK <--
 
     // SY -->
     @Composable

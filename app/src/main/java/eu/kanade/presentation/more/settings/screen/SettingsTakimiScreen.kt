@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
@@ -42,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -455,7 +458,11 @@ private fun MigrationRecoveryDialog(onDismiss: () -> Unit) {
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("Восстановление миграций") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // KMK -->
+            Column(
+                modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(if (journal.available) "Незавершённых операций: ${journal.pendingCount}" else "Журнал недоступен")
                 Text(if (bridgeAvailable) "Хранилище мостов доступно" else "Хранилище мостов недоступно")
                 Text(if (bookmarksAvailable) "Закладки страниц доступны" else "Хранилище закладок недоступно")
@@ -468,6 +475,7 @@ private fun MigrationRecoveryDialog(onDismiss: () -> Unit) {
                     )
                 }
             }
+            // KMK <--
         },
         confirmButton = {
             TextButton(
@@ -532,8 +540,10 @@ object SettingsTakimiRadarScreen : Screen() {
         val (cachedTotal, cachedAhead) = remember(cacheRev) { SourceRadar.getCacheStats(prefStore) }
         val activeCooldowns = activeRadarCooldowns(healthEntries)
 
-        var showPriorityDialog by remember { mutableStateOf(false) }
-        var showCategoryDialog by remember { mutableStateOf(false) }
+        // KMK -->
+        var showPriorityDialog by rememberSaveable { mutableStateOf(false) }
+        var showCategoryDialog by rememberSaveable { mutableStateOf(false) }
+        // KMK <--
         var allCategories by remember { mutableStateOf<List<Category>>(emptyList()) }
 
         LaunchedEffect(showCategoryDialog) {
@@ -545,7 +555,9 @@ object SettingsTakimiRadarScreen : Screen() {
         }
 
         if (showPriorityDialog) {
-            var draft by remember(prioritySourcesVal) { mutableStateOf(prioritySourcesVal) }
+            // KMK --> Keep an open draft independent of later preference emissions.
+            var draft by rememberSaveable { mutableStateOf(prioritySourcesVal) }
+            // KMK <--
             AlertDialog(
                 onDismissRequest = { showPriorityDialog = false },
                 title = { Text("Приоритетные источники Радара") },
@@ -573,7 +585,11 @@ object SettingsTakimiRadarScreen : Screen() {
         }
 
         if (showCategoryDialog) {
-            var selected by remember(batchCatIds) { mutableStateOf(batchCatIds) }
+            // KMK --> Save category identifiers, including those not loaded into the visible list yet.
+            var selected by rememberSaveable(
+                stateSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() }),
+            ) { mutableStateOf(batchCatIds) }
+            // KMK <--
             AlertDialog(
                 onDismissRequest = { showCategoryDialog = false },
                 title = { Text("Категории для пакетного Радара") },
@@ -592,23 +608,28 @@ object SettingsTakimiRadarScreen : Screen() {
                         )
                         val options = listOf("0" to "По умолчанию") + allCategories.map { it.id.toString() to it.name }
                         options.forEach { (idStr, name) ->
+                            // KMK --> One accessible checkbox target for the complete category row.
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
-                                        selected = if (idStr in selected) selected - idStr else selected + idStr
-                                    }
+                                    .toggleable(
+                                        value = idStr in selected,
+                                        role = Role.Checkbox,
+                                        onValueChange = { checked ->
+                                            selected = if (checked) selected + idStr else selected - idStr
+                                        },
+                                    )
+                                    .heightIn(min = 48.dp)
                                     .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Checkbox(
                                     checked = idStr in selected,
-                                    onCheckedChange = {
-                                        selected = if (idStr in selected) selected - idStr else selected + idStr
-                                    },
+                                    onCheckedChange = null,
                                 )
-                                Text(text = name, modifier = Modifier.padding(start = 8.dp))
+                                Text(text = name, modifier = Modifier.weight(1f).padding(start = 8.dp))
                             }
+                            // KMK <--
                         }
                     }
                 },

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.material.icons.Icons
@@ -124,12 +125,25 @@ fun SortItem(label: String, sortDescending: Boolean?, onClick: () -> Unit) {
     BaseSortItem(
         label = label,
         icon = arrowIcon,
+        // KMK -->
+        selectionDescription = when (sortDescending) {
+            true -> stringResource(MR.strings.action_desc)
+            false -> stringResource(MR.strings.action_asc)
+            null -> null
+        },
+        // KMK <--
         onClick = onClick,
     )
 }
 
+// KMK -->
 @Composable
-fun BaseSortItem(label: String, icon: ImageVector?, onClick: () -> Unit) {
+fun BaseSortItem(
+    label: String,
+    icon: ImageVector?,
+    selectionDescription: String? = null,
+    onClick: () -> Unit,
+) {
     BaseSettingsItem(
         label = label,
         widget = {
@@ -143,9 +157,12 @@ fun BaseSortItem(label: String, icon: ImageVector?, onClick: () -> Unit) {
                 Spacer(modifier = Modifier.size(24.dp))
             }
         },
+        selected = icon != null,
+        selectionDescription = selectionDescription,
         onClick = onClick,
     )
 }
+// KMK <--
 
 @Composable
 fun CheckboxItem(label: String, pref: Preference<Boolean>) {
@@ -181,6 +198,9 @@ fun RadioItem(label: String, selected: Boolean, onClick: () -> Unit) {
                 onClick = null,
             )
         },
+        // KMK -->
+        selected = selected,
+        // KMK <--
         onClick = onClick,
     )
 }
@@ -456,7 +476,9 @@ fun IconItem(
         widget = {
             Icon(
                 painter = icon,
-                contentDescription = label,
+                // KMK -->
+                contentDescription = null,
+                // KMK <--
                 tint = if (selected) {
                     MaterialTheme.colorScheme.primary
                 } else {
@@ -464,6 +486,9 @@ fun IconItem(
                 },
             )
         },
+        // KMK -->
+        selected = selected,
+        // KMK <--
         onClick = onClick,
     )
 }
@@ -514,16 +539,28 @@ fun SettingsIconGrid(
 }
 // KMK <--
 
+// KMK -->
 @Composable
 private fun BaseSettingsItem(
     label: String,
     widget: @Composable RowScope.() -> Unit,
+    selected: Boolean? = null,
+    selectionDescription: String? = null,
     onClick: () -> Unit,
 ) {
+    val interaction = if (selected != null) {
+        Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+    } else {
+        Modifier.clickable(onClick = onClick)
+    }
     Row(
         modifier = Modifier
-            .clickable(onClick = onClick)
+            .then(interaction)
+            .semantics {
+                if (selectionDescription != null) stateDescription = selectionDescription
+            }
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .padding(
                 horizontal = SettingsItemsPaddings.Horizontal,
                 vertical = SettingsItemsPaddings.Vertical,
@@ -534,7 +571,9 @@ private fun BaseSettingsItem(
         widget(this)
         Text(
             text = label,
+            modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium,
         )
     }
 }
+// KMK <--

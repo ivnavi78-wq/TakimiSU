@@ -504,11 +504,13 @@ private fun CategoriesFilter(
             items = categories,
             initialChecked = included.mapNotNull { id -> categories.find { it.id.toString() == id } },
             initialInversed = excluded.mapNotNull { id -> categories.find { it.id.toString() == id } },
+            itemKey = { it.id.toString() },
             itemLabel = { it.visualName },
             onDismissRequest = { showCategoriesDialog = false },
             onValueChanged = { newIncluded, newExcluded ->
-                filterCategoriesInclude.set(newIncluded.map { it.id.toString() }.toSet())
-                filterCategoriesExclude.set(newExcluded.map { it.id.toString() }.toSet())
+                val visibleCategoryIds = categories.map { it.id.toString() }.toSet()
+                filterCategoriesInclude.set((filterCategoriesInclude.get() - visibleCategoryIds) + newIncluded.map { it.id.toString() })
+                filterCategoriesExclude.set((filterCategoriesExclude.get() - visibleCategoryIds) + newExcluded.map { it.id.toString() })
                 showCategoriesDialog = false
             },
         )

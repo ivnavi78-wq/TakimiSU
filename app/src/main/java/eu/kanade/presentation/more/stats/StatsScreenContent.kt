@@ -41,7 +41,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,11 +76,14 @@ fun StatsScreenContent(
     state: StatsScreenState.Success,
     paddingValues: PaddingValues,
     section: Int,
+    // KMK -->
+    readingPeriod: Int,
+    onSelectPeriod: (Int) -> Unit,
+    // KMK <--
 ) {
     val overviewScroll = rememberLazyListState()
     val readingScroll = rememberLazyListState()
     val sourcesScroll = rememberLazyListState()
-    var readingPeriod by rememberSaveable { mutableIntStateOf(7) }
     val analytics = state.takimiAnalytics
     val sourceHealth = if (section == 2 && analytics != null) {
         val healthEntries by RadarSourceHealth.entries.collectAsState()
@@ -168,7 +170,9 @@ fun StatsScreenContent(
                             if (period != null) {
                                 ReadingDashboard(
                                     period = period,
-                                    onSelectPeriod = { readingPeriod = it },
+                                    // KMK -->
+                                    onSelectPeriod = onSelectPeriod,
+                                    // KMK <--
                                 )
                             } else {
                                 StatsPanel("Время за чтением") {

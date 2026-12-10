@@ -145,11 +145,17 @@ object SettingsLibraryScreen : SearchableSettings {
                 items = allCategories,
                 initialChecked = included.mapNotNull { id -> allCategories.find { it.id.toString() == id } },
                 initialInversed = excluded.mapNotNull { id -> allCategories.find { it.id.toString() == id } },
+                // KMK -->
+                itemKey = { it.id.toString() },
+                // KMK <--
                 itemLabel = { it.visualName },
                 onDismissRequest = { showCategoriesDialog = false },
                 onValueChanged = { newIncluded, newExcluded ->
-                    autoUpdateCategoriesPref.set(newIncluded.map { it.id.toString() }.toSet())
-                    autoUpdateCategoriesExcludePref.set(newExcluded.map { it.id.toString() }.toSet())
+                    // KMK -->
+                    val visibleCategoryIds = allCategories.map { it.id.toString() }.toSet()
+                    autoUpdateCategoriesPref.set((autoUpdateCategoriesPref.get() - visibleCategoryIds) + newIncluded.map { it.id.toString() })
+                    autoUpdateCategoriesExcludePref.set((autoUpdateCategoriesExcludePref.get() - visibleCategoryIds) + newExcluded.map { it.id.toString() })
+                    // KMK <--
                     showCategoriesDialog = false
                 },
             )

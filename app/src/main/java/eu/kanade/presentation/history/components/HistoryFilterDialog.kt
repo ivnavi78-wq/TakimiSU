@@ -1,13 +1,14 @@
 package eu.kanade.presentation.history.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -17,6 +18,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.TabbedDialog
 import eu.kanade.presentation.components.TabbedDialogPaddings
 import eu.kanade.tachiyomi.ui.history.HistorySettingsScreenModel
@@ -80,23 +83,29 @@ private fun ColumnScope.FilterSheet(
 
     val panoramaCover by screenModel.historyPreferences.usePanoramaCover().collectAsState()
 
+    // KMK -->
     Row(
         modifier = Modifier
-            .clickable { screenModel.toggleSwitch(HistoryPreferences::usePanoramaCover) }
             .fillMaxWidth()
+            .toggleable(value = panoramaCover, role = Role.Switch) {
+                screenModel.toggleSwitch(HistoryPreferences::usePanoramaCover)
+            }
+            .heightIn(min = 48.dp)
             .padding(horizontal = SettingsItemsPaddings.Horizontal),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = stringResource(KMR.strings.action_panorama_cover),
+            modifier = Modifier.weight(1f),
             color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.bodyMedium,
         )
 
         Switch(
             checked = panoramaCover,
-            onCheckedChange = { screenModel.toggleSwitch(HistoryPreferences::usePanoramaCover) },
+            onCheckedChange = null,
         )
     }
+    // KMK <--
 }

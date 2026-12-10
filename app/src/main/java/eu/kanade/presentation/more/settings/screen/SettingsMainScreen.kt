@@ -142,7 +142,7 @@ object SettingsMainScreen : Screen() {
                     ) { index, item ->
                         Column {
                             if (item.section != Section.TAKIMI && (index == 0 || items[index - 1].section != item.section)) {
-                                // KMK --> Related routes share a tonal connected list; the section title separates groups.
+                                // KMK --> Section titles group the open navigation rows below the featured card.
                                 SettingsSectionTitle(item.section.title)
                                 // KMK <--
                             }
@@ -152,6 +152,9 @@ object SettingsMainScreen : Screen() {
                                 icon = item.icon,
                                 selected = indexSelected == index,
                                 featured = item.screen == SettingsTakimiScreen,
+                                // KMK --> Keep the approved open rows on the settings landing screen.
+                                tonalBackground = false,
+                                // KMK <--
                                 first = index == 0 || items[index - 1].section != item.section,
                                 last = index == items.lastIndex || items[index + 1].section != item.section,
                                 onClick = {

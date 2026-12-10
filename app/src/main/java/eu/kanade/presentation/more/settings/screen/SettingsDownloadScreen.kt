@@ -171,11 +171,17 @@ object SettingsDownloadScreen : SearchableSettings {
                 items = allCategories,
                 initialChecked = included.mapNotNull { id -> allCategories.find { it.id.toString() == id } },
                 initialInversed = excluded.mapNotNull { id -> allCategories.find { it.id.toString() == id } },
+                // KMK -->
+                itemKey = { it.id.toString() },
+                // KMK <--
                 itemLabel = { it.visualName },
                 onDismissRequest = { showDialog = false },
                 onValueChanged = { newIncluded, newExcluded ->
-                    downloadNewChapterCategoriesPref.set(newIncluded.fastMap { it.id.toString() }.toSet())
-                    downloadNewChapterCategoriesExcludePref.set(newExcluded.fastMap { it.id.toString() }.toSet())
+                    // KMK -->
+                    val visibleCategoryIds = allCategories.map { it.id.toString() }.toSet()
+                    downloadNewChapterCategoriesPref.set((downloadNewChapterCategoriesPref.get() - visibleCategoryIds) + newIncluded.fastMap { it.id.toString() })
+                    downloadNewChapterCategoriesExcludePref.set((downloadNewChapterCategoriesExcludePref.get() - visibleCategoryIds) + newExcluded.fastMap { it.id.toString() })
+                    // KMK <--
                     showDialog = false
                 },
             )

@@ -100,3 +100,4 @@ jobs:
 # Checkpoint: shared-URL release identity across sync merge, restore, no-op and history-only export.
 # Verify the corrected synthetic comparison projection after release identity compilation passed.
 # Verify task-oriented UI, adaptive-worker recovery, terminal update counts and portable adaptive preference; no APK.
+# Verify complete selected-update payloads, source/tracker scope, retained nested dialogs and truthful CSV completion; no APK.

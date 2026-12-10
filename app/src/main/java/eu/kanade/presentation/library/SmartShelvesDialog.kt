@@ -40,7 +40,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,7 +58,25 @@ import eu.kanade.tachiyomi.ui.library.SmartShelfRule
 import eu.kanade.tachiyomi.ui.library.SmartShelfSort
 import eu.kanade.tachiyomi.ui.library.SmartShelfStatus
 import eu.kanade.tachiyomi.ui.library.SmartShelfStore
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
+// KMK -->
+@Serializable
+private data class SmartShelvesDraft(
+    val enabled: Boolean,
+    val shelves: List<SmartShelfRule>,
+    val editingRule: SmartShelfRule? = null,
+)
+
+private val SmartShelvesDraftSaver = Saver<SmartShelvesDraft, String>(
+    save = { Json.encodeToString(it) },
+    restore = { saved -> runCatching { Json.decodeFromString<SmartShelvesDraft>(saved) }.getOrNull() },
+)
+// KMK <--
+
+// KMK -->
 @Composable
 fun SmartShelvesDialog(
     initialEnabled: Boolean,
@@ -65,27 +84,32 @@ fun SmartShelvesDialog(
     onDismissRequest: () -> Unit,
     onSave: (enabled: Boolean, shelves: List<SmartShelfRule>) -> Unit,
 ) {
-    var enabled by remember { mutableStateOf(initialEnabled) }
-    var shelves by remember { mutableStateOf(initialShelves) }
-    var editingRule by remember { mutableStateOf<SmartShelfRule?>(null) }
+    // KMK -->
+    var draft by rememberSaveable(stateSaver = SmartShelvesDraftSaver) {
+        mutableStateOf(SmartShelvesDraft(enabled = initialEnabled, shelves = initialShelves))
+    }
 
-    val currentEdit = editingRule
+    val currentEdit = draft.editingRule
     if (currentEdit != null) {
         SmartShelfEditorDialog(
             initialRule = currentEdit,
-            onDismiss = { editingRule = null },
+            onDismiss = { draft = draft.copy(editingRule = null) },
             onConfirm = { updated ->
+                val shelves = draft.shelves
                 val exists = shelves.any { it.id == updated.id }
-                shelves = if (exists) {
-                    shelves.map { if (it.id == updated.id) updated else it }
-                } else {
-                    shelves + updated
-                }
-                editingRule = null
+                draft = draft.copy(
+                    shelves = if (exists) {
+                        shelves.map { if (it.id == updated.id) updated else it }
+                    } else {
+                        shelves + updated
+                    },
+                    editingRule = null,
+                )
             },
         )
         return
     }
+    // KMK <--
 
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -101,7 +125,7 @@ fun SmartShelvesDialog(
                 Row(
                     // KMK -->
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .toggleable(value = enabled, role = Role.Switch, onValueChange = { enabled = it }),
+                        .toggleable(value = draft.enabled, role = Role.Switch, onValueChange = { draft = draft.copy(enabled = it) }),
                     // KMK <--
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -112,7 +136,7 @@ fun SmartShelvesDialog(
                         modifier = Modifier.weight(1f).padding(end = 8.dp),
                     )
                     Switch(
-                        checked = enabled,
+                        checked = draft.enabled,
                         // KMK -->
                         onCheckedChange = null,
                         // KMK <--
@@ -121,7 +145,7 @@ fun SmartShelvesDialog(
 
                 HorizontalDivider()
 
-                shelves.forEachIndexed { index, rule ->
+                draft.shelves.forEachIndexed { index, rule ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -134,9 +158,11 @@ fun SmartShelvesDialog(
                                         value = rule.enabled,
                                         role = Role.Switch,
                                         onValueChange = { checked ->
-                                            shelves = shelves.map {
-                                                if (it.id == rule.id) it.copy(enabled = checked) else it
-                                            }
+                                            draft = draft.copy(
+                                                shelves = draft.shelves.map {
+                                                    if (it.id == rule.id) it.copy(enabled = checked) else it
+                                                },
+                                            )
                                         },
                                     ),
                                 // KMK <--
@@ -171,31 +197,31 @@ fun SmartShelvesDialog(
                                 IconButton(
                                     enabled = index > 0,
                                     onClick = {
-                                        val mutable = shelves.toMutableList()
+                                        val mutable = draft.shelves.toMutableList()
                                         val item = mutable.removeAt(index)
                                         mutable.add(index - 1, item)
-                                        shelves = mutable
+                                        draft = draft.copy(shelves = mutable)
                                     },
                                 ) {
                                     Icon(Icons.Outlined.ArrowUpward, contentDescription = "Вверх")
                                 }
                                 IconButton(
-                                    enabled = index < shelves.lastIndex,
+                                    enabled = index < draft.shelves.lastIndex,
                                     onClick = {
-                                        val mutable = shelves.toMutableList()
+                                        val mutable = draft.shelves.toMutableList()
                                         val item = mutable.removeAt(index)
                                         mutable.add(index + 1, item)
-                                        shelves = mutable
+                                        draft = draft.copy(shelves = mutable)
                                     },
                                 ) {
                                     Icon(Icons.Outlined.ArrowDownward, contentDescription = "Вниз")
                                 }
-                                IconButton(onClick = { editingRule = rule }) {
+                                IconButton(onClick = { draft = draft.copy(editingRule = rule) }) {
                                     Icon(Icons.Outlined.Edit, contentDescription = "Изменить")
                                 }
                                 IconButton(
                                     onClick = {
-                                        shelves = shelves.filterNot { it.id == rule.id }
+                                        draft = draft.copy(shelves = draft.shelves.filterNot { it.id == rule.id })
                                     },
                                 ) {
                                     Icon(
@@ -218,13 +244,15 @@ fun SmartShelvesDialog(
                     // KMK <--
                     FilledTonalButton(
                         onClick = {
-                            val nextId = (shelves.minOfOrNull { it.id } ?: SMART_SHELF_ID_START)
+                            val nextId = (draft.shelves.minOfOrNull { it.id } ?: SMART_SHELF_ID_START)
                                 .coerceAtMost(SMART_SHELF_ID_START) - 1L
-                            editingRule = SmartShelfRule(
-                                id = nextId,
-                                name = "Новая полка",
-                                enabled = true,
-                                minUnread = 1,
+                            draft = draft.copy(
+                                editingRule = SmartShelfRule(
+                                    id = nextId,
+                                    name = "Новая полка",
+                                    enabled = true,
+                                    minUnread = 1,
+                                ),
                             )
                         },
                     ) {
@@ -232,7 +260,7 @@ fun SmartShelvesDialog(
                         Text(" Новая")
                     }
                     OutlinedButton(
-                        onClick = { shelves = SmartShelfStore.defaultShelves() },
+                        onClick = { draft = draft.copy(shelves = SmartShelfStore.defaultShelves()) },
                     ) {
                         Icon(Icons.Outlined.Refresh, contentDescription = null)
                         Text(" Сброс")
@@ -246,12 +274,13 @@ fun SmartShelvesDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(enabled, shelves) }) {
+            TextButton(onClick = { onSave(draft.enabled, draft.shelves) }) {
                 Text("Сохранить")
             }
         },
     )
 }
+// KMK <--
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -260,25 +289,27 @@ private fun SmartShelfEditorDialog(
     onDismiss: () -> Unit,
     onConfirm: (SmartShelfRule) -> Unit,
 ) {
-    var name by remember { mutableStateOf(initialRule.name) }
-    var minUnread by remember { mutableStateOf(initialRule.minUnread?.toString().orEmpty()) }
-    var maxUnread by remember { mutableStateOf(initialRule.maxUnread?.toString().orEmpty()) }
-    var minDays by remember { mutableStateOf(initialRule.minDaysSinceLastRead?.toString().orEmpty()) }
-    var maxDays by remember { mutableStateOf(initialRule.maxDaysSinceLastRead?.toString().orEmpty()) }
-    var minTotal by remember { mutableStateOf(initialRule.minTotalChapters?.toString().orEmpty()) }
-    var maxTotal by remember { mutableStateOf(initialRule.maxTotalChapters?.toString().orEmpty()) }
-    var statusFilter by remember { mutableStateOf(initialRule.statusFilter) }
-    var onlyStarted by remember { mutableStateOf(initialRule.onlyStarted) }
-    var onlyDownloaded by remember { mutableStateOf(initialRule.onlyDownloaded) }
-    var onlyBookmarked by remember { mutableStateOf(initialRule.onlyBookmarked) }
-    var onlyRadarAhead by remember { mutableStateOf(initialRule.onlyRadarAhead) }
-    var maxDaysUpdated by remember { mutableStateOf(initialRule.maxDaysSinceUpdated?.toString().orEmpty()) }
-    var sourceLanguages by remember { mutableStateOf(initialRule.sourceLanguages) }
-    var hideWhenEmpty by remember { mutableStateOf(initialRule.hideWhenEmpty) }
-    var includeGenres by remember { mutableStateOf(initialRule.includeGenres) }
-    var excludeGenres by remember { mutableStateOf(initialRule.excludeGenres) }
-    var minRating by remember { mutableStateOf(initialRule.minRating?.toString().orEmpty()) }
-    var sortMode by remember { mutableStateOf(initialRule.sortMode) }
+    // KMK -->
+    var name by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.name) }
+    var minUnread by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.minUnread?.toString().orEmpty()) }
+    var maxUnread by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.maxUnread?.toString().orEmpty()) }
+    var minDays by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.minDaysSinceLastRead?.toString().orEmpty()) }
+    var maxDays by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.maxDaysSinceLastRead?.toString().orEmpty()) }
+    var minTotal by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.minTotalChapters?.toString().orEmpty()) }
+    var maxTotal by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.maxTotalChapters?.toString().orEmpty()) }
+    var statusFilter by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.statusFilter) }
+    var onlyStarted by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.onlyStarted) }
+    var onlyDownloaded by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.onlyDownloaded) }
+    var onlyBookmarked by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.onlyBookmarked) }
+    var onlyRadarAhead by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.onlyRadarAhead) }
+    var maxDaysUpdated by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.maxDaysSinceUpdated?.toString().orEmpty()) }
+    var sourceLanguages by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.sourceLanguages) }
+    var hideWhenEmpty by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.hideWhenEmpty) }
+    var includeGenres by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.includeGenres) }
+    var excludeGenres by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.excludeGenres) }
+    var minRating by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.minRating?.toString().orEmpty()) }
+    var sortMode by rememberSaveable(initialRule.id) { mutableStateOf(initialRule.sortMode) }
+    // KMK <--
 
     AlertDialog(
         onDismissRequest = onDismiss,
