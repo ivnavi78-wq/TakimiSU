@@ -214,7 +214,8 @@ object SettingsSecurityScreen : SearchableSettings {
                     Preference.PreferenceItem.SwitchPreference(
                         preference = securityPreferences.passwordProtectDownloads(),
                         title = stringResource(SYMR.strings.password_protect_downloads),
-                        subtitle = if (passwordProtectDownloads) stringResource(SYMR.strings.password_protect_downloads_summary) else "Включите защиту, чтобы выбрать тип шифрования",
+                        subtitle = stringResource(SYMR.strings.password_protect_downloads_summary) +
+                            if (passwordProtectDownloads) "" else "\nВключите защиту, чтобы выбрать тип шифрования",
                         enabled = isCbzPasswordSet,
                     ),
                     Preference.PreferenceItem.ListPreference(
@@ -226,14 +227,31 @@ object SettingsSecurityScreen : SearchableSettings {
                         enabled = passwordProtectDownloads,
 
                     ),
-                    Preference.PreferenceItem.TextPreference(
-                        title = stringResource(SYMR.strings.delete_cbz_archive_password),
-                        enabled = isCbzPasswordSet,
-                        onClick = {
-                            CbzCrypto.deleteKeyCbz()
-                            securityPreferences.cbzPassword().set("")
-                        },
-                    ),
+                    run {
+                        var confirmPasswordRemoval by remember { mutableStateOf(false) }
+                        if (confirmPasswordRemoval && isCbzPasswordSet) {
+                            AlertDialog(
+                                onDismissRequest = { confirmPasswordRemoval = false },
+                                title = { Text("Удалить сохранённый пароль архивов?") },
+                                text = { Text("Скачанные архивы не удаляются. Для доступа к уже зашифрованным архивам может потребоваться прежний пароль. Сохраните его перед удалением.") },
+                                dismissButton = {
+                                    TextButton(onClick = { confirmPasswordRemoval = false }) { Text(stringResource(MR.strings.action_cancel)) }
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        confirmPasswordRemoval = false
+                                        CbzCrypto.deleteKeyCbz()
+                                        securityPreferences.cbzPassword().set("")
+                                    }) { Text(stringResource(MR.strings.action_delete)) }
+                                },
+                            )
+                        }
+                        Preference.PreferenceItem.TextPreference(
+                            title = stringResource(SYMR.strings.delete_cbz_archive_password),
+                            enabled = isCbzPasswordSet,
+                            onClick = { confirmPasswordRemoval = true },
+                        )
+                    },
                 ),
             ),
         )

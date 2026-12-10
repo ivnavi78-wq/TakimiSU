@@ -66,6 +66,9 @@ jobs:
       - name: Benchmark synthetic database identity queries
         run: python3 scripts/benchmark_database_identity_queries.py
 
+      - name: Formatting check (before APK)
+        run: ./gradlew spotlessCheck --daemon
+
       - name: Run regression tests
         id: regression
         run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --daemon --profile -PtakimisuStableTestBuildTime=true
@@ -207,3 +210,5 @@ jobs:
 # Device acceptance checkpoint: Build 177 queue accounting, legacy frozen backup repair, sync diagnostics and notification progress.
 # Device acceptance checkpoint: Build 178 critical restore, update chain and JSON diagnostic regression fixes.
 # Build 180: settings visual consolidation and pending backup restore regression fixes.
+
+# Device acceptance checkpoint: settings UX, backup and update fixes, formatting gate before APK.
