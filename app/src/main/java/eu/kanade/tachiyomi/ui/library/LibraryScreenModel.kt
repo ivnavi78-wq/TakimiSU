@@ -1730,16 +1730,19 @@ class LibraryScreenModel(
 
     fun updateActiveCategoryIndex(index: Int) {
         val newIndex = mutableState.updateAndGet { state ->
+            val category = state.displayedCategories.getOrNull(index) ?: return@updateAndGet state
             state.copy(
                 activeCategoryIndex = index,
                 // KMK -->
-                activeCategoryId = state.displayedCategories.getOrNull(index)?.id,
+                activeCategoryId = category.id,
                 // KMK <--
             )
-        }
-            .coercedActiveCategoryIndex
+        }.coercedActiveCategoryIndex
 
-        libraryPreferences.lastUsedCategory().set(newIndex)
+        val lastUsed = libraryPreferences.lastUsedCategory()
+        if (state.value.displayedCategories.isNotEmpty() && lastUsed.get() != newIndex) {
+            lastUsed.set(newIndex)
+        }
     }
 
     fun openChangeCategoryDialog() {
