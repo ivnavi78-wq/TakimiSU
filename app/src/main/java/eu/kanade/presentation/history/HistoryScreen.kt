@@ -1,7 +1,10 @@
 package eu.kanade.presentation.history
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -10,16 +13,19 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FlipToBack
 import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.tooling.preview.PreviewParameter
+import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.AppBarTitle
@@ -165,12 +171,20 @@ private fun HistoryScreenContent(
     usePanoramaCover: Boolean,
     // KMK <--
 ) {
+    val featuredId = state.list.firstOrNull()?.id.takeIf {
+        !selectionMode && state.searchQuery.isNullOrEmpty() && !state.hasActiveFilters
+    }
     FastScrollLazyColumn(
         contentPadding = contentPadding,
     ) {
         items(
             items = history,
-            key = { "history-${it.hashCode()}" },
+            key = {
+                when (it) {
+                    is HistoryUiModel.Header -> "date-${it.date}"
+                    is HistoryUiModel.Item -> "history-${it.item.id}"
+                }
+            },
             contentType = {
                 when (it) {
                     is HistoryUiModel.Header -> "header"
@@ -190,49 +204,74 @@ private fun HistoryScreenContent(
                     // KMK -->
                     val isSelected = remember(state.selection) { value.chapterId in state.selection }
                     // KMK <--
-                    HistoryItem(
-                        modifier = Modifier.animateItemFastScroll(),
-                        history = value,
-                        onClickCover = { onClickCover(value) },
-                        // KMK -->
-                        onClick = {
-                            when {
-                                selectionMode -> onHistorySelected(
+                    val featured = value.id == featuredId
+                    val itemContent: @Composable () -> Unit = {
+                        HistoryItem(
+                            history = value,
+                            onClickCover = { onClickCover(value) },
+                            // KMK -->
+                            onClick = {
+                                when {
+                                    selectionMode -> onHistorySelected(
+                                        item.item,
+                                        HistorySelectionOptions(
+                                            selected = !isSelected,
+                                            fromLongPress = false,
+                                        ),
+                                    )
+                                    else -> onClickResume(value)
+                                }
+                            },
+                            onLongClick = {
+                                onHistorySelected(
                                     item.item,
                                     HistorySelectionOptions(
                                         selected = !isSelected,
-                                        fromLongPress = false,
+                                        fromLongPress = true,
                                     ),
                                 )
-                                else -> onClickResume(value)
-                            }
-                        },
-                        onLongClick = {
-                            onHistorySelected(
-                                item.item,
-                                HistorySelectionOptions(
-                                    selected = !isSelected,
-                                    fromLongPress = true,
-                                ),
-                            )
-                        },
-                        // KMK <--
-                        onClickDelete = { onClickDelete(value) },
-                        onClickFavorite = { onClickFavorite(value) },
-                        // KMK -->
-                        selected = isSelected,
-                        readProgress = value.lastPageRead
-                            .takeIf { !value.read && it > 0L }
-                            ?.let {
-                                stringResource(
-                                    MR.strings.chapter_progress,
-                                    it + 1,
-                                )
                             },
-                        hasUnread = value.unreadCount > 0,
-                        usePanoramaCover = usePanoramaCover,
-                        // KMK <--
-                    )
+                            // KMK <--
+                            onClickDelete = { onClickDelete(value) },
+                            onClickFavorite = { onClickFavorite(value) },
+                            // KMK -->
+                            selected = isSelected,
+                            readProgress = value.lastPageRead
+                                .takeIf { !value.read && it > 0L }
+                                ?.let {
+                                    stringResource(
+                                        MR.strings.chapter_progress,
+                                        it + 1,
+                                    )
+                                },
+                            hasUnread = value.unreadCount > 0,
+                            usePanoramaCover = usePanoramaCover,
+                            // KMK <--
+                        )
+                    }
+                    if (featured) {
+                        Surface(
+                            modifier = Modifier.animateItemFastScroll().fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                            shape = MaterialTheme.shapes.extraLarge,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "Продолжить чтение",
+                                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                itemContent()
+                                FilledTonalButton(
+                                    onClick = { onClickResume(value) },
+                                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                                ) { Text("Продолжить") }
+                            }
+                        }
+                    } else {
+                        Column(modifier = Modifier.animateItemFastScroll()) { itemContent() }
+                    }
                 }
             }
         }
