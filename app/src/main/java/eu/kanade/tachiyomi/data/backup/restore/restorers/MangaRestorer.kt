@@ -59,6 +59,7 @@ class MangaRestorer(
         private set
     internal var manualChapterConflicts = 0
         private set
+    private val manualAmbiguousHistoryUrls = mutableSetOf<String>()
     private var now = ZonedDateTime.now()
     private var currentFetchWindow = fetchInterval.getWindow(now)
 
@@ -102,6 +103,7 @@ class MangaRestorer(
     ) {
         restoreStage = "identity"
         manualChapterConflicts = 0
+        manualAmbiguousHistoryUrls.clear()
         handler.await(inTransaction = true) {
             val manga = EXHMigrations.migrateBackupEntry(backupManga.getMangaImpl())
             check(mangasQueries.countMangaByUrlAndSource(manga.url, manga.source).executeAsOne() <= 1L) {
@@ -250,6 +252,9 @@ class MangaRestorer(
         val localByUrl = localChapters.groupBy { it.url }
         val incoming = backupChapters.map { it.toChapterImpl().copy(mangaId = manga.id) }
         val incomingByUrl = incoming.groupBy { it.url }
+        if (!isSync) {
+            incomingByUrl.filterValues { it.size > 1 }.keys.toCollection(manualAmbiguousHistoryUrls)
+        }
         if (isSync) {
             check(localByUrl.values.all { it.size == 1 }) { "Ambiguous local chapter identity" }
             check(incomingByUrl.values.all { it.size == 1 }) { "Duplicate backup chapter identity" }
@@ -512,7 +517,7 @@ class MangaRestorer(
                 for (urls in historyByUrl.keys.chunked(400)) {
                     currentCoroutineContext().ensureActive()
                     for (row in chaptersQueries.getHistoryChapterIdsByMangaAndUrls(manga.id, urls).executeAsList()) {
-                        if (row.url in ambiguousHistoryUrls) continue
+                        if (row.url in ambiguousHistoryUrls || row.url in manualAmbiguousHistoryUrls) continue
                         if (put(row.url, row._id) != null) {
                             check(!isSync) { "Ambiguous history chapter identity" }
                             remove(row.url)
@@ -521,7 +526,7 @@ class MangaRestorer(
                     }
                 }
             }
-            manualChapterConflicts += ambiguousHistoryUrls.size
+            manualChapterConflicts += ambiguousHistoryUrls.size + historyByUrl.keys.count { it in manualAmbiguousHistoryUrls }
             for ((chapterUrl, copies) in historyByUrl) {
                 currentCoroutineContext().ensureActive()
                 // History-only imports may intentionally omit the referenced chapter.

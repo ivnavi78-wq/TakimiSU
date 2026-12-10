@@ -5,7 +5,7 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.ReadingSessionRestorePo
 import eu.kanade.tachiyomi.data.backup.restore.restorers.TrackerRestorePolicy
 
 internal object SyncSnapshotPolicy {
-    class InvalidSnapshot(val reason: String) : IllegalStateException("Invalid sync snapshot: $reason")
+    class InvalidSnapshot(val reason: String, val counts: Map<String, Int> = emptyMap()) : IllegalStateException("Invalid sync snapshot: $reason")
 
     private fun validateCondition(valid: Boolean, reason: String) {
         if (!valid) throw InvalidSnapshot(reason)
@@ -20,9 +20,18 @@ internal object SyncSnapshotPolicy {
     fun validate(backup: Backup) {
         validateCondition(backup.backupManga.distinctBy { it.source to it.url }.size == backup.backupManga.size, "duplicate_manga")
         ReadingSessionRestorePolicy.validateSnapshot(backup.backupManga)
+        var affectedManga = 0
+        var duplicateRows = 0
         for (manga in backup.backupManga) {
             TrackerRestorePolicy.validate(manga.tracking)
-            validateCondition(manga.chapters.distinctBy { it.url }.size == manga.chapters.size, "duplicate_chapter")
+            val duplicateCount = manga.chapters.size - manga.chapters.mapTo(HashSet()) { it.url }.size
+            if (duplicateCount > 0) {
+                affectedManga++
+                duplicateRows += duplicateCount
+            }
+        }
+        if (affectedManga > 0) {
+            throw InvalidSnapshot("duplicate_chapter", mapOf("duplicate_chapter_titles" to affectedManga, "duplicate_chapter_rows" to duplicateRows))
         }
         validateCondition(
             backup.backupCategories.distinctBy { it.name }.size == backup.backupCategories.size &&

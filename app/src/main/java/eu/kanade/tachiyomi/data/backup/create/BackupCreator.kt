@@ -24,6 +24,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
+import eu.kanade.tachiyomi.data.backup.restore.portablePayload
 import eu.kanade.tachiyomi.data.backup.restore.restorers.ReadingSessionRestorePolicy
 import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
 import kotlinx.coroutines.CancellationException
@@ -108,8 +109,9 @@ class BackupCreator(
                         checkCancelled = { caller.ensureActive() },
                         isValid = { previous ->
                             try {
-                                decoder.decode(previous.uri) { caller.ensureActive() }
-                                true
+                                val decoded = decoder.decode(previous.uri) { caller.ensureActive() }
+                                val portable = portablePayload(decoded.backupPreferences)
+                                portable == null || TakimiBackupManager.decodePortableSnapshot(portable).unconfirmedFrozenCount == 0
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (_: Exception) {
