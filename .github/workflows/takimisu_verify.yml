@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: individual settings UX and prior formatting patch
+# Control checkpoint: grouped Expressive AMOLED and live library update UX
 
 on:
   push:
