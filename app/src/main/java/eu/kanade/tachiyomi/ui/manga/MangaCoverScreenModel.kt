@@ -17,6 +17,7 @@ import eu.kanade.tachiyomi.data.saver.Location
 import eu.kanade.tachiyomi.util.editCover
 import eu.kanade.tachiyomi.util.system.getBitmapOrNull
 import eu.kanade.tachiyomi.util.system.toShareIntent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import logcat.LogPriority
@@ -30,6 +31,7 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.IOException
 
 class MangaCoverScreenModel(
     private val mangaId: Long,
@@ -56,7 +58,11 @@ class MangaCoverScreenModel(
                     context.stringResource(MR.strings.cover_saved),
                     withDismissAction = true,
                 )
-            } catch (e: Throwable) {
+                // KMK -->
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // KMK <--
                 logcat(LogPriority.ERROR, e)
                 snackbarHostState.showSnackbar(
                     context.stringResource(MR.strings.error_saving_cover),
@@ -69,11 +75,15 @@ class MangaCoverScreenModel(
     fun shareCover(context: Context) {
         screenModelScope.launch {
             try {
-                val uri = saveCoverInternal(context, temp = true) ?: return@launch
+                val uri = saveCoverInternal(context, temp = true)
                 withUIContext {
                     context.startActivity(uri.toShareIntent(context))
                 }
-            } catch (e: Throwable) {
+                // KMK -->
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // KMK <--
                 logcat(LogPriority.ERROR, e)
                 snackbarHostState.showSnackbar(
                     context.stringResource(MR.strings.error_sharing_cover),
@@ -89,8 +99,10 @@ class MangaCoverScreenModel(
      * @param context The context for building and executing the ImageRequest
      * @return the uri to saved file
      */
-    private suspend fun saveCoverInternal(context: Context, temp: Boolean): Uri? {
-        val manga = state.value ?: return null
+    private suspend fun saveCoverInternal(context: Context, temp: Boolean): Uri {
+        // KMK -->
+        val manga = state.value ?: throw IOException("No manga cover available")
+        // KMK <--
         val req = ImageRequest.Builder(context)
             .data(manga)
             .size(Size.ORIGINAL)
@@ -100,7 +112,9 @@ class MangaCoverScreenModel(
             val result = context.imageLoader.execute(req).image?.asDrawable(context.resources)
 
             // TODO: Handle animated cover
-            val bitmap = result?.getBitmapOrNull() ?: return@withIOContext null
+            // KMK -->
+            val bitmap = result?.getBitmapOrNull() ?: throw IOException("Cover image could not be loaded")
+            // KMK <--
             imageSaver.save(
                 Image.Cover(
                     bitmap = bitmap,
@@ -120,14 +134,20 @@ class MangaCoverScreenModel(
     fun editCover(context: Context, data: Uri) {
         val manga = state.value ?: return
         screenModelScope.launchIO {
-            context.contentResolver.openInputStream(data)?.use {
-                try {
+            // KMK -->
+            try {
+                val input = context.contentResolver.openInputStream(data)
+                    ?: throw IOException("Cover provider did not return a stream")
+                input.use {
                     manga.editCover(Injekt.get(), it, updateManga, coverCache)
-                    notifyCoverUpdated(context)
-                } catch (e: Exception) {
-                    notifyFailedCoverUpdate(context, e)
                 }
+                notifyCoverUpdated(context)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notifyFailedCoverUpdate(context, e)
             }
+            // KMK <--
         }
     }
 
@@ -135,9 +155,19 @@ class MangaCoverScreenModel(
         val mangaId = state.value?.id ?: return
         screenModelScope.launchIO {
             try {
-                coverCache.deleteCustomCover(mangaId)
-                updateManga.awaitUpdateCoverLastModified(mangaId)
+                // KMK -->
+                if (!coverCache.deleteCustomCover(mangaId) && coverCache.getCustomCoverFile(mangaId).exists()) {
+                    throw IOException("Custom cover could not be deleted")
+                }
+                if (!updateManga.awaitUpdateCoverLastModified(mangaId)) {
+                    throw IOException("Cover metadata could not be saved")
+                }
+                // KMK <--
                 notifyCoverUpdated(context)
+                // KMK -->
+            } catch (e: CancellationException) {
+                throw e
+                // KMK <--
             } catch (e: Exception) {
                 notifyFailedCoverUpdate(context, e)
             }

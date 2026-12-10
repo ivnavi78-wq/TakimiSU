@@ -28,7 +28,7 @@ class LibraryExporterTest {
         includeAuthor = true,
         includeArtist = true,
     )
-    private val favorites = listOf(Manga.create().copy(author = "Last, First", artist = "Painter \"A\""))
+    private val favorites = listOf(Manga.create().copy(ogAuthor = "Last, First", ogArtist = "Painter \"A\""))
 
     @Test
     fun `provider without an output stream does not report successful export`() = runTest {

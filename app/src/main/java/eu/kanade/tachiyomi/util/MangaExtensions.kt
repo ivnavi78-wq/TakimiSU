@@ -8,6 +8,7 @@ import tachiyomi.source.local.image.LocalCoverManager
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.IOException
 import java.io.InputStream
 import java.time.Instant
 
@@ -26,11 +27,16 @@ suspend fun Manga.editCover(
     updateManga: UpdateManga = Injekt.get(),
     coverCache: CoverCache = Injekt.get(),
 ) {
+    // KMK -->
     if (isLocal()) {
-        coverManager.update(toSManga(), stream)
-        updateManga.awaitUpdateCoverLastModified(id)
+        coverManager.update(toSManga(), stream) ?: throw IOException("Local cover could not be saved")
     } else if (favorite) {
         coverCache.setCustomCoverToCache(this, stream)
-        updateManga.awaitUpdateCoverLastModified(id)
+    } else {
+        return
     }
+    if (!updateManga.awaitUpdateCoverLastModified(id)) {
+        throw IOException("Cover metadata could not be saved")
+    }
+    // KMK <--
 }

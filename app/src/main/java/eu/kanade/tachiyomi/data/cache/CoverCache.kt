@@ -6,6 +6,8 @@ import tachiyomi.domain.manga.model.Manga
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Class used to create cover cache.
@@ -60,9 +62,9 @@ class CoverCache(private val context: Context) {
      */
     @Throws(IOException::class)
     fun setCustomCoverToCache(manga: Manga, inputStream: InputStream) {
-        getCustomCoverFile(manga.id).outputStream().use {
-            inputStream.copyTo(it)
-        }
+        // KMK -->
+        writeCoverFile(inputStream, getCustomCoverFile(manga.id))
+        // KMK <--
     }
 
     /**
@@ -103,3 +105,23 @@ class CoverCache(private val context: Context) {
             ?: File(context.filesDir, dir).also { it.mkdirs() }
     }
 }
+
+// KMK -->
+/** Commit a complete cover without truncating the previous image on a failed read or write. */
+internal fun writeCoverFile(input: InputStream, destination: File) {
+    destination.parentFile?.mkdirs()
+    val temporary = File.createTempFile("cover-", ".tmp", destination.parentFile)
+    try {
+        temporary.outputStream().use { output -> input.copyTo(output) }
+        if (temporary.length() == 0L) throw IOException("Empty cover")
+        Files.move(
+            temporary.toPath(),
+            destination.toPath(),
+            StandardCopyOption.ATOMIC_MOVE,
+            StandardCopyOption.REPLACE_EXISTING,
+        )
+    } finally {
+        temporary.delete()
+    }
+}
+// KMK <--

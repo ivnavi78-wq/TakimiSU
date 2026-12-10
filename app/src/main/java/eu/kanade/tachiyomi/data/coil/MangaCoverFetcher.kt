@@ -14,6 +14,7 @@ import coil3.request.Options
 import com.hippo.unifile.UniFile
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.tachiyomi.data.cache.CoverCache
+import eu.kanade.tachiyomi.data.cache.writeCoverFile
 import eu.kanade.tachiyomi.data.coil.MangaCoverFetcher.Companion.USE_CUSTOM_COVER_KEY
 import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.network.await
@@ -32,7 +33,6 @@ import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 import okio.Source
 import okio.buffer
-import okio.sink
 import okio.source
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.model.Manga
@@ -318,23 +318,9 @@ class MangaCoverFetcher(
     }
 
     private fun writeSourceToCoverCache(input: Source, cacheFile: File) {
-        cacheFile.parentFile?.mkdirs()
-        // Preserve the last complete cover if a fetch is cancelled or fails.
-        val temporary = File.createTempFile("cover-", ".tmp", cacheFile.parentFile)
-        try {
-            temporary.sink().buffer().use { output ->
-                output.writeAll(input)
-            }
-            if (temporary.length() == 0L) throw IOException("Empty cover")
-            java.nio.file.Files.move(
-                temporary.toPath(),
-                cacheFile.toPath(),
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-            )
-        } finally {
-            temporary.delete()
-        }
+        // KMK -->
+        writeCoverFile(input.buffer().inputStream(), cacheFile)
+        // KMK <--
     }
 
     private fun readFromDiskCache(): DiskCache.Snapshot? {
