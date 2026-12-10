@@ -14,12 +14,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +48,7 @@ import com.hippo.unifile.UniFile
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.presentation.more.settings.LocalPreferenceHighlighted
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.SettingsSecurityScreen.PasswordDialog
 import eu.kanade.presentation.more.settings.screen.data.CreateBackupScreen
@@ -52,10 +56,9 @@ import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
 import eu.kanade.presentation.more.settings.screen.data.StorageInfo
 import eu.kanade.presentation.more.settings.screen.data.SyncSettingsSelector
 import eu.kanade.presentation.more.settings.screen.data.SyncTriggerOptionsScreen
-import eu.kanade.presentation.more.settings.widget.BasePreferenceWidget
-import eu.kanade.presentation.more.settings.widget.PrefsHorizontalPadding
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
 import eu.kanade.presentation.more.settings.widget.TrailingWidgetBuffer
+import eu.kanade.presentation.more.settings.widget.highlightBackground
 import eu.kanade.presentation.util.relativeTimeSpanString
 import eu.kanade.tachiyomi.data.backup.create.BackupCreateJob
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
@@ -128,9 +131,11 @@ object SettingsDataScreen : SearchableSettings {
         val syncPreferences = remember { Injekt.get<SyncPreferences>() }
         val syncService by syncPreferences.syncService().collectAsState()
 
-        return getBackupAndRestoreGroups(backupPreferences) +
+        val storageGroups = getStorageAndCacheGroups(storagePreferences)
+        return storageGroups.take(1) +
+            getBackupAndRestoreGroups(backupPreferences) +
             getSyncPreferences(syncPreferences = syncPreferences, syncService = syncService) +
-            getStorageAndCacheGroups(storagePreferences) +
+            storageGroups.drop(1) +
             getExportGroup()
     }
 
@@ -255,17 +260,29 @@ object SettingsDataScreen : SearchableSettings {
                 title = stringResource(MR.strings.label_backup),
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.CustomPreference(title = createTitle) {
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                            Text("Библиотека, история, категории и выбранные настройки · .tachibk")
+                        Column(
+                            modifier = Modifier
+                                .highlightBackground(LocalPreferenceHighlighted.current)
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                        ) {
                             Button(
                                 onClick = { navigator.push(CreateBackupScreen()) },
-                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                modifier = Modifier.fillMaxWidth(),
                             ) { Text(createTitle) }
+                            Text(
+                                text = "Библиотека, история, категории и выбранные настройки · .tachibk",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
                         }
                     },
                     Preference.PreferenceItem.CustomPreference(title = restoreTitle) {
-                        OutlinedButton(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        FilledTonalButton(
+                            modifier = Modifier
+                                .highlightBackground(LocalPreferenceHighlighted.current)
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
                             onClick = {
                                 if (!BackupRestoreJob.isRunning(context)) {
                                     if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
@@ -347,19 +364,17 @@ object SettingsDataScreen : SearchableSettings {
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_storage_usage),
                 preferenceItems = persistentListOf(
-                    getStorageLocationPref(storagePreferences),
-                    Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.pref_storage_location_info)),
                     Preference.PreferenceItem.CustomPreference(
                         title = stringResource(MR.strings.pref_storage_usage),
                     ) {
-                        BasePreferenceWidget(
-                            subcomponent = {
-                                StorageInfo(
-                                    modifier = Modifier.padding(horizontal = PrefsHorizontalPadding),
-                                )
-                            },
+                        StorageInfo(
+                            modifier = Modifier
+                                .highlightBackground(LocalPreferenceHighlighted.current)
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
                         )
                     },
+                    getStorageLocationPref(storagePreferences),
+                    Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.pref_storage_location_info)),
                 ),
             ),
             Preference.PreferenceGroup(
@@ -728,7 +743,7 @@ object SettingsDataScreen : SearchableSettings {
     }
 
     @Composable
-    private fun getGoogleDrivePurge(): Preference.PreferenceItem.TextPreference {
+    private fun getGoogleDrivePurge(): Preference.PreferenceItem.CustomPreference {
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
         var pendingPurge by remember { mutableStateOf<GoogleDriveSyncService?>(null) }
@@ -764,17 +779,27 @@ object SettingsDataScreen : SearchableSettings {
             )
         }
 
-        return Preference.PreferenceItem.TextPreference(
-            title = stringResource(SYMR.strings.pref_google_drive_purge_sync_data),
-            // Bind the confirmation to the account selected when the dialog opens.
-            onClick = {
-                try {
-                    pendingPurge = GoogleDriveSyncService(context)
-                } catch (_: Exception) {
-                    context.toast(SYMR.strings.google_drive_sync_data_purge_error)
-                }
-            },
-        )
+        val title = stringResource(SYMR.strings.pref_google_drive_purge_sync_data)
+        return Preference.PreferenceItem.CustomPreference(title = title) {
+            TextButton(
+                modifier = Modifier
+                    .highlightBackground(LocalPreferenceHighlighted.current)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                onClick = {
+                    // Bind the confirmation to the account selected when the dialog opens.
+                    try {
+                        pendingPurge = GoogleDriveSyncService(context)
+                    } catch (_: Exception) {
+                        context.toast(SYMR.strings.google_drive_sync_data_purge_error)
+                    }
+                },
+            ) {
+                Icon(Icons.Outlined.Delete, contentDescription = null)
+                Text(title, modifier = Modifier.padding(start = 8.dp))
+            }
+        }
     }
 
     @Composable
@@ -792,7 +817,10 @@ object SettingsDataScreen : SearchableSettings {
                 }
             },
             confirmButton = {
-                TextButton(onClick = onConfirm) {
+                TextButton(
+                    onClick = onConfirm,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) {
                     Text(text = stringResource(MR.strings.action_ok))
                 }
             },

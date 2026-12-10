@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -24,7 +25,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +58,7 @@ fun StatsScreenContent(
     val overviewScroll = rememberLazyListState()
     val readingScroll = rememberLazyListState()
     val sourcesScroll = rememberLazyListState()
+    var readingPeriod by rememberSaveable { mutableIntStateOf(7) }
     val analytics = state.takimiAnalytics
     val sourceHealth = if (section == 2 && analytics != null) {
         val healthEntries by RadarSourceHealth.entries.collectAsState()
@@ -139,17 +144,39 @@ fun StatsScreenContent(
                     if (analytics == null) {
                         item { Text("Нет данных об активности чтения", style = MaterialTheme.typography.bodyLarge) }
                     } else {
-                        item(key = "activity") {
-                            StatsPanel("Текущая серия", featured = true) {
-                                Text("${analytics.currentStreakDays} дн.", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
-                                Text("Рекорд: ${analytics.longestStreakDays} дн.", style = MaterialTheme.typography.bodyMedium)
+                        item(key = "periods") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(
+                                        selected = readingPeriod == 7,
+                                        onClick = { readingPeriod = 7 },
+                                        label = { Text("7 дней") },
+                                    )
+                                    FilterChip(
+                                        selected = readingPeriod == 30,
+                                        onClick = { readingPeriod = 30 },
+                                        label = { Text("30 дней") },
+                                    )
+                                }
+                                val chapters = if (readingPeriod == 7) analytics.chaptersLast7Days else analytics.chaptersLast30Days
+                                val readTime = if (readingPeriod == 7) analytics.readDurationLast7DaysMs else analytics.readDurationLast30DaysMs
+                                StatsPanel("Время за чтением", featured = true) {
+                                    Text(
+                                        text = compactDuration(readTime),
+                                        style = MaterialTheme.typography.displaySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text("Главы с сессиями: ${number(chapters)}", style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        "В среднем %.1f главы в день за %d дней".format(Locale.ENGLISH, chapters.toDouble() / readingPeriod, readingPeriod),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
                             }
                         }
-                        item(key = "periods") {
-                            StatsPanel("Активность чтения") {
-                                MetricPair(number(analytics.chaptersLast7Days), "Главы за 7 дней", number(analytics.chaptersLast30Days), "Главы за 30 дней")
-                                MetricPair(compactDuration(analytics.readDurationLast7DaysMs), "Время за 7 дней", compactDuration(analytics.readDurationLast30DaysMs), "Время за 30 дней")
-                                Text("В среднем %.1f главы в день за 30 дней".format(Locale.ENGLISH, analytics.chaptersLast30Days / 30.0), style = MaterialTheme.typography.bodyMedium)
+                        item(key = "activity") {
+                            StatsPanel("Серия чтения") {
+                                MetricPair("${analytics.currentStreakDays} дн.", "Текущая", "${analytics.longestStreakDays} дн.", "Рекорд")
                             }
                         }
                         if (analytics.heatmapDays.size == 84) {
