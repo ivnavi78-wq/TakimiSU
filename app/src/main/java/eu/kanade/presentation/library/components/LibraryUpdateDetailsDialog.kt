@@ -110,7 +110,7 @@ internal fun LibraryUpdateDetailsDialog(onDismissRequest: () -> Unit) {
                                 LibraryUpdateLiveProgress.SourcePhase.WAITING -> 1
                                 LibraryUpdateLiveProgress.SourcePhase.FINISHED -> 2
                             }
-                        }.thenByDescending { it.total - it.processed },
+                        }.thenByDescending { it.total }.thenBy { it.id },
                     )
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth().weight(1f),
@@ -353,10 +353,22 @@ private fun UpdateSourceRow(name: String, source: LibraryUpdateLiveProgress.Sour
             LibraryUpdateLiveProgress.SourcePhase.FINISHED -> "Обработка завершена"
         }
         Text(
-            text = "${source.processed} из ${source.total} · $state · ${elapsedText(source.elapsedMillis)}",
+            text = "${source.processed} из ${source.total} · $state",
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
         )
+        Text(
+            text = if (source.phase == LibraryUpdateLiveProgress.SourcePhase.WAITING) {
+                "В очереди: ${elapsedText(source.queueWaitMillis)}"
+            } else {
+                "Обработка: ${elapsedText(source.elapsedMillis)} · Ожидание: ${elapsedText(source.queueWaitMillis)}"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+        )
+        if (source.skipped > 0) {
+            Text("Пропущено: ${source.skipped}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
         if (source.failed > 0) {
             Text("Ошибки: ${source.failed}", color = colors.error, style = MaterialTheme.typography.bodySmall)
         }
