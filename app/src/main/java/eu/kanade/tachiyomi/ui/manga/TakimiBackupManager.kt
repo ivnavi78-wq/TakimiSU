@@ -188,6 +188,7 @@ data class TakimiPortableTachibkSnapshot(
     val marathonQueue: List<PortableMangaRef> = emptyList(),
     val bannerEntries: List<BannerHashEntry> = emptyList(),
     val bannerHashes: List<Long> = emptyList(),
+    val unconfirmedFrozenCount: Int = 0,
 )
 
 object TakimiBackupManager {
@@ -338,6 +339,11 @@ object TakimiBackupManager {
         preferenceStore: PreferenceStore = Injekt.get(),
     ): String = compactJson.encodeToString(buildPortableSnapshot(mangas, preferenceStore))
 
+    internal suspend fun encodeNativeSnapshotWithWarnings(mangas: List<Manga>, allowUnconfirmedFrozen: Boolean): Pair<String, Int> {
+        val snapshot = buildPortableSnapshot(mangas, Injekt.get(), allowUnconfirmedFrozen)
+        return compactJson.encodeToString(snapshot) to snapshot.unconfirmedFrozenCount
+    }
+
     suspend fun preparePortableSnapshotForTachibk(
         mangas: List<Manga>,
         preferenceStore: PreferenceStore = Injekt.get(),
@@ -455,6 +461,7 @@ object TakimiBackupManager {
     private suspend fun buildPortableSnapshot(
         seedMangas: List<Manga>,
         preferenceStore: PreferenceStore,
+        allowUnconfirmedFrozen: Boolean = false,
     ): TakimiPortableTachibkSnapshot = withIOContext {
         val handler = Injekt.get<DatabaseHandler>()
         val currentAdapters = adapters
@@ -781,6 +788,9 @@ object TakimiBackupManager {
         count("chapter_bridges", allBridges.size - portableBridges.size)
         count("duplicate_pairs", parsedDismissedPairs.size - portableDismissedPairs.size)
         count("marathon_queue", marathonIds.size - portableMarathon.size)
+        // Manual native library backup may preserve the core data and confirmed metadata.
+        // Never bind an unconfirmed local ID to another title or delete its original record.
+        val unconfirmedFrozenCount = if (allowUnconfirmedFrozen) unresolved.remove("frozen_legacy_unconfirmed") ?: 0 else 0
         PortableSnapshotPolicy.requireCompleteExport(unresolved)
 
         TakimiPortableTachibkSnapshot(
@@ -799,6 +809,7 @@ object TakimiBackupManager {
             marathonQueue = portableMarathon,
             bannerEntries = bannerEntries,
             bannerHashes = bannerEntries.map { it.hash },
+            unconfirmedFrozenCount = unconfirmedFrozenCount,
         ).also(PortableSnapshotPolicy::validate)
     }
 
@@ -810,6 +821,7 @@ object TakimiBackupManager {
         PortableSnapshotPolicy.validate(snapshot)
         val stats = mutableListOf<String>()
         val warnings = mutableListOf<String>()
+        if (snapshot.unconfirmedFrozenCount > 0) warnings += "в исходной копии не сопоставлено записей заморозки: ${snapshot.unconfirmedFrozenCount}"
         val prefCount = applyPrefs(snapshot.prefs, preferenceStore, skipNonPortable = true, warnings = warnings)
         if (prefCount > 0) stats += "настроек: $prefCount"
 

@@ -91,7 +91,14 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
             preferences.lastBackupAttemptTimestamp().set(System.currentTimeMillis())
             attempted = true
             setForegroundSafely()
-            val location = BackupCreator(context, isAutoBackup).backup(uri, options)
+            val creator = BackupCreator(context, isAutoBackup)
+            val location = creator.backup(uri, options)
+            val unconfirmedFrozenCount = creator.unconfirmedFrozenCount
+            if (unconfirmedFrozenCount > 0) {
+                TakimiTimings.finish(failureTiming, "partial_backup", units = unconfirmedFrozenCount, reasonCounts = mapOf("frozen_legacy_unconfirmed" to unconfirmedFrozenCount))
+                notifier.showPartialBackup(unconfirmedFrozenCount)
+                return Result.failure()
+            }
             if (!isAutoBackup) {
                 // The creator already verified the output. A notification lookup
                 // failure is not a reason to report the completed write as failed.

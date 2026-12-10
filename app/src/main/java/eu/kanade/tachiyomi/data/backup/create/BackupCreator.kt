@@ -75,7 +75,11 @@ class BackupCreator(
     // SY <--
 ) {
 
+    internal var unconfirmedFrozenCount = 0
+        private set
+
     suspend fun backup(uri: Uri, options: BackupOptions): String {
+        unconfirmedFrozenCount = 0
         try {
             // Resolve the destination before gathering data, but never rotate existing backups yet.
             val autoDirectory = if (isAutoBackup) {
@@ -135,13 +139,18 @@ class BackupCreator(
     // Keep the prepared payload and decoded readback out of the rotation call frame.
     private suspend fun createVerifiedBackup(uri: Uri, autoDirectory: UniFile?, options: BackupOptions): Uri {
         var file: UniFile? = null
-        var outputStarted = false
+        var freshEmptyDestination = false
         try {
             if (autoDirectory == null) {
                 file = UniFile.fromUri(context, uri)
                 if (file == null || !file.isFile) {
                     throw IllegalStateException(context.stringResource(MR.strings.create_backup_file_error))
                 }
+                val input = context.contentResolver.openInputStream(file.uri) ?: throw IOException("Backup destination cannot be inspected")
+                input.use {
+                    if (it.read() != -1) throw IOException("Backup destination is not empty; choose a new file")
+                }
+                freshEmptyDestination = true
             }
 
             val prepared = eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
@@ -162,7 +171,7 @@ class BackupCreator(
                 if (it.read() != -1) throw IOException("Backup destination is not empty; choose a new file")
             }
             currentCoroutineContext().ensureActive()
-            outputStarted = true
+            freshEmptyDestination = true
             val caller = currentCoroutineContext()
             eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
                 eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.BACKUP_WRITE,
@@ -182,16 +191,17 @@ class BackupCreator(
                 check(decoded.backupManga.size == prepared.entryCount) { "Backup entry count mismatch" }
                 check(decoded.backupManga.count { it.favorite } == prepared.favoriteCount) { "Backup favorite count mismatch" }
             }
+            unconfirmedFrozenCount = prepared.unconfirmedFrozenCount
             return fileUri
         } catch (e: Exception) {
-            if (isAutoBackup && outputStarted) {
+            if (freshEmptyDestination) {
                 runCatching { file?.delete() }
             }
             throw e
         }
     }
 
-    private data class PreparedPayload(val bytes: ByteArray, val entryCount: Int, val favoriteCount: Int)
+    private data class PreparedPayload(val bytes: ByteArray, val entryCount: Int, val favoriteCount: Int, val unconfirmedFrozenCount: Int)
 
     /** Keep the export object graph outside the output/verification scope. */
     private suspend fun preparePayload(options: BackupOptions): PreparedPayload {
@@ -241,15 +251,21 @@ class BackupCreator(
         }
 
         // Preserve the native .tachibk key and format without publishing the payload to preferences.
+        var unconfirmedFrozenCount = 0
         val backupAppPrefs = backupAppPreferences(options).let { preferences ->
             if (!options.appSettings) {
                 preferences
             } else {
+                val (snapshot, count) = TakimiBackupManager.encodeNativeSnapshotWithWarnings(
+                    allMangasForBackup,
+                    allowUnconfirmedFrozen = !isAutoBackup && options.libraryEntries,
+                )
+                unconfirmedFrozenCount = count
                 preferences.filterNot {
                     TakimiBackupManager.isRegisteredPortablePreference(it.key)
                 } + BackupPreference(
                     TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY,
-                    StringPreferenceValue(TakimiBackupManager.encodePortableSnapshotForTachibk(allMangasForBackup)),
+                    StringPreferenceValue(snapshot),
                 )
             }
         }
@@ -283,7 +299,7 @@ class BackupCreator(
         }
 
         currentCoroutineContext().ensureActive()
-        return PreparedPayload(payload.readByteArray(), entryCount, favoriteCount)
+        return PreparedPayload(payload.readByteArray(), entryCount, favoriteCount, unconfirmedFrozenCount)
     }
 
     suspend fun backupCategories(options: BackupOptions): List<BackupCategory> {

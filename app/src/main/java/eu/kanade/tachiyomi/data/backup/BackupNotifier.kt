@@ -91,6 +91,19 @@ class BackupNotifier(private val context: Context) {
         }
     }
 
+    fun showPartialBackup(unconfirmedFrozenCount: Int) {
+        context.cancelNotification(Notifications.ID_BACKUP_PROGRESS)
+        val message = "Библиотека и сопоставленные данные записаны. Не перенесено записей заморозки: $unconfirmedFrozenCount. Исходные записи сохранены на устройстве. Это частичная копия."
+        with(completeNotificationBuilder) {
+            setContentTitle("Резервная копия создана частично")
+            setContentText(message)
+            setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            clearActions()
+            setContentIntent(null)
+            show(Notifications.ID_BACKUP_COMPLETE)
+        }
+    }
+
     fun showBackupComplete(file: UniFile) {
         context.cancelNotification(Notifications.ID_BACKUP_PROGRESS)
 
