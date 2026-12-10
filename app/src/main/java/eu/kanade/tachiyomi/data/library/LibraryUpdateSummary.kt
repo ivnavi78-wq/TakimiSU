@@ -35,6 +35,7 @@ internal data class LibraryUpdateSummary(
     val selectionScope: String? = null,
     val scopeExclusions: Map<String, Int> = emptyMap(),
     val sourceTimings: List<SourceTiming> = emptyList(),
+    val adaptiveSourceConcurrency: Boolean? = null,
 ) {
     @Serializable
     data class SourceDeferral(val queued: Int, val reasons: Map<String, Int>)
