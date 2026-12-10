@@ -361,10 +361,10 @@ private val takimiSearchSections = listOf(
     ),
     SearchResultItem(
         route = SettingsTakimiBackupScreen,
-        title = "Бэкап и данные (v3)",
+        title = TakimiSettingsGroup.BACKUP_SCREEN_TITLE,
         breadcrumbs = "TakimiSU",
         highlightKey = null,
-        searchDescription = "Резервная копия, восстановление, экспорт, импорт, конфиг, .json, .tachibk, буфер обмена",
+        searchDescription = "Перенос дополнительных настроек, восстановление, экспорт, импорт, конфиг, .json, буфер обмена",
     ),
     SearchResultItem(
         route = SettingsTakimiScreen,
@@ -398,8 +398,8 @@ private val takimiSearchGroups = mapOf<VoyagerScreen, List<String>>(
         TakimiSettingsGroup.NETWORK_CLEANUP,
     ),
     SettingsTakimiBackupScreen to listOf(
-        TakimiSettingsGroup.BACKUP_NATIVE,
         TakimiSettingsGroup.BACKUP_PORTABLE,
+        TakimiSettingsGroup.BACKUP_CLIPBOARD,
     ),
 )
 

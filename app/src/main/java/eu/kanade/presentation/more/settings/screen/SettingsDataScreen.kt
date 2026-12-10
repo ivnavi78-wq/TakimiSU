@@ -303,6 +303,12 @@ object SettingsDataScreen : SearchableSettings {
                     )
                 },
 
+                Preference.PreferenceItem.TextPreference(
+                    title = TakimiSettingsGroup.BACKUP_SCREEN_TITLE,
+                    subtitle = "Дополнительные данные TakimiSU отдельно от библиотеки (.json)",
+                    onClick = { navigator.push(SettingsTakimiBackupScreen) },
+                ),
+
                 // Automatic backups
                 Preference.PreferenceItem.ListPreference(
                     preference = backupPreferences.backupInterval(),

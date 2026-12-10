@@ -386,8 +386,8 @@ object SettingsTakimiScreen : Screen() {
                 }
                 item {
                     TextPreferenceWidget(
-                        title = "Бэкап и данные (v3)",
-                        subtitle = "Экспорт и восстановление конфига TakimiSU (.json / буфер)",
+                        title = TakimiSettingsGroup.BACKUP_SCREEN_TITLE,
+                        subtitle = "Дополнительные настройки и данные (.json), без библиотеки",
                         icon = Icons.Outlined.Storage,
                         onPreferenceClick = { navigator.push(SettingsTakimiBackupScreen) },
                     )
@@ -1306,27 +1306,19 @@ object SettingsTakimiBackupScreen : Screen() {
         }
 
         TakimiPrefScaffold(
-            title = "Бэкап и данные (v3)",
+            title = TakimiSettingsGroup.BACKUP_SCREEN_TITLE,
             onBack = navigator::pop,
-            items = listOf(
-                Preference.PreferenceGroup(
-                    title = TakimiSettingsGroup.BACKUP_NATIVE,
-                    preferenceItems = persistentListOf(
-                        Preference.PreferenceItem.TextPreference(
-                            title = TakimiSetting.BACKUP_NATIVE_INFO.title,
-                            subtitle = "Штатный бэкап (Данные и хранилище) автоматически включает все сторы TakimiSU с привязкой по (sourceId, url): настройки, Живые полки, заметки, оценки ★, закрепы 📌, пресеты, скорости, автоправила, закладки страниц, Мосты глав, замороженные, не-дубли и баннеры",
-                            onClick = {
-                                context.toast("Используйте Настройки → Данные и хранилище → Создать резервную копию")
-                            },
-                        ),
-                    ),
+            items = listOfNotNull(
+                statusText?.let { Preference.PreferenceItem.InfoPreference(it) },
+                Preference.PreferenceItem.InfoPreference(
+                    "JSON переносит дополнительные настройки и данные TakimiSU, но не заменяет резервную копию библиотеки .tachibk. Сначала восстановите библиотеку из штатной копии, затем импортируйте JSON при необходимости.",
                 ),
                 Preference.PreferenceGroup(
                     title = TakimiSettingsGroup.BACKUP_PORTABLE,
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.TextPreference(
                             title = TakimiSetting.BACKUP_EXPORT_FILE.title,
-                            subtitle = statusText ?: "Все сторы TakimiSU по (sourceId, url) — работает и на новом телефоне после восстановления .tachibk",
+                            subtitle = "Дополнительные данные TakimiSU для переноса между устройствами",
                             onClick = {
                                 if (isBusy) return@TextPreference
                                 isBusy = true
@@ -1362,11 +1354,16 @@ object SettingsTakimiBackupScreen : Screen() {
                         ),
                         Preference.PreferenceItem.TextPreference(
                             title = TakimiSetting.BACKUP_IMPORT_FILE.title,
-                            subtitle = statusText ?: "Переносимый v3; старые форматы с локальными ID — только для исходной базы",
+                            subtitle = "После восстановления библиотеки; старые локальные ID — только для исходной базы",
                             onClick = {
                                 if (!isBusy) importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                             },
                         ),
+                    ),
+                ),
+                Preference.PreferenceGroup(
+                    title = TakimiSettingsGroup.BACKUP_CLIPBOARD,
+                    preferenceItems = persistentListOf(
                         Preference.PreferenceItem.TextPreference(
                             title = TakimiSetting.BACKUP_EXPORT_CLIPBOARD.title,
                             subtitle = "Быстрый перенос текстом (для больших библиотек лучше файл .json)",
