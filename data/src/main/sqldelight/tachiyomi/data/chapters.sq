@@ -101,6 +101,12 @@ WHERE manga_id IN :mangaIds AND read = 1 AND scanlator IS NOT NULL
 GROUP BY scanlator
 ORDER BY MIN(_id);
 
+-- Resolve only identities for recorded reading sessions, in bounded ID batches.
+getReadingTitleIdsByChapterIds:
+SELECT _id, manga_id
+FROM chapters
+WHERE _id IN :chapterIds;
+
 getScanlatorsByMangaId:
 SELECT scanlator
 FROM chapters

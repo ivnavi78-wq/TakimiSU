@@ -61,6 +61,16 @@ sealed interface StatsData {
         }
     }
 
+    data class ReadingActivityBucket(val label: String, val durationMs: Long)
+
+    data class ReadingPeriod(
+        val days: Int,
+        val durationMs: Long,
+        val chapterCount: Int,
+        val titleCount: Int,
+        val activity: List<ReadingActivityBucket>,
+    )
+
     data class TakimiAnalytics(
         val currentStreakDays: Int,
         val longestStreakDays: Int,
@@ -77,6 +87,7 @@ sealed interface StatsData {
         val topScanlators: List<Pair<String, Int>> = emptyList(),
         val sourceHealth: List<SourceHealthItem> = emptyList(),
         val scanlatorsFromPins: Boolean = false,
+        val readingPeriods: List<ReadingPeriod> = emptyList(),
     ) : StatsData
     // TakimiSU <--
 }

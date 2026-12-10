@@ -40,7 +40,9 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 
 class StatsScreenModel(
@@ -204,6 +206,8 @@ class StatsScreenModel(
 
         val day7Cutoff = todayDate.minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli()
         val day30Cutoff = todayDate.minusDays(29).atStartOfDay(zone).toInstant().toEpochMilli()
+        val yearStart = todayDate.withDayOfMonth(1).minusMonths(11)
+        val yearCutoff = yearStart.atStartOfDay(zone).toInstant().toEpochMilli()
 
         val heatmapStart = todayDate
             .minusWeeks(11)
@@ -213,6 +217,8 @@ class StatsScreenModel(
         val dailyChapters = HashMap<Long, MutableSet<Long>>()
         val chapters7Ids = HashSet<Long>()
         val chapters30Ids = HashSet<Long>()
+        val chaptersYearIds = HashSet<Long>()
+        val dailyDuration = HashMap<LocalDate, Long>()
         var duration7Ms = 0L
         var duration30Ms = 0L
         var scopedDurationMs = 0.0
@@ -240,6 +246,7 @@ class StatsScreenModel(
                 chapters30Ids += session.chapterId
                 duration30Ms += end - maxOf(start, day30Cutoff)
             }
+            if (end > yearCutoff) chaptersYearIds += session.chapterId
             var cursor = start
             while (cursor < end) {
                 val day = Instant.ofEpochMilli(cursor).atZone(zone).toLocalDate()
@@ -250,12 +257,41 @@ class StatsScreenModel(
                 }
                 val next = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
                 if (next <= cursor) break
-                cursor = minOf(end, next)
+                val segmentEnd = minOf(end, next)
+                if (!day.isBefore(yearStart)) {
+                    dailyDuration[day] = (dailyDuration[day] ?: 0L) + segmentEnd - cursor
+                }
+                cursor = segmentEnd
             }
         }
         val chapters7 = chapters7Ids.size
         val chapters30 = chapters30Ids.size
         val scopedHistoryCount = scopedChapterIds.size
+
+        val titleByChapter = HashMap<Long, Long>()
+        val statsDb = Injekt.get<tachiyomi.data.DatabaseHandler>()
+        for (chapterIds in chaptersYearIds.toList().chunked(400)) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val identities = statsDb.await {
+                chaptersQueries.getReadingTitleIdsByChapterIds(chapterIds) { chapterId, mangaId ->
+                    chapterId to mangaId
+                }.executeAsList()
+            }
+            identities.forEach { (chapterId, mangaId) -> titleByChapter[chapterId] = mangaId }
+        }
+        fun period(days: Int, ids: Set<Long>, buckets: List<StatsData.ReadingActivityBucket>): StatsData.ReadingPeriod =
+            StatsData.ReadingPeriod(
+                days = days,
+                durationMs = buckets.sumOf { it.durationMs },
+                chapterCount = ids.size,
+                titleCount = ids.mapNotNull { titleByChapter[it] }.distinct().size,
+                activity = buckets,
+            )
+        val readingPeriods = listOf(
+            period(7, chapters7Ids, readingActivityBuckets(todayDate.minusDays(6), todayDate, dailyDuration, 1)),
+            period(30, chapters30Ids, readingActivityBuckets(todayDate.minusDays(29), todayDate, dailyDuration, 5)),
+            period(365, chaptersYearIds, readingActivityBuckets(yearStart, todayDate, dailyDuration, null)),
+        )
 
         // 12-недельная тепловая карта (Пн..Вс, 84 ячейки; будущие дни текущей недели = -1)
         val heatmapDays = List(84) { offset ->
@@ -435,7 +471,31 @@ class StatsScreenModel(
             topScanlators = topScanlators,
             scanlatorsFromPins = scanlatorsFromPins,
             sourceHealth = sourceHealthList,
+            readingPeriods = readingPeriods,
         )
     }
     // TakimiSU <--
+}
+
+/** Local calendar buckets; the current month/day may be partial. Zero activity is retained. */
+internal fun readingActivityBuckets(
+    start: LocalDate,
+    end: LocalDate,
+    dailyDuration: Map<LocalDate, Long>,
+    stepDays: Int?,
+): List<StatsData.ReadingActivityBucket> = buildList {
+    val dateFormat = DateTimeFormatter.ofPattern(if (stepDays == null) "LLL" else "dd.MM")
+    var first = start
+    while (!first.isAfter(end)) {
+        val next = if (stepDays == null) first.plusMonths(1) else first.plusDays(stepDays.toLong())
+        val last = minOf(end, next.minusDays(1))
+        var date = first
+        var duration = 0L
+        while (!date.isAfter(last)) {
+            duration += dailyDuration[date] ?: 0L
+            date = date.plusDays(1)
+        }
+        add(StatsData.ReadingActivityBucket(first.format(dateFormat), duration))
+        first = next
+    }
 }
