@@ -98,6 +98,30 @@ jobs:
             build/reports/takimisu-ci/test-summary.json
           if-no-files-found: warn
 
+      - name: Include Google Drive client configuration when supplied
+        env:
+          GOOGLE_CLIENT_SECRETS_JSON: ${{ secrets.GOOGLE_CLIENT_SECRETS_JSON }}
+        shell: python
+        run: |
+          import json
+          import os
+          from pathlib import Path
+
+          raw = os.environ["GOOGLE_CLIENT_SECRETS_JSON"].strip()
+          if not raw:
+              print("::notice::Google Drive sign-in unavailable: no installed-app client configured.")
+          else:
+              try:
+                  client = json.loads(raw)["installed"]
+                  fields = ("client_id", "client_secret", "auth_uri", "token_uri")
+                  if not all(isinstance(client[key], str) and client[key].strip() for key in fields):
+                      raise ValueError()
+              except (KeyError, TypeError, ValueError):
+                  raise SystemExit("Invalid Google Drive installed-app client configuration")
+              asset = Path("app/src/devRelease/assets/client_secrets.json")
+              asset.parent.mkdir(parents=True, exist_ok=True)
+              asset.write_text(json.dumps({"installed": {key: client[key] for key in fields}}))
+
       - name: Build Optimized DevRelease APK
         env:
           TAKIMISU_BUILD_NUMBER: ${{ github.run_number }}
