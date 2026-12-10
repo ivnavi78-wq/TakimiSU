@@ -27,6 +27,7 @@ internal class LibraryUpdateLiveProgress(
         val deferredReasons: Map<String, Int>,
         val phase: SourcePhase,
         val elapsedMillis: Long,
+        val queueWaitMillis: Long,
     )
 
     data class Snapshot(
@@ -169,6 +170,7 @@ internal class LibraryUpdateLiveProgress(
                         else -> SourcePhase.WAITING
                     },
                     elapsedMillis = source.startedAt?.let { ((source.finishedAt ?: now) - it).coerceAtLeast(0L) } ?: 0L,
+                    queueWaitMillis = ((source.startedAt ?: source.finishedAt ?: now) - start).coerceAtLeast(0L),
                 )
             },
         )
