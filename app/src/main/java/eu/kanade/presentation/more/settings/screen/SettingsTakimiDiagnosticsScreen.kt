@@ -200,11 +200,14 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 .put("elapsed_ms", source.elapsedMillis)
                                 .put("throttled_titles", source.throttledTitles)
                                 .put("effective_concurrency", source.effectiveConcurrency)
-                                .put("phases", JSONObject().apply {
-                                    source.phases.forEach { (phase, timing) ->
-                                        put(phase, JSONObject().put("count", timing.count).put("worker_ms", timing.workerMillis))
-                                    }
-                                }),
+                                .put(
+                                    "phases",
+                                    JSONObject().apply {
+                                        source.phases.forEach { (phase, timing) ->
+                                            put(phase, JSONObject().put("count", timing.count).put("worker_ms", timing.workerMillis))
+                                        }
+                                    },
+                                ),
                         )
                     }
                 },
