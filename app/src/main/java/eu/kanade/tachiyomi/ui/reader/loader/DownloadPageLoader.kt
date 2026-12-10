@@ -3,27 +3,20 @@ package eu.kanade.tachiyomi.ui.reader.loader
 import android.app.Application
 import android.net.Uri
 import com.hippo.unifile.UniFile
-import eu.kanade.tachiyomi.data.database.models.toDomainChapter
 import eu.kanade.tachiyomi.data.download.DownloadManager
-import eu.kanade.tachiyomi.data.download.DownloadProvider
-import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import mihon.core.archive.archiveReader
-import tachiyomi.domain.manga.model.Manga
 import uy.kohesive.injekt.injectLazy
 
 /**
  * Loader used to load a chapter from the downloaded chapters.
  */
 internal class DownloadPageLoader(
-    private val chapter: ReaderChapter,
-    private val manga: Manga,
-    private val source: Source,
+    // KMK -->
+    private val resolvedFile: UniFile,
     private val downloadManager: DownloadManager,
-    private val downloadProvider: DownloadProvider,
-    private val resolvedFile: UniFile? = null,
+    // KMK <--
 ) : PageLoader() {
 
     private val context: Application by injectLazy()
@@ -33,14 +26,13 @@ internal class DownloadPageLoader(
     override var isLocal: Boolean = true
 
     override suspend fun getPages(): List<ReaderPage> {
-        val chapterPath = resolvedFile ?: chapter.chapter.toDomainChapter()?.let {
-            downloadManager.findChapterForReading(manga, it, source)
-        }
-        return if (chapterPath?.isFile == true) {
-            getPagesFromArchive(chapterPath)
+        // KMK -->
+        return if (resolvedFile.isFile) {
+            getPagesFromArchive(resolvedFile)
         } else {
-            getPagesFromDirectory(chapterPath)
+            getPagesFromDirectory(resolvedFile)
         }
+        // KMK <--
     }
 
     override fun recycle() {
@@ -54,7 +46,7 @@ internal class DownloadPageLoader(
         return loader.getPages()
     }
 
-    private fun getPagesFromDirectory(file: UniFile?): List<ReaderPage> {
+    private fun getPagesFromDirectory(file: UniFile): List<ReaderPage> {
         val pages = downloadManager.buildPageList(file)
         return pages.map { page ->
             ReaderPage(page.index, page.url, page.imageUrl) {

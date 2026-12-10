@@ -3,7 +3,6 @@ package eu.kanade.tachiyomi.ui.reader.loader
 import android.content.Context
 import eu.kanade.tachiyomi.data.database.models.toDomainChapter
 import eu.kanade.tachiyomi.data.download.DownloadManager
-import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -32,7 +31,6 @@ import tachiyomi.source.local.io.Format
 class ChapterLoader(
     private val context: Context,
     private val downloadManager: DownloadManager,
-    private val downloadProvider: DownloadProvider,
     private val manga: Manga,
     private val source: Source,
     // SY -->
@@ -106,61 +104,38 @@ class ChapterLoader(
      * Returns the page loader to use for this [chapter].
      */
     private suspend fun getPageLoader(chapter: ReaderChapter): PageLoader {
-        val dbChapter = chapter.chapter.toDomainChapter()
-        val downloaded = if (source !is MergedSource && source !is LocalSource && dbChapter != null) {
-            downloadManager.findChapterForReading(manga, dbChapter, source)
+        // KMK -->
+        val chapterManga: Manga
+        val chapterSource: Source
+        if (source is MergedSource) {
+            val ownerId = chapter.chapter.manga_id
+            chapterManga = mergedManga?.get(ownerId) ?: error("Manga for merged chapter was null")
+            check(mergedReferences.any { it.mangaId == ownerId && it.mangaSourceId == chapterManga.source }) {
+                "Missing source reference for merged chapter"
+            }
+            chapterSource = sourceManager.getOrStub(chapterManga.source)
         } else {
-            null
+            chapterManga = manga
+            chapterSource = source
+        }
+
+        if (chapterSource is LocalSource) {
+            return when (val format = chapterSource.getFormat(chapter.chapter)) {
+                is Format.Directory -> DirectoryPageLoader(format.file)
+                is Format.Archive -> ArchivePageLoader(format.file.archiveReader(context))
+                is Format.Epub -> EpubPageLoader(format.file.epubReader(context))
+            }
+        }
+
+        val downloaded = chapter.chapter.toDomainChapter()?.let {
+            downloadManager.findChapterForReading(chapterManga, it, chapterSource)
         }
         return when {
-            // SY -->
-            source is MergedSource -> {
-                val mangaReference = mergedReferences.firstOrNull {
-                    it.mangaId == chapter.chapter.manga_id
-                } ?: error("Merge reference null")
-                val source = sourceManager.get(mangaReference.mangaSourceId)
-                    ?: error("Source ${mangaReference.mangaSourceId} was null")
-                val manga = mergedManga?.get(chapter.chapter.manga_id) ?: error("Manga for merged chapter was null")
-                val mergedDownload = dbChapter?.let { downloadManager.findChapterForReading(manga, it, source) }
-                when {
-                    mergedDownload != null -> DownloadPageLoader(
-                        chapter = chapter,
-                        manga = manga,
-                        source = source,
-                        downloadManager = downloadManager,
-                        downloadProvider = downloadProvider,
-                        resolvedFile = mergedDownload,
-                    )
-                    source is HttpSource -> HttpPageLoader(chapter, source)
-                    source is LocalSource -> source.getFormat(chapter.chapter).let { format ->
-                        when (format) {
-                            is Format.Directory -> DirectoryPageLoader(format.file)
-                            is Format.Archive -> ArchivePageLoader(format.file.archiveReader(context))
-                            is Format.Epub -> EpubPageLoader(format.file.epubReader(context))
-                        }
-                    }
-                    else -> error(context.stringResource(MR.strings.loader_not_implemented_error))
-                }
-            }
-            // SY <--
-            downloaded != null -> DownloadPageLoader(
-                chapter,
-                manga,
-                source,
-                downloadManager,
-                downloadProvider,
-                resolvedFile = downloaded,
-            )
-            source is LocalSource -> source.getFormat(chapter.chapter).let { format ->
-                when (format) {
-                    is Format.Directory -> DirectoryPageLoader(format.file)
-                    is Format.Archive -> ArchivePageLoader(format.file.archiveReader(context))
-                    is Format.Epub -> EpubPageLoader(format.file.epubReader(context))
-                }
-            }
-            source is HttpSource -> HttpPageLoader(chapter, source)
-            source is StubSource -> error(context.stringResource(MR.strings.source_not_installed, source.toString()))
+            downloaded != null -> DownloadPageLoader(downloaded, downloadManager)
+            chapterSource is HttpSource -> HttpPageLoader(chapter, chapterSource)
+            chapterSource is StubSource -> error(context.stringResource(MR.strings.source_not_installed, chapterSource.toString()))
             else -> error(context.stringResource(MR.strings.loader_not_implemented_error))
         }
+        // KMK <--
     }
 }
