@@ -64,6 +64,18 @@ class BackupRestorer(
     private var restoreAmount = 0
     private var restoreProgress = 0
     private val errors = mutableListOf<Pair<Date, String>>()
+    internal var stage = "decode"
+        private set
+    private var attemptedFavorites = 0
+    private var restoredFavorites = 0
+    private val failuresByReason = mutableMapOf<String, Int>()
+
+    internal fun diagnosticCounts(): Map<String, Int> = buildMap {
+        put("favorites_attempted", attemptedFavorites)
+        put("favorites_restored", restoredFavorites)
+        put("errors_total", errors.size)
+        putAll(failuresByReason)
+    }
 
     suspend fun restore(uri: Uri, options: RestoreOptions): Int {
         val startTime = SystemClock.elapsedRealtime()
@@ -79,7 +91,11 @@ class BackupRestorer(
         startTime: Long = SystemClock.elapsedRealtime(),
         notifyCompletion: Boolean = true,
     ): Int {
+        stage = "preflight"
         RestoreMutationGate.requireNoPendingMigration()
+        attemptedFavorites = 0
+        restoredFavorites = 0
+        failuresByReason.clear()
         restoreAmount = 0
         restoreProgress = 0
         errors.clear()
@@ -92,6 +108,7 @@ class BackupRestorer(
             // Reject unresolved selected category links before any restore mutation.
             BackupCategorySnapshotPolicy.validateLinks(backup.backupCategories, backup.backupManga) { caller.ensureActive() }
         }
+        stage = "portable_decode"
         val snapshot = if (options.appSettings && !isSync) {
             try {
                 portablePayload(backup.backupPreferences)?.let(TakimiBackupManager::decodePortableSnapshot)
@@ -118,6 +135,7 @@ class BackupRestorer(
         currentCoroutineContext().ensureActive()
         restoreFromBackup(backup, options, portablePreferenceKeys)
         if (snapshot != null) {
+            stage = "portable_apply"
             try {
                 TakimiBackupManager.restorePortableSnapshot(snapshot, Injekt.get<GetFavorites>().await())
             } catch (e: CancellationException) {
@@ -127,6 +145,7 @@ class BackupRestorer(
             }
         }
         if (options.appSettings) {
+            stage = "schedule"
             try {
                 preferenceRestorer.rescheduleTasks(awaitLibrarySchedule = !isSync)
             } catch (e: CancellationException) {
@@ -138,6 +157,7 @@ class BackupRestorer(
 
         currentCoroutineContext().ensureActive()
         val time = (SystemClock.elapsedRealtime() - startTime).coerceAtLeast(0L)
+        stage = "completion"
         val logFile = writeErrorLog()
         if (notifyCompletion || errors.isNotEmpty()) {
             notifier.showRestoreComplete(time, errors.size, logFile.parent, logFile.name, isSync, progressNotificationId)
@@ -169,14 +189,17 @@ class BackupRestorer(
 
         coroutineScope {
             if (options.categories) {
+                stage = "categories"
                 restoreCategories(backup.backupCategories)
             }
             if (options.libraryEntries && !isSync) {
                 // Restore the core library before independent settings and feeds.
+                stage = "library"
                 restoreManga(backup.backupManga, if (options.categories) backup.backupCategories else emptyList())
             }
             // SY -->
             if (options.savedSearchesFeeds) {
+                stage = "feeds"
                 restoreSavedSearches(
                     backup.backupSavedSearches,
                     // KMK -->
@@ -186,6 +209,7 @@ class BackupRestorer(
             }
             // SY <--
             if (options.appSettings) {
+                stage = "app_settings"
                 restoreAppPreferences(
                     backup.backupPreferences.filter {
                         it.key != TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY &&
@@ -197,6 +221,7 @@ class BackupRestorer(
                 )
             }
             if (options.sourceSettings) {
+                stage = "source_settings"
                 restoreSourcePreferences(
                     backup.backupSourcePreferences.map { source ->
                         source.copy(prefs = source.prefs.filter { BackupPreferencePolicy.allowSource(it.key, includePrivate = true) })
@@ -204,9 +229,11 @@ class BackupRestorer(
                 )
             }
             if (options.libraryEntries && isSync) {
+                stage = "library"
                 restoreManga(backup.backupManga, if (options.categories) backup.backupCategories else emptyList())
             }
             if (options.extensionStores) {
+                stage = "extension_stores"
                 restoreExtensionStores(backup.backupExtensionStores)
             }
 
@@ -271,11 +298,15 @@ class BackupRestorer(
             .forEach {
                 ensureActive()
 
+                if (it.favorite) attemptedFavorites++
                 try {
                     mangaRestorer.restore(it, backupCategories)
+                    if (it.favorite) restoredFavorites++
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    val reason = "library_entry_${crashCategory(e)}"
+                    failuresByReason[reason] = (failuresByReason[reason] ?: 0) + 1
                     errors.add(Date() to "Library entry: ${crashCategory(e)}")
                 }
 

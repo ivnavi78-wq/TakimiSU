@@ -40,13 +40,27 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
     private val backupRestoreStatus: BackupRestoreStatus = Injekt.get()
     // KMK <--
 
-    override suspend fun doWork(): Result = TakimiTimings.measureWorker(
-        TakimiTimings.Metric.BACKUP_RESTORE,
-    ) {
-        runMeasuredWork()
+    override suspend fun doWork(): Result {
+        val token = TakimiTimings.begin(TakimiTimings.Metric.BACKUP_RESTORE)
+        var outcome = "worker_failure"
+        var counts: Map<String, Int>? = null
+        return try {
+            runMeasuredWork { code, reasons ->
+                outcome = code
+                counts = reasons
+            }
+        } catch (e: CancellationException) {
+            outcome = "cancelled"
+            throw e
+        } catch (e: Throwable) {
+            outcome = "threw"
+            throw e
+        } finally {
+            TakimiTimings.finish(token, outcome, reasonCounts = counts)
+        }
     }
 
-    private suspend fun runMeasuredWork(): Result {
+    private suspend fun runMeasuredWork(report: (String, Map<String, Int>?) -> Unit): Result {
         val uri = inputData.getString(LOCATION_URI_KEY)?.toUri()
         val options = try {
             inputData.getBooleanArray(OPTIONS_KEY)?.let { RestoreOptions.fromBooleanArray(it) }
@@ -58,7 +72,10 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
             return Result.failure()
         }
 
-        if (!RestoreMutationGate.mutex.tryLock()) return Result.retry()
+        if (!RestoreMutationGate.mutex.tryLock()) {
+            report("worker_retry", mapOf("mutation_busy" to 1))
+            return Result.retry()
+        }
         try {
             if (!RestoreMutationGate.canRestore(mihon.domain.migration.usecases.TakimiMigrationJournal.recoveryStatus())) {
                 notifier.showRestoreError("Восстановление не начато: завершите восстановление миграции в настройках TakimiSU")
@@ -71,16 +88,22 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
 
             val isSync = inputData.getBoolean(SYNC_KEY, false)
 
+            var restorer: BackupRestorer? = null
             return try {
                 setForegroundSafely()
-                val errors = BackupRestorer(context, notifier, isSync).restore(uri, options)
+                val operation = BackupRestorer(context, notifier, isSync)
+                restorer = operation
+                val errors = operation.restore(uri, options)
+                report(if (errors == 0) "worker_success" else "worker_failure", operation.diagnosticCounts())
                 if (errors == 0) Result.success() else Result.failure()
             } catch (e: CancellationException) {
                 notifier.showRestoreError(context.stringResource(MR.strings.restoring_backup_canceled))
                 throw e
             } catch (e: Exception) {
                 val category = crashCategory(e)
-                logcat(LogPriority.ERROR) { "Restore failed: $category" }
+                val stage = restorer?.stage ?: "foreground"
+                report("worker_failure", restorer?.diagnosticCounts().orEmpty() + mapOf("stage_$stage" to 1, "exception_$category" to 1))
+                logcat(LogPriority.ERROR) { "Restore failed at $stage: $category" }
                 notifier.showRestoreError("Восстановление прервано ($category). Часть данных могла быть восстановлена.")
                 Result.failure()
             } finally {
