@@ -201,3 +201,4 @@ jobs:
 # Audit retry: align renamed badge search assertion and index diagnostics after CI 90.
 # Device acceptance checkpoint: automatic diagnostics schema 2, library and reader improvements, splash background.
 # Device acceptance checkpoint: diagnostic UX, source cooldowns, scheduling, backup identity and notification fixes; CI timing profiles.
+# Device acceptance checkpoint: Build 177 queue accounting, legacy frozen backup repair, sync diagnostics and notification progress.
