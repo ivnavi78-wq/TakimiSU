@@ -12,12 +12,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -60,6 +58,7 @@ import uy.kohesive.injekt.api.get
 import tachiyomi.presentation.core.util.collectAsState as collectPreference
 
 internal object SettingsTakimiDiagnosticsScreen : Screen() {
+    private const val MAX_CLIPBOARD_CHARS = 128 * 1024
     @Suppress("unused")
     private fun readResolve(): Any = SettingsTakimiDiagnosticsScreen
 
@@ -341,6 +340,8 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         var message by remember { mutableStateOf("") }
         var preview by remember { mutableStateOf<Pair<String, String>?>(null) }
         var stagedExport by remember { mutableStateOf<Pair<String, String>?>(null) }
+        var preparingReport by remember { mutableStateOf(false) }
+        var savingReport by remember { mutableStateOf(false) }
         val export = rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("application/json"),
         ) { uri ->
@@ -348,6 +349,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             stagedExport = null
             if (uri == null && payload != null) message = "Сохранение JSON отменено"
             if (uri != null && payload != null && consentPreference.get() == payload.first) {
+                savingReport = true
                 scope.launch {
                     try {
                         message = withIOContext {
@@ -361,6 +363,8 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         throw e
                     } catch (_: Exception) {
                         message = "Не удалось сохранить отчёт"
+                    } finally {
+                        savingReport = false
                     }
                 }
             }
@@ -674,34 +678,43 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Button(onClick = {
+                            Button(enabled = !preparingReport && !savingReport && stagedExport == null, onClick = {
+                                preparingReport = true
                                 scope.launch {
-                                    diagnosticApp?.refreshDiagnosticFrames()
-                                    val snapshot = withIOContext {
-                                        TakimiTimings.flushPending()
-                                        TakimiTimings.exportSnapshot(store, consent)
-                                    }
-                                        ?: return@launch
-                                    if (consentPreference.get() == consent && sessionConsent == consent) {
-                                        history = snapshot.history
-                                        timings = snapshot.current
-                                        val localManual = manual
-                                        val payload = withIOContext {
-                                            report(
-                                                snapshot.lastUpdate,
-                                                snapshot.current,
-                                                snapshot.history,
-                                                snapshot.updateHistory,
-                                                snapshot.storageCost,
-                                                localManual.libraryProbe,
-                                                localManual.memoryProbe,
-                                                localManual.observations,
-                                            )
+                                    try {
+                                        diagnosticApp?.refreshDiagnosticFrames()
+                                        val snapshot = withIOContext {
+                                            TakimiTimings.flushPending()
+                                            TakimiTimings.exportSnapshot(store, consent)
                                         }
-                                        if (consentPreference.get() == consent && sessionConsent == consent) preview = consent to payload
+                                            ?: return@launch
+                                        if (consentPreference.get() == consent && sessionConsent == consent) {
+                                            history = snapshot.history
+                                            timings = snapshot.current
+                                            val localManual = manual
+                                            val payload = withIOContext {
+                                                report(
+                                                    snapshot.lastUpdate,
+                                                    snapshot.current,
+                                                    snapshot.history,
+                                                    snapshot.updateHistory,
+                                                    snapshot.storageCost,
+                                                    localManual.libraryProbe,
+                                                    localManual.memoryProbe,
+                                                    localManual.observations,
+                                                )
+                                            }
+                                            if (consentPreference.get() == consent && sessionConsent == consent) preview = consent to payload
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        message = "Не удалось подготовить отчёт"
+                                    } finally {
+                                        preparingReport = false
                                     }
                                 }
-                            }) { Text("Просмотреть отчёт JSON") }
+                            }) { Text(if (preparingReport) "Подготовка отчёта…" else "Просмотреть отчёт JSON") }
                             OutlinedButton(onClick = {
                                 LibraryUpdateSummary.clear(store)
                                 diagnosticApp?.refreshDiagnosticFrames()
@@ -725,8 +738,11 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                 onDismissRequest = { preview = null },
                 title = { Text("Обезличенный отчёт") },
                 text = {
-                    SelectionContainer(Modifier.verticalScroll(rememberScrollState())) {
-                        Text(payload.second, style = MaterialTheme.typography.bodySmall)
+                    val lines = remember(payload.second) { payload.second.lines() }
+                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                        items(lines.size) { index ->
+                            Text(lines[index], style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 },
                 confirmButton = {
@@ -734,17 +750,30 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         if (consentPreference.get() == payload.first) {
                             stagedExport = payload
                             preview = null
-                            export.launch("takimisu-diagnostics.json")
+                            try {
+                                export.launch("takimisu-diagnostics.json")
+                            } catch (_: Exception) {
+                                stagedExport = null
+                                message = "Не удалось открыть сохранение файла"
+                            }
                         }
                     }) { Text("Сохранить JSON") }
                 },
                 dismissButton = {
                     TextButton(onClick = {
                         if (consentPreference.get() == payload.first) {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("TakimiSU diagnostics", payload.second))
+                            if (payload.second.length > MAX_CLIPBOARD_CHARS) {
+                                message = "Отчёт слишком большой для буфера обмена. Сохраните JSON."
+                            } else {
+                                message = try {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("TakimiSU diagnostics", payload.second))
+                                    "Отчёт скопирован"
+                                } catch (_: Exception) {
+                                    "Не удалось скопировать отчёт. Сохраните JSON."
+                                }
+                            }
                             preview = null
-                            message = "Отчёт скопирован"
                         }
                     }) { Text("Копировать") }
                 },
