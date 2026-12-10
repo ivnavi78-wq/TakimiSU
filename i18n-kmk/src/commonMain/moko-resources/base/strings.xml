@@ -304,4 +304,7 @@
     <string name="error_log_by_message">Группировать по ошибке</string>
     <string name="error_log_by_source">Группировать по источнику</string>
     <string name="history_resume_title">Продолжить «%1$s»</string>
+    <string name="source_visibility">Видимость источников</string>
+    <string name="hide_source">Скрыть источник</string>
+    <string name="search_all_sources">Поиск по всем источникам</string>
 </resources>

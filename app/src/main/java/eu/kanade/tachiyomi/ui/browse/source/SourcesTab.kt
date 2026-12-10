@@ -1,8 +1,7 @@
 package eu.kanade.tachiyomi.ui.browse.source
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.TravelExplore
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined._18UpRating
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -50,11 +49,6 @@ fun Screen.sourcesTab(
             false -> SYMR.strings.find_in_another_source
         },
         actions = persistentListOf(
-            AppBar.Action(
-                title = stringResource(MR.strings.action_global_search),
-                icon = Icons.Outlined.TravelExplore,
-                onClick = { navigator.push(GlobalSearchScreen(smartSearchConfig?.origTitle ?: "")) },
-            ),
             // KMK -->
             AppBar.Action(
                 title = stringResource(KMR.strings.action_toggle_nsfw_only),
@@ -68,8 +62,8 @@ fun Screen.sourcesTab(
                 null -> {
                     it.add(
                         AppBar.Action(
-                            title = stringResource(MR.strings.action_filter),
-                            icon = Icons.Outlined.FilterList,
+                            title = stringResource(KMR.strings.source_visibility),
+                            icon = Icons.Outlined.VisibilityOff,
                             onClick = { navigator.push(SourcesFilterScreen()) },
                         ),
                     )
@@ -83,6 +77,7 @@ fun Screen.sourcesTab(
             SourcesScreen(
                 state = state,
                 contentPadding = contentPadding,
+                onGlobalSearch = { navigator.push(GlobalSearchScreen(smartSearchConfig?.origTitle ?: "")) },
                 onClickItem = { source, listing ->
                     // SY -->
                     val screen = when {

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -18,12 +19,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.DataSaverOff
 import androidx.compose.material.icons.outlined.DataSaverOn
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -77,11 +83,12 @@ import tachiyomi.source.local.isLocal
 fun SourcesScreen(
     state: SourcesScreenModel.State,
     contentPadding: PaddingValues,
+    onGlobalSearch: () -> Unit,
     onClickItem: (Source, Listing) -> Unit,
     onClickPin: (Source) -> Unit,
     onLongClickItem: (Source) -> Unit,
     // KMK -->
-    @Suppress("UNUSED_PARAMETER") modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier,
     onChangeSearchQuery: (String?) -> Unit,
     // KMK <--
 ) {
@@ -93,94 +100,116 @@ fun SourcesScreen(
     }
     // KMK <--
 
-    when {
-        state.isLoading -> LoadingScreen(Modifier.padding(contentPadding))
-        // KMK -->
-        state.searchQuery == null &&
-            // KMK <--
-            state.isEmpty -> EmptyScreen(
-            MR.strings.source_empty_screen,
-            modifier = Modifier.padding(contentPadding),
-        )
-        // KMK -->
-        else -> BoxWithConstraints(
-            modifier = Modifier.padding(contentPadding),
-        ) {
-            val density = LocalDensity.current
-            val stackActions = maxWidth.value < 340f * density.fontScale
-            var searchBoxHeight by remember { mutableStateOf(SOURCE_SEARCH_BOX_HEIGHT) }
+    Column(modifier = modifier.fillMaxSize().padding(contentPadding)) {
+        androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            when {
+                state.isLoading -> LoadingScreen(Modifier.fillMaxSize())
+                // KMK -->
+                state.searchQuery == null &&
+                    // KMK <--
+                    state.isEmpty -> EmptyScreen(
+                    MR.strings.source_empty_screen,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // KMK -->
+                else -> BoxWithConstraints(
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    val density = LocalDensity.current
+                    val stackActions = maxWidth.value < 340f * density.fontScale
+                    var searchBoxHeight by remember { mutableStateOf(SOURCE_SEARCH_BOX_HEIGHT) }
 
-            FastScrollLazyColumn(
-                state = lazyListState,
-                contentPadding = PaddingValues(top = searchBoxHeight),
-                // KMK <--
-            ) {
-                state.items.forEach { model ->
-                    when (model) {
-                        is SourceUiModel.Header -> {
-                            stickyHeader(
-                                key = "$STICKY_HEADER_KEY_PREFIX-header-${model.hashCode()}",
-                                contentType = "header",
-                            ) {
-                                SourceHeader(
-                                    modifier = Modifier
-                                        .animateItemFastScroll()
-                                        .background(MaterialTheme.colorScheme.background)
-                                        .fillMaxWidth(),
-                                    language = model.language,
-                                    // SY -->
-                                    isCategory = model.isCategory,
-                                    // SY <--
-                                )
-                            }
-                        }
-                        is SourceUiModel.Item -> {
-                            item(
-                                key = "source-${model.source.key()}",
-                                contentType = "item",
-                            ) {
-                                SourceItem(
-                                    modifier = Modifier.animateItemFastScroll(),
-                                    source = model.source,
-                                    // SY -->
-                                    showLatest = state.showLatest,
-                                    showPin = state.showPin,
-                                    stackActions = stackActions,
-                                    // SY <--
-                                    onClickItem = onClickItem,
-                                    onLongClickItem = onLongClickItem,
-                                    onClickPin = onClickPin,
-                                )
+                    var collapsed by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+                    FastScrollLazyColumn(
+                        state = lazyListState,
+                        contentPadding = PaddingValues(top = searchBoxHeight),
+                        // KMK <--
+                    ) {
+                        var groupHidden = false
+                        state.items.forEach { model ->
+                            when (model) {
+                                is SourceUiModel.Header -> {
+                                    val key = "${model.isCategory}:${model.language}"
+                                    val folded = key in collapsed && state.searchQuery.isNullOrBlank()
+                                    groupHidden = folded
+                                    stickyHeader(
+                                        key = "$STICKY_HEADER_KEY_PREFIX-header-${model.hashCode()}",
+                                        contentType = "header",
+                                    ) {
+                                        SourceHeader(
+                                            modifier = Modifier
+                                                .animateItemFastScroll()
+                                                .background(MaterialTheme.colorScheme.background)
+                                                .fillMaxWidth(),
+                                            folded = folded,
+                                            onToggle = {
+                                                collapsed = ArrayList(if (key in collapsed) collapsed - key else collapsed + key)
+                                            }.takeIf { state.searchQuery.isNullOrBlank() },
+                                            language = model.language,
+                                            // SY -->
+                                            isCategory = model.isCategory,
+                                            // SY <--
+                                        )
+                                    }
+                                }
+                                is SourceUiModel.Item -> if (!groupHidden) {
+                                    item(
+                                        key = "source-${model.source.key()}",
+                                        contentType = "item",
+                                    ) {
+                                        SourceItem(
+                                            modifier = Modifier.animateItemFastScroll().fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer),
+                                            source = model.source,
+                                            // SY -->
+                                            showLatest = state.showLatest,
+                                            showPin = state.showPin,
+                                            stackActions = stackActions,
+                                            // SY <--
+                                            onClickItem = onClickItem,
+                                            onLongClickItem = onLongClickItem,
+                                            onClickPin = onClickPin,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
+
+                    // KMK -->
+                    AnimatedFloatingSearchBox(
+                        listState = lazyListState,
+                        searchQuery = state.searchQuery,
+                        onChangeSearchQuery = onChangeSearchQuery,
+                        placeholderText = stringResource(KMR.strings.action_search_for_source),
+                        modifier = Modifier
+                            .background(MaterialTheme.colorScheme.background)
+                            .padding(
+                                horizontal = MaterialTheme.padding.medium,
+                                vertical = MaterialTheme.padding.small,
+                            )
+                            .align(Alignment.TopCenter),
+                        onGloballyPositioned = { layoutCoordinates ->
+                            searchBoxHeight = with(density) { layoutCoordinates.size.height.toDp() + 2 * MaterialTheme.padding.small }
+                        },
+                    )
+                    // KMK <--
                 }
             }
-
-            // KMK -->
-            AnimatedFloatingSearchBox(
-                listState = lazyListState,
-                searchQuery = state.searchQuery,
-                onChangeSearchQuery = onChangeSearchQuery,
-                placeholderText = stringResource(KMR.strings.action_search_for_source),
-                modifier = Modifier
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(
-                        horizontal = MaterialTheme.padding.medium,
-                        vertical = MaterialTheme.padding.small,
-                    )
-                    .align(Alignment.TopCenter),
-                onGloballyPositioned = { layoutCoordinates ->
-                    searchBoxHeight = with(density) { layoutCoordinates.size.height.toDp() + 2 * MaterialTheme.padding.small }
-                },
-            )
-            // KMK <--
+        }
+        Button(
+            onClick = onGlobalSearch,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            Icon(Icons.Outlined.Search, contentDescription = null)
+            Text(stringResource(KMR.strings.search_all_sources), modifier = Modifier.padding(start = 8.dp))
         }
     }
 }
 
 @Composable
 private fun SourceHeader(
+    folded: Boolean,
+    onToggle: (() -> Unit)?,
     language: String,
     // SY -->
     isCategory: Boolean,
@@ -188,18 +217,20 @@ private fun SourceHeader(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    Text(
-        // SY -->
-        text = if (!isCategory) {
-            LocaleHelper.getSourceDisplayName(language, context)
-        } else {
-            language
-        },
-        // SY <--
-        modifier = modifier
-            .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
-        style = MaterialTheme.typography.header,
-    )
+    Row(
+        modifier = modifier.clickable(enabled = onToggle != null) { onToggle?.invoke() }
+            .heightIn(min = 48.dp).padding(horizontal = MaterialTheme.padding.medium),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = if (isCategory) language else LocaleHelper.getSourceDisplayName(language, context),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.header,
+        )
+        if (onToggle != null) {
+            Icon(if (folded) Icons.Outlined.KeyboardArrowDown else Icons.Outlined.KeyboardArrowUp, contentDescription = null)
+        }
+    }
 }
 
 @Composable
@@ -228,8 +259,11 @@ private fun SourceItem(
                 onClick = { onClickPin(source) },
             )
         }
+        IconButton(onClick = { onLongClickItem(source) }) {
+            Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(MR.strings.action_menu))
+        }
     }
-    if (stackActions && (hasLatest || showPin)) {
+    if (stackActions || (hasLatest && showPin)) {
         Column(modifier = modifier.fillMaxWidth()) {
             BaseSourceItem(
                 source = source,
@@ -332,7 +366,7 @@ fun SourceOptionsDialog(
                     }
                 }
                 if (!source.isLocal()) {
-                    SourceOptionRow(stringResource(MR.strings.action_disable), onClickDisable, Icons.Outlined.Block, destructive = true)
+                    SourceOptionRow(stringResource(KMR.strings.hide_source), onClickDisable, Icons.Outlined.VisibilityOff)
                 }
                 // KMK <--
             }
