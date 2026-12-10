@@ -554,20 +554,30 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                                 "chapter_snapshot" to "Чтение глав из БД",
                                                 "remote_fetch" to "Запрос расширения",
                                                 "remote_metadata" to "Метаданные",
-                                                "remote_metadata_404" to "Из них с HTTP 404",
+                                                "remote_metadata_404" to "Метаданные · из них HTTP 404",
+                                                "remote_metadata_cancelled" to "Метаданные · из них отменено",
                                                 "remote_chapters" to "Список глав",
-                                                "remote_chapters_404" to "Из них с HTTP 404",
+                                                "remote_chapters_404" to "Главы · из них HTTP 404",
+                                                "remote_chapters_cancelled" to "Главы · из них отменено",
                                                 "local_apply" to "Локальная обработка",
                                                 "title_refresh" to "Обновление тайтла целиком",
                                             )
                                             phaseLabels.forEach { (code, label) ->
                                                 source.phases[code]?.takeIf { it.count > 0L }?.let { timing ->
+                                                    val duration = if (timing.workerMillis < 1000) "${timing.workerMillis} мс" else "${timing.workerMillis / 1000} с"
                                                     Text(
-                                                        "$label: ${timing.workerMillis / 1000} с суммарно · ${timing.workerMillis / timing.count} мс в среднем · ${timing.count} замеров",
+                                                        "$label: $duration суммарно · ${timing.workerMillis / timing.count} мс в среднем · ${timing.count} замеров",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
                                                 }
+                                            }
+                                            if ("remote_fetch" in source.phases && "remote_metadata" !in source.phases && "remote_chapters" !in source.phases) {
+                                                Text(
+                                                    "В этом замере есть только общее время запроса расширения. Отдельное время глав и метаданных неизвестно.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
                                             }
                                         }
                                     }
