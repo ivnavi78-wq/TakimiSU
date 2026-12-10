@@ -2,16 +2,11 @@ package eu.kanade.tachiyomi.data.library
 
 import android.content.Context
 import android.content.pm.ServiceInfo
-import android.os.Build
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkInfo
-import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
-import eu.kanade.tachiyomi.data.notification.Notifications
-import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
@@ -25,8 +20,7 @@ import logcat.LogPriority
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
-import tachiyomi.domain.library.model.LibraryManga
-import tachiyomi.domain.manga.interactor.GetLibraryManga
+import tachiyomi.domain.manga.interactor.GetFavorites
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
@@ -41,55 +35,53 @@ class MetadataUpdateJob(private val context: Context, workerParams: WorkerParame
     CoroutineWorker(context, workerParams) {
 
     private val sourceManager: SourceManager = Injekt.get()
-    private val getLibraryManga: GetLibraryManga = Injekt.get()
+    private val getFavorites: GetFavorites = Injekt.get()
     private val updateMangaFromRemote: UpdateMangaFromRemote = Injekt.get()
 
-    private val notifier = LibraryUpdateNotifier(context)
+    // KMK -->
+    private val notifier = LibraryUpdateNotifier(context, metadataWorkId = id)
+    // KMK <--
 
-    private var mangaToUpdate: List<LibraryManga> = mutableListOf()
+    private var mangaToUpdate: List<Manga> = emptyList()
 
     override suspend fun doWork(): Result {
-        setForegroundSafely()
-
-        addMangaToQueue()
-
+        // KMK -->
         return withIOContext {
             try {
+                setForegroundSafely()
+                addMangaToQueue()
                 updateMetadata()
                 Result.success()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is CancellationException) {
-                    // Assume success although cancelled
-                    Result.success()
-                } else {
-                    logcat(LogPriority.ERROR, e)
-                    Result.failure()
-                }
+                logcat(LogPriority.ERROR, e)
+                Result.failure()
             } finally {
                 notifier.cancelProgressNotification()
             }
         }
+        // KMK <--
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
-        val notifier = LibraryUpdateNotifier(context)
+        // KMK -->
         return ForegroundInfo(
-            Notifications.ID_LIBRARY_PROGRESS,
+            notifier.progressNotificationId,
             notifier.progressNotificationBuilder.build(),
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            } else {
-                0
-            },
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
+        // KMK <--
     }
 
     /**
      * Adds list of manga to be updated.
      */
     private suspend fun addMangaToQueue() {
-        mangaToUpdate = getLibraryManga.await()
-        notifier.showQueueSizeWarningNotificationIfNeeded(mangaToUpdate)
+        // KMK -->
+        mangaToUpdate = getFavorites.await()
+        // KMK <--
+        notifier.showQueueSizeWarningNotificationIfNeeded(mangaToUpdate.asSequence().map { it.source })
     }
 
     private suspend fun updateMetadata() {
@@ -98,13 +90,12 @@ class MetadataUpdateJob(private val context: Context, workerParams: WorkerParame
         val currentlyUpdatingManga = CopyOnWriteArrayList<Manga>()
 
         coroutineScope {
-            mangaToUpdate.groupBy { it.manga.source }
+            mangaToUpdate.groupBy { it.source }
                 .values
                 .map { mangaInSource ->
                     async {
                         semaphore.withPermit {
-                            mangaInSource.forEach { libraryManga ->
-                                val manga = libraryManga.manga
+                            mangaInSource.forEach { manga ->
                                 ensureActive()
 
                                 withUpdateNotification(
@@ -123,7 +114,9 @@ class MetadataUpdateJob(private val context: Context, workerParams: WorkerParame
                                             manualFetch = true,
                                             // KMK <--
                                         ).getOrThrow()
-                                    } catch (e: Throwable) {
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
                                         // Ignore errors and continue
                                         logcat(LogPriority.ERROR, e)
                                     }
@@ -134,8 +127,6 @@ class MetadataUpdateJob(private val context: Context, workerParams: WorkerParame
                 }
                 .awaitAll()
         }
-
-        notifier.cancelProgressNotification()
     }
 
     private suspend fun withUpdateNotification(
@@ -167,34 +158,15 @@ class MetadataUpdateJob(private val context: Context, workerParams: WorkerParame
     }
 
     companion object {
-        private const val TAG = "MetadataUpdate"
+        // KMK -->
         private const val WORK_NAME_MANUAL = "MetadataUpdate"
 
-        fun startNow(context: Context): Boolean {
-            val wm = context.workManager
-            if (wm.isRunning(TAG)) {
-                // Already running either as a scheduled or manual job
-                return false
-            }
+        fun startNow(context: Context) {
             val request = OneTimeWorkRequestBuilder<MetadataUpdateJob>()
-                .addTag(TAG)
                 .addTag(WORK_NAME_MANUAL)
                 .build()
-            wm.enqueueUniqueWork(WORK_NAME_MANUAL, ExistingWorkPolicy.KEEP, request)
-
-            return true
+            context.workManager.enqueueUniqueWork(WORK_NAME_MANUAL, ExistingWorkPolicy.KEEP, request)
         }
-
-        fun stop(context: Context) {
-            val wm = context.workManager
-            val workQuery = WorkQuery.Builder.fromTags(listOf(TAG))
-                .addStates(listOf(WorkInfo.State.RUNNING))
-                .build()
-            wm.getWorkInfos(workQuery).get()
-                // Should only return one work but just in case
-                .forEach {
-                    wm.cancelWorkById(it.id)
-                }
-        }
+        // KMK <--
     }
 }

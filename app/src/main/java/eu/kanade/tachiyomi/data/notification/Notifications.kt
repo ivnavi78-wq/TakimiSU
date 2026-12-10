@@ -32,6 +32,9 @@ object Notifications {
      */
     private const val GROUP_LIBRARY = "group_library"
     const val CHANNEL_LIBRARY_PROGRESS = "library_progress_channel"
+    // KMK -->
+    const val ID_METADATA_PROGRESS = -104
+    // KMK <--
     const val ID_LIBRARY_PROGRESS = -101
     const val ID_LIBRARY_SIZE_WARNING = -103
     const val CHANNEL_LIBRARY_ERROR = "library_errors_channel"

@@ -408,7 +408,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             }
                 .sortedByDescending { it.manga.id.toString() in deferredIds }
 
-            notifier.showQueueSizeWarningNotificationIfNeeded(mangaToUpdate)
+            notifier.showQueueSizeWarningNotificationIfNeeded(mangaToUpdate.asSequence().map { it.manga.source })
             return
         }
         // KMK <--
@@ -603,7 +603,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 },
             )
 
-        notifier.showQueueSizeWarningNotificationIfNeeded(mangaToUpdate)
+        notifier.showQueueSizeWarningNotificationIfNeeded(mangaToUpdate.asSequence().map { it.manga.source })
 
         if (skippedUpdates.isNotEmpty()) {
             // TODO: surface skipped reasons to user?

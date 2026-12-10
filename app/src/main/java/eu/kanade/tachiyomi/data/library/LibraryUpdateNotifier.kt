@@ -25,13 +25,13 @@ import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.getBitmapOrNull
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notify
+import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.DelicateCoroutinesApi
 import tachiyomi.core.common.Constants
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchUI
 import tachiyomi.domain.chapter.model.Chapter
-import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
@@ -40,6 +40,7 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.math.RoundingMode
 import java.text.NumberFormat
+import java.util.UUID
 
 @OptIn(DelicateCoroutinesApi::class)
 class LibraryUpdateNotifier(
@@ -48,8 +49,12 @@ class LibraryUpdateNotifier(
     private val securityPreferences: SecurityPreferences = Injekt.get(),
     private val sourceManager: SourceManager = Injekt.get(),
     private val automatic: Boolean? = null,
+    // KMK -->
+    private val metadataWorkId: UUID? = null,
+    // KMK <--
 ) {
     // KMK -->
+    val progressNotificationId = if (metadataWorkId == null) Notifications.ID_LIBRARY_PROGRESS else Notifications.ID_METADATA_PROGRESS
     private val libraryUpdateStatus: LibraryUpdateStatus = Injekt.get()
     // KMK <--
 
@@ -62,7 +67,10 @@ class LibraryUpdateNotifier(
      * Pending intent of action that cancels the library update
      */
     private val cancelIntent by lazy {
-        NotificationReceiver.cancelLibraryUpdatePendingBroadcast(context)
+        // KMK -->
+        metadataWorkId?.let { context.workManager.createCancelPendingIntent(it) }
+            ?: NotificationReceiver.cancelLibraryUpdatePendingBroadcast(context)
+        // KMK <--
     }
 
     /**
@@ -70,7 +78,7 @@ class LibraryUpdateNotifier(
      */
     val progressNotificationBuilder by lazy {
         context.notificationBuilder(Notifications.CHANNEL_LIBRARY_PROGRESS) {
-            setContentTitle(context.stringResource(MR.strings.app_name))
+            setContentTitle(context.stringResource(if (metadataWorkId == null) MR.strings.app_name else MR.strings.pref_refresh_library_covers))
 
             automatic?.let { setContentText(if (it) "Автоматически · по расписанию" else "Вручную") }
             setOngoing(true)
@@ -91,7 +99,7 @@ class LibraryUpdateNotifier(
         val mode = when (automatic) {
             true -> "Автоматически"
             false -> "Вручную"
-            null -> "Обновление"
+            null -> if (metadataWorkId == null) "Обновление" else context.stringResource(MR.strings.pref_refresh_library_covers)
         }
         val progressText = "$mode · $current / $total"
         progressNotificationBuilder
@@ -104,7 +112,7 @@ class LibraryUpdateNotifier(
             )
 
         // KMK -->
-        libraryUpdateStatus.updateProgress(fraction)
+        if (metadataWorkId == null) libraryUpdateStatus.updateProgress(fraction)
         // KMK <--
 
         if (!securityPreferences.hideNotificationContent().get()) {
@@ -117,7 +125,7 @@ class LibraryUpdateNotifier(
         }
 
         context.notify(
-            Notifications.ID_LIBRARY_PROGRESS,
+            progressNotificationId,
             progressNotificationBuilder
                 .setProgress(total, current, false)
                 .build(),
@@ -127,11 +135,10 @@ class LibraryUpdateNotifier(
     /**
      * Warn when excessively checking any single source.
      */
-    fun showQueueSizeWarningNotificationIfNeeded(mangaToUpdate: List<LibraryManga>) {
-        val maxUpdatesFromSource = mangaToUpdate
-            .groupBy { it.manga.source }
+    fun showQueueSizeWarningNotificationIfNeeded(sourceIds: Sequence<Long>) {
+        val maxUpdatesFromSource = sourceIds.groupingBy { it }.eachCount()
             .filterKeys { sourceManager.get(it) !is UnmeteredSource }
-            .maxOfOrNull { it.value.size } ?: 0
+            .values.maxOrNull() ?: 0
 
         if (maxUpdatesFromSource <= MANGA_PER_SOURCE_QUEUE_WARNING_THRESHOLD) {
             return
@@ -315,7 +322,7 @@ class LibraryUpdateNotifier(
      * Cancels the progress notification.
      */
     fun cancelProgressNotification() {
-        context.cancelNotification(Notifications.ID_LIBRARY_PROGRESS)
+        context.cancelNotification(progressNotificationId)
     }
 
     private suspend fun getMangaIcon(manga: Manga): Bitmap? {
