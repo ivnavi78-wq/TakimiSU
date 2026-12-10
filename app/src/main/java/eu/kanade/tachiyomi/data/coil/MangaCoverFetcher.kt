@@ -251,6 +251,7 @@ class MangaCoverFetcher(
                 fileSystem.source(snapshot.data).use { input ->
                     writeSourceToCoverCache(input, cacheFile)
                 }
+                snapshot.close()
                 remove(diskCacheKey)
             }
             cacheFile.takeIf { it.exists() }
@@ -275,14 +276,21 @@ class MangaCoverFetcher(
 
     private fun writeSourceToCoverCache(input: Source, cacheFile: File) {
         cacheFile.parentFile?.mkdirs()
-        cacheFile.delete()
+        // Preserve the last complete cover if a fetch is cancelled or fails.
+        val temporary = File.createTempFile("cover-", ".tmp", cacheFile.parentFile)
         try {
-            cacheFile.sink().buffer().use { output ->
+            temporary.sink().buffer().use { output ->
                 output.writeAll(input)
             }
-        } catch (e: Exception) {
-            cacheFile.delete()
-            throw e
+            if (temporary.length() == 0L) throw IOException("Empty cover")
+            java.nio.file.Files.move(
+                temporary.toPath(),
+                cacheFile.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            )
+        } finally {
+            temporary.delete()
         }
     }
 

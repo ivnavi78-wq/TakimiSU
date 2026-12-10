@@ -643,6 +643,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 logcat(LogPriority.WARN) { "Unable to save local chapter processing error" }
             }
         }
+        val sourceTimings = java.util.concurrent.ConcurrentHashMap<Long, LibraryUpdateSummary.SourceTiming>()
         val sourceDeferrals = java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>>()
         fun recordDeferred(manga: Manga, reason: String) {
             markDeferred(manga.id)
@@ -685,7 +686,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                     )
                     .map { mangaInSource ->
                         async {
+                            val queuedAt = SystemClock.elapsedRealtime()
                             semaphore.withPermit {
+                                val sourceStarted = SystemClock.elapsedRealtime()
                                 if (
                                     mdlistLogged &&
                                     mangaInSource.firstOrNull()
@@ -722,6 +725,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                 val throttleMutex = Mutex()
                                 val throttledToSingle = JAtomicBoolean(false)
                                 val consecutiveFailures = AtomicInteger(0)
+                                val recoveredSuccesses = AtomicInteger(0)
+                                val throttledTitles = AtomicInteger(0)
 
                                 coroutineScope {
                                     // A fixed number of workers consumes the ordered queue.
@@ -750,9 +755,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                         return@executeOne
                                                     }
 
-                                                    if (throttledToSingle.get()) {
-                                                        delay(1200L)
-                                                    }
+                                                    if (throttledToSingle.get()) throttledTitles.incrementAndGet()
 
                                                     // Re-read after waiting; never fetch a stale queue identity.
                                                     val liveManga = getManga.await(manga.id)
@@ -783,6 +786,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             val newChapters = fetched.sortedByDescending { it.sourceOrder }
 
                                                             consecutiveFailures.set(0)
+                                                            if (throttledToSingle.get() && recoveredSuccesses.incrementAndGet() >= 2) {
+                                                                throttledToSingle.set(false)
+                                                                recoveredSuccesses.set(0)
+                                                            }
 
                                                             if (newChapters.isNotEmpty()) {
                                                                 // TakimiSU v2.6.3 --> Reconcile Bridge & auto-restore BEFORE badge / auto-download / notifications
@@ -858,6 +865,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                     sourceName = sourceManager.getOrStub(sourceId).name,
                                                                     error = e,
                                                                 )
+                                                                recoveredSuccesses.set(0)
                                                                 if (cbEnabled && consecutiveFailures.incrementAndGet() >= cbThreshold) {
                                                                     throttledToSingle.set(true)
                                                                 }
@@ -923,7 +931,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                 failedUpdates.add(manga to errorMessage)
                                                             }
                                                             val isCbTrippable = TakimiUpdateAccelerator.isCircuitBreakerTrippableError(e, errorMessage)
-                                                            if (isRateOrCf) {
+                                                            recoveredSuccesses.set(0)
+                                                            // The limiter already enforces explicit server cooldowns.
+                                                            // Reduce concurrency for a challenge without a source-wide cooldown only.
+                                                            if (cbEnabled && isRateOrCf && SourceRateLimiter.remainingCooldownMillis(sourceId) == 0L) {
                                                                 throttledToSingle.set(true)
                                                             }
                                                             if (sourceId != MERGED_SOURCE_ID) {
@@ -961,6 +972,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                         }
                                     }.awaitAll()
                                 }
+                                sourceTimings[sourceId] = LibraryUpdateSummary.SourceTiming(
+                                    queued = mangaInSource.size,
+                                    waitMillis = sourceStarted - queuedAt,
+                                    elapsedMillis = SystemClock.elapsedRealtime() - sourceStarted,
+                                    throttledTitles = throttledTitles.get(),
+                                    effectiveConcurrency = effectiveConcurrency,
+                                )
                             }
                         }
                     }
@@ -1018,6 +1036,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             versionCode = eu.kanade.tachiyomi.BuildConfig.VERSION_CODE,
                             circuitBreakerEnabled = cbEnabled,
                             circuitBreakerThreshold = cbThreshold,
+                            sourceTimings = sourceTimings.values.sortedByDescending { it.elapsedMillis },
                             sourceDeferrals = mangaToUpdate.groupingBy { it.manga.source }.eachCount()
                                 .mapNotNull { (sourceId, queued) ->
                                     sourceDeferrals[sourceId]?.let { reasons ->

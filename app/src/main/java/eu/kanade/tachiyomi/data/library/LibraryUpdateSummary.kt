@@ -34,9 +34,19 @@ internal data class LibraryUpdateSummary(
     val authenticationReasons: Map<String, Int> = emptyMap(),
     val selectionScope: String? = null,
     val scopeExclusions: Map<String, Int> = emptyMap(),
+    val sourceTimings: List<SourceTiming> = emptyList(),
 ) {
     @Serializable
     data class SourceDeferral(val queued: Int, val reasons: Map<String, Int>)
+
+    @Serializable
+    data class SourceTiming(
+        val queued: Int,
+        val waitMillis: Long,
+        val elapsedMillis: Long,
+        val throttledTitles: Int,
+        val effectiveConcurrency: Int,
+    )
 
     val unfinished: Int get() = (queued - successful - deferred - skipped - failed).coerceAtLeast(0)
 

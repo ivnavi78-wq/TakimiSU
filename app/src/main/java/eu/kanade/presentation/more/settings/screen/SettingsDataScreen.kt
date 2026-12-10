@@ -65,6 +65,7 @@ import eu.kanade.tachiyomi.data.export.LibraryExporter
 import eu.kanade.tachiyomi.data.export.LibraryExporter.ExportOptions
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.data.sync.SyncManager
+import eu.kanade.tachiyomi.data.sync.service.DriveSignInLaunchFailure
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveService
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
 import eu.kanade.tachiyomi.util.system.DeviceUtil
@@ -658,7 +659,7 @@ object SettingsDataScreen : SearchableSettings {
                     try {
                         googleDriveSync.launchSignIn { context.startActivity(it) }
                     } catch (e: Exception) {
-                        val detail = (e as? GoogleDriveService.Companion.SignInLaunchFailure)?.stage
+                        val detail = (e as? DriveSignInLaunchFailure)?.stage
                             ?: "Не удалось запустить вход в браузере"
                         logcat(LogPriority.WARN) { "Unable to launch Google Drive authorization: $detail" }
                         context.toast(context.stringResource(SYMR.strings.google_drive_login_failed, detail))

@@ -246,6 +246,8 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
     }
 }
 
+internal class DriveSignInLaunchFailure(val stage: String) : IllegalStateException(stage)
+
 class GoogleDriveService(private val context: Context) {
     @Volatile
     var driveService: Drive? = null
@@ -254,8 +256,6 @@ class GoogleDriveService(private val context: Context) {
     companion object {
         const val REDIRECT_URI = "eu.kanade.google.oauth:/oauth2redirect"
         private val authorizationAttempts = DriveAuthorizationAttempts(SystemClock::elapsedRealtime)
-
-        internal class SignInLaunchFailure(val stage: String) : IllegalStateException(stage)
 
         internal fun currentConnectionEpoch(): Long = authorizationAttempts.connectionEpoch()
 
@@ -307,9 +307,9 @@ class GoogleDriveService(private val context: Context) {
             val authorizationUrl = try {
                 generateAuthorizationUrl(attempt)
             } catch (_: java.io.FileNotFoundException) {
-                throw SignInLaunchFailure("В APK отсутствует конфигурация OAuth Google Drive")
+                throw DriveSignInLaunchFailure("В APK отсутствует конфигурация OAuth Google Drive")
             } catch (_: Exception) {
-                throw SignInLaunchFailure("Некорректная конфигурация OAuth Google Drive")
+                throw DriveSignInLaunchFailure("Некорректная конфигурация OAuth Google Drive")
             }
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 data = Uri.parse(authorizationUrl)
@@ -318,7 +318,7 @@ class GoogleDriveService(private val context: Context) {
             try {
                 launch(intent)
             } catch (_: android.content.ActivityNotFoundException) {
-                throw SignInLaunchFailure("Не найден браузер для входа в Google Drive")
+                throw DriveSignInLaunchFailure("Не найден браузер для входа в Google Drive")
             }
         } catch (e: Exception) {
             authorizationAttempts.discard(attempt)
