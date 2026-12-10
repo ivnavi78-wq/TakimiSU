@@ -1,0 +1,110 @@
+name: Recover verified TakimiSU 186 publication
+# One-off recovery: no compilation or dependency downloads. Remove only after verified publication.
+on:
+  push:
+    branches: [fix/full-audit]
+    paths: ['.github/workflows/takimisu_recover_186.yml']
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: takimisu-recover-186
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    if: github.ref == 'refs/heads/fix/full-audit'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERIFIED_SHA: 2d91fcfba50b6f6ba273c701066c8e5bd93fe36b
+      VERIFIED_RUN: '48556795599'
+      VERIFIED_ARTIFACT: '16410004881'
+      VERIFIED_DIGEST: eeeeb333428ee657867f00012d49321d4a58d3d9f3bb8bf9c2a3f5ae83d7ae53
+      EXPECTED_SIGNER: 6b7ed90b63e71209606b5769246c2d9cae7309241a654ec88aea71c7816dc5b9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm original run and verified gates
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$VERIFIED_RUN" > "$RUNNER_TEMP/original-run.json"
+          gh api "repos/$GH_REPO/actions/runs/$VERIFIED_RUN/jobs" > "$RUNNER_TEMP/original-jobs.json"
+          gh api "repos/$GH_REPO/actions/artifacts/$VERIFIED_ARTIFACT" > "$RUNNER_TEMP/artifact.json"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          run = json.loads((root / "original-run.json").read_text())
+          jobs = json.loads((root / "original-jobs.json").read_text())["jobs"]
+          artifact = json.loads((root / "artifact.json").read_text())
+          assert run["head_sha"] == os.environ["VERIFIED_SHA"]
+          assert run["head_branch"] == "fix/full-audit" and run["run_number"] == 104
+          assert run["status"] == "completed"
+          assert len(jobs) == 1 and jobs[0]["id"] == 149188114936
+          steps = {s["name"]: s["conclusion"] for s in jobs[0]["steps"]}
+          for name in ("Report v2 audit progress", "Run SQLite restore integrity tests",
+                       "Benchmark synthetic database identity queries", "Formatting check (before APK)",
+                       "Run regression tests", "Build Optimized DevRelease APK", "Verify APK signature", "Upload APK"):
+              assert steps[name] == "success", name
+          assert steps["Publish verified TakimiSU test update"] == "failure"
+          assert artifact["name"] == "TakimiSU-devRelease-apk" and not artifact["expired"]
+          assert artifact["workflow_run"]["id"] == int(os.environ["VERIFIED_RUN"])
+          assert artifact["digest"] == "sha256:" + os.environ["VERIFIED_DIGEST"]
+          PY
+      - name: Download exact verified archive
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/artifacts/$VERIFIED_ARTIFACT/zip" > "$RUNNER_TEMP/verified.zip"
+          printf '%s  %s\n' "$VERIFIED_DIGEST" "$RUNNER_TEMP/verified.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/verified.zip" -d recovered-apks
+      - name: Recheck APK metadata and original signing identity
+        run: |
+          set -euo pipefail
+          AAPT=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name aapt | sort -V | tail -n 1)
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          test -x "$AAPT" && test -x "$APKSIGNER"
+          mkdir -p release-apks
+          for abi in arm64-v8a armeabi-v7a x86 x86_64 universal; do
+            apk="recovered-apks/app-$abi-devRelease.apk"
+            test -s "$apk"
+            metadata=$("$AAPT" dump badging "$apk" | sed -n '1p')
+            [[ "$metadata" == *"name='app.takimisu.dev'"* && "$metadata" == *"versionCode='186'"* ]]
+            "$APKSIGNER" verify --print-certs "$apk" > "$RUNNER_TEMP/signer.txt"
+            grep -F "certificate SHA-256 digest: $EXPECTED_SIGNER" "$RUNNER_TEMP/signer.txt"
+            cp "$apk" "release-apks/TakimiSU-dev-$abi.apk"
+          done
+          test "$(find recovered-apks -type f -name '*.apk' | wc -l)" -eq 5
+      - name: Reconcile only the two identified empty duplicate drafts
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, subprocess
+          repo = os.environ["GH_REPO"]
+          sha = os.environ["VERIFIED_SHA"]
+          tag = "takimi-dev-186"
+          def api(path):
+              return json.loads(subprocess.check_output(["gh", "api", path], text=True))
+          ref = api(f"repos/{repo}/git/ref/tags/{tag}")["object"]
+          assert ref["type"] == "commit" and ref["sha"] == sha
+          pages = json.loads(subprocess.check_output(["gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"], text=True))
+          matches = {r["id"]: r for page in pages for r in page if r["tag_name"] == tag}
+          assert set(matches) in ({476727693, 476727805}, {476727693}), "Unexpected release state"
+          if len(matches) == 2:
+              expected = f"Test channel fix/full-audit. Commit: {sha}. Android versionCode: 186. Not a final stable release."
+              for rid in matches:
+                  r = api(f"repos/{repo}/releases/{rid}")
+                  assert r["tag_name"] == tag and r["draft"] and r["prerelease"] and r["body"] == expected
+                  assert not api(f"repos/{repo}/releases/{rid}/assets?per_page=100"), "Draft has assets; refusing deletion"
+              subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/476727805"], check=True)
+              print("Removed only redundant empty draft 476727805; retained 476727693")
+          PY
+      - name: Publish existing verified APKs
+        run: |
+          set -euo pipefail
+          GITHUB_SHA="$VERIFIED_SHA" python3 scripts/publish_verified_test_update.py takimi-dev-186
