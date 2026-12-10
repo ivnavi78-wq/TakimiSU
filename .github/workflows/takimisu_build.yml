@@ -212,3 +212,4 @@ jobs:
 # Build 180: settings visual consolidation and pending backup restore regression fixes.
 
 # Device acceptance checkpoint: settings UX, backup and update fixes, formatting gate before APK.
+# Device acceptance checkpoint: Expressive AMOLED, live update diagnostics and reader/source UX.
