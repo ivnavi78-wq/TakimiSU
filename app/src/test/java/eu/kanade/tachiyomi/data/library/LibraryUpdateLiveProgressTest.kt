@@ -39,6 +39,26 @@ class LibraryUpdateLiveProgressTest {
     }
 
     @Test
+    fun `queue wait stops when source starts while processing time continues`() {
+        var now = 100L
+        val tracker = LibraryUpdateLiveProgress { now }
+        tracker.begin(mapOf(1L to 1), automatic = false)
+        now = 600L
+        assertEquals(500L, tracker.snapshot()!!.sources.single().queueWaitMillis)
+        assertEquals(0L, tracker.snapshot()!!.sources.single().elapsedMillis)
+
+        tracker.startSource(1L)
+        now = 900L
+        assertEquals(500L, tracker.snapshot()!!.sources.single().queueWaitMillis)
+        assertEquals(300L, tracker.snapshot()!!.sources.single().elapsedMillis)
+
+        tracker.finishSource(1L)
+        now = 1200L
+        assertEquals(500L, tracker.snapshot()!!.sources.single().queueWaitMillis)
+        assertEquals(300L, tracker.snapshot()!!.sources.single().elapsedMillis)
+    }
+
+    @Test
     fun `scope counts and aggregate reasons do not leak raw values`() {
         val tracker = LibraryUpdateLiveProgress { 10L }
         tracker.begin(
