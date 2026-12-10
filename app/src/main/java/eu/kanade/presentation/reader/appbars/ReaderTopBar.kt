@@ -3,6 +3,7 @@ package eu.kanade.presentation.reader.appbars
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,6 +49,7 @@ fun ReaderTopBar(
                                 } else {
                                     Icons.Outlined.BookmarkBorder
                                 },
+                                iconTint = if (bookmarked) MaterialTheme.colorScheme.primary else null,
                                 onClick = onToggleBookmarked,
                             ),
                         )

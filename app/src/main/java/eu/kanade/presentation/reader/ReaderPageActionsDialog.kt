@@ -1,9 +1,13 @@
 package eu.kanade.presentation.reader
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Photo
@@ -19,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.AdaptiveSheet
 import tachiyomi.i18n.MR
@@ -46,152 +51,171 @@ fun ReaderPageActionsDialog(
     // SY <--
 
     AdaptiveSheet(onDismissRequest = onDismissRequest) {
-        Column(modifier = Modifier.padding(vertical = 16.dp)) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+        BoxWithConstraints {
+            val columns = (maxWidth.value / (100f * LocalDensity.current.fontScale.coerceAtLeast(1f))).toInt().coerceIn(1, 4)
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ActionButton(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(
-                        // SY -->
-                        if (hasExtraPage) {
-                            SYMR.strings.action_set_first_page_cover
-                        } else {
-                            MR.strings.set_as_cover
-                        },
-                        // SY <--
-                    ),
-                    icon = Icons.Outlined.Photo,
-                    onClick = { showSetCoverDialog = true },
-                )
-                ActionButton(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(
-                        // SY -->
-                        if (hasExtraPage) {
-                            KMR.strings.action_copy_to_clipboard_first_page
-                        } else {
-                            MR.strings.action_copy_to_clipboard
-                        },
-                        // SY <--
-                    ),
-                    icon = Icons.Outlined.ContentCopy,
-                    onClick = {
-                        // SY -->
-                        onShare(true, false)
-                        // SY <--
-                        onDismissRequest()
-                    },
-                )
-                ActionButton(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(
-                        // SY -->
-                        if (hasExtraPage) {
-                            SYMR.strings.action_share_first_page
-                        } else {
-                            MR.strings.action_share
-                        },
-                        // SY <--
-                    ),
-                    icon = Icons.Outlined.Share,
-                    onClick = {
-                        // SY -->
-                        onShare(false, false)
-                        // SY <--
-                        onDismissRequest()
-                    },
-                )
-                ActionButton(
-                    modifier = Modifier.weight(1f),
-                    title = stringResource(
-                        // SY -->
-                        if (hasExtraPage) {
-                            SYMR.strings.action_save_first_page
-                        } else {
-                            MR.strings.action_save
-                        },
-                        // SY <--
-                    ),
-                    icon = Icons.Outlined.Save,
-                    onClick = {
-                        // SY -->
-                        onSave(false)
-                        // SY <--
-                        onDismissRequest()
-                    },
-                )
-            }
-            if (hasExtraPage) {
-                Row(
+                if (hasExtraPage) Text("Первая страница", style = MaterialTheme.typography.titleMedium)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    maxItemsInEachRow = columns,
                     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
                 ) {
                     ActionButton(
                         modifier = Modifier.weight(1f),
-                        title = stringResource(SYMR.strings.action_set_second_page_cover),
+                        title = stringResource(
+                            // SY -->
+                            if (hasExtraPage) {
+                                SYMR.strings.action_set_first_page_cover
+                            } else {
+                                MR.strings.set_as_cover
+                            },
+                            // SY <--
+                        ),
                         icon = Icons.Outlined.Photo,
                         onClick = {
+                            useExtraPage = false
                             showSetCoverDialog = true
                         },
                     )
                     ActionButton(
                         modifier = Modifier.weight(1f),
-                        title = stringResource(KMR.strings.action_copy_to_clipboard_second_page),
+                        title = stringResource(
+                            // SY -->
+                            if (hasExtraPage) {
+                                KMR.strings.action_copy_to_clipboard_first_page
+                            } else {
+                                MR.strings.action_copy_to_clipboard
+                            },
+                            // SY <--
+                        ),
                         icon = Icons.Outlined.ContentCopy,
                         onClick = {
-                            onShare(true, true)
+                            // SY -->
+                            onShare(true, false)
+                            // SY <--
                             onDismissRequest()
                         },
                     )
                     ActionButton(
                         modifier = Modifier.weight(1f),
-                        title = stringResource(SYMR.strings.action_share_second_page),
+                        title = stringResource(
+                            // SY -->
+                            if (hasExtraPage) {
+                                SYMR.strings.action_share_first_page
+                            } else {
+                                MR.strings.action_share
+                            },
+                            // SY <--
+                        ),
                         icon = Icons.Outlined.Share,
                         onClick = {
-                            onShare(false, true)
+                            // SY -->
+                            onShare(false, false)
+                            // SY <--
                             onDismissRequest()
                         },
                     )
                     ActionButton(
                         modifier = Modifier.weight(1f),
-                        title = stringResource(SYMR.strings.action_save_second_page),
+                        title = stringResource(
+                            // SY -->
+                            if (hasExtraPage) {
+                                SYMR.strings.action_save_first_page
+                            } else {
+                                MR.strings.action_save
+                            },
+                            // SY <--
+                        ),
                         icon = Icons.Outlined.Save,
                         onClick = {
-                            onSave(true)
+                            // SY -->
+                            onSave(false)
+                            // SY <--
                             onDismissRequest()
                         },
                     )
                 }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
-                ) {
-                    ActionButton(
-                        modifier = Modifier.weight(1f),
-                        title = stringResource(KMR.strings.action_copy_to_clipboard_combined_page),
-                        icon = Icons.Outlined.ContentCopy,
-                        onClick = {
-                            onShareCombined(true)
-                            onDismissRequest()
-                        },
-                    )
-                    ActionButton(
-                        modifier = Modifier.weight(1f),
-                        title = stringResource(SYMR.strings.action_share_combined_page),
-                        icon = Icons.Outlined.Share,
-                        onClick = {
-                            onShareCombined(false)
-                            onDismissRequest()
-                        },
-                    )
-                    ActionButton(
-                        modifier = Modifier.weight(1f),
-                        title = stringResource(SYMR.strings.action_save_combined_page),
-                        icon = Icons.Outlined.Save,
-                        onClick = {
-                            onSaveCombined()
-                            onDismissRequest()
-                        },
-                    )
+                if (hasExtraPage) {
+                    Text("Вторая страница", style = MaterialTheme.typography.titleMedium)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        maxItemsInEachRow = columns,
+                        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+                    ) {
+                        ActionButton(
+                            modifier = Modifier.weight(1f),
+                            title = stringResource(SYMR.strings.action_set_second_page_cover),
+                            icon = Icons.Outlined.Photo,
+                            onClick = {
+                                useExtraPage = true
+                                showSetCoverDialog = true
+                            },
+                        )
+                        ActionButton(
+                            modifier = Modifier.weight(1f),
+                            title = stringResource(KMR.strings.action_copy_to_clipboard_second_page),
+                            icon = Icons.Outlined.ContentCopy,
+                            onClick = {
+                                onShare(true, true)
+                                onDismissRequest()
+                            },
+                        )
+                        ActionButton(
+                            modifier = Modifier.weight(1f),
+                            title = stringResource(SYMR.strings.action_share_second_page),
+                            icon = Icons.Outlined.Share,
+                            onClick = {
+                                onShare(false, true)
+                                onDismissRequest()
+                            },
+                        )
+                        ActionButton(
+                            modifier = Modifier.weight(1f),
+                            title = stringResource(SYMR.strings.action_save_second_page),
+                            icon = Icons.Outlined.Save,
+                            onClick = {
+                                onSave(true)
+                                onDismissRequest()
+                            },
+                        )
+                    }
+                    Text("Разворот целиком", style = MaterialTheme.typography.titleMedium)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        maxItemsInEachRow = columns,
+                        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+                    ) {
+                        ActionButton(
+                            modifier = Modifier.weight(1f),
+                            title = stringResource(KMR.strings.action_copy_to_clipboard_combined_page),
+                            icon = Icons.Outlined.ContentCopy,
+                            onClick = {
+                                onShareCombined(true)
+                                onDismissRequest()
+                            },
+                        )
+                        ActionButton(
+                            modifier = Modifier.weight(1f),
+                            title = stringResource(SYMR.strings.action_share_combined_page),
+                            icon = Icons.Outlined.Share,
+                            onClick = {
+                                onShareCombined(false)
+                                onDismissRequest()
+                            },
+                        )
+                        ActionButton(
+                            modifier = Modifier.weight(1f),
+                            title = stringResource(SYMR.strings.action_save_combined_page),
+                            icon = Icons.Outlined.Save,
+                            onClick = {
+                                onSaveCombined()
+                                onDismissRequest()
+                            },
+                        )
+                    }
                 }
             }
         }

@@ -2,28 +2,28 @@ package eu.kanade.presentation.reader.appbars
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -34,13 +34,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -75,159 +72,76 @@ fun ExhUtils(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         AnimatedVisibility(visible = isVisible) {
-            Column {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Row(
-                    Modifier
-                        .fillMaxWidth(0.9f)
-                        .height(IntrinsicSize.Min),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .toggleable(
+                            value = isAutoScroll,
+                            enabled = isAutoScrollEnabled,
+                            role = Role.Switch,
+                            onValueChange = onToggleAutoscroll,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth(0.5f)
-                            .fillMaxHeight()
-                            .padding(5.dp)
-                            .clickable(enabled = isAutoScrollEnabled) { onToggleAutoscroll(!isAutoScroll) },
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(
-                            Modifier.weight(3f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = stringResource(SYMR.strings.eh_autoscroll),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 13.sp,
-                                fontFamily = FontFamily.SansSerif,
-                                style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.fillMaxWidth(0.75f),
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                        Column(
-                            Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Switch(
-                                checked = isAutoScroll,
-                                onCheckedChange = null,
-                                enabled = isAutoScrollEnabled,
-                            )
-                        }
-                    }
-                    Row(
-                        Modifier.fillMaxWidth(0.9f).padding(5.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(
-                            Modifier.weight(3f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            var autoScrollFrequencyState by remember {
-                                mutableStateOf(autoScrollFrequency)
-                            }
-                            TextField(
-                                value = autoScrollFrequencyState,
-                                onValueChange = {
-                                    autoScrollFrequencyState = it
-                                    onSetAutoScrollFrequency(it)
-                                },
-                                isError = !isAutoScrollEnabled,
-                                singleLine = true,
-                                colors = TextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent,
-                                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                ),
-                                modifier = Modifier.fillMaxWidth(0.75f),
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Decimal,
-                                ),
-                            )
-                            AnimatedVisibility(!isAutoScrollEnabled) {
-                                Text(
-                                    text = stringResource(SYMR.strings.eh_autoscroll_freq_invalid),
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                            }
-                        }
-                        TextButton(
-                            onClick = onClickAutoScrollHelp,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                text = "?",
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
+                    Text(
+                        text = stringResource(SYMR.strings.eh_autoscroll),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(checked = isAutoScroll, onCheckedChange = null, enabled = isAutoScrollEnabled)
                 }
                 Row(
-                    Modifier.fillMaxWidth(0.9f),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth(0.5f).padding(5.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextButton(
-                            onClick = onClickRetryAll,
-                            modifier = Modifier.weight(3f),
-                        ) {
-                            Text(
-                                text = stringResource(SYMR.strings.eh_retry_all),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 13.sp,
-                                fontFamily = FontFamily.SansSerif,
-                            )
-                        }
-                        TextButton(
-                            onClick = onClickRetryAllHelp,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                text = "?",
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
+                    var autoScrollFrequencyState by remember(autoScrollFrequency) {
+                        mutableStateOf(autoScrollFrequency)
                     }
-                    Row(
-                        Modifier.fillMaxWidth(0.9f).padding(5.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextButton(
-                            onClick = onClickBoostPage,
-                            modifier = Modifier.weight(3f),
-                        ) {
-                            Text(
-                                text = stringResource(SYMR.strings.eh_boost_page),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 13.sp,
-                                fontFamily = FontFamily.SansSerif,
-                            )
-                        }
-                        TextButton(
-                            onClick = onClickBoostPageHelp,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                text = "?",
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
+                    TextField(
+                        value = autoScrollFrequencyState,
+                        onValueChange = {
+                            autoScrollFrequencyState = it
+                            onSetAutoScrollFrequency(it)
+                        },
+                        label = { Text("Интервал автоскролла") },
+                        isError = !isAutoScrollEnabled,
+                        supportingText = if (!isAutoScrollEnabled) {
+                            { Text(stringResource(SYMR.strings.eh_autoscroll_freq_invalid)) }
+                        } else {
+                            null
+                        },
+                        singleLine = true,
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        ),
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    IconButton(onClick = onClickAutoScrollHelp) {
+                        Icon(Icons.Outlined.HelpOutline, contentDescription = "Об интервале автоскролла")
                     }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ReaderToolAction(
+                        title = stringResource(SYMR.strings.eh_retry_all),
+                        onClick = onClickRetryAll,
+                        onHelp = onClickRetryAllHelp,
+                    )
+                    ReaderToolAction(
+                        title = stringResource(SYMR.strings.eh_boost_page),
+                        onClick = onClickBoostPage,
+                        onHelp = onClickBoostPageHelp,
+                    )
                 }
             }
         }
@@ -242,11 +156,21 @@ fun ExhUtils(
                 } else {
                     Icons.Outlined.KeyboardArrowDown
                 },
-                contentDescription = null,
+                contentDescription = if (isVisible) "Свернуть инструменты читалки" else "Развернуть инструменты читалки",
                 // KMK -->
                 tint = MaterialTheme.colorScheme.primary,
                 // KMK <--
             )
+        }
+    }
+}
+
+@Composable
+private fun ReaderToolAction(title: String, onClick: () -> Unit, onHelp: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        FilledTonalButton(onClick = onClick) { Text(title) }
+        IconButton(onClick = onHelp) {
+            Icon(Icons.Outlined.HelpOutline, contentDescription = "Справка: $title")
         }
     }
 }
