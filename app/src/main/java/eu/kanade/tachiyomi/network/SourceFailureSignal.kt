@@ -23,11 +23,15 @@ internal data class SourceFailureSignal(
         }
 
     val authenticationReason: String?
-        get() = if (!authentication) null else when (httpCode) {
-            401 -> "http_401"
-            403 -> "http_403"
-            404 -> "http_404"
-            else -> "extension_message"
+        get() = if (!authentication) {
+            null
+        } else {
+            when (httpCode) {
+                401 -> "http_401"
+                403 -> "http_403"
+                404 -> "http_404"
+                else -> "extension_message"
+            }
         }
 
     val sourceWideAccessDenied: Boolean
@@ -50,10 +54,12 @@ internal data class SourceFailureSignal(
                     (explicitStatus.find(msg)?.groupValues?.get(1) ?: bareStatus.matchEntire(msg)?.value)
                         ?.toIntOrNull()
                 }
-            val auth = code == 401 || ((code == null || code in setOf(403, 404)) && messages.any {
-                authRequirement.containsMatchIn(it) || russianAuthRequirement.containsMatchIn(it) ||
-                    it.trim() in setOf("authentication", "authorization", "login required", "авторизация")
-            })
+            val auth = code == 401 || (
+                (code == null || code in setOf(403, 404)) && messages.any {
+                    authRequirement.containsMatchIn(it) || russianAuthRequirement.containsMatchIn(it) ||
+                        it.trim() in setOf("authentication", "authorization", "login required", "авторизация")
+                }
+                )
             val challenge = causes.any { it.javaClass.simpleName == "CloudflareBypassException" } ||
                 messages.any {
                     it.trim() in setOf("cloudflare", "captcha", "ddos", "just a moment") ||

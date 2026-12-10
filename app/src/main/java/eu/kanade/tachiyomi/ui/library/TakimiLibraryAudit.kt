@@ -29,9 +29,16 @@ data class FrozenMangaRecord(
     /** The caller must have checked uniqueness of the actual database identity. */
     internal fun recoverIdentity(actualSource: Long, actualUrl: String, favorite: Boolean, categories: Set<Long>): FrozenMangaRecord? {
         if (!needsIdentityRepair || !FrozenIdentityPolicy.accept(
-                sourceId, mangaUrl, actualSource, actualUrl, favorite, categories == setOf(frozenCategoryId),
+                sourceId,
+                mangaUrl,
+                actualSource,
+                actualUrl,
+                favorite,
+                categories == setOf(frozenCategoryId),
             )
-        ) return null
+        ) {
+            return null
+        }
         return copy(sourceId = actualSource, mangaUrl = actualUrl)
     }
 }
@@ -47,7 +54,9 @@ internal object FrozenIdentityPolicy {
     ): Boolean {
         if (actualUrl.isBlank() || (recordedSource != null && recordedSource != actualSource) ||
             (!recordedUrl.isNullOrBlank() && recordedUrl != actualUrl)
-        ) return false
+        ) {
+            return false
+        }
         return (recordedSource != null && !recordedUrl.isNullOrBlank()) || (favorite && onRecordedShelf)
     }
 }
@@ -535,7 +544,9 @@ object TakimiLibraryAudit {
                 (expected.sourceId != null && expected.sourceId != replacement.sourceId) ||
                 (!expected.mangaUrl.isNullOrBlank() && expected.mangaUrl != replacement.mangaUrl) ||
                 expected.copy(sourceId = replacement.sourceId, mangaUrl = replacement.mangaUrl) != replacement
-            ) continue
+            ) {
+                continue
+            }
             next[expected.mangaId] = replacement
         }
         next == _frozenByMangaId.value || updateStateLocked(next, _exemptIds.value)

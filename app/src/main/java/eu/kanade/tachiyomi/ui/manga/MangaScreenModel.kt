@@ -2200,8 +2200,11 @@ class MangaScreenModel(
     private suspend fun runRadarScan(manga: Manga, force: Boolean) {
         if (!radarUiLock.tryLock()) return
         val timing = eu.kanade.tachiyomi.data.library.TakimiTimings.begin(
-            if (force) eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.RADAR_SCREEN_MANUAL
-            else eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.RADAR_SCREEN_AUTO,
+            if (force) {
+                eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.RADAR_SCREEN_MANUAL
+            } else {
+                eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.RADAR_SCREEN_AUTO
+            },
         )
         var outcome = "unfinished"
         fun sameIdentity(state: State.Success): Boolean =

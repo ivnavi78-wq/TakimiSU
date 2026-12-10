@@ -177,7 +177,6 @@ class LibraryUpdateNotifier(
             setContentText(context.stringResource(MR.strings.action_show_errors))
             setSmallIcon(R.drawable.ic_takimisu_status)
 
-
             setContentIntent(NotificationReceiver.openErrorLogPendingActivity(context))
         }
     }
@@ -253,7 +252,6 @@ class LibraryUpdateNotifier(
             setContentText(description)
 
             setSmallIcon(R.drawable.ic_takimisu_status)
-
 
             if (icon != null) {
                 setLargeIcon(icon)

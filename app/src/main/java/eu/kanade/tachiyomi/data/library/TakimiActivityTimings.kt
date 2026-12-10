@@ -43,17 +43,22 @@ internal class TakimiActivityTimings(
         fun flush() {
             if (count == 0 && dropped == 0) return
             try {
-                TakimiTimings.enqueue(token.store, token.consent, token.metric, TakimiTimings.Sample(
-                    elapsedMs = if (count == 0) 0L else totalNs / count / 1_000_000L,
-                    outcome = "frame_window",
-                    foregroundAtStart = token.foregroundAtStart,
-                    frameCount = count,
-                    deadlineCount = deadlineCount,
-                    missedDeadlines = missed,
-                    droppedCallbacks = dropped,
-                    frameTotalNs = totalNs,
-                    frameMaxNs = maxNs,
-                ))
+                TakimiTimings.enqueue(
+                    token.store,
+                    token.consent,
+                    token.metric,
+                    TakimiTimings.Sample(
+                        elapsedMs = if (count == 0) 0L else totalNs / count / 1_000_000L,
+                        outcome = "frame_window",
+                        foregroundAtStart = token.foregroundAtStart,
+                        frameCount = count,
+                        deadlineCount = deadlineCount,
+                        missedDeadlines = missed,
+                        droppedCallbacks = dropped,
+                        frameTotalNs = totalNs,
+                        frameMaxNs = maxNs,
+                    ),
+                )
             } catch (_: Exception) {
                 // Diagnostic failure must not affect rendering.
             }

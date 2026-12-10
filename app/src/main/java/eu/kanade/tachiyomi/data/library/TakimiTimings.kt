@@ -412,23 +412,28 @@ internal object TakimiTimings {
             fun delta(before: Long?, after: Long?): Long? =
                 if (before != null && after != null && after >= before) after - before else null
             val sameCharging = previous?.charging != null && previous.charging == now.charging
-            enqueue(token.store, token.consent, metric, Sample(
-                elapsedMs = 0L,
-                outcome = "snapshot",
-                foregroundAtStart = token.foregroundAtStart,
-                javaUsedBytes = runtime.totalMemory() - runtime.freeMemory(),
-                nativeAllocatedBytes = android.os.Debug.getNativeHeapAllocatedSize(),
-                pssKb = info.totalPss.toLong(),
-                batteryCurrentUa = batteryProperty(android.os.BatteryManager.BATTERY_PROPERTY_CURRENT_NOW),
-                deviceChargeDeltaUah = if (sameCharging) previous?.chargeUah?.let { before -> now.chargeUah?.minus(before) } else null,
-                deviceEnergyDeltaNwh = if (sameCharging) previous?.energyNwh?.let { before -> now.energyNwh?.minus(before) } else null,
-                processCpuDeltaMs = delta(previous?.cpuMs, now.cpuMs),
-                uidRxDeltaBytes = delta(previous?.rxBytes, now.rxBytes),
-                uidTxDeltaBytes = delta(previous?.txBytes, now.txBytes),
-                intervalMs = previous?.let { now.sampledAt - it.sampledAt },
-                conditions = token.conditions,
-                conditionsAgeMs = token.conditionsAgeMs,
-            ))
+            enqueue(
+                token.store,
+                token.consent,
+                metric,
+                Sample(
+                    elapsedMs = 0L,
+                    outcome = "snapshot",
+                    foregroundAtStart = token.foregroundAtStart,
+                    javaUsedBytes = runtime.totalMemory() - runtime.freeMemory(),
+                    nativeAllocatedBytes = android.os.Debug.getNativeHeapAllocatedSize(),
+                    pssKb = info.totalPss.toLong(),
+                    batteryCurrentUa = batteryProperty(android.os.BatteryManager.BATTERY_PROPERTY_CURRENT_NOW),
+                    deviceChargeDeltaUah = if (sameCharging) previous?.chargeUah?.let { before -> now.chargeUah?.minus(before) } else null,
+                    deviceEnergyDeltaNwh = if (sameCharging) previous?.energyNwh?.let { before -> now.energyNwh?.minus(before) } else null,
+                    processCpuDeltaMs = delta(previous?.cpuMs, now.cpuMs),
+                    uidRxDeltaBytes = delta(previous?.rxBytes, now.rxBytes),
+                    uidTxDeltaBytes = delta(previous?.txBytes, now.txBytes),
+                    intervalMs = previous?.let { now.sampledAt - it.sampledAt },
+                    conditions = token.conditions,
+                    conditionsAgeMs = token.conditionsAgeMs,
+                ),
+            )
         } catch (_: Exception) {
             // Optional diagnostic only.
         }

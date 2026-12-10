@@ -213,7 +213,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         libraryPreferences.autoUpdateInterval().get() <= 0 ||
                             AutomaticWorkPolicy.recentAttempt(libraryPreferences.lastUpdatedTimestamp().get(), System.currentTimeMillis())
                         )
-                ) return@withLock Result.success()
+                ) {
+                    return@withLock Result.success()
+                }
                 try {
                     runUpdate()
                 } finally {
@@ -1106,7 +1108,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                     if (error is CancellationException) throw error
                     if (error is Exception && error !== remoteFailure && error !is NoChaptersException &&
                         error !is SourceNotInstalledException
-                    ) throw LocalChapterUpdateException(error)
+                    ) {
+                        throw LocalChapterUpdateException(error)
+                    }
                     throw error
                 }
                 return@withPermitOrDefer result.getOrThrow()

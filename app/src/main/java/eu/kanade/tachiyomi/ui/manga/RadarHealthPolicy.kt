@@ -44,7 +44,9 @@ internal object RadarHealthPolicy {
                     else -> false
                 }
             }
-        ) return false
+        ) {
+            return false
+        }
         return httpCode == 429 || httpCode?.let { it in 500..599 } == true ||
             causes.any { TakimiUpdateAccelerator.isCircuitBreakerTrippableError(it, it.message) }
     }
