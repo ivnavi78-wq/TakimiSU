@@ -91,32 +91,8 @@ object SettingsBrowseScreen : SearchableSettings {
             ),
             // SY -->
             Preference.PreferenceGroup(
-                title = "Организация источников и рекомендации",
+                title = "Организация источников",
                 preferenceItems = persistentListOf(
-                    // KMK -->
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = sourcePreferences.relatedMangas(),
-                        title = stringResource(KMR.strings.pref_source_related_mangas),
-                        subtitle = stringResource(KMR.strings.pref_source_related_mangas_summary),
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = uiPreferences.expandRelatedMangas(),
-                        title = stringResource(KMR.strings.pref_expand_related_mangas),
-                        subtitle = stringResource(KMR.strings.pref_expand_related_mangas_summary),
-                        enabled = sourcePreferences.relatedMangas().get(),
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = uiPreferences.relatedMangasInOverflow(),
-                        enabled = !relatedMangasInOverflow,
-                        title = stringResource(KMR.strings.put_related_mangas_in_overflow),
-                        subtitle = stringResource(KMR.strings.put_related_mangas_in_overflow_summary),
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = uiPreferences.showHomeOnRelatedMangas(),
-                        title = stringResource(KMR.strings.pref_show_home_on_related_mangas),
-                        subtitle = stringResource(KMR.strings.pref_show_home_on_related_mangas_summary),
-                        enabled = sourcePreferences.relatedMangas().get(),
-                    ),
                     // KMK <--
                     run {
                         val count by sourcePreferences.sourcesTabCategories().collectAsState()
@@ -142,6 +118,35 @@ object SettingsBrowseScreen : SearchableSettings {
                         preference = sourcePreferences.allowLocalSourceHiddenFolders(),
                         title = stringResource(SYMR.strings.pref_local_source_hidden_folders),
                         subtitle = stringResource(SYMR.strings.pref_local_source_hidden_folders_summery),
+                    ),
+                ),
+            ),
+            Preference.PreferenceGroup(
+                title = "Похожие тайтлы и рекомендации",
+                preferenceItems = persistentListOf(
+                    // KMK -->
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = sourcePreferences.relatedMangas(),
+                        title = stringResource(KMR.strings.pref_source_related_mangas),
+                        subtitle = stringResource(KMR.strings.pref_source_related_mangas_summary),
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = uiPreferences.expandRelatedMangas(),
+                        title = stringResource(KMR.strings.pref_expand_related_mangas),
+                        subtitle = stringResource(KMR.strings.pref_expand_related_mangas_summary),
+                        enabled = sourcePreferences.relatedMangas().get(),
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = uiPreferences.relatedMangasInOverflow(),
+                        enabled = !relatedMangasInOverflow,
+                        title = stringResource(KMR.strings.put_related_mangas_in_overflow),
+                        subtitle = stringResource(KMR.strings.put_related_mangas_in_overflow_summary),
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = uiPreferences.showHomeOnRelatedMangas(),
+                        title = stringResource(KMR.strings.pref_show_home_on_related_mangas),
+                        subtitle = stringResource(KMR.strings.pref_show_home_on_related_mangas_summary),
+                        enabled = sourcePreferences.relatedMangas().get(),
                     ),
                 ),
             ),

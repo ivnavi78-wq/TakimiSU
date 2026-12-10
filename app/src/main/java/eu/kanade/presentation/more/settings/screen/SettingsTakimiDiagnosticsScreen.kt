@@ -438,6 +438,49 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                 }
                 if (enabled && sameSession) {
                     item {
+                        DiagnosticCard("Экспорт отчёта") {
+                            Text("Проверь сохранённые замеры и подготовь обезличенный JSON. Экспорт выполняется только по твоему действию.")
+                            Button(enabled = !preparingReport && !savingReport && stagedExport == null, onClick = {
+                                preparingReport = true
+                                scope.launch {
+                                    try {
+                                        diagnosticApp?.refreshDiagnosticFrames()
+                                        val snapshot = withIOContext {
+                                            TakimiTimings.flushPending()
+                                            TakimiTimings.exportSnapshot(store, consent)
+                                        }
+                                            ?: return@launch
+                                        if (consentPreference.get() == consent && sessionConsent == consent) {
+                                            history = snapshot.history
+                                            timings = snapshot.current
+                                            val localManual = manual
+                                            val payload = withIOContext {
+                                                report(
+                                                    snapshot.lastUpdate,
+                                                    snapshot.current,
+                                                    snapshot.history,
+                                                    snapshot.updateHistory,
+                                                    snapshot.storageCost,
+                                                    localManual.libraryProbe,
+                                                    localManual.memoryProbe,
+                                                    localManual.observations,
+                                                )
+                                            }
+                                            if (consentPreference.get() == consent && sessionConsent == consent) preview = consent to payload
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        message = "Не удалось подготовить отчёт"
+                                    } finally {
+                                        preparingReport = false
+                                    }
+                                }
+                            }) { Text(if (preparingReport) "Подготовка отчёта…" else "Просмотреть отчёт JSON") }
+                            if (message.isNotEmpty()) Text(message)
+                        }
+                    }
+                    item {
                         DiagnosticCard("Последнее обновление") {
                             Text(
                                 when {
@@ -721,47 +764,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         }
                     }
                     item {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Button(enabled = !preparingReport && !savingReport && stagedExport == null, onClick = {
-                                preparingReport = true
-                                scope.launch {
-                                    try {
-                                        diagnosticApp?.refreshDiagnosticFrames()
-                                        val snapshot = withIOContext {
-                                            TakimiTimings.flushPending()
-                                            TakimiTimings.exportSnapshot(store, consent)
-                                        }
-                                            ?: return@launch
-                                        if (consentPreference.get() == consent && sessionConsent == consent) {
-                                            history = snapshot.history
-                                            timings = snapshot.current
-                                            val localManual = manual
-                                            val payload = withIOContext {
-                                                report(
-                                                    snapshot.lastUpdate,
-                                                    snapshot.current,
-                                                    snapshot.history,
-                                                    snapshot.updateHistory,
-                                                    snapshot.storageCost,
-                                                    localManual.libraryProbe,
-                                                    localManual.memoryProbe,
-                                                    localManual.observations,
-                                                )
-                                            }
-                                            if (consentPreference.get() == consent && sessionConsent == consent) preview = consent to payload
-                                        }
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (_: Exception) {
-                                        message = "Не удалось подготовить отчёт"
-                                    } finally {
-                                        preparingReport = false
-                                    }
-                                }
-                            }) { Text(if (preparingReport) "Подготовка отчёта…" else "Просмотреть отчёт JSON") }
+                        DiagnosticCard("Очистка диагностики") {
                             OutlinedButton(onClick = {
                                 LibraryUpdateSummary.clear(store)
                                 diagnosticApp?.refreshDiagnosticFrames()
@@ -774,7 +777,6 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 writeError = null
                                 message = "Локальные результаты очищены"
                             }) { Text("Очистить все результаты") }
-                            if (message.isNotEmpty()) Text(message)
                         }
                     }
                 }

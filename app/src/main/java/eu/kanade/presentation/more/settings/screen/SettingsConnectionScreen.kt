@@ -89,7 +89,7 @@ object SettingsConnectionScreen : SearchableSettings {
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.ConnectionPreference(
                         title = stringResource(connectionsManager.discord.nameStrRes()),
-                        subtitle = stringResource(KMR.strings.pref_discord_configuration).takeIf { isLoggedIn },
+                        subtitle = if (isLoggedIn) stringResource(KMR.strings.pref_discord_configuration) else "Войти и настроить отображение чтения",
                         service = connectionsManager.discord,
                         login = {
                             navigator.push(DiscordLoginScreen())

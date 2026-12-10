@@ -1347,6 +1347,11 @@ object SettingsTakimiBackupScreen : Screen() {
                 Preference.PreferenceItem.InfoPreference(
                     statusText ?: "JSON переносит дополнительные настройки и данные TakimiSU, но не заменяет резервную копию библиотеки .tachibk. Сначала восстановите библиотеку из штатной копии, затем импортируйте JSON при необходимости.",
                 ),
+                Preference.PreferenceItem.TextPreference(
+                    title = "Полная резервная копия библиотеки",
+                    subtitle = "Создание и восстановление .tachibk в разделе «Данные и хранение»",
+                    onClick = { navigator.push(SettingsDataScreen) },
+                ),
                 Preference.PreferenceGroup(
                     title = TakimiSettingsGroup.BACKUP_PORTABLE,
                     preferenceItems = persistentListOf(

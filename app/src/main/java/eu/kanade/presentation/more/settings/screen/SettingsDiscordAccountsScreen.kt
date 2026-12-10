@@ -46,7 +46,6 @@ import eu.kanade.tachiyomi.data.connections.discord.DiscordAccount
 import eu.kanade.tachiyomi.ui.setting.connections.DiscordLoginScreen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import logcat.logcat
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -128,7 +127,10 @@ private fun DiscordAccountsScreenContent() {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(16.dp),
                     ) {
-                        items(accounts) { account ->
+                        item {
+                            Text("Аккаунтов: ${accounts.size}. Нажмите на аккаунт, чтобы сделать его активным.", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        items(accounts.sortedByDescending { it.isActive }, key = { it.id }) { account ->
                             DiscordAccountItem(
                                 account = account,
                                 onRemove = { screenModel.removeAccount(account.id) },
@@ -169,7 +171,6 @@ class DiscordAccountsScreenModel : StateScreenModel<DiscordAccountsScreenState>(
             mutableState.update { it.copy(isLoading = true, error = null) }
             runCatching {
                 val accounts = discord.getAccounts()
-                logcat(logcat.LogPriority.DEBUG) { "Debug: Loaded accounts: $accounts" } // Debug log
                 if (accounts.isEmpty()) {
                     mutableState.update {
                         it.copy(
@@ -237,7 +238,7 @@ private fun DiscordAccountItem(
         onClick = onSetActive,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, if (account.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
             modifier = Modifier

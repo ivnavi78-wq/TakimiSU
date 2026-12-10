@@ -29,6 +29,7 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.more.LogoHeader
+import eu.kanade.presentation.more.settings.widget.SettingsSectionTitle
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
 import eu.kanade.presentation.util.LocalBackPress
 import eu.kanade.presentation.util.Screen
@@ -109,6 +110,7 @@ class AboutScreen : Screen() {
                     )
                 }
 
+                item { SettingsSectionTitle("Версии и обновления") }
                 if (updaterEnabled) {
                     item {
                         AboutPreferenceCard(
@@ -227,6 +229,7 @@ class AboutScreen : Screen() {
                 }
                 // KMK <--
 
+                item { SettingsSectionTitle("Поддержка и информация") }
                 item {
                     AboutPreferenceCard(
                         title = stringResource(MR.strings.help_translate),
