@@ -6,6 +6,10 @@ internal object SyncWorkPolicy {
     const val TAG_AUTO = "$TAG_JOB:auto"
     const val TAG_AUTO_NOW = "$TAG_JOB:auto:now"
     const val TAG_MANUAL = "$TAG_JOB:manual"
+    const val TAG_BEFORE_LIBRARY_UPDATE = "$TAG_JOB:before-library-update"
+
+    fun canContinueLibraryUpdate(chained: Boolean, stage: SyncStage): Boolean =
+        chained && stage == SyncStage.LOCAL_SNAPSHOT
 
     data class Immediate(val name: String, val tags: Set<String>)
 

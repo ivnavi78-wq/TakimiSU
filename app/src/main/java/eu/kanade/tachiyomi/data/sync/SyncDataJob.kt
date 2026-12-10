@@ -125,7 +125,12 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
                 report(stage.failureCode, reasons)
                 logcat(LogPriority.ERROR) { "Sync failed at ${stage.failureCode}: $category" }
                 notifier.showSyncError("Синхронизация не завершена: ${stage.label} ($category)")
-                Result.failure()
+                // A local snapshot failure has not applied remote data. Do not cancel an explicit chapter refresh.
+                if (SyncWorkPolicy.canContinueLibraryUpdate(TAG_BEFORE_LIBRARY_UPDATE in tags, stage)) {
+                    Result.success()
+                } else {
+                    Result.failure()
+                }
             } finally {
                 withContext(NonCancellable) {
                     try {
@@ -154,6 +159,7 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
         private const val TAG_AUTO = SyncWorkPolicy.TAG_AUTO
         private const val TAG_AUTO_NOW = SyncWorkPolicy.TAG_AUTO_NOW
         const val TAG_MANUAL = SyncWorkPolicy.TAG_MANUAL
+        internal const val TAG_BEFORE_LIBRARY_UPDATE = SyncWorkPolicy.TAG_BEFORE_LIBRARY_UPDATE
         private val requestEpoch = AtomicLong()
         private val requestLock = Any()
         // KMK <--

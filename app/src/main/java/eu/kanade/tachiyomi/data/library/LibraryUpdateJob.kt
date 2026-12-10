@@ -1503,6 +1503,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                     .addTag(SyncDataJob.TAG_JOB)
                     // KMK <--
                     .addTag(SyncDataJob.TAG_MANUAL)
+                    .addTag(SyncDataJob.TAG_BEFORE_LIBRARY_UPDATE)
                     .build()
 
                 // Chain SyncDataJob to run before LibraryUpdateJob

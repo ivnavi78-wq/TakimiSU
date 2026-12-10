@@ -18,6 +18,14 @@ class SyncWorkPolicyTest {
     }
 
     @Test
+    fun `only chained local snapshot failure may unblock chapter refresh`() {
+        for (stage in SyncStage.entries) {
+            assertEquals(stage == SyncStage.LOCAL_SNAPSHOT, SyncWorkPolicy.canContinueLibraryUpdate(true, stage))
+            assertFalse(SyncWorkPolicy.canContinueLibraryUpdate(false, stage))
+        }
+    }
+
+    @Test
     fun `delayed enqueue rejects stopped changed disabled and already running requests`() {
         assertTrue(SyncWorkPolicy.canEnqueue(1, 1, 2, 2, enabled = true, running = false))
         assertFalse(SyncWorkPolicy.canEnqueue(1, 2, 2, 2, enabled = true, running = false))
