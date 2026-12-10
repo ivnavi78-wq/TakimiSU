@@ -1,5 +1,9 @@
 # TakimiSU — дорожная карта разработки и полного аудита
 
+## Контрольная точка 1ea468b
+
+[Сверка коммитов и доказательств](AUDIT_PROGRESS.md#checkpoint-1ea468b). Дальше — сгруппированная проверка накопленного кода, адресная приёмка на Android 16/17 и замеры большой библиотеки. R9 открыт; R10 условный.
+
 ## 2026-12-10 — Cloud sync release identity (verification GREEN; device acceptance OPEN)
 
 Existing sync/restore implementation checkpoint 6a4f653 is verified in green #35 [48586920690](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48586920690) at d3298f3 (includes formatter correction 0b99928 and benchmark projection correction). Next: validate distinct-release duplicates across two disposable libraries/provider exchange at the next authorized APK checkpoint; unit/protobuf/SQLite tests are not actual synchronization acceptance. Keep indistinguishable duplicates, history-only missing-chapter visibility, reset tombstones, Google OAuth, full screen/device UX and measured update/cover behavior open. No new APK or audit percentage increase; no duplicate CI for documentation-only updates.

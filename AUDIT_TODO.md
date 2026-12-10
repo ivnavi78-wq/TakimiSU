@@ -1,5 +1,9 @@
 # TakimiSU — открытые задачи аудита
 
+## Точка продолжения 1ea468b
+
+[Сверка коммитов и доказательств](AUDIT_PROGRESS.md#checkpoint-1ea468b). Открыто: общий Verify, SQLDelight и JVM на одном SHA; UI после Build 190 и системная иконка; ReManga по фазам на одинаковой библиотеке; .tachibk и пик памяти; Drive и двухустройственная синхронизация; SAF и офлайн объединений; одновременное обновление глав и обложек и отмена каждой задачи.
+
 ## 2026-12-10 — UI and library-update follow-through
 
 467c6d7 + d7cb6f3 implement adaptive-worker recovery, no-op error cleanup, terminal outcome counts, observable final update results, portable adaptive setting round trip and the individually reviewed UI block. Local ktlint 33 files and SQLite 38/38 passed. Verification Only #36 [48593734292](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48593734292) SUCCESS at d7cb6f3: SQLite 38/38, benchmark, Spotless, app compilation/executed JVM tests and cached domain/core tests. All six new methods and the extended portable test passed; no APK and no score increase.

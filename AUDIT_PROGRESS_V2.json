@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "as_of": "2026-12-09",
-  "snapshot": "Library indicator and interaction UI improvements authored; product goal recorded; no new CI; score unchanged.",
+  "as_of": "2026-12-11",
+  "snapshot": "Branch reconciled through 1ea468b. Verify #42 covers bc3a5c5. Nine subsequent commits await grouped verification. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
   "phases": [
     "audit",
     "implementation",
@@ -1723,7 +1723,19 @@
             "state": "open"
           }
         ]
-      }
+      },
+      "checkpoint_evidence": [
+        {
+          "commit": "a3b98fc0c206cbed6abaacafd91f552ee5ac6305",
+          "result": "Сериализация каждой пачки из 32 тайтлов до чтения следующей",
+          "verification": "12 изолированных проверок protobuf; полный буфер остаётся, heap на устройстве не измерен"
+        },
+        {
+          "commit": "1e014755f388f59c6a29ee26bc5c6f4a5557cf30",
+          "result": "Пакетное чтение ссылок объединений, метаданных, тегов и названий",
+          "verification": "39 SQL-проверок; генерация SQLDelight на HEAD открыта"
+        }
+      ]
     },
     {
       "id": "P-007",
@@ -2527,7 +2539,14 @@
             "state": "open"
           }
         ]
-      }
+      },
+      "checkpoint_evidence": [
+        {
+          "commit": "9d009c9d8b7fda3117065e90d648ec180519e404",
+          "result": "Ручная синхронизация из библиотеки и настроек",
+          "verification": "ktlint; повтор на телефоне открыт"
+        }
+      ]
     },
     {
       "id": "SYNC-05",
@@ -2997,7 +3016,19 @@
             "state": "open"
           }
         ]
-      }
+      },
+      "checkpoint_evidence": [
+        {
+          "commit": "4699919fa55e0075d066ae4aaab8e1c24d8ac81d",
+          "result": "Отдельное уведомление и отмена обновления обложек по UUID",
+          "verification": "4 сравнения выборки SQLite; совместный запуск с обновлением глав открыт"
+        },
+        {
+          "commit": "1ea468bf2d9d93e23e205757758750665a090478",
+          "result": "Команда обложек получает только детали, сохраняет название, не запускает обновление глав объединений",
+          "verification": "4 изолированных сценария; тест на интерфейсах добавлен, Gradle и устройство открыты"
+        }
+      ]
     },
     {
       "id": "P-014",
@@ -4087,7 +4118,14 @@
             "state": "open"
           }
         ]
-      }
+      },
+      "checkpoint_evidence": [
+        {
+          "commit": "f3923c39ba86db0c2e0f525c569515297d1be8ef",
+          "result": "Автоматическая дата после ожидаемого релиза",
+          "verification": "7 изолированных JVM-сценариев; сетевой эффект не измерен"
+        }
+      ]
     },
     {
       "id": "P-026",
@@ -4320,7 +4358,14 @@
             "state": "open"
           }
         ]
-      }
+      },
+      "checkpoint_evidence": [
+        {
+          "commit": "04e1199244101867c2a024e475a37116409e983f",
+          "result": "Очередь и переименование в трёх форках; сохраняем локальный вариант",
+          "verification": "Исследование; сбой второго переименования на SAF открыт"
+        }
+      ]
     },
     {
       "id": "P-028",
@@ -4709,7 +4754,14 @@
             "state": "open"
           }
         ]
-      }
+      },
+      "checkpoint_evidence": [
+        {
+          "commit": "588a1210a67afa039755c0fcdf9f809c0e8aa2b0",
+          "result": "Офлайн-чтение дочерней главы без расширения",
+          "verification": "15 изолированных сценариев; чтение реального файла SAF открыто"
+        }
+      ]
     },
     {
       "id": "P-034",
@@ -5970,7 +6022,14 @@
             "state": "open"
           }
         ]
-      }
+      },
+      "checkpoint_evidence": [
+        {
+          "commit": "b7c02aa854506b1ba84d83045b89b44fb95696af",
+          "result": "Прямой переход к марафону, восстановлению и календарю",
+          "verification": "ktlint; телефон и двухпанельный режим открыты"
+        }
+      ]
     },
     {
       "id": "PERF-01",

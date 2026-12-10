@@ -1,5 +1,127 @@
 # TakimiSU — единый реестр прогресса аудита
 
+<a id="checkpoint-1ea468b"></a>
+
+## Сверка ветки до 1ea468b · 11 декабря 2026
+
+[Verify #42](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48654085144) прошёл на bc3a5c5. [Публикация 190](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48647685315) предшествует последующим исправлениям.
+
+| Коммит | Пакет | Что сделано | Проверка и остаток |
+|---|---|---|---|
+| [9d009c9](https://github.com/ivnavi78-wq/TakimiSU/commit/9d009c9d8b7fda3117065e90d648ec180519e404) | SYNC-04 | Ручная синхронизация из библиотеки и настроек | ktlint; повтор на телефоне открыт |
+| [f3923c3](https://github.com/ivnavi78-wq/TakimiSU/commit/f3923c39ba86db0c2e0f525c569515297d1be8ef) | P-025 | Автоматическая дата после ожидаемого релиза | 7 изолированных JVM-сценариев; сетевой эффект не измерен |
+| [04e1199](https://github.com/ivnavi78-wq/TakimiSU/commit/04e1199244101867c2a024e475a37116409e983f) | P-027 | Очередь и переименование в трёх форках; сохраняем локальный вариант | Исследование; сбой второго переименования на SAF открыт |
+| [a3b98fc](https://github.com/ivnavi78-wq/TakimiSU/commit/a3b98fc0c206cbed6abaacafd91f552ee5ac6305) | P-006 | Сериализация каждой пачки из 32 тайтлов до чтения следующей | 12 изолированных проверок protobuf; полный буфер остаётся, heap на устройстве не измерен |
+| [1e01475](https://github.com/ivnavi78-wq/TakimiSU/commit/1e014755f388f59c6a29ee26bc5c6f4a5557cf30) | P-006 | Пакетное чтение ссылок объединений, метаданных, тегов и названий | 39 SQL-проверок; генерация SQLDelight на HEAD открыта |
+| [b7c02aa](https://github.com/ivnavi78-wq/TakimiSU/commit/b7c02aa854506b1ba84d83045b89b44fb95696af) | P-051 | Прямой переход к марафону, восстановлению и календарю | ktlint; телефон и двухпанельный режим открыты |
+| [588a121](https://github.com/ivnavi78-wq/TakimiSU/commit/588a1210a67afa039755c0fcdf9f809c0e8aa2b0) | P-033 | Офлайн-чтение дочерней главы без расширения | 15 изолированных сценариев; чтение реального файла SAF открыто |
+| [4699919](https://github.com/ivnavi78-wq/TakimiSU/commit/4699919fa55e0075d066ae4aaab8e1c24d8ac81d) | P-013 | Отдельное уведомление и отмена обновления обложек по UUID | 4 сравнения выборки SQLite; совместный запуск с обновлением глав открыт |
+| [1ea468b](https://github.com/ivnavi78-wq/TakimiSU/commit/1ea468bf2d9d93e23e205757758750665a090478) | P-013 | Команда обложек получает только детали, сохраняет название, не запускает обновление глав объединений | 4 изолированных сценария; тест на интерфейсах добавлен, Gradle и устройство открыты |
+
+<details><summary>Индекс всех 97 коммитов после предыдущего изменения v2 (b7459f3)</summary>
+
+- [5ec38b2](https://github.com/ivnavi78-wq/TakimiSU/commit/5ec38b298237c2e7c0b235173cc6f149af270875) — feat(diagnostics): aggregate per-source phase durations in memory without per-title writes
+- [504d1c8](https://github.com/ivnavi78-wq/TakimiSU/commit/504d1c89de2ea3e056d71808bc9b832607c6e7c8) — feat(diagnostics): retain phase aggregates alongside anonymous source timings
+- [772ba15](https://github.com/ivnavi78-wq/TakimiSU/commit/772ba153914ab0f6ed0402c982f628d5859d27e8) — feat(diagnostics): separate chapter snapshot, extension fetch and local apply time
+- [8ff7bc1](https://github.com/ivnavi78-wq/TakimiSU/commit/8ff7bc1e040809f0f530b1d5ea920f93143003c4) — feat(diagnostics): collect worker phase totals only during opted-in library updates
+- [71475dd](https://github.com/ivnavi78-wq/TakimiSU/commit/71475dd1c80fa50506e3311657c084e031b16df8) — feat(diagnostics): expose source phase counts and worker time with explicit units
+- [ed30f2a](https://github.com/ivnavi78-wq/TakimiSU/commit/ed30f2a47b0aaa3d0d7da89da62a974868f0aaa3) — perf(update): skip identical remote metadata writes and unchanged download folder lookups
+- [c66ef73](https://github.com/ivnavi78-wq/TakimiSU/commit/c66ef739b45859b499fad15416ea7be467876acf) — test(update): verify no-op metadata policy preserves real changes and initialization
+- [fb2f1c9](https://github.com/ivnavi78-wq/TakimiSU/commit/fb2f1c9ac9964b4c99c66d65237023ce101e0d69) — fix(settings): omit disabled clickable semantics on non-interactive rows
+- [ea39b50](https://github.com/ivnavi78-wq/TakimiSU/commit/ea39b50cecd5659fdc5dae0cde89c4c535c40bb4) — fix(settings): remove empty icon gutters and use accessible tonal subtitle colors
+- [eb0be28](https://github.com/ivnavi78-wq/TakimiSU/commit/eb0be284df800e205ba3e7b4a8e8c5d763b3b827) — fix(settings): give the entire switch row a single real toggle action and accessible state
+- [5962584](https://github.com/ivnavi78-wq/TakimiSU/commit/5962584f466cb5a63dba10b3515270fa97a68977) — fix(covers): keep original-cover requests out of the custom-cover cache key
+- [64709be](https://github.com/ivnavi78-wq/TakimiSU/commit/64709bef455ab90747e704324e4f86ea97b5b69b) — fix(settings): keep icon rendering exhaustive for optional painter and vector types
+- [c60eeb2](https://github.com/ivnavi78-wq/TakimiSU/commit/c60eeb2f9101d52ccca082ce2b87c24209828fc0) — test(diagnostics): verify worker time overlap, cancellation and disabled measurement
+- [e26c978](https://github.com/ivnavi78-wq/TakimiSU/commit/e26c978d29eb84ed7962f1102e9b783eff0514fa) — fix(sync): quantify unsupported history identities without exposing titles or deleting data
+- [b832541](https://github.com/ivnavi78-wq/TakimiSU/commit/b8325417eabfbd0e756682df7cb56f625175843c) — fix(sync): surface concrete local snapshot conflicts in the failure notification
+- [bc77f1b](https://github.com/ivnavi78-wq/TakimiSU/commit/bc77f1b14c388b4f6a9757f4909287cac140bfe4) — fix(sync): read optional snapshot counts without nullable smart-cast assumptions
+- [c03cfe1](https://github.com/ivnavi78-wq/TakimiSU/commit/c03cfe192d7d2769e92001304ae373d3e15fd1e6) — feat(settings): allow meaningful icons for individual text preference actions
+- [8e90c8e](https://github.com/ivnavi78-wq/TakimiSU/commit/8e90c8e353c6a393e235dd6a3b2d56a493adf68c) — feat(browse): prioritize extension management and distinguish source actions from local-source settings
+- [a418d90](https://github.com/ivnavi78-wq/TakimiSU/commit/a418d90e1adfc705aa89baa91c3eb0bf955fb2bd) — refactor(settings): retain existing text preference constructor and trailing lambda compatibility
+- [b51e3ce](https://github.com/ivnavi78-wq/TakimiSU/commit/b51e3cee17e3a9b5f184992ccf890ddfed1a6a84) — fix(browse): distinguish navigation actions without changing shared constructor API
+- [ded6a51](https://github.com/ivnavi78-wq/TakimiSU/commit/ded6a5197506c66b1a8ee409eb6be9dd5b237b5b) — feat(covers): record actual cache miss reasons and HTTP response provenance without URLs
+- [7067ce6](https://github.com/ivnavi78-wq/TakimiSU/commit/7067ce66ef8a7b70f025e80db98b54ce694c693e) — feat(settings): distinguish selection dialogs and emphasize current option without excess borders
+- [52091f9](https://github.com/ivnavi78-wq/TakimiSU/commit/52091f91151ef99fc9fb2a07af90dccd6032d5b3) — fix(sync): make error details readable, respect notification privacy, remove duplicate progress logo
+- [09244ad](https://github.com/ivnavi78-wq/TakimiSU/commit/09244ad8c57bf2a68ad15d028b91e4b1e7095c6b) — test(sync): preserve rejection of unsupported release identities and report exact aggregate counts
+- [f5509cc](https://github.com/ivnavi78-wq/TakimiSU/commit/f5509ccf32413a9342a49aa0d7420a2a0138c897) — docs(audit): record verified previous block and new local-write, timing, cover and sync changes
+- [2328a6f](https://github.com/ivnavi78-wq/TakimiSU/commit/2328a6f56edc4a2babc3b4cc863ed3e95f887720) — docs(audit): record verified previous block and new local-write, timing, cover and sync changes
+- [559538e](https://github.com/ivnavi78-wq/TakimiSU/commit/559538e2995fd78930b90df869eee4f457bdb3d2) — docs(audit): record verified previous block and new local-write, timing, cover and sync changes
+- [8a1fe66](https://github.com/ivnavi78-wq/TakimiSU/commit/8a1fe6680bcae7d99126f8490b0efcf675df3a28) — docs(ux): keep device acceptance open and record targeted browse and preference fixes
+- [f631716](https://github.com/ivnavi78-wq/TakimiSU/commit/f6317166513fec04a8d052cf604086d85bc7bc42) — ci: verify local write optimizations and phase diagnostics without publishing APK
+- [0b99928](https://github.com/ivnavi78-wq/TakimiSU/commit/0b99928d78e2207ec3e9fbb20f89e28f75f001d7) — style: apply verification 33 diagnostics formatting patch
+- [6a4f653](https://github.com/ivnavi78-wq/TakimiSU/commit/6a4f6537a376c07330198cb35f1754f4e235a066) — fix: preserve chapter release identities throughout cloud sync
+- [1938d07](https://github.com/ivnavi78-wq/TakimiSU/commit/1938d0722f0959d50736c5bb1b50c1ca263892b2) — ci: verify release-aware cloud sync and record remaining acceptance
+- [d3298f3](https://github.com/ivnavi78-wq/TakimiSU/commit/d3298f36af09de26008352fc63fea6db4a53c39e) — test: align sync benchmark projection with release identity fields
+- [0dc92c2](https://github.com/ivnavi78-wq/TakimiSU/commit/0dc92c2fff2db404bd37c97cb194f3df22959b7e) — docs: record green sync identity verification and device acceptance limits
+- [467c6d7](https://github.com/ivnavi78-wq/TakimiSU/commit/467c6d7d70ec8d7d75d12abd959b0a7b4caf9d04) — fix(library): recover adaptive workers and retain accurate update outcomes
+- [d7cb6f3](https://github.com/ivnavi78-wq/TakimiSU/commit/d7cb6f31134243d607164c37c33e56103adf7337) — feat(ui): refine task layouts and accessible reading controls
+- [edc8e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/edc8e3e021f806e78080b84ca2a2dcb4ee4a5978) — docs(audit): record verified UI and library-update checkpoint
+- [3f81bbe](https://github.com/ivnavi78-wq/TakimiSU/commit/3f81bbe8d4a0a81243cdbd62a54e72cf02e29ffc) — fix(library): preserve complete update selections and exact group scope
+- [96af5e4](https://github.com/ivnavi78-wq/TakimiSU/commit/96af5e48182ea9170ad8d149ba252d23f2cec749) — fix(ui): retain nested dialog drafts and report export completion accurately
+- [e529bf7](https://github.com/ivnavi78-wq/TakimiSU/commit/e529bf7f53eaa4314a83a7dbf4fc379b32226432) — fix(sync): report deferred history and retain interrupted update timings
+- [1f8f69b](https://github.com/ivnavi78-wq/TakimiSU/commit/1f8f69bdaffac7d9482cfef2c051dbf80784755a) — fix(covers): preserve complete images and report failed save actions
+- [bb9763c](https://github.com/ivnavi78-wq/TakimiSU/commit/bb9763ce516f5e5a87b01bdd6e2395aa952d99b1) — fix(ui): complete account actions and nested dialog lifecycles
+- [c54db94](https://github.com/ivnavi78-wq/TakimiSU/commit/c54db949419cbe2231ca954678b56d74ba4df06e) — fix(ui): read effective account state through accessible preferences
+- [ae3c7c2](https://github.com/ivnavi78-wq/TakimiSU/commit/ae3c7c2b574efc3895ebae9dbec855deaec28f11) — ci: build verified UI and library update APK
+- [c67efad](https://github.com/ivnavi78-wq/TakimiSU/commit/c67efad7ead9f3b1e52a0d29b9dc28974b377023) — ci: publish already verified test build 187 without rebuilding
+- [48cf60b](https://github.com/ivnavi78-wq/TakimiSU/commit/48cf60b9df2b1a16b06320e0234c8f0d0fb39bbd) — fix: address build 187 reader, notification and update queue feedback
+- [ea342c6](https://github.com/ivnavi78-wq/TakimiSU/commit/ea342c6305ce4fb0fb1ab228b5ecc4dd48d5675b) — fix: refresh the whole library from shelves and keep scan preview visible
+- [a9c94b4](https://github.com/ivnavi78-wq/TakimiSU/commit/a9c94b45adf26b862dc1cb13b73dfe6946aaf126) — fix(brand): resolve legacy service artwork to kitsune in every build variant
+- [02d74fa](https://github.com/ivnavi78-wq/TakimiSU/commit/02d74fa4734ff26ee38b45093bc8047a77aaa1c5) — docs: record build 187 APK icon evidence and pending design approval
+- [5fbb4c0](https://github.com/ivnavi78-wq/TakimiSU/commit/5fbb4c0c288861719905ce23a7a6dd4395733650) — ui(more): pin settings above tabs for one-handed access
+- [b6fab87](https://github.com/ivnavi78-wq/TakimiSU/commit/b6fab87133e000f3c42a26734240921f4616f620) — feat(radar): show recently read findings first with searchable overflow
+- [889d4c1](https://github.com/ivnavi78-wq/TakimiSU/commit/889d4c1862e46d0326367e936460904eeafca7b6) — ui(categories): group shelves with direct drag and pin add action
+- [90a5580](https://github.com/ivnavi78-wq/TakimiSU/commit/90a55805db0ec216238f7a4e3fb0136d0106c55b) — ui(downloads): surface active chapters and pin queue controls
+- [ab1b4f9](https://github.com/ivnavi78-wq/TakimiSU/commit/ab1b4f9afd4c9db4bc89e937a3e9d770c2af9c45) — ui(errors): group by source with persistent message grouping switch
+- [fcbb7ac](https://github.com/ivnavi78-wq/TakimiSU/commit/fcbb7ac9e45a7e9e4942a41caebb00664f68908a) — ui(history): pin resume above tabs and keep per-entry delete
+- [beea149](https://github.com/ivnavi78-wq/TakimiSU/commit/beea149b002550f23f30e51f745f47790b84941d) — ui(sources): pin global search and expose source visibility and pin actions
+- [591ed68](https://github.com/ivnavi78-wq/TakimiSU/commit/591ed6877468bbbbc38b2a0cc48ff8917d80646e) — ui(sources): manage each language in a bottom sheet with native icons
+- [086311c](https://github.com/ivnavi78-wq/TakimiSU/commit/086311c1f7a5ff2acc8fba58b2fde023222553ec) — ui(extensions): separate owned extensions from the install catalog
+- [0279093](https://github.com/ivnavi78-wq/TakimiSU/commit/027909349cac8a0d1196ae9fd766a831b3b429c4) — ui(migration): group unavailable sources and obsolete extensions first
+- [9d71890](https://github.com/ivnavi78-wq/TakimiSU/commit/9d71890d3b7902915c981db7155ddd4cfc79e07e) — ui(migration): separate single title navigation from multi-select
+- [bd33c3b](https://github.com/ivnavi78-wq/TakimiSU/commit/bd33c3beb7d580513b8c060d8f902152b9d2af9f) — ui(migration): pin bulk source choices below the ordered picker
+- [af365b2](https://github.com/ivnavi78-wq/TakimiSU/commit/af365b2ea12fc1067f97d10c9869d7cf29bf821a) — ui(migration): summarize active search options in the transfer sheet
+- [d6a3714](https://github.com/ivnavi78-wq/TakimiSU/commit/d6a3714b2bf5d501b48783a6375bc36c9160d828) — ui(migration): group search outcomes and compare matched titles inline
+- [fb6c146](https://github.com/ivnavi78-wq/TakimiSU/commit/fb6c1467f3add339c9aeb63dd8e4bd68e8095230) — ui(migration): confirm the exact transfer batch in a bottom sheet
+- [b89205a](https://github.com/ivnavi78-wq/TakimiSU/commit/b89205a1802d35cc40c3320082a18a1840029c70) — ui(migration): show individual and batch transfer progress with graceful stopping
+- [4173ea5](https://github.com/ivnavi78-wq/TakimiSU/commit/4173ea5f43ce5ca864589ec11e4efda3e84030e1) — ui(backup): show full collapsible backup checklist and clarify save action
+- [d4f121f](https://github.com/ivnavi78-wq/TakimiSU/commit/d4f121f573ad6fd6f2a4cb7647b5c039f7b66bde) — ui(backup): keep restore selection and actionable validation on one screen
+- [57ba0c7](https://github.com/ivnavi78-wq/TakimiSU/commit/57ba0c7e7eb52edfcefe4f91bda16faa7280a57b) — ui(backup): group JSON actions by intent and show each operation result inline
+- [9ab26da](https://github.com/ivnavi78-wq/TakimiSU/commit/9ab26da11bcdb12703819ac603abf1f94717e353) — ui(storage): choose CSV columns in a borderless bottom sheet
+- [baed3cc](https://github.com/ivnavi78-wq/TakimiSU/commit/baed3cc66a5000bf36df9b7326a537d6bf75f220) — fix(library): reuse ReManga branch metadata and time chapter and detail outcomes
+- [3578a47](https://github.com/ivnavi78-wq/TakimiSU/commit/3578a47b7ada20e644f59c84b095815c9070385e) — ci: build and publish approved UI and ReManga fixes [publish-takimi-dev]
+- [85f54c8](https://github.com/ivnavi78-wq/TakimiSU/commit/85f54c8af78287680b605066a25e2e81b2f38287) — ci(drive): package configured installed-app OAuth client in devRelease
+- [3d86106](https://github.com/ivnavi78-wq/TakimiSU/commit/3d861065191167b0287eb29464fd6d678f8ce70a) — ci: build formatted feedback screens and package Drive configuration [publish-takimi-dev]
+- [82b3162](https://github.com/ivnavi78-wq/TakimiSU/commit/82b316291b9e7b97a0aa09e542cfa87aac622c28) — ui(reader): compact general controls with inline cutout and expandable sections
+- [640ae49](https://github.com/ivnavi78-wq/TakimiSU/commit/640ae499aceda7b86e988fa269d8a19af7f7d91f) — ui(stats): pin reading periods above navigation and expand detailed metrics inline
+- [8c670b8](https://github.com/ivnavi78-wq/TakimiSU/commit/8c670b8067b88f5ab5c68e878cc22ad974b5c3d1) — ui(appearance): group display settings and open theme sheet at active palette
+- [063ef75](https://github.com/ivnavi78-wq/TakimiSU/commit/063ef755e8f3628d03dc907b8382c6844e97488c) — fix(storage): gate Drive account actions and stream CSV output
+- [ea928aa](https://github.com/ivnavi78-wq/TakimiSU/commit/ea928aa202a9a6f1fdcaf2b8f46f1c7bea57bcbd) — ui(settings): split library tabs and expand download controls inline
+- [c66708d](https://github.com/ivnavi78-wq/TakimiSU/commit/c66708d92426e3bb0fce98f7e390d7bf56bacd96) — ui: use open AMOLED rows across menus and settings
+- [e73a112](https://github.com/ivnavi78-wq/TakimiSU/commit/e73a112a7d3e0f2b304c7b57b7fc9ed7b646b1ef) — ci: run Gradle verification on the build feedback branch
+- [7572a06](https://github.com/ivnavi78-wq/TakimiSU/commit/7572a0603acf7c7beb091390a40ca26dd6181e24) — ui: remove legacy row cards from standalone menus and chapter settings
+- [ac4fd29](https://github.com/ivnavi78-wq/TakimiSU/commit/ac4fd296fbd55dc2e6385cc6745175a69936612d) — ui: open up queue rows, reading metrics and biometric schedule
+- [f8f7039](https://github.com/ivnavi78-wq/TakimiSU/commit/f8f7039607733c8dd74e0f917ac38bac4c785cf3) — ui: finish open menu surfaces for sheets, nested settings and title actions
+- [759cd17](https://github.com/ivnavi78-wq/TakimiSU/commit/759cd17b7a492e986c184a83d09ff26b04ffc9c0) — fix(diagnostics): distinguish cancelled chapter and metadata requests from HTTP 404
+- [340f136](https://github.com/ivnavi78-wq/TakimiSU/commit/340f136f9c0df9d6f858f3d1c011bf4d5a27514a) — ui(library): show 404 and timeout totals beside each updating source
+- [77b50e3](https://github.com/ivnavi78-wq/TakimiSU/commit/77b50e3c6b578b1920914e7348e7ac4456e14598) — ci: build signed feedback APK with open menus and source diagnostics
+- [f22d94e](https://github.com/ivnavi78-wq/TakimiSU/commit/f22d94e854200c17d203a8497e2591199bd98263) — ci: deliver signed build 190 through the in-app test channel
+- [bc3a5c5](https://github.com/ivnavi78-wq/TakimiSU/commit/bc3a5c53ab9a35eb9cf713c818dc1d748318a182) — ui: address build 190 device feedback on library, chapter actions, reader and statistics
+- [9d009c9](https://github.com/ivnavi78-wq/TakimiSU/commit/9d009c9d8b7fda3117065e90d648ec180519e404) — sync: share the asynchronous running check with manual actions
+- [f3923c3](https://github.com/ivnavi78-wq/TakimiSU/commit/f3923c39ba86db0c2e0f525c569515297d1be8ef) — library: advance a due automatic schedule after receiving the expected release
+- [04e1199](https://github.com/ivnavi78-wq/TakimiSU/commit/04e1199244101867c2a024e475a37116409e983f) — audit: compare download queue restore and rename recovery in three forks
+- [a3b98fc](https://github.com/ivnavi78-wq/TakimiSU/commit/a3b98fc0c206cbed6abaacafd91f552ee5ac6305) — backup: encode each native manga batch before loading the next
+- [1e01475](https://github.com/ivnavi78-wq/TakimiSU/commit/1e014755f388f59c6a29ee26bc5c6f4a5557cf30) — backup: batch merged references and source metadata during export
+- [b7c02aa](https://github.com/ivnavi78-wq/TakimiSU/commit/b7c02aa854506b1ba84d83045b89b44fb95696af) — settings: open marathon, migration recovery and release calendar directly from search
+- [588a121](https://github.com/ivnavi78-wq/TakimiSU/commit/588a1210a67afa039755c0fcdf9f809c0e8aa2b0) — reader: resolve offline chapters of merged titles without the extension
+- [4699919](https://github.com/ivnavi78-wq/TakimiSU/commit/4699919fa55e0075d066ae4aaab8e1c24d8ac81d) — library: isolate metadata refresh progress and cancel the correct work
+- [1ea468b](https://github.com/ivnavi78-wq/TakimiSU/commit/1ea468bf2d9d93e23e205757758750665a090478) — library: restrict bulk cover refresh to title metadata and cover cache
+
+</details>
+
+Индекс включает код, CI и документацию. Полная приёмка требует отдельных доказательств.
+
 ## 2026-12-10 — Cloud sync release identity (verification GREEN; device acceptance OPEN)
 
 6a4f653 addresses existing SYNC-02/SYNC-03/DB-06 criteria: distinct duplicate-URL releases, history/session ownership, repeated sync no-op and canonical release metadata. Verification Only #35 [48586920690](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48586920690), source checkpoint d3298f3, fully SUCCESS: SQLite 37/37, benchmark, Spotless, configured JVM; all 16 added tests passed. Earlier formatter/benchmark fixtures were corrected, no checks disabled. Canonical numerical ledger unchanged; no new package/score credit, APK, two-device or physical UX/performance acceptance. See current handoff for remaining indistinguishable-release and history-only cases.

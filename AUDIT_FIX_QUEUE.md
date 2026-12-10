@@ -1,5 +1,9 @@
 # TakimiSU targeted fix queue
 
+## Сверка адресных задач 1ea468b
+
+[Сверка коммитов и доказательств](AUDIT_PROGRESS.md#checkpoint-1ea468b). По SYNC-04, P-025, P-027, P-006, P-051, P-033 и P-013 указаны коммиты, проверки и остаток. Для P-013 проверить совместный запуск двух задач и отмену обложек при активном обновлении глав, сверить состояние загрузок объединения.
+
 ## 2026-12-10 — UI and update queue fixes (verification GREEN; device acceptance OPEN)
 
 467c6d7: resume optional adaptive tail worker after recovery; skip absent-error DELETE/invalidation using atomic indexed lookup; count terminal outcomes independently of notification cancellation; expose one observable frozen final result; preserve adaptive 0 through portable export/restore. Six new JVM methods plus expanded portable range coverage and one SQL regression; SQLite 38/38 local PASS.
