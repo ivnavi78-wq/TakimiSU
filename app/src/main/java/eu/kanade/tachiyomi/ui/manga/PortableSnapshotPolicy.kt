@@ -54,6 +54,21 @@ internal object PortableSnapshotPolicy {
         else -> value !is Float || value.isFinite()
     }
 
+    /** A legacy record can be exported only when available identity fields agree and its shelf corroborates it. */
+    fun acceptFrozenIdentity(
+        recordedSource: Long?,
+        recordedUrl: String?,
+        actualSource: Long,
+        actualUrl: String,
+        favorite: Boolean,
+        onRecordedShelf: Boolean,
+    ): Boolean {
+        if (actualUrl.isBlank() || (recordedSource != null && recordedSource != actualSource) ||
+            (!recordedUrl.isNullOrBlank() && recordedUrl != actualUrl)
+        ) return false
+        return (recordedSource != null && !recordedUrl.isNullOrBlank()) || (favorite && onRecordedShelf)
+    }
+
     /** Only a donor with a stored stable identity may be recreated, never a metadata owner. */
     fun canRecoverShadowDonor(requiredOwner: Boolean, localRowExists: Boolean, url: String, exactMatches: Int): Boolean =
         !requiredOwner && !localRowExists && url.isNotBlank() && exactMatches in 0..1

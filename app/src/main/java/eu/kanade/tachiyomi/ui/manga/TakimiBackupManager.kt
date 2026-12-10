@@ -706,12 +706,50 @@ object TakimiBackupManager {
             )
         }
 
+        // Older freeze records predate stable source/URL fields. Only recover a
+        // legacy identity from the unique live favorite on its recorded frozen shelf.
+        val legacyFrozenIds = allFrozen.filter { it.sourceId == null || it.mangaUrl.isNullOrBlank() }
+            .map { it.mangaId }.distinct()
+        val legacyCategories = mutableMapOf<Long, MutableSet<Long>>()
+        for (ids in legacyFrozenIds.chunked(400)) {
+            currentCoroutineContext().ensureActive()
+            handler.awaitList {
+                categoriesQueries.getSyncCategoryIdsByMangaIds(ids) { mangaId, categoryId -> mangaId to categoryId }
+            }.forEach { (mangaId, categoryId) ->
+                if (categoryId > 0L) legacyCategories.getOrPut(mangaId) { mutableSetOf() }.add(categoryId)
+            }
+        }
         val portableFrozen = allFrozen.mapNotNull { rec ->
-            val m = mangaById[rec.mangaId] ?: return@mapNotNull null
-            if (rec.sourceId != m.source || rec.mangaUrl != m.url) return@mapNotNull null
-            val frozenName = portableCategoryName(rec.frozenCategoryId) ?: return@mapNotNull null
-            val originalNames = rec.originalCategoryIds.mapNotNull(::portableCategoryName)
-            if (originalNames.size != rec.originalCategoryIds.size) return@mapNotNull null
+            val m = liveById[rec.mangaId]
+            if (m == null) {
+                count("frozen_owner_missing", 1)
+                return@mapNotNull null
+            }
+            val legacy = rec.sourceId == null || rec.mangaUrl.isNullOrBlank()
+            if (!PortableSnapshotPolicy.acceptFrozenIdentity(
+                    recordedSource = rec.sourceId,
+                    recordedUrl = rec.mangaUrl,
+                    actualSource = m.source,
+                    actualUrl = m.url,
+                    favorite = m.favorite,
+                    onRecordedShelf = !legacy || legacyCategories[rec.mangaId] == setOf(rec.frozenCategoryId),
+                )
+            ) {
+                count(if (legacy) "frozen_legacy_unconfirmed" else "frozen_identity_conflict", 1)
+                return@mapNotNull null
+            }
+            val frozenName = portableCategoryName(rec.frozenCategoryId)
+            if (frozenName == null) {
+                count("frozen_shelf_missing_or_ambiguous", 1)
+                return@mapNotNull null
+            }
+            // Category 0 denotes the implicit default shelf, not a portable named category.
+            val originalIds = rec.originalCategoryIds.filterNot { it == Category.UNCATEGORIZED_ID }.distinct()
+            val originalNames = originalIds.mapNotNull(::portableCategoryName)
+            if (originalNames.size != originalIds.size || rec.frozenCategoryId in originalIds) {
+                count("frozen_original_shelf_missing_or_ambiguous", 1)
+                return@mapNotNull null
+            }
             PortableFrozenRecord(
                 sourceId = m.source,
                 url = m.url,
@@ -741,7 +779,6 @@ object TakimiBackupManager {
         val bannerEntries = TakimiBannerFilterStore.exportEntriesStrict()
         count("page_bookmarks", allBookmarks.size - portableBookmarks.size)
         count("chapter_bridges", allBridges.size - portableBridges.size)
-        count("frozen_records", allFrozen.size - portableFrozen.size)
         count("duplicate_pairs", parsedDismissedPairs.size - portableDismissedPairs.size)
         count("marathon_queue", marathonIds.size - portableMarathon.size)
         PortableSnapshotPolicy.requireCompleteExport(unresolved)

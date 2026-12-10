@@ -120,6 +120,17 @@ class PortableSnapshotPolicyTest {
     }
 
     @Test
+    fun `legacy frozen identity requires corroboration and never overrides known fields`() {
+        assertTrue(PortableSnapshotPolicy.acceptFrozenIdentity(null, null, 7, "/title", true, true))
+        assertTrue(PortableSnapshotPolicy.acceptFrozenIdentity(7, null, 7, "/title", true, true))
+        assertFalse(PortableSnapshotPolicy.acceptFrozenIdentity(null, null, 7, "/title", false, true))
+        assertFalse(PortableSnapshotPolicy.acceptFrozenIdentity(null, null, 7, "/title", true, false))
+        assertFalse(PortableSnapshotPolicy.acceptFrozenIdentity(8, null, 7, "/title", true, true))
+        assertFalse(PortableSnapshotPolicy.acceptFrozenIdentity(null, "/other", 7, "/title", true, true))
+        assertFalse(PortableSnapshotPolicy.acceptFrozenIdentity(null, null, 7, "", true, true))
+    }
+
+    @Test
     fun `incomplete export reports counts only`() {
         PortableSnapshotPolicy.requireCompleteExport(0)
         val error = assertThrows(PortableSnapshotPolicy.IncompleteExport::class.java) {
