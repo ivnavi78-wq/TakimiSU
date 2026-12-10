@@ -27,28 +27,32 @@ import java.text.NumberFormat
 
 @Composable
 internal fun ReadingModePage(screenModel: ReaderSettingsScreenModel) {
-    HeadingItem(MR.strings.pref_category_for_this_series)
     val manga by screenModel.mangaFlow.collectAsState()
 
     val readingMode = remember(manga) { ReadingMode.fromPreference(manga?.readingMode?.toInt()) }
-    SettingsChipRow(MR.strings.pref_category_reading_mode) {
-        ReadingMode.entries.forEach {
-            FilterChip(
-                selected = it == readingMode,
-                onClick = { screenModel.onChangeReadingMode(it) },
-                label = { Text(stringResource(it.stringRes)) },
-            )
+    ReaderControlSection(
+        stringResource(MR.strings.pref_category_for_this_series),
+        "Режим и ориентация сохраняются для этого тайтла",
+    ) {
+        SettingsChipRow(MR.strings.pref_category_reading_mode) {
+            ReadingMode.entries.forEach {
+                FilterChip(
+                    selected = it == readingMode,
+                    onClick = { screenModel.onChangeReadingMode(it) },
+                    label = { Text(stringResource(it.stringRes)) },
+                )
+            }
         }
-    }
 
-    val orientation = remember(manga) { ReaderOrientation.fromPreference(manga?.readerOrientation?.toInt()) }
-    SettingsChipRow(MR.strings.rotation_type) {
-        ReaderOrientation.entries.forEach {
-            FilterChip(
-                selected = it == orientation,
-                onClick = { screenModel.onChangeOrientation(it) },
-                label = { Text(stringResource(it.stringRes)) },
-            )
+        val orientation = remember(manga) { ReaderOrientation.fromPreference(manga?.readerOrientation?.toInt()) }
+        SettingsChipRow(MR.strings.rotation_type) {
+            ReaderOrientation.entries.forEach {
+                FilterChip(
+                    selected = it == orientation,
+                    onClick = { screenModel.onChangeOrientation(it) },
+                    label = { Text(stringResource(it.stringRes)) },
+                )
+            }
         }
     }
 
@@ -72,14 +76,16 @@ internal fun ReadingModePage(screenModel: ReaderSettingsScreenModel) {
 private fun PagerViewerSettings(screenModel: ReaderSettingsScreenModel) {
     HeadingItem(MR.strings.pager_viewer)
 
-    val navigationModePager by screenModel.preferences.navigationModePager().collectAsState()
-    val pagerNavInverted by screenModel.preferences.pagerNavInverted().collectAsState()
-    TapZonesItems(
-        selected = navigationModePager,
-        onSelect = screenModel.preferences.navigationModePager()::set,
-        invertMode = pagerNavInverted,
-        onSelectInvertMode = screenModel.preferences.pagerNavInverted()::set,
-    )
+    ReaderControlSection("Зоны нажатия", "Перелистывание и инверсия управления") {
+        val navigationModePager by screenModel.preferences.navigationModePager().collectAsState()
+        val pagerNavInverted by screenModel.preferences.pagerNavInverted().collectAsState()
+        TapZonesItems(
+            selected = navigationModePager,
+            onSelect = screenModel.preferences.navigationModePager()::set,
+            invertMode = pagerNavInverted,
+            onSelectInvertMode = screenModel.preferences.pagerNavInverted()::set,
+        )
+    }
 
     HeadingItem("Масштаб и отображение страниц")
     val imageScaleType by screenModel.preferences.imageScaleType().collectAsState()
@@ -220,14 +226,16 @@ private fun WebtoonViewerSettings(
 
     HeadingItem(MR.strings.webtoon_viewer)
 
-    val navigationModeWebtoon by screenModel.preferences.navigationModeWebtoon().collectAsState()
-    val webtoonNavInverted by screenModel.preferences.webtoonNavInverted().collectAsState()
-    TapZonesItems(
-        selected = navigationModeWebtoon,
-        onSelect = screenModel.preferences.navigationModeWebtoon()::set,
-        invertMode = webtoonNavInverted,
-        onSelectInvertMode = screenModel.preferences.webtoonNavInverted()::set,
-    )
+    ReaderControlSection("Зоны нажатия", "Управление вертикальной лентой") {
+        val navigationModeWebtoon by screenModel.preferences.navigationModeWebtoon().collectAsState()
+        val webtoonNavInverted by screenModel.preferences.webtoonNavInverted().collectAsState()
+        TapZonesItems(
+            selected = navigationModeWebtoon,
+            onSelect = screenModel.preferences.navigationModeWebtoon()::set,
+            invertMode = webtoonNavInverted,
+            onSelectInvertMode = screenModel.preferences.webtoonNavInverted()::set,
+        )
+    }
 
     // KMK -->
     val webtoonScaleTypePref = screenModel.preferences.webtoonScaleType()
