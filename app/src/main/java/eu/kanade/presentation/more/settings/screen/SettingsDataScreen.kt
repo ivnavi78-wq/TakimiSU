@@ -797,20 +797,20 @@ object SettingsDataScreen : SearchableSettings {
                         }
                         FilledTonalButton(
                             onClick = if (hasCredentials) syncNow else signIn,
+                            enabled = hasOAuthConfiguration,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(if (hasCredentials) syncNowTitle else signInTitle)
                         }
-                        TextButton(
-                            onClick = if (hasCredentials) signIn else syncNow,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(if (hasCredentials) signInTitle else syncNowTitle)
+                        if (hasCredentials && hasOAuthConfiguration) {
+                            TextButton(onClick = signIn, modifier = Modifier.fillMaxWidth()) {
+                                Text(signInTitle)
+                            }
                         }
                     }
                 }
             },
-            getGoogleDriveDisconnect(googleDriveSync),
+            getGoogleDriveDisconnect(googleDriveSync, hasCredentials),
             Preference.PreferenceItem.TextPreference(
                 title = stringResource(SYMR.strings.pref_google_drive_manage_access),
                 subtitle = stringResource(SYMR.strings.pref_google_drive_manage_access_summary),
@@ -826,7 +826,7 @@ object SettingsDataScreen : SearchableSettings {
     }
 
     @Composable
-    private fun getGoogleDriveDisconnect(service: GoogleDriveService): Preference.PreferenceItem.TextPreference {
+    private fun getGoogleDriveDisconnect(service: GoogleDriveService, connected: Boolean): Preference.PreferenceItem.TextPreference {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         var pendingEpoch by remember { mutableStateOf<Long?>(null) }
@@ -858,6 +858,7 @@ object SettingsDataScreen : SearchableSettings {
         }
         return Preference.PreferenceItem.TextPreference(
             title = stringResource(SYMR.strings.pref_google_drive_disconnect),
+            enabled = connected,
             onClick = { pendingEpoch = GoogleDriveService.currentConnectionEpoch() },
         )
     }

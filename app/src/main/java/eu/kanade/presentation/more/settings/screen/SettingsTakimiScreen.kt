@@ -367,6 +367,7 @@ object SettingsTakimiScreen : Screen() {
                 item(key = "reading_heading") { SettingsSectionTitle("Чтение и релизы") }
                 item(key = "marathon") {
                     SettingsNavigationTile(
+                        last = false,
                         title = "Марафон",
                         subtitle = "В очереди: ${marathonQueue.size} · автопереход и подборка «На вечер»",
                         icon = Icons.Outlined.PlayArrow,
@@ -375,6 +376,8 @@ object SettingsTakimiScreen : Screen() {
                 }
                 item(key = "calendar") {
                     SettingsNavigationTile(
+                        first = false,
+                        last = false,
                         title = "Календарь релизов",
                         subtitle = "График онгоингов, пропавшие тайтлы и умное окно обновлений",
                         icon = Icons.Outlined.DateRange,
@@ -383,6 +386,7 @@ object SettingsTakimiScreen : Screen() {
                 }
                 item(key = "reader") {
                     SettingsNavigationTile(
+                        first = false,
                         title = "Читалка и обработка сканов",
                         subtitle = "Частота кадров, пресеты, автоскролл и переходы между главами",
                         icon = Icons.AutoMirrored.Outlined.ChromeReaderMode,
@@ -392,6 +396,7 @@ object SettingsTakimiScreen : Screen() {
                 item(key = "automation_heading") { SettingsSectionTitle("Автоматизация библиотеки") }
                 item(key = "library") {
                     SettingsNavigationTile(
+                        last = false,
                         title = "Библиотека и автоправила",
                         subtitle = "Полки, заморозка, дубли, аудит и бейджи обложек",
                         icon = Icons.Outlined.CollectionsBookmark,
@@ -400,6 +405,7 @@ object SettingsTakimiScreen : Screen() {
                 }
                 item(key = "network") {
                     SettingsNavigationTile(
+                        first = false,
                         title = "Сеть, предзагрузка и очистка",
                         subtitle = "Повтор запросов, ограничения скорости и автоматическая очистка",
                         icon = Icons.Outlined.Sync,
@@ -409,6 +415,7 @@ object SettingsTakimiScreen : Screen() {
                 item(key = "maintenance_heading") { SettingsSectionTitle("Данные и обслуживание") }
                 item(key = "diagnostics") {
                     SettingsNavigationTile(
+                        last = false,
                         title = "Диагностика и замеры",
                         subtitle = "Скорость обновления, память, проверки и экспорт отчёта",
                         icon = Icons.Outlined.QueryStats,
@@ -417,6 +424,8 @@ object SettingsTakimiScreen : Screen() {
                 }
                 item(key = "backup") {
                     SettingsNavigationTile(
+                        first = false,
+                        last = false,
                         title = TakimiSettingsGroup.BACKUP_SCREEN_TITLE,
                         subtitle = "Дополнительные настройки и данные (.json), без библиотеки",
                         icon = Icons.Outlined.Storage,
@@ -425,6 +434,7 @@ object SettingsTakimiScreen : Screen() {
                 }
                 item(key = "recovery") {
                     SettingsNavigationTile(
+                        first = false,
                         title = "Восстановление миграций и мостов",
                         subtitle = "Проверка локального журнала и безопасный повтор восстановления",
                         icon = Icons.Outlined.Sync,

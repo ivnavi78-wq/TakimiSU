@@ -48,6 +48,7 @@ import exh.source.mangaDexSourceIds
 import exh.util.WorkerUtil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -69,6 +70,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import logcat.LogPriority
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
 import mihon.domain.source.interactor.UpdateMangaFromRemote
@@ -723,9 +725,11 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         }.thenByDescending { it.size },
                     )
                     .map { mangaInSource ->
-                        async {
+                        // KMK --> Acquire permits in the planned order before dispatching source work.
+                        async(start = CoroutineStart.UNDISPATCHED) {
                             val queuedAt = SystemClock.elapsedRealtime()
                             semaphore.withPermit {
+                                yield()
                                 val sourceStarted = SystemClock.elapsedRealtime()
                                 val sourceId = mangaInSource.first().manga.source
                                 liveLibraryUpdate.startSource(sourceId)

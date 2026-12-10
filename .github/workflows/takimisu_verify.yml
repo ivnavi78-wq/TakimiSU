@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: grouped Expressive AMOLED and live library update UX
+# Control checkpoint: Build 187 device feedback, source queue and notification identity
 
 on:
   push:
@@ -93,8 +93,8 @@ jobs:
             app/build/test-results/testDebugUnitTest/
             app/build/reports/tests/testDebugUnitTest/
           if-no-files-found: warn
-# Control checkpoint: actual approved screen layouts and real reading-period metrics.
-# Control checkpoint: nested reader controls, native backup/sync screens and chapter actions, including Build 184 formatting fix.
+# Control checkpoint: Build 187 device feedback, source queue and notification identity
+# Control checkpoint: Build 187 device feedback, source queue and notification identity
 # Build 186 device rejection: verify adaptive source workers, scope, brand vector, library coalescing and UI corrections before any APK.
 # Build 186 follow-up: verify no-op writes, phase aggregates, cover keys, sync conflict reporting and preference controls.
 # Checkpoint: shared-URL release identity across sync merge, restore, no-op and history-only export.

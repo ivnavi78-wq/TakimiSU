@@ -182,7 +182,7 @@ internal fun ReaderControlSection(title: String, subtitle: String, content: @Com
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(modifier = Modifier.padding(vertical = 4.dp)) { content() }
         }

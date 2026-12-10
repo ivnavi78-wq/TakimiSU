@@ -1,11 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M28,26 L43,39 Q54,34 65,39 L80,26 L77,54 Q75,70 54,83 Q33,70 31,54 Z M35,51 Q43,49 51,59 L40,57 Z M73,51 Q65,49 57,59 L68,57 Z M50,68 L58,68 L54,73 Z" />
-</vector>
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_takimisu_status"
+    android:inset="19%" />

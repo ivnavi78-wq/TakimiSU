@@ -11,7 +11,6 @@ import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.cancelNotification
-import eu.kanade.tachiyomi.util.system.notificationBrandBitmap
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notify
 import tachiyomi.core.common.i18n.pluralStringResource
@@ -33,14 +32,9 @@ class BackupNotifier(private val context: Context) {
     private val syncStatus: SyncStatus by injectLazy()
     // KMK <--
 
-    private val notificationBitmap by lazy {
-        context.notificationBrandBitmap()
-    }
-
     private val progressNotificationBuilder by lazy {
         context.notificationBuilder(Notifications.CHANNEL_BACKUP_RESTORE_PROGRESS) {
-            setSmallIcon(R.drawable.ic_takimisu_status)
-            setLargeIcon(notificationBitmap)
+
             setAutoCancel(false)
             setOngoing(true)
             setOnlyAlertOnce(true)
@@ -50,8 +44,6 @@ class BackupNotifier(private val context: Context) {
     private val completeNotificationBuilder = context.notificationBuilder(
         Notifications.CHANNEL_BACKUP_RESTORE_COMPLETE,
     ) {
-        setSmallIcon(R.drawable.ic_takimisu_status)
-        setLargeIcon(notificationBitmap)
 
         setAutoCancel(false)
     }

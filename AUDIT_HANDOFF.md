@@ -1,5 +1,11 @@
 # TakimiSU — передача контекста между чатами
 
+## 2026-12-10 — Build 187 rejected on device, acceptance OPEN
+
+Device report for 1.14.2-12733 (187), API 37: manual selected scope 1516 of 1805, cancelled at 523065 ms. 914 successful, 158 failed, 444 unfinished, 0 deferred. Largest anonymous source: 752 queued, 15295 ms waiting, 507748 ms active, two fixed workers, 949171 worker-ms in remote fetch versus 1699 in local apply. Do not claim an improvement without a comparable run. Sync failure screenshot reports 7 titles / 16 duplicate chapter URLs; keep the exact release-identity investigation open. No deletion or deduplication based on the aggregate.
+
+Follow-up changes route notification small icons through the shared builder, remove decorative large logos and align adaptive monochrome artwork. App and sync already referenced TakimiSU art in 187; verify the system-rendered left icon on the reported phone. Reader settings now use the app theme, section cards over the app surface and joined hub navigation. Disconnected Drive actions reflect credential/config availability. Source batch permits follow planned order and default catalogue paired requests cancel the outstanding sibling on failure. No change to fixed concurrency, metadata choice, source limits or automatic-update scope. Device acceptance, full UX audit, OAuth credentials and update duration remain open.
+
 ## 2026-12-10 — UI and library-update block (verification GREEN; device acceptance OPEN)
 
 User explicitly requested finishing the interface and library update, then authorized delegating the remaining screens. Three parallel workers owned separate UI/runtime files; root integrated the update screen and shared navigation and performed cross-review. Production commits: 467c6d7d70ec8d7d75d12abd959b0a7b4caf9d04 (runtime) and d7cb6f31134243d607164c37c33e56103adf7337 (UI plus verification-only trigger). Verification Only #36 [48593734292](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48593734292) completed SUCCESS at d7cb6f3: ledger, SQLite 38/38, benchmark, Spotless and configured JVM tasks. No APK requested or triggered; last known published APK remains Build 186. This final documentation update does not change application/test/workflow code.

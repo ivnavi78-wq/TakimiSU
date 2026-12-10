@@ -7,7 +7,7 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import kotlinx.coroutines.async
-import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.coroutineScope
 import rx.Observable
 import tachiyomi.core.common.util.lang.awaitSingle
 
@@ -37,10 +37,12 @@ interface CatalogueSource : Source {
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = supervisorScope {
+    ): SMangaUpdate = coroutineScope {
+        // KMK --> Both responses are required. Cancel the sibling request when either fails.
         val asyncManga = if (fetchDetails) async { fetchMangaDetails(manga).awaitSingle() } else null
         val asyncChapters = if (fetchChapters) async { fetchChapterList(manga).awaitSingle() } else null
         SMangaUpdate(asyncManga?.await() ?: manga, asyncChapters?.await() ?: chapters)
+        // KMK <--
     }
 
     @Suppress("DEPRECATION")

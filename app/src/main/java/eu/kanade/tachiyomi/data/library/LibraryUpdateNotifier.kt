@@ -23,7 +23,6 @@ import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.lang.chop
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.getBitmapOrNull
-import eu.kanade.tachiyomi.util.system.notificationBrandBitmap
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notify
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -67,19 +66,12 @@ class LibraryUpdateNotifier(
     }
 
     /**
-     * Bitmap of the app for notifications.
-     */
-    private val notificationBitmap by lazy {
-        context.notificationBrandBitmap()
-    }
-
-    /**
      * Cached progress notification to avoid creating a lot.
      */
     val progressNotificationBuilder by lazy {
         context.notificationBuilder(Notifications.CHANNEL_LIBRARY_PROGRESS) {
             setContentTitle(context.stringResource(MR.strings.app_name))
-            setSmallIcon(R.drawable.ic_takimisu_status)
+
             automatic?.let { setContentText(if (it) "Автоматически · по расписанию" else "Вручную") }
             setOngoing(true)
             setOnlyAlertOnce(true)
@@ -153,7 +145,6 @@ class LibraryUpdateNotifier(
             setStyle(
                 NotificationCompat.BigTextStyle().bigText(context.stringResource(MR.strings.notification_size_warning)),
             )
-            setSmallIcon(R.drawable.ic_warning_white_24dp)
 
             setTimeoutAfter(Downloader.WARNING_NOTIF_TIMEOUT_MS)
             setContentIntent(NotificationHandler.openUrl(context, HELP_WARNING_URL))
@@ -166,7 +157,7 @@ class LibraryUpdateNotifier(
             setContentTitle(context.stringResource(KMR.strings.takimi_update_failed))
             setContentText(context.stringResource(KMR.strings.takimi_update_selection_read_failed))
             setStyle(NotificationCompat.BigTextStyle().bigText(context.stringResource(KMR.strings.takimi_update_selection_read_failed)))
-            setSmallIcon(R.drawable.ic_takimisu_status)
+
             setContentIntent(getNotificationIntent(Constants.SHORTCUT_LIBRARY))
             setAutoCancel(true)
         }
@@ -189,7 +180,6 @@ class LibraryUpdateNotifier(
         ) {
             setContentTitle(context.pluralStringResource(MR.plurals.notification_update_error, failed, failed))
             setContentText(context.stringResource(MR.strings.action_show_errors))
-            setSmallIcon(R.drawable.ic_takimisu_status)
 
             setContentIntent(NotificationReceiver.openErrorLogPendingActivity(context))
         }
@@ -229,10 +219,6 @@ class LibraryUpdateNotifier(
                 }
             }
 
-            setSmallIcon(R.drawable.ic_takimisu_status)
-
-            setLargeIcon(notificationBitmap)
-
             setGroup(Notifications.GROUP_NEW_CHAPTERS)
             setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
             setGroupSummary(true)
@@ -265,15 +251,12 @@ class LibraryUpdateNotifier(
             val description = getNewChaptersDescription(chapters)
             setContentText(description)
 
-            setSmallIcon(R.drawable.ic_takimisu_status)
-
             if (icon != null) {
                 setLargeIcon(icon)
                 // KMK -->
                 setStyle(
                     NotificationCompat.BigPictureStyle()
                         .bigPicture(icon)
-                        .bigLargeIcon(notificationBitmap)
                         .setBigContentTitle(manga.title)
                         .setSummaryText(description),
                 )

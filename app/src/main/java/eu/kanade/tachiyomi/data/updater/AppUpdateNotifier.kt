@@ -60,7 +60,7 @@ internal class AppUpdateNotifier(private val context: Context) {
         with(notificationBuilder) {
             setContentTitle(context.stringResource(MR.strings.update_check_notification_update_available))
             setContentText(release.version)
-            setSmallIcon(R.drawable.ic_takimisu_notification)
+
             setContentIntent(updateIntent)
 
             clearActions()
@@ -87,7 +87,7 @@ internal class AppUpdateNotifier(private val context: Context) {
         with(notificationBuilder) {
             title?.let { setContentTitle(title) }
             setContentText(context.stringResource(MR.strings.update_check_notification_download_in_progress))
-            setSmallIcon(R.drawable.ic_takimisu_notification)
+
             setOngoing(true)
 
             clearActions()
@@ -132,7 +132,7 @@ internal class AppUpdateNotifier(private val context: Context) {
             title?.let { setContentTitle(title) }
             // KMK <--
             setContentText(context.stringResource(MR.strings.update_check_notification_download_complete))
-            setSmallIcon(R.drawable.ic_takimisu_notification)
+
             setOnlyAlertOnce(false)
             setProgress(0, 0, false)
             setContentIntent(installIntent)
@@ -171,7 +171,7 @@ internal class AppUpdateNotifier(private val context: Context) {
                     (": $error".takeIf { error != null } ?: ""),
                 // KMK <--
             )
-            setSmallIcon(R.drawable.ic_warning_white_24dp)
+
             setOnlyAlertOnce(false)
             setProgress(0, 0, false)
 
@@ -205,7 +205,7 @@ internal class AppUpdateNotifier(private val context: Context) {
         val installIntent = NotificationHandler.installApkPendingActivity(context, uri)
         with(notificationBuilder) {
             setContentText(context.stringResource(MR.strings.ext_installing))
-            setSmallIcon(R.drawable.ic_takimisu_notification)
+
             setProgress(0, 0, true)
             setOnlyAlertOnce(true)
             clearActions()
@@ -223,7 +223,7 @@ internal class AppUpdateNotifier(private val context: Context) {
         with(notificationBuilder) {
             setContentTitle(context.stringResource(KMR.strings.update_completed))
             setContentText(context.stringResource(MR.strings.updated_version, BuildConfig.VERSION_NAME))
-            setSmallIcon(R.drawable.ic_takimisu_notification)
+
             setAutoCancel(true)
             setOngoing(false)
             setProgress(0, 0, false)
@@ -267,7 +267,7 @@ internal class AppUpdateNotifier(private val context: Context) {
         with(notificationBuilder) {
             title?.let { setContentTitle(title) }
             setContentText(context.stringResource(KMR.strings.could_not_install_update))
-            setSmallIcon(R.drawable.ic_warning_white_24dp)
+
             setOnlyAlertOnce(false)
             setAutoCancel(false)
             setProgress(0, 0, false)
