@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -92,175 +93,152 @@ fun MoreScreen(
     val showBatchAdd = exhPreferences.isHentaiEnabled().get() || delegateSourcePreferences.delegateSources().get()
 
     Scaffold { contentPadding ->
-        ScrollbarLazyColumn(
-            // KMK: use contentPadding as preferable padding for ScrollbarLazyColumn when not using stickyHeader
-            contentPadding = contentPadding,
-        ) {
-            item(key = "brand") { LogoHeader() }
-            item(key = "settings") {
-                SettingsNavigationTile(
-                    title = stringResource(MR.strings.label_settings),
-                    subtitle = "Внешний вид, читалка, библиотека и TakimiSU",
-                    icon = Icons.Outlined.Settings,
-                    featured = true,
-                    onClick = onClickSettings,
-                )
-            }
-            item(key = "downloads") {
-                val downloadQueueState = downloadQueueStateProvider()
-                val subtitle = when (downloadQueueState) {
-                    DownloadQueueState.Stopped -> "Управление загрузками глав"
-                    is DownloadQueueState.Paused -> {
-                        val pending = downloadQueueState.pending
-                        if (pending == 0) {
-                            stringResource(MR.strings.paused)
-                        } else {
-                            "${stringResource(MR.strings.paused)} • ${pluralStringResource(MR.plurals.download_queue_summary, count = pending, pending)}"
+        Column(modifier = Modifier.fillMaxSize().padding(contentPadding)) {
+            ScrollbarLazyColumn(modifier = Modifier.weight(1f)) {
+                item(key = "brand") { LogoHeader() }
+                item(key = "downloads") {
+                    val downloadQueueState = downloadQueueStateProvider()
+                    val subtitle = when (downloadQueueState) {
+                        DownloadQueueState.Stopped -> null
+                        is DownloadQueueState.Paused -> {
+                            val pending = downloadQueueState.pending
+                            if (pending == 0) {
+                                stringResource(MR.strings.paused)
+                            } else {
+                                "${stringResource(MR.strings.paused)} • ${pluralStringResource(MR.plurals.download_queue_summary, count = pending, pending)}"
+                            }
+                        }
+                        is DownloadQueueState.Downloading -> {
+                            val pending = downloadQueueState.pending
+                            pluralStringResource(MR.plurals.download_queue_summary, count = pending, pending)
                         }
                     }
-                    is DownloadQueueState.Downloading -> {
-                        val pending = downloadQueueState.pending
-                        pluralStringResource(MR.plurals.download_queue_summary, count = pending, pending)
-                    }
-                }
-                SettingsNavigationTile(
-                    title = stringResource(MR.strings.label_download_queue),
-                    subtitle = subtitle,
-                    icon = Icons.Outlined.GetApp,
-                    tonalBackground = false,
-                    featured = downloadQueueState != DownloadQueueState.Stopped,
-                    onClick = onClickDownloadQueue,
-                )
-            }
-            item(key = "modes_heading") { SettingsSectionTitle("Режимы работы") }
-            item(key = "modes") {
-                Surface(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    Column {
-                        SwitchPreferenceWidget(
-                            title = stringResource(MR.strings.label_downloaded_only),
-                            subtitle = stringResource(MR.strings.downloaded_only_summary),
-                            icon = Icons.Outlined.CloudOff,
-                            checked = downloadedOnly,
-                            onCheckedChanged = onDownloadedOnlyChange,
-                        )
-                        SwitchPreferenceWidget(
-                            title = stringResource(MR.strings.pref_incognito_mode),
-                            subtitle = stringResource(MR.strings.pref_incognito_mode_summary),
-                            icon = rememberAnimatedVectorPainter(
-                                AnimatedImageVector.animatedVectorResource(R.drawable.anim_incognito),
-                                incognitoMode,
-                            ),
-                            checked = incognitoMode,
-                            onCheckedChanged = onIncognitoModeChange,
-                        )
-                    }
-                }
-            }
-            item(key = "activity_heading") { SettingsSectionTitle("Библиотека и активность") }
-            if (!showNavUpdates) {
-                item(key = "updates") {
                     SettingsNavigationTile(
-                        tonalBackground = false,
-                        title = stringResource(MR.strings.label_recent_updates),
-                        subtitle = "Новые главы в библиотеке",
-                        icon = Icons.Outlined.NewReleases,
-                        last = false,
-                        onClick = onClickUpdates,
+                        title = stringResource(MR.strings.label_download_queue),
+                        subtitle = subtitle,
+                        icon = Icons.Outlined.GetApp,
+                        onClick = onClickDownloadQueue,
                     )
                 }
-            }
-            if (!showNavHistory) {
-                item(key = "history") {
+                item(key = "modes_heading") { SettingsSectionTitle("Режимы работы") }
+                item(key = "modes") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
+                        Column {
+                            SwitchPreferenceWidget(
+                                title = stringResource(MR.strings.label_downloaded_only),
+                                subtitle = stringResource(MR.strings.downloaded_only_summary),
+                                icon = Icons.Outlined.CloudOff,
+                                checked = downloadedOnly,
+                                onCheckedChanged = onDownloadedOnlyChange,
+                            )
+                            SwitchPreferenceWidget(
+                                title = stringResource(MR.strings.pref_incognito_mode),
+                                subtitle = stringResource(MR.strings.pref_incognito_mode_summary),
+                                icon = rememberAnimatedVectorPainter(
+                                    AnimatedImageVector.animatedVectorResource(R.drawable.anim_incognito),
+                                    incognitoMode,
+                                ),
+                                checked = incognitoMode,
+                                onCheckedChanged = onIncognitoModeChange,
+                            )
+                        }
+                    }
+                }
+                item(key = "activity_heading") { SettingsSectionTitle("Библиотека и активность") }
+                if (!showNavUpdates) {
+                    item(key = "updates") {
+                        SettingsNavigationTile(
+                            title = stringResource(MR.strings.label_recent_updates),
+                            icon = Icons.Outlined.NewReleases,
+                            last = false,
+                            onClick = onClickUpdates,
+                        )
+                    }
+                }
+                if (!showNavHistory) {
+                    item(key = "history") {
+                        SettingsNavigationTile(
+                            title = stringResource(MR.strings.label_recent_manga),
+                            icon = Icons.Outlined.History,
+                            first = showNavUpdates,
+                            last = false,
+                            onClick = onClickHistory,
+                        )
+                    }
+                }
+                item(key = "categories") {
                     SettingsNavigationTile(
-                        tonalBackground = false,
-                        title = stringResource(MR.strings.label_recent_manga),
-                        subtitle = "Продолжить недавнее чтение",
-                        icon = Icons.Outlined.History,
-                        first = showNavUpdates,
+                        title = stringResource(MR.strings.categories),
+                        icon = Icons.AutoMirrored.Outlined.Label,
+                        first = showNavUpdates && showNavHistory,
                         last = false,
-                        onClick = onClickHistory,
+                        onClick = onClickCategories,
                     )
                 }
-            }
-            item(key = "categories") {
-                SettingsNavigationTile(
-                    tonalBackground = false,
-                    title = stringResource(MR.strings.categories),
-                    subtitle = "Полки, порядок и автоматические правила",
-                    icon = Icons.AutoMirrored.Outlined.Label,
-                    first = showNavUpdates && showNavHistory,
-                    last = false,
-                    onClick = onClickCategories,
-                )
-            }
-            item(key = "stats") {
-                SettingsNavigationTile(
-                    tonalBackground = false,
-                    title = stringResource(MR.strings.label_stats),
-                    subtitle = "Время чтения, активность и предпочтения",
-                    icon = Icons.Outlined.QueryStats,
-                    first = false,
-                    last = !showBatchAdd,
-                    onClick = onClickStats,
-                )
-            }
-            if (showBatchAdd) {
-                item(key = "batch_add") {
+                item(key = "stats") {
                     SettingsNavigationTile(
-                        tonalBackground = false,
-                        title = stringResource(SYMR.strings.eh_batch_add),
-                        subtitle = "Добавление нескольких тайтлов",
-                        icon = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                        title = stringResource(MR.strings.label_stats),
+                        icon = Icons.Outlined.QueryStats,
                         first = false,
-                        onClick = onClickBatchAdd,
+                        last = !showBatchAdd,
+                        onClick = onClickStats,
+                    )
+                }
+                if (showBatchAdd) {
+                    item(key = "batch_add") {
+                        SettingsNavigationTile(
+                            title = stringResource(SYMR.strings.eh_batch_add),
+                            icon = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                            first = false,
+                            onClick = onClickBatchAdd,
+                        )
+                    }
+                }
+                item(key = "maintenance_heading") { SettingsSectionTitle("Данные и обслуживание") }
+                item(key = "storage") {
+                    SettingsNavigationTile(
+                        title = stringResource(MR.strings.label_data_storage),
+                        icon = Icons.Outlined.Storage,
+                        last = false,
+                        onClick = onClickDataAndStorage,
+                    )
+                }
+                item(key = "errors") {
+                    SettingsNavigationTile(
+                        title = stringResource(KMR.strings.option_label_library_update_errors),
+                        icon = Icons.Outlined.ErrorOutline,
+                        first = false,
+                        last = false,
+                        onClick = onClickLibraryUpdateErrors,
+                    )
+                }
+                item(key = "about") {
+                    SettingsNavigationTile(
+                        title = stringResource(MR.strings.pref_category_about),
+                        icon = Icons.Outlined.Info,
+                        first = false,
+                        last = false,
+                        onClick = onClickAbout,
+                    )
+                }
+                item(key = "help") {
+                    SettingsNavigationTile(
+                        title = stringResource(MR.strings.label_help),
+                        icon = Icons.AutoMirrored.Outlined.HelpOutline,
+                        first = false,
+                        onClick = { uriHandler.openUri(Constants.URL_HELP) },
                     )
                 }
             }
-            item(key = "maintenance_heading") { SettingsSectionTitle("Данные и обслуживание") }
-            item(key = "storage") {
+            Column(modifier = Modifier.padding(vertical = 6.dp)) {
                 SettingsNavigationTile(
-                    tonalBackground = false,
-                    title = stringResource(MR.strings.label_data_storage),
-                    subtitle = "Резервные копии, синхронизация и память",
-                    icon = Icons.Outlined.Storage,
-                    last = false,
-                    onClick = onClickDataAndStorage,
-                )
-            }
-            item(key = "errors") {
-                SettingsNavigationTile(
-                    tonalBackground = false,
-                    title = stringResource(KMR.strings.option_label_library_update_errors),
-                    subtitle = "Проблемы последнего обновления",
-                    icon = Icons.Outlined.ErrorOutline,
-                    first = false,
-                    last = false,
-                    onClick = onClickLibraryUpdateErrors,
-                )
-            }
-            item(key = "about") {
-                SettingsNavigationTile(
-                    tonalBackground = false,
-                    title = stringResource(MR.strings.pref_category_about),
-                    subtitle = "Версия приложения и сведения",
-                    icon = Icons.Outlined.Info,
-                    first = false,
-                    last = false,
-                    onClick = onClickAbout,
-                )
-            }
-            item(key = "help") {
-                SettingsNavigationTile(
-                    tonalBackground = false,
-                    title = stringResource(MR.strings.label_help),
-                    subtitle = "Справка и ответы на вопросы",
-                    icon = Icons.AutoMirrored.Outlined.HelpOutline,
-                    first = false,
-                    onClick = { uriHandler.openUri(Constants.URL_HELP) },
+                    title = stringResource(MR.strings.label_settings),
+                    icon = Icons.Outlined.Settings,
+                    onClick = onClickSettings,
                 )
             }
         }

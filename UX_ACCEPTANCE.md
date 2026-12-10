@@ -109,3 +109,7 @@ Prior CI passed only at bd0e4f36. Later candidates require build and real screen
 5. Отдельно указать доказательства и оставшиеся расхождения; не считать экран принятым до подтверждения пользователем. Последовательные статусы: макет согласован → код реализован → CI пройден → визуально проверен → принят пользователем.
 
 Исторические отчёты о «переработано» описывают внесённые изменения, а не соответствие макетам. Полезные функциональные правки сохранять. Не запускать сборку на каждую мелочь; выпускать согласованный проверяемый блок.
+
+### Device layout choice — More and reader scans
+
+The user chose the single-column More concept with a correction for one-handed use. Keep Settings pinned directly above tab navigation, reachable on entry and after scrolling. Keep Download Queue at the top with actual active status. The remaining destinations scroll in tonal groups. For reader scans the user preferred the compact left preview concept. These decisions approve the layout direction; device acceptance is still open.

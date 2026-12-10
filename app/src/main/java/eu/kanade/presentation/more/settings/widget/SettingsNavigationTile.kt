@@ -41,7 +41,7 @@ internal fun SettingsSectionTitle(title: String) {
 @Composable
 internal fun SettingsNavigationTile(
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     icon: ImageVector,
     onClick: () -> Unit,
     selected: Boolean = false,
@@ -106,11 +106,13 @@ internal fun SettingsNavigationTile(
                     style = if (featured) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
                     color = foreground,
                 )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (selected || featured) foreground else colors.onSurfaceVariant,
-                )
+                if (!subtitle.isNullOrEmpty()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (selected || featured) foreground else colors.onSurfaceVariant,
+                    )
+                }
             }
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
