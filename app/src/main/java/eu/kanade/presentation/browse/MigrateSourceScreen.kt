@@ -5,8 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -17,9 +19,9 @@ import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.SortByAlpha
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import eu.kanade.domain.source.interactor.SetMigrateSorting
 import eu.kanade.domain.source.model.installedExtension
 import eu.kanade.presentation.browse.components.BaseSourceItem
@@ -129,50 +132,62 @@ private fun MigrateSourceList(
     Column(
         modifier = Modifier.padding(contentPadding),
     ) {
-        // KMK <--
-        Row(
-            modifier = Modifier
-                .background(MaterialTheme.colorScheme.background)
-                .padding(start = MaterialTheme.padding.medium),
-            verticalAlignment = Alignment.CenterVertically,
+        val visibleSources = remember(list, filterObsoleteSource, isHentaiEnabled) {
+            list.filter {
+                !filterObsoleteSource ||
+                    (it.first.installedExtension?.isObsolete != false && (!isHentaiEnabled || it.first.id !in eHentaiSourceIds))
+            }
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = MaterialTheme.shapes.extraLarge,
         ) {
-            Text(
-                text = stringResource(MR.strings.migration_selection_prompt),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.header,
-            )
-
-            // KMK -->
-            IconButton(onClick = { filterObsoleteSource = !filterObsoleteSource }) {
-                Icon(
-                    Icons.Outlined.NewReleases,
-                    contentDescription = stringResource(MR.strings.ext_obsolete),
-                    tint = MaterialTheme.colorScheme.error
-                        .takeIf { filterObsoleteSource } ?: LocalContentColor.current,
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    stringResource(MR.strings.migration_selection_prompt),
+                    style = MaterialTheme.typography.titleMedium,
                 )
-            }
-            // KMK <--
-            IconButton(onClick = onToggleSortingMode) {
-                when (sortingMode) {
-                    SetMigrateSorting.Mode.ALPHABETICAL -> Icon(
-                        Icons.Outlined.SortByAlpha,
-                        contentDescription = stringResource(MR.strings.action_sort_alpha),
+                Text(
+                    "Источников: ${visibleSources.size} · Тайтлов: ${visibleSources.sumOf { it.second }}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = filterObsoleteSource,
+                        onClick = { filterObsoleteSource = !filterObsoleteSource },
+                        label = { Text(stringResource(MR.strings.ext_obsolete)) },
+                        leadingIcon = { Icon(Icons.Outlined.NewReleases, contentDescription = null) },
                     )
-                    SetMigrateSorting.Mode.TOTAL -> Icon(
-                        Icons.Outlined.Numbers,
-                        contentDescription = stringResource(MR.strings.action_sort_count),
+                    FilterChip(
+                        selected = sortingMode == SetMigrateSorting.Mode.TOTAL,
+                        onClick = onToggleSortingMode,
+                        label = {
+                            Text(stringResource(if (sortingMode == SetMigrateSorting.Mode.TOTAL) MR.strings.action_sort_count else MR.strings.action_sort_alpha))
+                        },
+                        leadingIcon = {
+                            Icon(
+                                if (sortingMode == SetMigrateSorting.Mode.TOTAL) Icons.Outlined.Numbers else Icons.Outlined.SortByAlpha,
+                                contentDescription = null,
+                            )
+                        },
                     )
-                }
-            }
-            IconButton(onClick = onToggleSortingDirection) {
-                when (sortingDirection) {
-                    SetMigrateSorting.Direction.ASCENDING -> Icon(
-                        Icons.Outlined.ArrowUpward,
-                        contentDescription = stringResource(MR.strings.action_asc),
-                    )
-                    SetMigrateSorting.Direction.DESCENDING -> Icon(
-                        Icons.Outlined.ArrowDownward,
-                        contentDescription = stringResource(MR.strings.action_desc),
+                    FilterChip(
+                        selected = sortingDirection == SetMigrateSorting.Direction.DESCENDING,
+                        onClick = onToggleSortingDirection,
+                        label = {
+                            Text(stringResource(if (sortingDirection == SetMigrateSorting.Direction.DESCENDING) MR.strings.action_desc else MR.strings.action_asc))
+                        },
+                        leadingIcon = {
+                            Icon(
+                                if (sortingDirection == SetMigrateSorting.Direction.DESCENDING) Icons.Outlined.ArrowDownward else Icons.Outlined.ArrowUpward,
+                                contentDescription = null,
+                            )
+                        },
                     )
                 }
             }
@@ -189,16 +204,7 @@ private fun MigrateSourceList(
                 // KMK <--
             ) {
                 items(
-                    items = list
-                        // KMK -->
-                        .filter {
-                            !filterObsoleteSource ||
-                                (
-                                    it.first.installedExtension?.isObsolete != false &&
-                                        (!isHentaiEnabled || it.first.id !in eHentaiSourceIds)
-                                    )
-                        },
-                    // KMK <--
+                    items = visibleSources,
                     key = { (source, _) -> "migrate-${source.id}" },
                 ) { (source, count) ->
                     MigrateSourceItem(
