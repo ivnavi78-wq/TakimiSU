@@ -34,13 +34,17 @@ internal abstract class BaseColorScheme {
             surfaceContainerLowest = Color.Black,
         )
 
-        val surfaces = if (overrideDarkSurfaceContainers) amoledScheme.copy(
-            surfaceVariant = amoledContainer(0xFF202020), // Navigation bar background (ThemePrefWidget)
-            surfaceContainerLow = amoledContainer(0xFF101010),
-            surfaceContainer = amoledContainer(0xFF191919), // Navigation bar background
-            surfaceContainerHigh = amoledContainer(0xFF242424),
-            surfaceContainerHighest = amoledContainer(0xFF303030),
-        ) else amoledScheme
+        val surfaces = if (overrideDarkSurfaceContainers) {
+            amoledScheme.copy(
+                surfaceVariant = amoledContainer(0xFF202020), // Navigation bar background (ThemePrefWidget)
+                surfaceContainerLow = amoledContainer(0xFF101010),
+                surfaceContainer = amoledContainer(0xFF191919), // Navigation bar background
+                surfaceContainerHigh = amoledContainer(0xFF242424),
+                surfaceContainerHighest = amoledContainer(0xFF303030),
+            )
+        } else {
+            amoledScheme
+        }
 
         // Use the brightest normal OLED container as the conservative text background.
         // Preserve palette hues when contrast already meets the text target.

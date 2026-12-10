@@ -37,8 +37,8 @@ import eu.kanade.presentation.library.LibrarySettingsDialog
 import eu.kanade.presentation.library.ResetInfoMangaDialog
 import eu.kanade.presentation.library.SmartShelvesDialog
 import eu.kanade.presentation.library.components.LibraryContent
-import eu.kanade.presentation.library.components.LibraryUpdateDetailsDialog
 import eu.kanade.presentation.library.components.LibraryToolbar
+import eu.kanade.presentation.library.components.LibraryUpdateDetailsDialog
 import eu.kanade.presentation.library.components.SyncFavoritesConfirmDialog
 import eu.kanade.presentation.library.components.SyncFavoritesProgressDialog
 import eu.kanade.presentation.library.components.SyncFavoritesWarningDialog

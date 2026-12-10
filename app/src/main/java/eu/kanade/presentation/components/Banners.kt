@@ -124,12 +124,14 @@ fun AppStateBanners(
                         ),
                     // KMK -->
                     text = when {
-                        updating -> (progress?.let {
-                            stringResource(
-                                MR.strings.notification_updating_progress,
-                                percentFormatter.format(it),
-                            )
-                        } ?: stringResource(MR.strings.updating_library)) +
+                        updating -> (
+                            progress?.let {
+                                stringResource(
+                                    MR.strings.notification_updating_progress,
+                                    percentFormatter.format(it),
+                                )
+                            } ?: stringResource(MR.strings.updating_library)
+                            ) +
                             if (liveUpdateRunning) " · Подробнее" else ""
                         syncing -> progress?.let {
                             stringResource(MR.strings.syncing_library) + " (${percentFormatter.format(it)})"

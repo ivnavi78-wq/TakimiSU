@@ -394,7 +394,7 @@ private fun ExtensionItemContent(
             extension.isNsfw -> MR.strings.ext_nsfw_short
             else -> null
         }
-        if (warning != null || extension is Extension.Installed && !extension.isShared || !installStep.isCompleted()) {
+        if (warning != null || (extension is Extension.Installed && !extension.isShared) || !installStep.isCompleted()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (warning != null) {
                     Text(
