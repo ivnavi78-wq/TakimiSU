@@ -231,4 +231,6 @@
     <string name="csv_export_title">Экспорт библиотеки в CSV</string>
     <string name="csv_export_columns">Столбцы таблицы</string>
     <string name="reader_background_auto_short">Авто</string>
+    <string name="appearance_language_dates">Язык и даты</string>
+    <string name="appearance_layout_navigation">Компоновка и навигация</string>
 </resources>

@@ -379,4 +379,6 @@
     <string name="csv_export_title">Export library to CSV</string>
     <string name="csv_export_columns">Table columns</string>
     <string name="reader_background_auto_short">Auto</string>
+    <string name="appearance_language_dates">Language and dates</string>
+    <string name="appearance_layout_navigation">Layout and navigation</string>
 </resources>
