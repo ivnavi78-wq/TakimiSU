@@ -58,7 +58,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
@@ -748,7 +747,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                 val throttledTitles = AtomicInteger(0)
                                 val allowTailWorker = adaptiveConcurrency && effectiveConcurrency == 2 && mangaInSource.size >= 3
                                 val healthyStreak = MutableStateFlow(0)
-                                val primaryDone = MutableStateFlow(false)
                                 val peakWorkerCount = AtomicInteger(effectiveConcurrency)
                                 fun canAddTailWorker(): Boolean = TakimiUpdateAccelerator.canAddTailWorker(
                                     remainingSources.value,
@@ -1017,22 +1015,14 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                             }
                                         }
                                     }
-                                    val primary = List(minOf(effectiveConcurrency, mangaInSource.size)) {
-                                        async { consumeQueue(extra = false) }
-                                    }
-                                    val tail = if (allowTailWorker) {
-                                        async {
-                                            combine(remainingSources, healthyStreak, primaryDone) { _, _, done ->
-                                                done || canAddTailWorker()
-                                            }.first { it }
-                                            if (!primaryDone.value && canAddTailWorker()) consumeQueue(extra = true)
-                                        }
-                                    } else {
-                                        null
-                                    }
-                                    primary.awaitAll()
-                                    primaryDone.value = true
-                                    tail?.await()
+                                    runLibrarySourceWorkers(
+                                        primaryCount = minOf(effectiveConcurrency, mangaInSource.size),
+                                        allowTailWorker = allowTailWorker,
+                                        remainingSources = remainingSources,
+                                        healthyStreak = healthyStreak,
+                                        tailEligible = ::canAddTailWorker,
+                                        consumeQueue = ::consumeQueue,
+                                    )
                                 }
                                 sourceTimings[sourceId] = LibraryUpdateSummary.SourceTiming(
                                     queued = mangaInSource.size,
