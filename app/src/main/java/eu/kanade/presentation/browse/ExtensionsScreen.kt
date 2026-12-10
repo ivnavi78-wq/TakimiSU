@@ -2,7 +2,6 @@ package eu.kanade.presentation.browse
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,7 +46,6 @@ import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.browse.components.BaseBrowseItem
 import eu.kanade.presentation.browse.components.ExtensionIcon
 import eu.kanade.presentation.components.WarningBanner
-import eu.kanade.presentation.manga.components.DotSeparatorNoSpaceText
 import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoresScreen
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import eu.kanade.presentation.util.animateItemFastScroll
@@ -77,7 +74,6 @@ import tachiyomi.presentation.core.screens.EmptyScreenAction
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.theme.header
 import tachiyomi.presentation.core.util.plus
-import tachiyomi.presentation.core.util.secondaryItemAlpha
 
 @Composable
 fun ExtensionScreen(
@@ -314,11 +310,7 @@ private fun ExtensionItem(
 ) {
     val (extension, installStep) = item
     BaseBrowseItem(
-        modifier = modifier
-            .combinedClickable(
-                onClick = { onClickItem(extension) },
-                onLongClick = { onLongClickItem(extension) },
-            ),
+        modifier = modifier,
         onClickItem = { onClickItem(extension) },
         onLongClickItem = { onLongClickItem(extension) },
         icon = {
@@ -373,82 +365,52 @@ private fun ExtensionItemContent(
     ) {
         Text(
             text = extension.name,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyLarge,
         )
 
-        // Won't look good but it's not like we can ellipsize overflowing content
-        FlowRow(
-            modifier = Modifier.secondaryItemAlpha(),
-            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
-        ) {
-            ProvideTextStyle(value = MaterialTheme.typography.bodySmall) {
-                var hasAlreadyShownAnElement by remember { mutableStateOf(false) }
-                // KMK -->
-                extension.lang?.let {
-                    if (it.isNotEmpty()) {
-                        // KMK <--
-                        hasAlreadyShownAnElement = true
-                        Text(
-                            text = /* KMK --> */FlagEmoji.getEmojiLangFlag(it) + " " + /* KMK <-- */
-                                LocaleHelper.getSourceDisplayName(it, LocalContext.current),
-                        )
-                    }
-                }
-
-                if (extension.versionName.isNotEmpty()) {
-                    if (hasAlreadyShownAnElement) DotSeparatorNoSpaceText()
-                    hasAlreadyShownAnElement = true
-                    Text(
-                        text = extension.versionName,
-                    )
-                }
-
-                // KMK -->
-                val installedStore = extension.storeName?.let { "@$it" } ?: "(?)"
-                // For an update, name the store it comes from, which is not always the installed one's
-                val updateStore = (extension as? Extension.Installed)
-                    ?.takeIf { it.hasUpdate }
-                    ?.store
-                    ?.label
-                Text(
-                    text = when (updateStore) {
-                        null -> installedStore
-                        extension.storeName -> "@$updateStore"
-                        else -> "$installedStore → @$updateStore"
-                    },
-                )
-                // KMK <--
-
-                val warning = when {
-                    extension is Extension.Untrusted -> MR.strings.ext_untrusted
-                    extension is Extension.Installed && extension.isObsolete -> MR.strings.ext_obsolete
-                    // SY -->
-                    extension is Extension.Installed && extension.isRedundant -> SYMR.strings.ext_redundant
-                    // SY <--
-                    extension.isNsfw -> MR.strings.ext_nsfw_short
-                    else -> null
-                }
+        val context = LocalContext.current
+        val language = extension.lang?.takeIf { it.isNotEmpty() }?.let {
+            FlagEmoji.getEmojiLangFlag(it) + " " + LocaleHelper.getSourceDisplayName(it, context)
+        }
+        val installedStore = extension.storeName?.let { "@$it" } ?: "(?)"
+        val updateStore = (extension as? Extension.Installed)
+            ?.takeIf { it.hasUpdate }?.store?.label
+        val store = when (updateStore) {
+            null -> installedStore
+            extension.storeName -> "@$updateStore"
+            else -> "$installedStore → @$updateStore"
+        }
+        Text(
+            text = listOfNotNull(language, extension.versionName.takeIf { it.isNotEmpty() }, store).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val warning = when {
+            extension is Extension.Untrusted -> MR.strings.ext_untrusted
+            extension is Extension.Installed && extension.isObsolete -> MR.strings.ext_obsolete
+            extension is Extension.Installed && extension.isRedundant -> SYMR.strings.ext_redundant
+            extension.isNsfw -> MR.strings.ext_nsfw_short
+            else -> null
+        }
+        if (warning != null || extension is Extension.Installed && !extension.isShared || !installStep.isCompleted()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (warning != null) {
-                    if (hasAlreadyShownAnElement) DotSeparatorNoSpaceText()
-                    hasAlreadyShownAnElement = true
                     Text(
-                        text = stringResource(warning).uppercase(),
+                        text = stringResource(warning),
                         color = MaterialTheme.colorScheme.error,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelMedium,
                     )
                 }
                 if (extension is Extension.Installed && !extension.isShared) {
-                    if (hasAlreadyShownAnElement) DotSeparatorNoSpaceText()
                     Text(
                         text = stringResource(MR.strings.ext_installer_private),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-
                 if (!installStep.isCompleted()) {
-                    DotSeparatorNoSpaceText()
                     Text(
                         text = when (installStep) {
                             InstallStep.Pending -> stringResource(MR.strings.ext_pending)
@@ -456,6 +418,8 @@ private fun ExtensionItemContent(
                             InstallStep.Installing -> stringResource(MR.strings.ext_installing)
                             else -> error("Must not show non-install process text")
                         },
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelMedium,
                     )
                 }
             }

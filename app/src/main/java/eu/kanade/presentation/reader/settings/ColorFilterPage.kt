@@ -1,17 +1,16 @@
 package eu.kanade.presentation.reader.settings
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -92,15 +91,13 @@ internal fun ColorFilterPage(screenModel: ReaderSettingsScreenModel) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = "GPU-пресет сканов (мгновенно)",
+            text = "Цветовой пресет сканов",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (mangaId > 0L) {
@@ -128,15 +125,15 @@ internal fun ColorFilterPage(screenModel: ReaderSettingsScreenModel) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { showManualTuning = !showManualTuning }
                 .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
                 text = if (showManualTuning) "Скрыть тонкую подстройку" else "Тонкая подстройка (Контраст / Цвет / Теплота)",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f).clickable { showManualTuning = !showManualTuning }.padding(vertical = 12.dp),
             )
             if (!manualAdj.isIdentity) {
                 TextButton(onClick = { TakimiScanEnhancer.resetManualAdjustments(prefStore) }) {
@@ -202,7 +199,7 @@ internal fun ColorFilterPage(screenModel: ReaderSettingsScreenModel) {
             checked = sharpen,
             onCheckedChange = { sharpenPref.set(it) },
         )
-        OutlinedButton(
+        FilledTonalButton(
             onClick = { TakimiScanEnhancer.requestChapterReload() },
             modifier = Modifier.fillMaxWidth(),
         ) {

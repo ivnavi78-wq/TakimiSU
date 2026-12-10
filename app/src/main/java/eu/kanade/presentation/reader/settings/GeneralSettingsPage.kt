@@ -1,11 +1,15 @@
 package eu.kanade.presentation.reader.settings
 
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
 import eu.kanade.tachiyomi.util.system.hasDisplayCutout
@@ -46,6 +50,7 @@ internal fun GeneralPage(screenModel: ReaderSettingsScreenModel) {
     val flashColorPref = screenModel.preferences.flashColor()
     val flashColor by flashColorPref.collectAsState()
 
+    ReaderGeneralSection("Экран и фон", first = true)
     SettingsChipRow(MR.strings.pref_reader_theme) {
         themes.map { (labelRes, value) ->
             FilterChip(
@@ -56,6 +61,25 @@ internal fun GeneralPage(screenModel: ReaderSettingsScreenModel) {
         }
     }
 
+    CheckboxItem(
+        label = stringResource(MR.strings.pref_fullscreen),
+        pref = screenModel.preferences.fullscreen(),
+    )
+
+    val isFullscreen by screenModel.preferences.fullscreen().collectAsState()
+    if (LocalActivity.current?.hasDisplayCutout() == true && isFullscreen) {
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_cutout_short),
+            pref = screenModel.preferences.drawUnderCutout(),
+        )
+    }
+
+    CheckboxItem(
+        label = stringResource(MR.strings.pref_keep_screen_on),
+        pref = screenModel.preferences.keepScreenOn(),
+    )
+
+    ReaderGeneralSection("Навигация")
     CheckboxItem(
         label = stringResource(MR.strings.pref_show_page_number),
         pref = screenModel.preferences.showPageNumber(),
@@ -82,24 +106,6 @@ internal fun GeneralPage(screenModel: ReaderSettingsScreenModel) {
     // SY <--
 
     CheckboxItem(
-        label = stringResource(MR.strings.pref_fullscreen),
-        pref = screenModel.preferences.fullscreen(),
-    )
-
-    val isFullscreen by screenModel.preferences.fullscreen().collectAsState()
-    if (LocalActivity.current?.hasDisplayCutout() == true && isFullscreen) {
-        CheckboxItem(
-            label = stringResource(MR.strings.pref_cutout_short),
-            pref = screenModel.preferences.drawUnderCutout(),
-        )
-    }
-
-    CheckboxItem(
-        label = stringResource(MR.strings.pref_keep_screen_on),
-        pref = screenModel.preferences.keepScreenOn(),
-    )
-
-    CheckboxItem(
         label = stringResource(MR.strings.pref_read_with_long_tap),
         pref = screenModel.preferences.readWithLongTap(),
     )
@@ -115,6 +121,13 @@ internal fun GeneralPage(screenModel: ReaderSettingsScreenModel) {
         pref = screenModel.preferences.pageTransitions(),
     ) SY <-- */
 
+    // SY -->
+    CheckboxItem(
+        label = stringResource(SYMR.strings.auto_webtoon_mode),
+        pref = screenModel.preferences.useAutoWebtoon(),
+    )
+    // SY <--
+    ReaderGeneralSection("Вспышка при смене страницы")
     CheckboxItem(
         label = stringResource(MR.strings.pref_flash_page),
         pref = screenModel.preferences.flashOnPageChange(),
@@ -150,10 +163,15 @@ internal fun GeneralPage(screenModel: ReaderSettingsScreenModel) {
         }
     }
 
-    // SY -->
-    CheckboxItem(
-        label = stringResource(SYMR.strings.auto_webtoon_mode),
-        pref = screenModel.preferences.useAutoWebtoon(),
+}
+
+@Composable
+private fun ReaderGeneralSection(title: String, first: Boolean = false) {
+    if (!first) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    Text(
+        text = title,
+        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )
-    // SY <--
 }
