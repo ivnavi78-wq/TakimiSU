@@ -8,22 +8,23 @@ import android.os.Debug
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -491,7 +492,12 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                             )
-                            Text(summary?.displayText() ?: "Запусти обычное обновление библиотеки.")
+                            if (summary == null) {
+                                Text("Запусти обычное обновление библиотеки.")
+                            } else {
+                                UpdateSummaryOverview(summary)
+                                Text(summary.displayText(), style = MaterialTheme.typography.bodySmall)
+                            }
                             summary?.queueSelectionText()?.let { Text(it) }
                             Text("Время фазы обновления глав, не полное время работы фоновой задачи.")
                             summary?.let {
@@ -501,9 +507,29 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 }
                                 if (it.sourceTimings.isNotEmpty()) {
                                     Text("Время по источникам (от медленных к быстрым)", style = MaterialTheme.typography.titleSmall)
+                                    val longest = it.sourceTimings.maxOf { source -> source.elapsedMillis }.coerceAtLeast(1L)
                                     it.sourceTimings.forEachIndexed { index, source ->
-                                        Text("Источник ${index + 1}: ${source.queued} тайтлов · ${source.elapsedMillis / 1000} с · ожидание старта ${source.waitMillis / 1000} с · ограничено ${source.throttledTitles}")
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                "Источник ${index + 1} · ${source.elapsedMillis / 1000} с",
+                                                style = MaterialTheme.typography.titleSmall,
+                                            )
+                                            LinearProgressIndicator(
+                                                progress = { (source.elapsedMillis.toDouble() / longest).toFloat().coerceIn(0f, 1f) },
+                                                modifier = Modifier.fillMaxWidth().height(6.dp),
+                                            )
+                                            Text(
+                                                "${source.queued} тайтлов · ожидание старта ${source.waitMillis / 1000} с · ограничено ${source.throttledTitles}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
+                                    Text(
+                                        "Длина полосы относительно самого длительного источника, не процент выполнения.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                                 if (it.failed > 0) {
                                     Text("Причины ошибок", style = MaterialTheme.typography.titleSmall)
@@ -854,15 +880,58 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
     }
 
     @Composable
+    private fun UpdateSummaryOverview(summary: LibraryUpdateSummary) {
+        val accounted = summary.queued - summary.unfinished
+        val fraction = if (summary.queued > 0) {
+            (accounted.toDouble() / summary.queued).toFloat().coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        Text(
+            text = "$accounted / ${summary.queued}",
+            style = MaterialTheme.typography.headlineMedium,
+        )
+        Text(
+            text = "В очереди с известным итогом",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        LinearProgressIndicator(
+            progress = { fraction },
+            modifier = Modifier.fillMaxWidth().height(8.dp),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(summary.successful.toString(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                Text("Успешно", style = MaterialTheme.typography.bodySmall)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(summary.failed.toString(), style = MaterialTheme.typography.titleLarge, color = if (summary.failed > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                Text("Ошибки", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(summary.deferred.toString(), style = MaterialTheme.typography.titleLarge)
+                Text("Отложено", style = MaterialTheme.typography.bodySmall)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(summary.unfinished.toString(), style = MaterialTheme.typography.titleLarge)
+                Text("Без итога", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Text("Пропущено: ${summary.skipped}", style = MaterialTheme.typography.bodySmall)
+    }
+
+    @Composable
     private fun DiagnosticCard(title: String, content: @Composable () -> Unit) {
-        OutlinedCard(
-            colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         ) {
             Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 content()
