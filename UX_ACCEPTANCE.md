@@ -63,6 +63,14 @@ All these candidates require compilation and real rendered acceptance, not a cla
 
 These changes are not evidence that all other nested menus have been individually redesigned or accepted. No APK release until user-directed coverage review is complete.
 
+### Additional library and specialized menu candidates (2026-12-10; device review OPEN)
+
+- Library four-tab panel: reading/download filters, extra conditions, sort direction, layout/columns, badges and grouping. Chapter three-tab panel: title filter, sort/display and live offline state. Validate selection, scope, search, and all original options.
+- Migration source selection: visible counts, labeled sort/filter; verify counts after search and obsolete-source filtering.
+- Language and color: selected language semantics, saved color swatch and scrollable palette. Cleanup: selection count and explicit destructive confirmation. Extension details: enabled source count, separated uninstall. Biometric schedule: saved interval count, no claim of active protection.
+
+Prior CI passed only at bd0e4f36. Later candidates require build and real screenshots. User requested a test build; other niche/account dialogs and all visual acceptance remain OPEN.
+
 ## Условие закрытия каждого экрана
 
 1. Зафиксировать эталон и реализовать всю композицию.
