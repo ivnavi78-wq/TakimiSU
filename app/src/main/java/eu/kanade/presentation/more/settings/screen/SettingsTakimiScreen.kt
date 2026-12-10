@@ -3,7 +3,6 @@ package eu.kanade.presentation.more.settings.screen
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,10 +23,13 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,11 +53,13 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.more.rememberRadarHealthNow
+import eu.kanade.presentation.more.settings.LocalPreferenceHighlighted
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.PreferenceScreen
 import eu.kanade.presentation.more.settings.SettingsSectionNavigation
 import eu.kanade.presentation.more.settings.widget.SettingsNavigationTile
 import eu.kanade.presentation.more.settings.widget.SettingsSectionTitle
+import eu.kanade.presentation.more.settings.widget.highlightBackground
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
@@ -309,9 +313,8 @@ object SettingsTakimiScreen : Screen() {
         ) { contentPadding ->
             LazyColumn(contentPadding = contentPadding) {
                 item {
-                    OutlinedCard(
-                        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -326,9 +329,13 @@ object SettingsTakimiScreen : Screen() {
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = "Радар: +$cachedAhead опережений (кэш: $cachedTotal) • В cooldown: $activeCooldowns",
+                                text = "Радар: $cachedAhead тайтлов с опережением из $cachedTotal записей кэша",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = "Источников на локальной паузе: $activeCooldowns",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (activeCooldowns > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -628,17 +635,66 @@ object SettingsTakimiRadarScreen : Screen() {
                 Preference.PreferenceGroup(
                     title = TakimiSettingsGroup.RADAR_SCAN,
                     preferenceItems = persistentListOf(
-                        Preference.PreferenceItem.TextPreference(
+                        Preference.PreferenceItem.CustomPreference(
                             title = if (radarBatchState.isRunning) "Остановить пакетный скан" else "Запустить пакетный скан",
-                            subtitle = when {
-                                radarBatchState.isRunning -> "Проверка: ${radarBatchState.processed}/${radarBatchState.total} (найдено: ${radarBatchState.foundAhead})"
-                                radarBatchState.total > 0 -> "Последний скан: ${radarBatchState.processed}, найдено: ${radarBatchState.foundAhead}"
-                                else -> "Проверить тайтлы с 0–1 непрочитанной главой"
-                            },
-                            onClick = {
-                                if (radarBatchState.isRunning) SourceRadar.stopBatchScan() else SourceRadar.startBatchScan()
-                            },
-                        ),
+                        ) {
+                            Card(
+                                modifier = Modifier
+                                    .highlightBackground(LocalPreferenceHighlighted.current)
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                                    .fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = when {
+                                            radarBatchState.isRunning -> "Проверка выполняется"
+                                            radarBatchState.total > 0 -> "Последняя проверка"
+                                            else -> "Поиск новых глав"
+                                        },
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    if (radarBatchState.total > 0) {
+                                        Text(
+                                            text = "${radarBatchState.processed} / ${radarBatchState.total}",
+                                            style = MaterialTheme.typography.headlineMedium,
+                                        )
+                                        LinearProgressIndicator(
+                                            progress = {
+                                                (radarBatchState.processed.toFloat() / radarBatchState.total).coerceIn(0f, 1f)
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        Text(
+                                            text = "Найдено опережений: ${radarBatchState.foundAhead}",
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    } else if (radarBatchState.isRunning) {
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    } else {
+                                        Text(
+                                            text = "Проверить тайтлы с 0–1 непрочитанной главой",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (radarBatchState.isRunning) {
+                                        FilledTonalButton(
+                                            onClick = { SourceRadar.stopBatchScan() },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) { Text("Остановить пакетный скан") }
+                                    } else {
+                                        Button(
+                                            onClick = { SourceRadar.startBatchScan() },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) { Text("Запустить пакетный скан") }
+                                    }
+                                }
+                            }
+                        },
                         Preference.PreferenceItem.TextPreference(
                             title = TakimiSetting.RADAR_CATEGORY_FILTER.title,
                             subtitle = if (batchCatIds.isEmpty()) "Вся библиотека" else "Выбрано категорий: ${batchCatIds.size}",
@@ -687,10 +743,11 @@ object SettingsTakimiRadarScreen : Screen() {
                         Preference.PreferenceItem.TextPreference(
                             title = TakimiSetting.RADAR_COOLDOWN.title,
                             subtitle = if (activeCooldowns.isEmpty()) {
-                                "Проблемных источников нет"
+                                "Нет активных локальных пауз Радара"
                             } else {
-                                activeCooldowns.take(3).joinToString("\n") { "${it.sourceName}: ${it.lastReason} (${it.remainingMinutes()}м)" } +
-                                    "\nНажмите, чтобы сбросить локальную паузу Radar"
+                                "${activeCooldowns.size} источников на локальной паузе\n" +
+                                    activeCooldowns.take(3).joinToString("\n") { "${it.sourceName}: ${it.lastReason} (${it.remainingMinutes()}м)" } +
+                                    "\nСброс не отменяет серверные ограничения"
                             },
                             onClick = {
                                 RadarSourceHealth.clearAll()
@@ -1094,11 +1151,32 @@ object SettingsTakimiNetworkScreen : Screen() {
                 Preference.PreferenceGroup(
                     title = TakimiSettingsGroup.NETWORK_SCHEDULE,
                     preferenceItems = persistentListOf(
-                        Preference.PreferenceItem.TextPreference(
+                        Preference.PreferenceItem.CustomPreference(
                             title = TakimiSetting.NETWORK_UPDATE_SCHEDULE.title,
-                            subtitle = schedulerStatus,
-                            onClick = { scope.launch { refreshScheduler(repair = true) } },
-                        ),
+                        ) {
+                            Card(
+                                modifier = Modifier
+                                    .highlightBackground(LocalPreferenceHighlighted.current)
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                                    .fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(TakimiSetting.NETWORK_UPDATE_SCHEDULE.title, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        text = schedulerStatus,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    FilledTonalButton(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = { scope.launch { refreshScheduler(repair = true) } },
+                                    ) { Text("Проверить и восстановить расписание") }
+                                }
+                            }
+                        },
                         Preference.PreferenceItem.TextPreference(
                             title = TakimiSetting.NETWORK_RELEASE_CALENDAR.title,
                             subtitle = "Посмотреть прогноз выхода глав и пропавшие онгоинги",

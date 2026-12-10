@@ -1,9 +1,9 @@
 package eu.kanade.tachiyomi.ui.library
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,17 +11,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +49,7 @@ import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -74,13 +76,19 @@ object TakimiReleaseCalendarScreen : Screen() {
 
         var isLoading by remember { mutableStateOf(true) }
         var predictions by remember { mutableStateOf<List<MangaReleasePrediction>>(emptyList()) }
-        var selectedFilter by remember { mutableIntStateOf(0) } // 0=Окно, 1=Скоро, 2=Просрочены, 3=Все
+        var loadFailed by remember { mutableStateOf(false) }
+        var selectedFilter by rememberSaveable { mutableIntStateOf(0) } // 0=Окно, 1=Скоро, 2=Просрочены, 3=Все
 
         fun reload() {
             isLoading = true
+            loadFailed = false
             scope.launch {
                 try {
                     predictions = TakimiReleasePredictor.computeAllOngoingPredictions()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    loadFailed = true
                 } finally {
                     isLoading = false
                 }
@@ -129,7 +137,10 @@ object TakimiReleaseCalendarScreen : Screen() {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item {
-                    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -146,7 +157,7 @@ object TakimiReleaseCalendarScreen : Screen() {
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Text(
-                                        text = "В глобальном обновлении проверять онгоинги ближе к их графику (ускоряет обновление в 3–4×)",
+                                        text = "При автоматическом глобальном обновлении учитывать предполагаемый график выхода глав. Нужен включённый интервал автообновления.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -158,9 +169,15 @@ object TakimiReleaseCalendarScreen : Screen() {
                             }
                             if (isLoading) {
                                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            } else if (loadFailed) {
+                                Text(
+                                    text = "Не удалось пересчитать прогноз. Повторите проверку.",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
                             } else {
                                 Text(
-                                    text = "Проанализировано онгоингов: ${predictions.size} • Окно: $dueCount • Скоро: $soonCount • Пропали: $overdueCount",
+                                    text = "Проанализировано онгоингов: ${predictions.size}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -170,10 +187,8 @@ object TakimiReleaseCalendarScreen : Screen() {
                 }
 
                 item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         FilterChip(
@@ -199,7 +214,7 @@ object TakimiReleaseCalendarScreen : Screen() {
                     }
                 }
 
-                if (!isLoading && filtered.isEmpty()) {
+                if (!isLoading && !loadFailed && filtered.isEmpty()) {
                     item {
                         Text(
                             text = "В этой категории пока пусто. Прогноз строится автоматически для онгоингов с 3+ датами выхода глав.",
@@ -264,10 +279,11 @@ private fun ReleasePredictionCard(
         }
     }
 
-    ElevatedCard(
+    Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onOpenManga),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -277,14 +293,14 @@ private fun ReleasePredictionCard(
                 text = item.title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = "${item.sourceName} • $scheduleText",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
@@ -297,11 +313,11 @@ private fun ReleasePredictionCard(
                 },
             )
             if (item.bucket == ReleaseBucket.OVERDUE) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedButton(onClick = onScanRadar) {
+                    FilledTonalButton(onClick = onScanRadar) {
                         Icon(Icons.Outlined.Explore, contentDescription = null)
                         Text(" Проверить в Радаре")
                     }
