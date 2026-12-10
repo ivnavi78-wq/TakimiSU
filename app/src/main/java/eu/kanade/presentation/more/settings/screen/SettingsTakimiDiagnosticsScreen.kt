@@ -199,7 +199,12 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 .put("wait_ms", source.waitMillis)
                                 .put("elapsed_ms", source.elapsedMillis)
                                 .put("throttled_titles", source.throttledTitles)
-                                .put("effective_concurrency", source.effectiveConcurrency),
+                                .put("effective_concurrency", source.effectiveConcurrency)
+                                .put("phases", JSONObject().apply {
+                                    source.phases.forEach { (phase, timing) ->
+                                        put(phase, JSONObject().put("count", timing.count).put("worker_ms", timing.workerMillis))
+                                    }
+                                }),
                         )
                     }
                 },
@@ -520,14 +525,30 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                                 modifier = Modifier.fillMaxWidth().height(6.dp),
                                             )
                                             Text(
-                                                "${source.queued} тайтлов · ожидание старта ${source.waitMillis / 1000} с · ограничено ${source.throttledTitles}",
+                                                "${source.queued} тайтлов · ожидание старта ${source.waitMillis / 1000} с · до ${source.effectiveConcurrency} потоков · ограничено ${source.throttledTitles}",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
+                                            val phaseLabels = mapOf(
+                                                "limiter_wait" to "Ожидание разрешения",
+                                                "chapter_snapshot" to "Чтение глав из БД",
+                                                "remote_fetch" to "Запрос расширения",
+                                                "local_apply" to "Локальная обработка",
+                                                "title_refresh" to "Обновление тайтла целиком",
+                                            )
+                                            phaseLabels.forEach { (code, label) ->
+                                                source.phases[code]?.takeIf { it.count > 0L }?.let { timing ->
+                                                    Text(
+                                                        "$label: ${timing.workerMillis / timing.count} мс в среднем · ${timing.count} замеров",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                     Text(
-                                        "Длина полосы относительно самого длительного источника, не процент выполнения.",
+                                        "Полосы показывают относительную длительность. Фазы — время работы потоков, не доли общего времени; при параллельной работе они перекрываются.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
