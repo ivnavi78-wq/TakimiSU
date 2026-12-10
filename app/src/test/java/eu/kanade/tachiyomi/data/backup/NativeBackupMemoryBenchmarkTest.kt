@@ -79,16 +79,12 @@ class NativeBackupMemoryBenchmarkTest {
         val sessions = ReadingSessionRestorePolicy.SnapshotValidator()
         val categories = BackupCategorySnapshotPolicy.LinkValidator(metadata.backupCategories)
         val buffer = Buffer()
-        var lastBatch = emptyList<BackupManga>()
         for (batch in (1..size).asSequence().map(::fixture).chunked(32)) {
             sessions.validate(batch) {}
             categories.validate(batch)
-            if (lastBatch.isNotEmpty()) {
-                BoundedBackupPayload.appendEncoded(buffer, encode(Backup(backupManga = lastBatch)))
-            }
-            lastBatch = batch
+            BoundedBackupPayload.appendEncoded(buffer, encode(Backup(backupManga = batch)))
         }
-        BoundedBackupPayload.appendEncoded(buffer, encode(metadata.copy(backupManga = lastBatch)))
+        BoundedBackupPayload.appendEncoded(buffer, encode(metadata))
         return buffer.readByteArray()
     }
 

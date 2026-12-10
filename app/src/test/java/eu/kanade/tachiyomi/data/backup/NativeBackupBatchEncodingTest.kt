@@ -53,17 +53,19 @@ class NativeBackupBatchEncodingTest {
             backupFeeds = listOf(BackupFeed(source = 1, savedSearch = search)),
         )
 
-        val fragments = entries.chunked(32)
-        val buffer = Buffer()
-        for (batch in fragments.dropLast(1)) {
-            BoundedBackupPayload.appendEncoded(buffer, encode(Backup(backupManga = batch)))
+        for (size in listOf(0, 1, 32, 33, entries.size)) {
+            val selected = entries.take(size)
+            val buffer = Buffer()
+            for (batch in selected.chunked(32)) {
+                BoundedBackupPayload.appendEncoded(buffer, encode(Backup(backupManga = batch)))
+            }
+            BoundedBackupPayload.appendEncoded(buffer, encode(backup.copy(backupManga = emptyList())))
+            val actual = buffer.readByteArray()
+            assertArrayEquals(encode(backup.copy(backupManga = selected)), actual)
+            val decoded = ProtoBuf.decodeFromByteArray(Backup.serializer(), actual)
+            assertEquals(selected.map { it.url }, decoded.backupManga.map { it.url })
+            assertArrayEquals(actual, encode(decoded))
         }
-        BoundedBackupPayload.appendEncoded(buffer, encode(backup.copy(backupManga = fragments.last())))
-        val actual = buffer.readByteArray()
-        assertArrayEquals(encode(backup), actual)
-        val decoded = ProtoBuf.decodeFromByteArray(Backup.serializer(), actual)
-        assertEquals(entries.map { it.url }, decoded.backupManga.map { it.url })
-        assertArrayEquals(actual, encode(decoded))
     }
 
     @Test

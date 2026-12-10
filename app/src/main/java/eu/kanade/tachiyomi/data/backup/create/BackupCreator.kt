@@ -230,7 +230,6 @@ class BackupCreator(
         val caller = currentCoroutineContext()
         val payload = Buffer()
         val sourceIds = linkedSetOf<Long>()
-        var lastBatch = emptyList<BackupManga>()
         var entryCount = 0
         var favoriteCount = 0
         if (options.libraryEntries) {
@@ -242,15 +241,13 @@ class BackupCreator(
                 batch.forEach { sourceIds.add(it.source) }
                 entryCount += batch.size
                 favoriteCount += batch.count { it.favorite }
-                // Repeated protobuf message fields can be concatenated. Keep the final
-                // batch with the metadata, including the empty-library case.
-                if (lastBatch.isNotEmpty()) {
-                    BoundedBackupPayload.appendEncoded(
-                        payload,
-                        parser.encodeToByteArray(Backup.serializer(), Backup(backupManga = lastBatch)),
-                    )
-                }
-                lastBatch = batch
+                // KMK -->
+                // Emit repeated manga fields before loading the next database batch.
+                BoundedBackupPayload.appendEncoded(
+                    payload,
+                    parser.encodeToByteArray(Backup.serializer(), Backup(backupManga = batch)),
+                )
+                // KMK <--
                 caller.ensureActive()
             }
         }
@@ -283,7 +280,9 @@ class BackupCreator(
         }
 
         val backup = Backup(
-            backupManga = lastBatch,
+            // KMK -->
+            backupManga = emptyList(),
+            // KMK <--
             backupCategories = initialCategories.takeIf { options.categories }.orEmpty(),
             backupSources = sourcesBackupCreator.fromSourceIds(sourceIds),
             backupPreferences = backupAppPrefs,
