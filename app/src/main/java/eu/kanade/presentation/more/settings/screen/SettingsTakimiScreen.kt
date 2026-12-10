@@ -1115,6 +1115,7 @@ object SettingsTakimiNetworkScreen : Screen() {
         val prefStore = remember { Injekt.get<PreferenceStore>() }
 
         var schedulerStatus by remember { mutableStateOf("Проверка расписания…") }
+        var repairingSchedule by remember { mutableStateOf(false) }
         val intervalPref = remember { Injekt.get<tachiyomi.domain.library.service.LibraryPreferences>().autoUpdateInterval() }
         val interval by intervalPref.collectPrefAsState()
         suspend fun refreshScheduler(repair: Boolean = false) {
@@ -1172,8 +1173,20 @@ object SettingsTakimiNetworkScreen : Screen() {
                                     )
                                     FilledTonalButton(
                                         modifier = Modifier.fillMaxWidth(),
-                                        onClick = { scope.launch { refreshScheduler(repair = true) } },
-                                    ) { Text("Проверить и восстановить расписание") }
+                                        enabled = !repairingSchedule,
+                                        onClick = {
+                                            repairingSchedule = true
+                                            scope.launch {
+                                                try {
+                                                    refreshScheduler(repair = true)
+                                                } finally {
+                                                    repairingSchedule = false
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Text(if (repairingSchedule) "Проверка расписания…" else "Проверить и восстановить расписание")
+                                    }
                                 }
                             }
                         },

@@ -171,7 +171,11 @@ object TakimiReleaseCalendarScreen : Screen() {
                                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                             } else if (loadFailed) {
                                 Text(
-                                    text = "Не удалось пересчитать прогноз. Повторите проверку.",
+                                    text = if (predictions.isEmpty()) {
+                                        "Не удалось пересчитать прогноз. Повторите проверку."
+                                    } else {
+                                        "Не удалось пересчитать прогноз. Показаны предыдущие результаты."
+                                    },
                                     color = MaterialTheme.colorScheme.error,
                                     style = MaterialTheme.typography.bodySmall,
                                 )
