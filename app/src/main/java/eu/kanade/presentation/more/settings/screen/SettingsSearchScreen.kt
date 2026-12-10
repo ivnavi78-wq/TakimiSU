@@ -212,17 +212,21 @@ private fun SearchResult(
                         )
                     }
             }
-            .plus(index.asSequence().flatMap { section ->
-                section.contents.asSequence()
-                    .filterIsInstance<Preference.PreferenceGroup>()
-                    .filter { it.enabled && it.title.isNotBlank() }
-                    .map { group ->
-                        SearchResultItem(section.route, group.title, section.title, group.title, "")
-                    }
-            })
-            .plus(index.asSequence().map { section ->
-                SearchResultItem(section.route, section.title, settingsLabel, null, "")
-            })
+            .plus(
+                index.asSequence().flatMap { section ->
+                    section.contents.asSequence()
+                        .filterIsInstance<Preference.PreferenceGroup>()
+                        .filter { it.enabled && it.title.isNotBlank() }
+                        .map { group ->
+                            SearchResultItem(section.route, group.title, section.title, group.title, "")
+                        }
+                },
+            )
+            .plus(
+                index.asSequence().map { section ->
+                    SearchResultItem(section.route, section.title, settingsLabel, null, "")
+                },
+            )
             .plus(takimiSearchSections)
             .plus(takimiSearchResults(isLtr))
             .mapNotNull { item ->

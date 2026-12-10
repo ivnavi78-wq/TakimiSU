@@ -573,8 +573,11 @@ class MangaRestorer(
                             val candidates = candidatesByUrl[chapterUrl].orEmpty()
                             val repeatedRelease = manualIncomingIdentities[chapterUrl].orEmpty().count(identity::sameRelease) > 1 ||
                                 copies.count { it.chapterIdentity?.let(identity::sameRelease) == true } > 1
-                            if (repeatedRelease) candidates.filter(identity::matchesExact).singleOrNull()?.id
-                            else identity.resolve(candidates)?.id
+                            if (repeatedRelease) {
+                                candidates.filter(identity::matchesExact).singleOrNull()?.id
+                            } else {
+                                identity.resolve(candidates)?.id
+                            }
                         }
                         else -> {
                             // Legacy URL-only history: an already-recorded session can prove its exact owner.
@@ -600,9 +603,11 @@ class MangaRestorer(
                     }
                     if (!isSync && copy.readingSessions.any { session ->
                             val existing = historyQueries.getReadingSessionById(session.id).executeAsOneOrNull()
-                            existing != null && (existing.chapter_id != target ||
-                                existing.ended_at_millis != session.endedAtMillis ||
-                                existing.duration_millis != session.durationMillis)
+                            existing != null && (
+                                existing.chapter_id != target ||
+                                    existing.ended_at_millis != session.endedAtMillis ||
+                                    existing.duration_millis != session.durationMillis
+                                )
                         }
                     ) {
                         manualHistoryConflicts++

@@ -56,12 +56,13 @@ import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.presentation.core.components.material.Scaffold
-import tachiyomi.presentation.core.util.collectAsState as collectPreference
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import tachiyomi.presentation.core.util.collectAsState as collectPreference
 
 internal object SettingsTakimiDiagnosticsScreen : Screen() {
     private const val MAX_CLIPBOARD_CHARS = 128 * 1024
+
     @Suppress("unused")
     private fun readResolve(): Any = SettingsTakimiDiagnosticsScreen
 
@@ -159,50 +160,56 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             .put("version_code", BuildConfig.VERSION_CODE)
             .put("android_api", Build.VERSION.SDK_INT)
         fun updateJson(it: LibraryUpdateSummary): JSONObject = JSONObject()
-                    .put("scope", "chapter_update_phase")
-                    .put("elapsed_ms", it.elapsedMillis)
-                    .put("queued", it.queued)
-                    .put("library_size", it.librarySize ?: JSONObject.NULL)
-                    .put("selected_scope_size", it.selectedScopeSize ?: JSONObject.NULL)
-                    .put("selection_scope", it.selectionScope ?: JSONObject.NULL)
-                    .put("scope_exclusions", JSONObject(it.scopeExclusions))
-                    .put("queue_exclusions", JSONObject(it.queueExclusions))
-                    .put("successful", it.successful)
-                    .put("deferred", it.deferred)
-                    .put("skipped", it.skipped)
-                    .put("failed", it.failed)
-                    .put("unfinished", it.unfinished)
-                    .put("new_titles", it.newTitles)
-                    .put("new_chapters", it.newChapters)
-                    .put("status", if (it.status in setOf("completed", "cancelled", "failed")) it.status else "unknown")
-                    .put("automatic", it.automatic ?: JSONObject.NULL)
-                    .put("source_count", it.sourceCount ?: JSONObject.NULL)
-                    .put("concurrent_sources", it.concurrentSources ?: JSONObject.NULL)
-                    .put("per_source_concurrency", it.perSourceConcurrency ?: JSONObject.NULL)
-                    .put("title_timeout_ms", it.titleTimeoutMillis ?: JSONObject.NULL)
-                    .put("circuit_breaker_enabled", it.circuitBreakerEnabled ?: JSONObject.NULL)
-                    .put("circuit_breaker_threshold", it.circuitBreakerThreshold ?: JSONObject.NULL)
-                    .put("deferred_reasons", JSONObject(it.deferredReasons))
-                    .put("failure_reasons", JSONObject(it.failureReasons))
-                    .put("authentication_reasons", JSONObject(it.authenticationReasons))
-                    .put("measured_version_code", it.versionCode ?: JSONObject.NULL)
-                    .put("source_timings", JSONArray().apply {
-                        it.sourceTimings.forEach { source ->
-                            put(
-                                JSONObject()
-                                    .put("queued", source.queued)
-                                    .put("wait_ms", source.waitMillis)
-                                    .put("elapsed_ms", source.elapsedMillis)
-                                    .put("throttled_titles", source.throttledTitles)
-                                    .put("effective_concurrency", source.effectiveConcurrency),
-                            )
-                        }
-                    })
-                    .put("source_deferrals", JSONArray().apply {
-                        it.sourceDeferrals.forEach { source ->
-                            put(JSONObject().put("queued", source.queued).put("reasons", JSONObject(source.reasons)))
-                        }
-                    })
+            .put("scope", "chapter_update_phase")
+            .put("elapsed_ms", it.elapsedMillis)
+            .put("queued", it.queued)
+            .put("library_size", it.librarySize ?: JSONObject.NULL)
+            .put("selected_scope_size", it.selectedScopeSize ?: JSONObject.NULL)
+            .put("selection_scope", it.selectionScope ?: JSONObject.NULL)
+            .put("scope_exclusions", JSONObject(it.scopeExclusions))
+            .put("queue_exclusions", JSONObject(it.queueExclusions))
+            .put("successful", it.successful)
+            .put("deferred", it.deferred)
+            .put("skipped", it.skipped)
+            .put("failed", it.failed)
+            .put("unfinished", it.unfinished)
+            .put("new_titles", it.newTitles)
+            .put("new_chapters", it.newChapters)
+            .put("status", if (it.status in setOf("completed", "cancelled", "failed")) it.status else "unknown")
+            .put("automatic", it.automatic ?: JSONObject.NULL)
+            .put("source_count", it.sourceCount ?: JSONObject.NULL)
+            .put("concurrent_sources", it.concurrentSources ?: JSONObject.NULL)
+            .put("per_source_concurrency", it.perSourceConcurrency ?: JSONObject.NULL)
+            .put("title_timeout_ms", it.titleTimeoutMillis ?: JSONObject.NULL)
+            .put("circuit_breaker_enabled", it.circuitBreakerEnabled ?: JSONObject.NULL)
+            .put("circuit_breaker_threshold", it.circuitBreakerThreshold ?: JSONObject.NULL)
+            .put("deferred_reasons", JSONObject(it.deferredReasons))
+            .put("failure_reasons", JSONObject(it.failureReasons))
+            .put("authentication_reasons", JSONObject(it.authenticationReasons))
+            .put("measured_version_code", it.versionCode ?: JSONObject.NULL)
+            .put(
+                "source_timings",
+                JSONArray().apply {
+                    it.sourceTimings.forEach { source ->
+                        put(
+                            JSONObject()
+                                .put("queued", source.queued)
+                                .put("wait_ms", source.waitMillis)
+                                .put("elapsed_ms", source.elapsedMillis)
+                                .put("throttled_titles", source.throttledTitles)
+                                .put("effective_concurrency", source.effectiveConcurrency),
+                        )
+                    }
+                },
+            )
+            .put(
+                "source_deferrals",
+                JSONArray().apply {
+                    it.sourceDeferrals.forEach { source ->
+                        put(JSONObject().put("queued", source.queued).put("reasons", JSONObject(source.reasons)))
+                    }
+                },
+            )
         summary?.let { json.put("library_update", updateJson(it)) }
         json.put("historical_library_updates", JSONArray(updateHistory.map { updateJson(it) }))
         libraryProbe?.let {
@@ -253,16 +260,19 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         .put("interval_ms", sample.intervalMs ?: JSONObject.NULL)
                         .put("reason_counts", sample.reasonCounts?.let { JSONObject(it) } ?: JSONObject.NULL)
                         .put("conditions_age_ms", sample.conditionsAgeMs ?: JSONObject.NULL)
-                        .put("conditions", sample.conditions?.let { conditions ->
-                            JSONObject()
-                                .put("thermal_status", conditions.thermalStatus ?: JSONObject.NULL)
-                                .put("battery_temperature_tenths_c", conditions.batteryTemperatureTenthsC ?: JSONObject.NULL)
-                                .put("power_save", conditions.powerSave ?: JSONObject.NULL)
-                                .put("charging", conditions.charging ?: JSONObject.NULL)
-                                .put("transport", conditions.transport ?: JSONObject.NULL)
-                                .put("validated", conditions.validated ?: JSONObject.NULL)
-                                .put("metered", conditions.metered ?: JSONObject.NULL)
-                        } ?: JSONObject.NULL),
+                        .put(
+                            "conditions",
+                            sample.conditions?.let { conditions ->
+                                JSONObject()
+                                    .put("thermal_status", conditions.thermalStatus ?: JSONObject.NULL)
+                                    .put("battery_temperature_tenths_c", conditions.batteryTemperatureTenthsC ?: JSONObject.NULL)
+                                    .put("power_save", conditions.powerSave ?: JSONObject.NULL)
+                                    .put("charging", conditions.charging ?: JSONObject.NULL)
+                                    .put("transport", conditions.transport ?: JSONObject.NULL)
+                                    .put("validated", conditions.validated ?: JSONObject.NULL)
+                                    .put("metered", conditions.metered ?: JSONObject.NULL)
+                            } ?: JSONObject.NULL,
+                        ),
                 )
             }
             (if (bucket.versionCode == BuildConfig.VERSION_CODE) automatic else historical).put(
@@ -277,13 +287,16 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         }
         json.put("automatic_timings", automatic)
         json.put("historical_timings", historical)
-        json.put("diagnostic_storage_cost_process", JSONObject()
-            .put("writes", storageCost.writes)
-            .put("total_ns", storageCost.totalNs)
-            .put("max_ns", storageCost.maxNs)
-            .put("main_writes", storageCost.mainWrites)
-            .put("main_total_ns", storageCost.mainTotalNs)
-            .put("dropped_samples", storageCost.droppedSamples))
+        json.put(
+            "diagnostic_storage_cost_process",
+            JSONObject()
+                .put("writes", storageCost.writes)
+                .put("total_ns", storageCost.totalNs)
+                .put("max_ns", storageCost.maxNs)
+                .put("main_writes", storageCost.mainWrites)
+                .put("main_total_ns", storageCost.mainTotalNs)
+                .put("dropped_samples", storageCost.droppedSamples),
+        )
         json.put("metrics_without_samples", JSONArray(TakimiTimings.Metric.entries.filterNot { it in timings || it == TakimiTimings.Metric.LIBRARY_FILTER_SEARCH }.map { it.name }))
         val checks = JSONArray()
         for (check in Check.entries) {
@@ -426,11 +439,14 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                 if (enabled && sameSession) {
                     item {
                         DiagnosticCard("Последнее обновление") {
-                            Text(when {
-                                summary == null -> "Нет сохранённого отчёта"
-                                summary.versionCode != BuildConfig.VERSION_CODE -> "Сохранён отчёт предыдущей версии"
-                                else -> "Отчёт текущей версии записан"
-                            }, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                when {
+                                    summary == null -> "Нет сохранённого отчёта"
+                                    summary.versionCode != BuildConfig.VERSION_CODE -> "Сохранён отчёт предыдущей версии"
+                                    else -> "Отчёт текущей версии записан"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                            )
                             Text(summary?.displayText() ?: "Запусти обычное обновление библиотеки.")
                             summary?.queueSelectionText()?.let { Text(it) }
                             Text("Время фазы обновления глав, не полное время работы фоновой задачи.")
@@ -498,9 +514,13 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 if (timings.isEmpty()) Text("Замеров ещё нет. Открой библиотеку, статистику, главу или перезапусти приложение.")
                                 for ((metric, bucket) in timings) {
                                     val returned = bucket.samples.filter { it.outcome == "returned" }.map { it.elapsedMs }.sorted()
-                                    val median = if (returned.isEmpty()) null else (
-                                        returned[(returned.size - 1) / 2] / 2.0 + returned[returned.size / 2] / 2.0
-                                        )
+                                    val median = if (returned.isEmpty()) {
+                                        null
+                                    } else {
+                                        (
+                                            returned[(returned.size - 1) / 2] / 2.0 + returned[returned.size / 2] / 2.0
+                                            )
+                                    }
                                     Text(metric.label, style = MaterialTheme.typography.titleSmall)
                                     val frameCount = bucket.samples.sumOf { it.frameCount ?: 0 }
                                     val deadlines = bucket.samples.sumOf { it.deadlineCount ?: 0 }
@@ -685,14 +705,16 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                             )
-                            if (loaded) for (metric in related) {
-                                val bucket = timings[metric]
-                                val last = bucket?.samples?.lastOrNull()
-                                Text(
-                                    if (last == null) "${metric.label}: нет замера" else "${metric.label}: ${bucket?.count ?: 0} записей · ${outcomeLabel(last.outcome)} · ${last.elapsedMs} мс",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (last == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                                )
+                            if (loaded) {
+                                for (metric in related) {
+                                    val bucket = timings[metric]
+                                    val last = bucket?.samples?.lastOrNull()
+                                    Text(
+                                        if (last == null) "${metric.label}: нет замера" else "${metric.label}: ${bucket?.count ?: 0} записей · ${outcomeLabel(last.outcome)} · ${last.elapsedMs} мс",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (last == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
                             }
                             if (check == Check.SCHEDULE) Text("Фоновый запуск не доказывает, что расписание и отмена работают правильно.", style = MaterialTheme.typography.bodySmall)
                             if (check == Check.BACKUP) Text("Записанная ошибка — это замер ошибки, а не успешный бэкап. Восстановление проверяй отдельно.", style = MaterialTheme.typography.bodySmall)

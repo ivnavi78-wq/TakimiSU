@@ -43,8 +43,12 @@ data class BackupHistoryChapterIdentity(
 
     companion object {
         fun from(chapter: Chapter) = BackupHistoryChapterIdentity(
-            chapter.name, chapter.scanlator, chapter.chapterNumber.toFloat(), chapter.dateFetch,
-            chapter.dateUpload, chapter.sourceOrder,
+            chapter.name,
+            chapter.scanlator,
+            chapter.chapterNumber.toFloat(),
+            chapter.dateFetch,
+            chapter.dateUpload,
+            chapter.sourceOrder,
         )
     }
 }
