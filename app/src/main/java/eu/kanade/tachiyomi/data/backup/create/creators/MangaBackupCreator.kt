@@ -9,6 +9,9 @@ import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import eu.kanade.tachiyomi.data.backup.models.backupChapterMapper
 import eu.kanade.tachiyomi.data.backup.models.backupMergedMangaReferenceMapper
 import eu.kanade.tachiyomi.data.backup.models.backupTrackMapper
+import eu.kanade.tachiyomi.data.backup.models.metadata.BackupSearchMetadata
+import eu.kanade.tachiyomi.data.backup.models.metadata.BackupSearchTag
+import eu.kanade.tachiyomi.data.backup.models.metadata.BackupSearchTitle
 import eu.kanade.tachiyomi.source.online.MetadataSource
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import exh.source.MERGED_SOURCE_ID
@@ -22,7 +25,6 @@ import tachiyomi.data.manga.MangaMapper
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
-import tachiyomi.domain.manga.interactor.GetFlatMetadataById
 import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
@@ -36,7 +38,6 @@ class MangaBackupCreator(
     // SY -->
     private val sourceManager: SourceManager = Injekt.get(),
     private val getCustomMangaInfo: GetCustomMangaInfo = Injekt.get(),
-    private val getFlatMetadataById: GetFlatMetadataById = Injekt.get(),
     // SY <--
 ) {
 
@@ -109,6 +110,19 @@ class MangaBackupCreator(
                 } else {
                     emptyMap()
                 }
+                // KMK -->
+                val mergeIds = owners.values.filter { it.source == MERGED_SOURCE_ID }.map { it.id }
+                val references = if (mergeIds.isEmpty()) {
+                    emptyMap()
+                } else {
+                    mergedQueries.getBackupReferencesByMergeIds(mergeIds, backupMergedMangaReferenceMapper)
+                        .executeAsList().groupBy({ it.first }, { it.second })
+                }
+                val metadataIds = owners.values.filter {
+                    sourceManager.get(it.source)?.getMainSource<MetadataSource<*, *>>() != null
+                }.map { it.id }
+                val metadata = backupFlatMetadata(metadataIds)
+                // KMK <--
                 batch.map { selected ->
                     currentCoroutineContext().ensureActive()
                     val manga = checkNotNull(owners[selected.id]) {
@@ -117,7 +131,11 @@ class MangaBackupCreator(
                     check(manga.source == selected.source && manga.url == selected.url) {
                         "Selected backup entry changed identity"
                     }
-                    backupManga(manga, customInfo[manga.id]).apply {
+                    // KMK -->
+                    manga.toBackupManga(customInfo[manga.id]).apply {
+                        mergedMangaReferences = references[manga.id].orEmpty()
+                        flatMetadata = metadata[manga.id]
+                        // KMK <--
                         this.history = history[manga.id].orEmpty()
                         this.chapters = chapters[manga.id].orEmpty()
                         this.tracking = tracks[manga.id].orEmpty()
@@ -131,30 +149,24 @@ class MangaBackupCreator(
         }
     }
 
-    private suspend fun Database.backupManga(
-        manga: Manga,
-        customInfo: CustomMangaInfo?,
-    ): BackupManga {
-        val source = sourceManager.get(manga.source)?.getMainSource<MetadataSource<*, *>>()
-        val mangaObject = manga.toBackupManga(customInfo)
-
-        // SY -->
-        if (manga.source == MERGED_SOURCE_ID) {
-            mangaObject.mergedMangaReferences = handler.awaitList {
-                mergedQueries.selectByMergeId(manga.id, backupMergedMangaReferenceMapper)
-            }
+    // KMK -->
+    private fun Database.backupFlatMetadata(ids: List<Long>): Map<Long, BackupFlatMetadata> {
+        if (ids.isEmpty()) return emptyMap()
+        val metadata = search_metadataQueries.getBackupMetadataByMangaIds(ids) { owner, uploader, extra, indexed, version ->
+            owner to BackupSearchMetadata(uploader, extra, indexed, version.toInt())
+        }.executeAsList().toMap()
+        if (metadata.isEmpty()) return emptyMap()
+        val tags = search_tagsQueries.getBackupTagsByMangaIds(metadata.keys) { owner, namespace, name, type ->
+            owner to BackupSearchTag(namespace, name, type.toInt())
+        }.executeAsList().groupBy({ it.first }, { it.second })
+        val titles = search_titlesQueries.getBackupTitlesByMangaIds(metadata.keys) { owner, title, type ->
+            owner to BackupSearchTitle(title, type.toInt())
+        }.executeAsList().groupBy({ it.first }, { it.second })
+        return metadata.mapValues { (owner, record) ->
+            BackupFlatMetadata(record, tags[owner].orEmpty(), titles[owner].orEmpty())
         }
-
-        if (source != null) {
-            getFlatMetadataById.await(manga.id)?.let { flatMetadata ->
-                mangaObject.flatMetadata = BackupFlatMetadata.copyFrom(flatMetadata)
-            }
-        }
-        // SY <--
-
-        currentCoroutineContext().ensureActive()
-        return mangaObject
     }
+    // KMK <--
 }
 
 private fun Manga.toBackupManga(/* SY --> */customMangaInfo: CustomMangaInfo?/* SY <-- */) =

@@ -125,3 +125,10 @@ DELETE FROM merged;
 
 selectLastInsertedRowId:
 SELECT last_insert_rowid();
+
+-- KMK -->
+getBackupReferencesByMergeIds:
+SELECT * FROM merged
+WHERE merge_id IN :ids
+ORDER BY merge_id, _id;
+-- KMK <--

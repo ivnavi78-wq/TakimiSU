@@ -31,3 +31,10 @@ VALUES ?;
 
 deleteAll:
 DELETE FROM search_titles;
+
+-- KMK -->
+getBackupTagsByMangaIds:
+SELECT manga_id, namespace, name, type FROM search_tags
+WHERE manga_id IN :ids
+ORDER BY manga_id, _id;
+-- KMK <--

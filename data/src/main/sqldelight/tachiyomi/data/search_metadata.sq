@@ -40,3 +40,10 @@ VALUES (?, ?, ?, ?, ?);
 
 deleteAll:
 DELETE FROM search_metadata;
+
+-- KMK -->
+getBackupMetadataByMangaIds:
+SELECT manga_id, uploader, extra, indexed_extra, extra_version FROM search_metadata
+WHERE manga_id IN :ids
+ORDER BY manga_id;
+-- KMK <--

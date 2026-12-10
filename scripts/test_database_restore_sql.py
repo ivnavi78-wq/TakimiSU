@@ -42,6 +42,29 @@ class RestoreSqlTest(unittest.TestCase):
             )
         self.db.commit()
 
+    def test_backup_special_sections_preserve_owner_rows_and_order(self):
+        sections = [
+            ("merged", "selectByMergeId", "getBackupReferencesByMergeIds",
+             [(5, 1, 1, 0, 4, 1, 2, "/group", None, "/missing", 9),
+              (8, 0, 1, 1, 3, 0, 1, "/group", 2, "/child", 8)], None),
+            ("search_metadata", "selectAll", "getBackupMetadataByMangaIds",
+             [(1, None, "extra", None, 1), (2, "user", "extra", "idx", 2)], None),
+            ("search_tags", "selectByMangaId", "getBackupTagsByMangaIds",
+             [(8, 1, None, "tag", 0), (2, 2, "ns", "tag", 1), (3, 1, "ns", "other", 0)], 1),
+            ("search_titles", "selectByMangaId", "getBackupTitlesByMangaIds",
+             [(8, 1, "title", 0), (2, 2, "title", 1), (3, 1, "alias", 2)], 1),
+        ]
+        for table, first, batch, rows, skip_id in sections:
+            with self.subTest(table=table):
+                self.db.executescript(schema(table, first))
+                params = ",".join("?" for _ in rows[0])
+                self.db.executemany(f"INSERT INTO {table} VALUES ({params})", rows)
+                original = query(table, "selectByMergeId" if table == "merged" else "selectByMangaId")
+                for ids in [(1,), (2,), (1, 2, 99)]:
+                    expected = [row[skip_id:] for owner in ids for row in self.db.execute(original, (owner,))]
+                    sql = query(table, batch).replace(":ids", "(" + ",".join("?" for _ in ids) + ")")
+                    self.assertEqual(self.db.execute(sql, ids).fetchall(), expected)
+
     def clear_flags(self, manga_id):
         for table in ("mangas", "chapters"):
             self.db.execute(query(table, "resetIsSyncingForManga"), {"mangaId": manga_id})

@@ -43,13 +43,14 @@ val backupMergedMangaReferenceMapper =
             chapterSortMode: Long,
             chapterPriority: Long,
             downloadChapters: Boolean,
-            _: Long,
+            mergeId: Long,
             mergeUrl: String,
             _: Long?,
             mangaUrl: String,
             mangaSourceId: Long,
         ->
-        BackupMergedMangaReference(
+        // KMK -->
+        mergeId to BackupMergedMangaReference(
             isInfoManga = isInfoManga,
             getChapterUpdates = getChapterUpdates,
             chapterSortMode = chapterSortMode.toInt(),
@@ -59,4 +60,5 @@ val backupMergedMangaReferenceMapper =
             mangaUrl = mangaUrl,
             mangaSourceId = mangaSourceId,
         )
+        // KMK <--
     }
