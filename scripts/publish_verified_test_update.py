@@ -90,13 +90,25 @@ def main():
                           "-f", f"ref=refs/tags/{TAG}", "-f", f"sha={SHA}"),
         "tag creation",
     )
-    current = reconcile(
-        release, lambda value: value is not None,
-        lambda _: command("gh", "release", "create", TAG, "--verify-tag", "--draft",
-                          "--prerelease", "--title", f"TakimiSU test build {TAG.rsplit('-', 1)[-1]}",
-                          "--notes", f"Test channel fix/full-audit. Commit: {SHA}. Android versionCode: {TAG.rsplit('-', 1)[-1]}. Not a final stable release."),
-        "draft creation",
-    )
+    # Draft creation is not idempotent: a timeout can conceal a successful POST.
+    # Never issue another create in the same run while the result is uncertain.
+    current = retry_read(release)
+    if current is None:
+        try:
+            command("gh", "api", "-X", "POST", f"repos/{REPO}/releases",
+                    "-f", f"tag_name={TAG}", "-f", f"target_commitish={SHA}",
+                    "-F", "draft=true", "-F", "prerelease=true",
+                    "-f", f"name=TakimiSU test build {TAG.rsplit('-', 1)[-1]}",
+                    "-f", f"body=Test channel fix/full-audit. Commit: {SHA}. Android versionCode: {TAG.rsplit('-', 1)[-1]}. Not a final stable release.")
+        except subprocess.CalledProcessError:
+            print("Uncertain draft creation; polling without another POST", flush=True)
+        for attempt in range(5):
+            time.sleep(3 * (attempt + 1))
+            current = retry_read(release)
+            if current is not None:
+                break
+        if current is None:
+            raise RuntimeError("Draft creation not confirmed; inspect remote state before retry")
     release_id = current["id"]
 
     def check_asset(name, remote):
