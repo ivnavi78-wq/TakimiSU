@@ -100,7 +100,11 @@ object SettingsReaderScreen : SearchableSettings {
                     Preference.PreferenceItem.SwitchPreference(
                         preference = readerPref.forceHorizontalSeekbar(),
                         title = "Горизонтальный ползунок страниц",
-                        subtitle = "Всегда использовать горизонтальный ползунок вместо вертикального",
+                        subtitle = if (forceHorizontalSeekbar) {
+                            "Выключите, чтобы настроить вертикальный ползунок и его положение"
+                        } else {
+                            "Всегда использовать горизонтальный ползунок вместо вертикального"
+                        },
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = readerPref.landscapeVerticalSeekbar(),
@@ -189,7 +193,7 @@ object SettingsReaderScreen : SearchableSettings {
                 Preference.PreferenceItem.SwitchPreference(
                     preference = readerPreferences.flashOnPageChange(),
                     title = stringResource(MR.strings.pref_flash_page),
-                    subtitle = stringResource(MR.strings.pref_flash_page_summ),
+                    subtitle = if (flashPageState) stringResource(MR.strings.pref_flash_page_summ) else "Включите, чтобы настроить длительность, интервал и цвет вспышки",
                 ),
                 Preference.PreferenceItem.SliderPreference(
                     value = flashMillis / ReaderPreferences.MILLI_CONVERSION,
@@ -533,6 +537,7 @@ object SettingsReaderScreen : SearchableSettings {
                 Preference.PreferenceItem.SwitchPreference(
                     preference = readWithVolumeKeysPref,
                     title = stringResource(MR.strings.pref_read_with_volume_keys),
+                    subtitle = if (readWithVolumeKeys) null else "Включите, чтобы настроить обратное направление кнопок",
                 ),
                 Preference.PreferenceItem.SwitchPreference(
                     preference = readerPreferences.readWithVolumeKeysInverted(),

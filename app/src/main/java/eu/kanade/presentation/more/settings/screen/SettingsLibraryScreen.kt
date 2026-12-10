@@ -170,6 +170,7 @@ object SettingsLibraryScreen : SearchableSettings {
                             168 to stringResource(MR.strings.update_weekly),
                         ),
                         title = stringResource(MR.strings.pref_library_update_interval),
+                        subtitle = if (autoUpdateInterval > 0) "%s" else "%s · Включите расписание, чтобы настроить ограничения устройства",
                         onValueChanged = {
                             LibraryUpdateJob.setupTask(context, it)
                             true

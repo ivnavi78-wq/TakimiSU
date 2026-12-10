@@ -372,6 +372,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         var stagedExport by remember { mutableStateOf<Pair<String, String>?>(null) }
         var preparingReport by remember { mutableStateOf(false) }
         var savingReport by remember { mutableStateOf(false) }
+        var confirmClear by remember(consent) { mutableStateOf(false) }
         val export = rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("application/json"),
         ) { uri ->
@@ -765,7 +766,29 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                     }
                     item {
                         DiagnosticCard("Очистка диагностики") {
-                            OutlinedButton(onClick = {
+                            OutlinedButton(
+                                enabled = !preparingReport && !savingReport && stagedExport == null && !busy && writingCheck == null,
+                                onClick = { confirmClear = true },
+                            ) { Text("Очистить все результаты") }
+                        }
+                    }
+                }
+            }
+        }
+        if (confirmClear && enabled) {
+            AlertDialog(
+                onDismissRequest = { confirmClear = false },
+                title = { Text("Очистить результаты диагностики?") },
+                text = { Text("Все локальные замеры, история версий и ручные отметки будут удалены. Библиотека, история чтения и настройки не изменятся. Уже сохранённые JSON-файлы останутся.") },
+                dismissButton = {
+                    TextButton(onClick = { confirmClear = false }) { Text("Отмена") }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = !preparingReport && !savingReport && stagedExport == null && !busy && writingCheck == null,
+                        onClick = {
+                            confirmClear = false
+                            if (consentPreference.get() == consent) {
                                 LibraryUpdateSummary.clear(store)
                                 diagnosticApp?.refreshDiagnosticFrames()
                                 resetSession(store, consentPreference.get())
@@ -776,11 +799,11 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 probeMessage = ""
                                 writeError = null
                                 message = "Локальные результаты очищены"
-                            }) { Text("Очистить все результаты") }
-                        }
-                    }
-                }
-            }
+                            }
+                        },
+                    ) { Text("Очистить") }
+                },
+            )
         }
         preview?.takeIf { enabled && it.first == consent }?.let { payload ->
             AlertDialog(

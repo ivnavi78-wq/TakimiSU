@@ -103,6 +103,7 @@ object SettingsSecurityScreen : SearchableSettings {
                     Preference.PreferenceItem.SwitchPreference(
                         preference = useAuthPref,
                         title = stringResource(MR.strings.lock_with_biometrics),
+                        subtitle = if (useAuth) null else "Включите, чтобы настроить время блокировки и расписание",
                         enabled = authSupported,
                         onValueChanged = {
                             (context as FragmentActivity).authenticate(
@@ -203,6 +204,7 @@ object SettingsSecurityScreen : SearchableSettings {
                         }
                         Preference.PreferenceItem.TextPreference(
                             title = stringResource(SYMR.strings.set_cbz_zip_password),
+                            subtitle = if (isCbzPasswordSet) "Пароль установлен" else "Сначала задайте пароль, чтобы включить защиту скачанных архивов",
                             onClick = {
                                 dialogOpen = true
                             },
@@ -212,7 +214,7 @@ object SettingsSecurityScreen : SearchableSettings {
                     Preference.PreferenceItem.SwitchPreference(
                         preference = securityPreferences.passwordProtectDownloads(),
                         title = stringResource(SYMR.strings.password_protect_downloads),
-                        subtitle = stringResource(SYMR.strings.password_protect_downloads_summary),
+                        subtitle = if (passwordProtectDownloads) stringResource(SYMR.strings.password_protect_downloads_summary) else "Включите защиту, чтобы выбрать тип шифрования",
                         enabled = isCbzPasswordSet,
                     ),
                     Preference.PreferenceItem.ListPreference(

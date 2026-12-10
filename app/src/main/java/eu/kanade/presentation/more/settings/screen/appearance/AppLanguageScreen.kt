@@ -23,8 +23,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -66,7 +66,19 @@ class AppLanguageScreen : Screen() {
                 term.isEmpty() || language.displayName.contains(term, ignoreCase = true) ||
                     language.localizedDisplayName.orEmpty().contains(term, ignoreCase = true) || language.langTag.contains(term, ignoreCase = true)
             }
-            if (term.isEmpty()) matches.sortedBy { if (it.langTag == currentLanguage) 0 else if (it.langTag.isEmpty()) 1 else 2 } else matches
+            if (term.isEmpty()) {
+                matches.sortedBy {
+                    if (it.langTag == currentLanguage) {
+                        0
+                    } else if (it.langTag.isEmpty()) {
+                        1
+                    } else {
+                        2
+                    }
+                }
+            } else {
+                matches
+            }
         }
 
         LaunchedEffect(currentLanguage) {

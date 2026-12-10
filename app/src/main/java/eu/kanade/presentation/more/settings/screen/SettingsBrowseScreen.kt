@@ -70,6 +70,7 @@ object SettingsBrowseScreen : SearchableSettings {
         // SY <--
         // KMK -->
         val relatedMangasInOverflow by uiPreferences.expandRelatedMangas().collectAsState()
+        val relatedMangasEnabled by sourcePreferences.relatedMangas().collectAsState()
         // KMK <--
         return listOf(
             // SY <--
@@ -128,13 +129,13 @@ object SettingsBrowseScreen : SearchableSettings {
                     Preference.PreferenceItem.SwitchPreference(
                         preference = sourcePreferences.relatedMangas(),
                         title = stringResource(KMR.strings.pref_source_related_mangas),
-                        subtitle = stringResource(KMR.strings.pref_source_related_mangas_summary),
+                        subtitle = if (relatedMangasEnabled) stringResource(KMR.strings.pref_source_related_mangas_summary) else "Включите, чтобы настроить отображение похожих тайтлов",
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = uiPreferences.expandRelatedMangas(),
                         title = stringResource(KMR.strings.pref_expand_related_mangas),
                         subtitle = stringResource(KMR.strings.pref_expand_related_mangas_summary),
-                        enabled = sourcePreferences.relatedMangas().get(),
+                        enabled = relatedMangasEnabled,
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = uiPreferences.relatedMangasInOverflow(),
@@ -146,7 +147,7 @@ object SettingsBrowseScreen : SearchableSettings {
                         preference = uiPreferences.showHomeOnRelatedMangas(),
                         title = stringResource(KMR.strings.pref_show_home_on_related_mangas),
                         subtitle = stringResource(KMR.strings.pref_show_home_on_related_mangas_summary),
-                        enabled = sourcePreferences.relatedMangas().get(),
+                        enabled = relatedMangasEnabled,
                     ),
                 ),
             ),
@@ -156,6 +157,7 @@ object SettingsBrowseScreen : SearchableSettings {
                     Preference.PreferenceItem.SwitchPreference(
                         preference = uiPreferences.hideFeedTab(),
                         title = stringResource(SYMR.strings.pref_hide_feed),
+                        subtitle = if (hideFeedTab) "Выключите, чтобы настроить положение вкладки ленты" else null,
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = uiPreferences.feedTabInFront(),
