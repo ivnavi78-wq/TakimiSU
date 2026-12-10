@@ -135,11 +135,11 @@ private fun LibraryRegularToolbar(
                         onClick = onClickFilter,
                     ),
                     AppBar.OverflowAction(
-                        title = stringResource(MR.strings.action_update_library),
+                        title = "Обновить всю библиотеку",
                         onClick = onClickGlobalUpdate,
                     ),
                     AppBar.OverflowAction(
-                        title = stringResource(MR.strings.action_update_category),
+                        title = "Обновить текущую полку",
                         onClick = onClickRefresh,
                     ),
                     AppBar.OverflowAction(
