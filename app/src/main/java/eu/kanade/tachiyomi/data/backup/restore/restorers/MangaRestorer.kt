@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupFlatMetadata
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
+import eu.kanade.tachiyomi.data.backup.models.BackupHistoryChapterIdentity
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupMergedMangaReference
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
@@ -276,10 +277,26 @@ class MangaRestorer(
                 val localKeys = local.groupBy { Triple(it.name, it.scanlator, it.chapterNumber.toFloat()) }
                 for ((key, copies) in incomingKeys) {
                     val candidates = localKeys[key].orEmpty()
-                    if (copies.size == 1 && candidates.size <= 1) {
-                        add(copies.single() to candidates.singleOrNull())
+                    if (candidates.isEmpty()) {
+                        // An empty target has no competing local identity: preserve every backup row.
+                        copies.forEach { add(it to null) }
+                    } else if (copies.size == 1 && candidates.size == 1) {
+                        add(copies.single() to candidates.single())
                     } else {
-                        manualChapterConflicts += copies.size
+                        val matchedIds = mutableSetOf<Long>()
+                        val exactMatches = copies.map { chapter ->
+                            val identity = BackupHistoryChapterIdentity.from(chapter)
+                            val localChapter = candidates.filter(identity::matchesExact).singleOrNull()
+                            chapter to localChapter
+                        }
+                        // Never assign two incoming rows to one local row or guess by list order.
+                        for ((chapter, localChapter) in exactMatches) {
+                            if (localChapter != null && exactMatches.count { it.second?.id == localChapter.id } == 1 && matchedIds.add(localChapter.id)) {
+                                add(chapter to localChapter)
+                            } else {
+                                manualChapterConflicts++
+                            }
+                        }
                     }
                 }
             }
@@ -512,25 +529,61 @@ class MangaRestorer(
         handler.await(inTransaction = true) {
             // KMK -->
             val historyByUrl = backupHistory.groupBy { it.url }
-            val ambiguousHistoryUrls = mutableSetOf<String>()
-            val chapterIds = buildMap {
-                for (urls in historyByUrl.keys.chunked(400)) {
-                    currentCoroutineContext().ensureActive()
-                    for (row in chaptersQueries.getHistoryChapterIdsByMangaAndUrls(manga.id, urls).executeAsList()) {
-                        if (row.url in ambiguousHistoryUrls || row.url in manualAmbiguousHistoryUrls) continue
-                        if (put(row.url, row._id) != null) {
-                            check(!isSync) { "Ambiguous history chapter identity" }
-                            remove(row.url)
-                            ambiguousHistoryUrls += row.url
-                        }
-                    }
+            val chapterIds = mutableMapOf<String, MutableList<Long>>()
+            for (urls in historyByUrl.keys.chunked(400)) {
+                currentCoroutineContext().ensureActive()
+                for (row in chaptersQueries.getHistoryChapterIdsByMangaAndUrls(manga.id, urls).executeAsList()) {
+                    chapterIds.getOrPut(row.url, ::mutableListOf).add(row._id)
                 }
             }
-            manualChapterConflicts += ambiguousHistoryUrls.size + historyByUrl.keys.count { it in manualAmbiguousHistoryUrls }
+            val needsDisambiguation = historyByUrl.keys.any { url ->
+                url in manualAmbiguousHistoryUrls || chapterIds[url].orEmpty().size > 1 ||
+                    historyByUrl.getValue(url).any { it.chapterIdentity != null }
+            }
+            val candidatesByUrl = if (!isSync && needsDisambiguation) {
+                getChaptersByMangaId.awaitStrict(manga.id, applyFilter = false).groupBy { it.url }
+            } else {
+                emptyMap()
+            }
+            val resolvedHistory = mutableMapOf<Long, MutableList<BackupHistory>>()
             for ((chapterUrl, copies) in historyByUrl) {
                 currentCoroutineContext().ensureActive()
-                // History-only imports may intentionally omit the referenced chapter.
-                val chapterId = chapterIds[chapterUrl] ?: continue
+                val ids = chapterIds[chapterUrl].orEmpty()
+                val ambiguous = ids.size > 1 || chapterUrl in manualAmbiguousHistoryUrls
+                if (isSync) check(!ambiguous) { "Ambiguous history chapter identity" }
+                for (copy in copies) {
+                    val identity = copy.chapterIdentity
+                    val target = when {
+                        isSync -> ids.singleOrNull()
+                        !ambiguous && identity == null -> ids.singleOrNull()
+                        identity != null -> identity.resolve(candidatesByUrl[chapterUrl].orEmpty())?.id
+                        else -> {
+                            // Legacy URL-only history: an already-recorded session can prove its exact owner.
+                            val owners = mutableSetOf<Long>()
+                            var valid = true
+                            for (session in copy.readingSessions) {
+                                ReadingSessionRestorePolicy.validateSession(session)
+                                val existing = historyQueries.getReadingSessionById(session.id).executeAsOneOrNull() ?: continue
+                                if (existing.chapter_id !in ids || existing.ended_at_millis != session.endedAtMillis ||
+                                    existing.duration_millis != session.durationMillis
+                                ) {
+                                    valid = false
+                                    break
+                                }
+                                owners.add(existing.chapter_id)
+                            }
+                            if (valid) owners.singleOrNull() else null
+                        }
+                    }
+                    if (target == null) {
+                        if (ambiguous || identity != null) manualChapterConflicts++
+                        continue
+                    }
+                    resolvedHistory.getOrPut(target, ::mutableListOf).add(copy)
+                }
+            }
+            for ((chapterId, copies) in resolvedHistory) {
+                currentCoroutineContext().ensureActive()
                 // KMK <--
                 val readAt = copies.maxOf { it.lastRead }.coerceAtLeast(0L)
                 val duration = copies.maxOf { it.readDuration }.coerceAtLeast(0L)

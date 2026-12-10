@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.backup.create.creators
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.models.BackupFlatMetadata
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
+import eu.kanade.tachiyomi.data.backup.models.BackupHistoryChapterIdentity
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import eu.kanade.tachiyomi.data.backup.models.backupChapterMapper
@@ -89,12 +90,17 @@ class MangaBackupCreator(
                 }
                 val history = if (options.history) {
                     val sessions = historyQueries.getSyncSessionsByMangaIds(ids).executeAsList().groupBy { it.chapter_id }
-                    historyQueries.getSyncHistoryByMangaIds(ids).executeAsList()
+                    historyQueries.getBackupHistoryByMangaIds(ids).executeAsList()
                         .groupBy({ it.manga_id }) { row ->
                             BackupHistory(
                                 url = row.url,
                                 lastRead = row.last_read?.time ?: 0L,
                                 readDuration = row.time_read,
+                                chapterIdentity = if (row.duplicate_url != 0L) {
+                                    BackupHistoryChapterIdentity(row.name, row.scanlator, row.chapter_number.toFloat(), row.date_fetch, row.date_upload, row.source_order)
+                                } else {
+                                    null
+                                },
                                 readingSessions = sessions[row.chapter_id].orEmpty().map {
                                     BackupReadingSession(it.session_id, it.ended_at_millis, it.duration_millis)
                                 },

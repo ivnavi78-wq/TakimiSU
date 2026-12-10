@@ -251,10 +251,16 @@ class MangaCoverFetcher(
                 fileSystem.source(snapshot.data).use { input ->
                     writeSourceToCoverCache(input, cacheFile)
                 }
-                snapshot.close()
-                remove(diskCacheKey)
             }
-            cacheFile.takeIf { it.exists() }
+            // Only close a snapshot after the library file has been committed.
+            // Cache eviction is optional; failure cannot invalidate the successful copy.
+            if (cacheFile.isFile) {
+                snapshot.close()
+                runCatching { imageLoader.diskCache?.remove(diskCacheKey) }
+                cacheFile
+            } else {
+                null
+            }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Failed to write snapshot data to cover cache ${cacheFile.name}" }
             null

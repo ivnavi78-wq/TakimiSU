@@ -133,6 +133,7 @@ private fun GroupedPreferenceRow(
     first: Boolean,
     last: Boolean,
 ) {
+    if (!item.enabled) return
     val shape = RoundedCornerShape(
         topStart = if (first) 20.dp else 5.dp,
         topEnd = if (first) 20.dp else 5.dp,

@@ -40,6 +40,19 @@ WHERE C.manga_id IN :mangaIds
 ORDER BY C.manga_id, H.chapter_id;
 -- KMK <--
 
+-- Native backup needs additional release identity only when a URL is shared.
+getBackupHistoryByMangaIds:
+SELECT C.manga_id, H.chapter_id, C.url, H.last_read, H.time_read,
+       C.name, C.scanlator, C.chapter_number, C.date_fetch, C.date_upload, C.source_order,
+       CASE WHEN EXISTS (
+           SELECT 1 FROM chapters Other
+           WHERE Other.manga_id = C.manga_id AND Other.url = C.url AND Other._id != C._id
+       ) THEN 1 ELSE 0 END AS duplicate_url
+FROM history H
+JOIN chapters C ON H.chapter_id = C._id
+WHERE C.manga_id IN :mangaIds
+ORDER BY C.manga_id, H.chapter_id;
+
 getHistoryByChapterUrl:
 SELECT
 H._id,

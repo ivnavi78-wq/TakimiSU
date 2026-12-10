@@ -184,6 +184,18 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                     .put("failure_reasons", JSONObject(it.failureReasons))
                     .put("authentication_reasons", JSONObject(it.authenticationReasons))
                     .put("measured_version_code", it.versionCode ?: JSONObject.NULL)
+                    .put("source_timings", JSONArray().apply {
+                        it.sourceTimings.forEach { source ->
+                            put(
+                                JSONObject()
+                                    .put("queued", source.queued)
+                                    .put("wait_ms", source.waitMillis)
+                                    .put("elapsed_ms", source.elapsedMillis)
+                                    .put("throttled_titles", source.throttledTitles)
+                                    .put("effective_concurrency", source.effectiveConcurrency),
+                            )
+                        }
+                    })
                     .put("source_deferrals", JSONArray().apply {
                         it.sourceDeferrals.forEach { source ->
                             put(JSONObject().put("queued", source.queued).put("reasons", JSONObject(source.reasons)))
@@ -424,6 +436,12 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 Text("Источников: ${it.sourceCount ?: "—"} · параллельность: ${it.concurrentSources ?: "—"} × ${it.perSourceConcurrency ?: "—"}")
                                 if (it.versionCode != BuildConfig.VERSION_CODE) {
                                     Text("Версия последнего замера: ${it.versionCode ?: "не записана"}. Для сравнения запусти обновление на текущей версии.")
+                                }
+                                if (it.sourceTimings.isNotEmpty()) {
+                                    Text("Время по источникам (от медленных к быстрым)", style = MaterialTheme.typography.titleSmall)
+                                    it.sourceTimings.forEachIndexed { index, source ->
+                                        Text("Источник ${index + 1}: ${source.queued} тайтлов · ${source.elapsedMillis / 1000} с · ожидание старта ${source.waitMillis / 1000} с · ограничено ${source.throttledTitles}")
+                                    }
                                 }
                                 if (it.failed > 0) {
                                     Text("Причины ошибок", style = MaterialTheme.typography.titleSmall)
