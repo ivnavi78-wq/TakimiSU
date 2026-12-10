@@ -215,3 +215,4 @@ jobs:
 # Device acceptance checkpoint: Expressive AMOLED, live update diagnostics and reader/source UX.
 # Device acceptance checkpoint: approved fullscreen library update visual correction.
 # Device acceptance checkpoint: approved settings/stats layouts, additional screen compositions and source queue wait.
+# Device acceptance checkpoint: nested reader, data, library, chapter and specialized menu layouts after successful Verification Only.
