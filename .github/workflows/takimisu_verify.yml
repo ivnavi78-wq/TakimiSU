@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: Build 180 follow-up — grouped verification without APK
+# Control checkpoint: allow missing dependencies after offline cache miss
 
 on:
   push:
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       online:
-        description: Allow Gradle dependency downloads (after Maven access recovers)
+        description: Allow normal dependency downloads for manual verification
         type: boolean
         default: false
 
@@ -25,7 +25,7 @@ jobs:
     if: github.ref == 'refs/heads/fix/full-audit'
     runs-on: ubuntu-24.04
     env:
-      GRADLE_NETWORK_ARG: ${{ inputs.online != true && '--offline' || '' }}
+      GRADLE_NETWORK_ARG: ${{ github.event_name == 'workflow_dispatch' && inputs.online != true && '--offline' || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,9 +48,20 @@ jobs:
       - name: Formatting check
         id: formatting
         if: success() || failure()
-        run: ./gradlew spotlessCheck --continue --no-daemon $GRADLE_NETWORK_ARG
+        run: |
+          set +e
+          ./gradlew spotlessCheck --continue --no-daemon $GRADLE_NETWORK_ARG 2>&1 | tee "$RUNNER_TEMP/spotless-check.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if grep -Eqi 'HTTP[^[:cntrl:]]*429|status code 429|Too Many Requests' "$RUNNER_TEMP/spotless-check.log"; then
+            echo "rate_limited=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::Dependency repository rate-limited verification; do not retry automatically."
+          elif grep -Eqi 'format violations|spotlessApply.*fix' "$RUNNER_TEMP/spotless-check.log"; then
+            echo "format_violations=true" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
       - name: Collect formatting patch (diagnostic only)
-        if: always() && steps.formatting.outcome == 'failure'
+        if: always() && steps.formatting.outcome == 'failure' && steps.formatting.outputs.format_violations == 'true'
         run: |
           trap 'git restore --worktree -- .' EXIT
           format_status=0
@@ -60,14 +71,14 @@ jobs:
           cat "$RUNNER_TEMP/spotless-fixes.patch"
           exit "$format_status"
       - name: Upload formatting patch
-        if: always() && steps.formatting.outcome == 'failure'
+        if: always() && steps.formatting.outputs.format_violations == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: TakimiSU-formatting-fixes
           path: ${{ runner.temp }}/spotless-fixes.patch
           if-no-files-found: warn
       - name: JVM regression tests (no APK)
-        if: success() || failure()
+        if: (success() || failure()) && steps.formatting.outputs.rate_limited != 'true'
         run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --continue --no-daemon $GRADLE_NETWORK_ARG
       - name: Upload test reports
         if: always()
