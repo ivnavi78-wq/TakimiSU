@@ -1271,7 +1271,9 @@ fun TakimiControlsPage(
             Text("Добавить закладку на стр. $curPage")
         }
 
-        mangaBookmarks.take(6).forEach { bm ->
+        var showAllBookmarks by remember(rawMangaId) { mutableStateOf(false) }
+        val visibleBookmarks = if (showAllBookmarks) mangaBookmarks else mangaBookmarks.take(6)
+        visibleBookmarks.forEach { bm ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1318,6 +1320,15 @@ fun TakimiControlsPage(
                         tint = MaterialTheme.colorScheme.error,
                     )
                 }
+            }
+        }
+
+        if (mangaBookmarks.size > 6) {
+            TextButton(
+                onClick = { showAllBookmarks = !showAllBookmarks },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (showAllBookmarks) "Свернуть список" else "Показать все закладки (${mangaBookmarks.size})")
             }
         }
 

@@ -5,10 +5,8 @@ import android.os.Build
 import android.widget.EditText
 import androidx.annotation.ColorInt
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.unit.dp
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
@@ -139,7 +137,7 @@ class AndroidViewColorScheme(
     val dialogBgColor: Int = surfaceContainerHigh
 
     @ColorInt
-    val surfaceElevation = colorScheme.surfaceColorAtElevation(4.dp).toArgb()
+    val surfaceElevation = colorScheme.surfaceContainerHigh.toArgb()
 
     @ColorInt
     val ratingBarColor = primary
@@ -155,7 +153,7 @@ class AndroidViewColorScheme(
         ),
         intArrayOf(
             primary,
-            surface,
+            surfaceContainerHighest,
         ),
     )
     val thumbTintList = ColorStateList(

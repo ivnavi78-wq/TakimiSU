@@ -335,7 +335,7 @@ private fun DetailsHeader(
             )
 
             if (extension.isNsfw) {
-                    InfoText(
+                InfoText(
                     modifier = Modifier,
                     primaryText = stringResource(MR.strings.ext_nsfw_short),
                     primaryTextStyle = MaterialTheme.typography.bodyLarge.copy(
