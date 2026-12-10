@@ -238,6 +238,7 @@ private fun TakimiPrefScaffold(
     title: String,
     onBack: () -> Unit,
     items: List<Preference>,
+    groupedCards: Boolean = false,
 ) {
     Scaffold(
         topBar = { scrollBehavior ->
@@ -251,6 +252,7 @@ private fun TakimiPrefScaffold(
         PreferenceScreen(
             items = items,
             contentPadding = contentPadding,
+            groupedCards = groupedCards,
         )
     }
 }
@@ -1308,6 +1310,7 @@ object SettingsTakimiBackupScreen : Screen() {
         TakimiPrefScaffold(
             title = TakimiSettingsGroup.BACKUP_SCREEN_TITLE,
             onBack = navigator::pop,
+            groupedCards = true,
             items = listOfNotNull(
                 statusText?.let { Preference.PreferenceItem.InfoPreference(it) },
                 Preference.PreferenceItem.InfoPreference(

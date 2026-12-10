@@ -103,6 +103,8 @@ object SettingsDataScreen : SearchableSettings {
     @Suppress("unused")
     private fun readResolve(): Any = SettingsDataScreen
 
+    override fun useGroupedCards() = true
+
     val restorePreferenceKeyString = MR.strings.label_backup
     const val HELP_URL = "https://komikku-app.github.io/docs/faq/storage"
 

@@ -1,11 +1,18 @@
 package eu.kanade.presentation.more.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,6 +20,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEachIndexed
 import eu.kanade.presentation.more.settings.screen.SearchableSettings
@@ -32,6 +41,7 @@ fun PreferenceScreen(
     items: List<Preference>,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    groupedCards: Boolean = false,
 ) {
     val state = rememberLazyListState()
     // Consume the navigation request once, then keep the highlight local to this screen.
@@ -61,18 +71,48 @@ fun PreferenceScreen(
 
                     item {
                         Column(modifier = Modifier.highlightBackground(highlightKey == preference.title)) {
-                            PreferenceGroupHeader(title = preference.title)
+                            if (groupedCards) {
+                                Text(
+                                    text = preference.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp),
+                                )
+                            } else {
+                                PreferenceGroupHeader(title = preference.title)
+                            }
                         }
                     }
-                    items(preference.preferenceItems) { item ->
-                        PreferenceItem(
-                            item = item,
-                            highlightKey = highlightKey,
-                        )
+                    val firstEnabled = preference.preferenceItems.indexOfFirst { it.enabled }
+                    val lastEnabled = preference.preferenceItems.indexOfLast { it.enabled }
+                    itemsIndexed(preference.preferenceItems) { index, item ->
+                        if (groupedCards) {
+                            val first = index == firstEnabled
+                            val last = index == lastEnabled
+                            val shape = RoundedCornerShape(
+                                topStart = if (first) 20.dp else 5.dp,
+                                topEnd = if (first) 20.dp else 5.dp,
+                                bottomStart = if (last) 20.dp else 5.dp,
+                                bottomEnd = if (last) 20.dp else 5.dp,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                                    .padding(bottom = if (item.enabled && !last) 2.dp else 0.dp)
+                                    .clip(shape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                            ) {
+                                PreferenceItem(item = item, highlightKey = highlightKey)
+                            }
+                        } else {
+                            PreferenceItem(item = item, highlightKey = highlightKey)
+                        }
                     }
                     item {
                         if (i < items.lastIndex) {
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(if (groupedCards) 8.dp else 12.dp))
                         }
                     }
                 }

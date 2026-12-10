@@ -22,6 +22,8 @@ interface SearchableSettings : Screen {
     fun RowScope.AppBarAction() {
     }
 
+    fun useGroupedCards(): Boolean = false
+
     @Composable
     override fun Content() {
         val handleBack = LocalBackPress.current
@@ -29,6 +31,7 @@ interface SearchableSettings : Screen {
             titleRes = getTitleRes(),
             onBackPressed = if (handleBack != null) handleBack::invoke else null,
             actions = { AppBarAction() },
+            groupedCards = useGroupedCards(),
             itemsProvider = { getPreferences() },
         )
     }
