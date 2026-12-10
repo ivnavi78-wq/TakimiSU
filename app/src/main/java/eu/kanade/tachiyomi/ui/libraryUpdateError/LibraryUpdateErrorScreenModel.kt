@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withUIContext
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.libraryUpdateError.interactor.DeleteLibraryUpdateErrors
 import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrorWithRelations
 import tachiyomi.domain.libraryUpdateError.model.LibraryUpdateErrorWithRelations
@@ -25,14 +26,29 @@ class LibraryUpdateErrorScreenModel(
     private val getLibraryUpdateErrorWithRelations: GetLibraryUpdateErrorWithRelations = Injekt.get(),
     private val getLibraryUpdateErrorMessages: GetLibraryUpdateErrorMessages = Injekt.get(),
     private val deleteLibraryUpdateErrors: DeleteLibraryUpdateErrors = Injekt.get(),
+    libraryPreferences: LibraryPreferences = Injekt.get(),
     private val sourceManager: SourceManager = Injekt.get(),
 ) : StateScreenModel<LibraryUpdateErrorScreenState>(LibraryUpdateErrorScreenState()) {
+
+    private val groupBySource = libraryPreferences.groupUpdateErrorsBySource()
+
+    fun setGroupBySource(value: Boolean) {
+        groupBySource.set(value)
+        mutableState.update { it.copy(bySource = value, items = it.items.ordered(value)) }
+    }
+
+    private fun List<LibraryUpdateErrorItem>.ordered(bySource: Boolean) = if (bySource) {
+        sortedWith(compareBy({ it.sourceName }, { it.error.mangaSource }, { -it.error.lastUpdate }))
+    } else {
+        sortedWith(compareBy({ it.error.messageId }, { -it.error.lastUpdate }))
+    }
 
     // First and last selected index in list
     private val selectedPositions: Array<Int> = arrayOf(-1, -1)
     private val selectedErrorIds: HashSet<Long> = HashSet()
 
     init {
+        mutableState.update { it.copy(bySource = groupBySource.get()) }
         screenModelScope.launchIO {
             getLibraryUpdateErrorWithRelations.subscribeAll()
                 .collectLatest { errors ->
@@ -40,7 +56,7 @@ class LibraryUpdateErrorScreenModel(
                     mutableState.update {
                         it.copy(
                             isLoading = false,
-                            items = errors.toLibraryUpdateErrorItems(),
+                            items = errors.toLibraryUpdateErrorItems().ordered(it.bySource),
                             messages = errorMessages,
                         )
                     }
@@ -56,8 +72,6 @@ class LibraryUpdateErrorScreenModel(
                 selected = error.errorId in selectedErrorIds,
             )
         }
-            // Sort by messageId to group errors by type, preserving last_update order within groups (from DB)
-            .sortedBy { it.error.messageId }
     }
 
     fun toggleSelection(
@@ -179,6 +193,7 @@ class LibraryUpdateErrorScreenModel(
 @Immutable
 data class LibraryUpdateErrorScreenState(
     val isLoading: Boolean = true,
+    val bySource: Boolean = true,
     val items: List<LibraryUpdateErrorItem> = emptyList(),
     val messages: List<LibraryUpdateErrorMessage> = emptyList(),
 ) {
@@ -186,16 +201,22 @@ data class LibraryUpdateErrorScreenState(
     val selected = items.filter { it.selected }
     val selectionMode = selected.isNotEmpty()
 
-    fun getUiModel(): List<LibraryUpdateErrorUiModel> {
-        val uiModels = mutableListOf<LibraryUpdateErrorUiModel>()
-        val errorMap = items.groupBy { it.error.messageId }
-        errorMap.forEach { (messageId, errors) ->
-            val message = messages.find { it.id == messageId }
-            uiModels.add(LibraryUpdateErrorUiModel.Header(message?.message ?: "Неизвестная ошибка", errors.size))
-            uiModels.addAll(errors.map { LibraryUpdateErrorUiModel.Item(it) })
+    fun getUiModel(collapsed: Set<Long>): List<LibraryUpdateErrorUiModel> = buildList {
+        val labels = messages.associate { it.id to it.message }
+        val groups = items.groupBy { if (bySource) it.error.mangaSource else it.error.messageId }
+        groups.forEach { (id, entries) ->
+            val title = if (bySource) entries.first().sourceName else labels[id] ?: "Неизвестная ошибка"
+            val expanded = selectionMode || id !in collapsed
+            add(LibraryUpdateErrorUiModel.Header(id, title, entries, expanded))
+            if (expanded) {
+                entries.forEach { item ->
+                    val detail = if (bySource) labels[item.error.messageId] ?: "Неизвестная ошибка" else item.sourceName
+                    add(LibraryUpdateErrorUiModel.Item(item, detail))
+                }
+            }
         }
-        return uiModels
     }
+
 }
 
 @Immutable

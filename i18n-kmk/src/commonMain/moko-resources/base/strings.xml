@@ -298,4 +298,9 @@
     <string name="queue_active_group">Скачиваются</string>
     <string name="queue_failed_group">Ошибки · %1$d</string>
     <string name="queue_waiting_group">Ожидают · %1$d</string>
+    <string name="error_log_title">Ошибки обновления</string>
+    <string name="error_log_summary">Тайтлов: %1$d · Источников: %2$d</string>
+    <string name="error_log_radar">Открыть Радар</string>
+    <string name="error_log_by_message">Группировать по ошибке</string>
+    <string name="error_log_by_source">Группировать по источнику</string>
 </resources>

@@ -2,6 +2,8 @@ package eu.kanade.presentation.libraryUpdateError
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.VerticalAlignBottom
 import androidx.compose.material.icons.outlined.VerticalAlignTop
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.surfaceColorAtElevation
@@ -61,6 +64,7 @@ import kotlin.time.Duration.Companion.seconds
 @Composable
 fun LibraryUpdateErrorScreen(
     state: LibraryUpdateErrorScreenState,
+    onGroupingChange: (Boolean) -> Unit,
     onClick: (LibraryUpdateErrorItem) -> Unit,
     onClickCover: (LibraryUpdateErrorItem) -> Unit,
     onMultiMigrateClicked: () -> Unit,
@@ -77,8 +81,9 @@ fun LibraryUpdateErrorScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    val uiModels = remember(state) { state.getUiModel() }
-    val headerIndexes = remember(state) {
+    var collapsed by remember(state.bySource) { mutableStateOf(emptySet<Long>()) }
+    val uiModels = remember(state, collapsed) { state.getUiModel(collapsed) }
+    val headerIndexes = remember(uiModels) {
         uiModels.withIndex()
             .filter { it.value is LibraryUpdateErrorUiModel.Header }
             .map { it.index }
@@ -107,13 +112,27 @@ fun LibraryUpdateErrorScreen(
         }
     }
 
+    val jumpTo: (Int) -> Unit = { index -> scope.launch { listState.scrollToItem(index.coerceAtLeast(0)) } }
+    val previousGroup = { jumpTo(headerIndexes.lastOrNull { it < listState.firstVisibleItemIndex } ?: 0) }
+    val nextGroup = { jumpTo(headerIndexes.firstOrNull { it > listState.firstVisibleItemIndex } ?: uiModels.lastIndex) }
+
     Scaffold(
         topBar = { scrollBehavior ->
             LibraryUpdateErrorAppBar(
-                title = stringResource(
-                    KMR.strings.label_library_update_errors,
-                    state.items.size,
+                title = stringResource(KMR.strings.error_log_title),
+                subtitle = stringResource(
+                    KMR.strings.error_log_summary,
+                    state.items.distinctBy { it.error.mangaId }.size,
+                    state.items.distinctBy { it.error.mangaSource }.size,
                 ),
+                jumpActions = persistentListOf(
+                    AppBar.OverflowAction(stringResource(KMR.strings.action_scroll_to_top)) { jumpTo(0) },
+                    AppBar.OverflowAction(stringResource(KMR.strings.action_scroll_to_previous), previousGroup),
+                    AppBar.OverflowAction(stringResource(KMR.strings.action_scroll_to_next), nextGroup),
+                    AppBar.OverflowAction(stringResource(KMR.strings.action_scroll_to_bottom)) { jumpTo(uiModels.lastIndex) },
+                ),
+                bySource = state.bySource,
+                onGroupingChange = onGroupingChange,
                 itemCnt = state.items.size,
                 navigateUp = navigateUp,
                 selectedCount = state.selected.size,
@@ -126,42 +145,26 @@ fun LibraryUpdateErrorScreen(
             )
         },
         bottomBar = {
-            LibraryUpdateErrorBottomBar(
-                selected = state.selected,
-                onMultiMigrateClicked = onMultiMigrateClicked,
-                enableScrollToTop = enableScrollToTop,
-                enableScrollToBottom = enableScrollToBottom,
-                scrollToTop = {
-                    scope.launch {
-                        listState.scrollToItem(0)
-                    }
-                },
-                scrollToBottom = {
-                    scope.launch {
-                        listState.scrollToItem(state.items.size - 1)
-                    }
-                },
-                enableScrollToPrevious = enableScrollToTop && enableScrollToPrevious,
-                enableScrollToNext = enableScrollToBottom && enableScrollToNext,
-                scrollToPrevious = {
-                    scope.launch {
-                        listState.scrollToItem(
-                            headerIndexes
-                                .filter { it < listState.firstVisibleItemIndex }
-                                .maxOrNull() ?: 0,
-                        )
-                    }
-                },
-                scrollToNext = {
-                    scope.launch {
-                        listState.scrollToItem(
-                            headerIndexes
-                                .filter { it > listState.firstVisibleItemIndex }
-                                .minOrNull() ?: 0,
-                        )
-                    }
-                },
-            )
+            if (!state.selectionMode && state.items.isNotEmpty()) {
+                androidx.compose.material3.Button(
+                    onClick = onSmartRepairClicked,
+                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+                ) { Text(stringResource(KMR.strings.error_log_radar)) }
+            }
+            if (state.selectionMode) {
+                LibraryUpdateErrorBottomBar(
+                    selected = state.selected,
+                    onMultiMigrateClicked = onMultiMigrateClicked,
+                    enableScrollToTop = enableScrollToTop,
+                    enableScrollToBottom = enableScrollToBottom,
+                    scrollToTop = { jumpTo(0) },
+                    scrollToBottom = { jumpTo(uiModels.lastIndex) },
+                    enableScrollToPrevious = enableScrollToTop && enableScrollToPrevious,
+                    enableScrollToNext = enableScrollToBottom && enableScrollToNext,
+                    scrollToPrevious = previousGroup,
+                    scrollToNext = nextGroup,
+                )
+            }
         },
     ) { contentPadding ->
         when {
@@ -179,6 +182,8 @@ fun LibraryUpdateErrorScreen(
                 ) {
                     libraryUpdateErrorUiItems(
                         uiModels = uiModels,
+                        bySource = state.bySource,
+                        onToggle = { id -> collapsed = if (id in collapsed) collapsed - id else collapsed + id },
                         selectionMode = state.selectionMode,
                         onErrorSelected = onErrorSelected,
                         onClick = onClick,
@@ -308,6 +313,10 @@ private fun LibraryUpdateErrorBottomBar(
 @Composable
 private fun LibraryUpdateErrorAppBar(
     title: String,
+    subtitle: String,
+    jumpActions: kotlinx.collections.immutable.PersistentList<AppBar.OverflowAction>,
+    bySource: Boolean,
+    onGroupingChange: (Boolean) -> Unit,
     itemCnt: Int,
     navigateUp: () -> Unit,
     selectedCount: Int,
@@ -320,22 +329,21 @@ private fun LibraryUpdateErrorAppBar(
 ) {
     AppBar(
         title = title,
+        subtitle = subtitle,
         navigateUp = navigateUp,
         actions = {
             if (itemCnt > 0) {
                 AppBarActions(
                     persistentListOf(
-                        AppBar.Action(
-                            title = "Умная починка (Радар)",
-                            icon = Icons.Outlined.Build,
-                            onClick = onSmartRepairClicked,
+                        AppBar.OverflowAction(
+                            title = stringResource(if (bySource) KMR.strings.error_log_by_message else KMR.strings.error_log_by_source),
+                            onClick = { onGroupingChange(!bySource) },
                         ),
-                        AppBar.Action(
+                        AppBar.OverflowAction(
                             title = stringResource(MR.strings.action_select_all),
-                            icon = Icons.Outlined.SelectAll,
                             onClick = onClickSelectAll,
                         ),
-                    ),
+                    ).addAll(jumpActions),
                 )
             }
         },

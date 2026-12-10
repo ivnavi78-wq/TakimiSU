@@ -25,6 +25,7 @@ class LibraryUpdateErrorScreen : Screen() {
 
         LibraryUpdateErrorScreen(
             state = state,
+            onGroupingChange = screenModel::setGroupBySource,
             onClick = { item ->
                 navigator.push(MigrationConfigScreen(item.error.mangaId))
             },

@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,7 +61,6 @@ import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
-import tachiyomi.presentation.core.components.ListGroupHeader
 import tachiyomi.presentation.core.components.Scroller.STICKY_HEADER_KEY_PREFIX
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -70,36 +71,29 @@ import uy.kohesive.injekt.api.get
 
 internal fun LazyListScope.libraryUpdateErrorUiItems(
     uiModels: List<LibraryUpdateErrorUiModel>,
+    bySource: Boolean,
+    onToggle: (Long) -> Unit,
     selectionMode: Boolean,
     onErrorSelected: (LibraryUpdateErrorItem, Boolean, Boolean) -> Unit,
     onClick: (LibraryUpdateErrorItem) -> Unit,
     onClickCover: (LibraryUpdateErrorItem) -> Unit,
     onDelete: (Long) -> Unit,
 ) {
-    uiModels.forEachIndexed { index, uiModel ->
+    uiModels.forEach { uiModel ->
         when (uiModel) {
             is LibraryUpdateErrorUiModel.Header -> {
-                val groupItems = buildList {
-                    var j = index + 1
-                    while (j < uiModels.size) {
-                        val next = uiModels[j]
-                        if (next is LibraryUpdateErrorUiModel.Item) {
-                            add(next.item)
-                            j++
-                        } else {
-                            break
-                        }
-                    }
-                }
                 stickyHeader(
-                    key = "$STICKY_HEADER_KEY_PREFIX-errorHeader-${uiModel.hashCode()}",
+                    key = "$STICKY_HEADER_KEY_PREFIX-errorHeader-$bySource-${uiModel.id}",
                     contentType = "header",
                 ) {
                     TakimiErrorGroupHeader(
                         modifier = Modifier.animateItemFastScroll(),
                         errorMessage = uiModel.errorMessage,
-                        count = uiModel.count,
-                        groupItems = groupItems,
+                        count = uiModel.entries.size,
+                        expanded = uiModel.expanded,
+                        bySource = bySource,
+                        onToggle = { onToggle(uiModel.id) },
+                        groupItems = uiModel.entries,
                         selectionMode = selectionMode,
                     )
                 }
@@ -114,7 +108,7 @@ internal fun LazyListScope.libraryUpdateErrorUiItems(
                         modifier = Modifier.animateItemFastScroll(),
                         error = libraryUpdateErrorItem.error,
                         mangaCover = libraryUpdateErrorItem.mangaCover,
-                        sourceName = libraryUpdateErrorItem.sourceName,
+                        sourceName = uiModel.detail,
                         selected = libraryUpdateErrorItem.selected,
                         onClick = {
                             when {
@@ -177,7 +171,8 @@ private fun LibraryUpdateErrorUiItem(
     ) {
         Row(
             modifier = Modifier
-                .background(MaterialTheme.colorScheme.surface)
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainer)
                 .selectedBackground(selected)
                 .combinedClickable(
                     onClick = onClick,
@@ -213,7 +208,7 @@ private fun LibraryUpdateErrorUiItem(
                         text = sourceName,
                         style = MaterialTheme.typography.bodySmall,
                         overflow = TextOverflow.Visible,
-                        maxLines = 1,
+                        maxLines = 3,
                         modifier = Modifier
                             .secondaryItemAlpha()
                             .weight(weight = 1f, fill = false),
@@ -267,6 +262,9 @@ private fun TakimiErrorGroupHeader(
     modifier: Modifier,
     errorMessage: String,
     count: Int,
+    bySource: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
     groupItems: List<LibraryUpdateErrorItem>,
     selectionMode: Boolean,
 ) {
@@ -299,12 +297,16 @@ private fun TakimiErrorGroupHeader(
         tonalElevation = 1.dp,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            ListGroupHeader(
-                text = errorMessage,
-                tonalElevation = 1.dp,
-                count = count,
-            )
-            if (!selectionMode && groupMangaIds.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .clickable(enabled = !selectionMode, onClick = onToggle)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("$errorMessage · $count", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null)
+            }
+            if (!bySource && expanded && !selectionMode && groupMangaIds.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -421,7 +423,12 @@ private fun TakimiErrorGroupHeader(
 
 sealed class LibraryUpdateErrorUiModel {
 
-    data class Header(val errorMessage: String, val count: Int) : LibraryUpdateErrorUiModel()
+    data class Header(
+        val id: Long,
+        val errorMessage: String,
+        val entries: List<LibraryUpdateErrorItem>,
+        val expanded: Boolean,
+    ) : LibraryUpdateErrorUiModel()
 
-    data class Item(val item: LibraryUpdateErrorItem) : LibraryUpdateErrorUiModel()
+    data class Item(val item: LibraryUpdateErrorItem, val detail: String) : LibraryUpdateErrorUiModel()
 }

@@ -38,6 +38,8 @@ class LibraryPreferences(
     fun autoUpdateInterval() = preferenceStore.getInt("pref_library_update_interval_key", 0)
 
     // KMK -->
+    fun groupUpdateErrorsBySource() = preferenceStore.getBoolean("group_update_errors_by_source", true)
+
     fun showUpdatingProgressBanner() = preferenceStore.getBoolean(
         Preference.appStateKey("pref_show_updating_progress_banner_key"),
         true,
