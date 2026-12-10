@@ -42,6 +42,14 @@ class LibraryUpdateSummaryTest {
     }
 
     @Test
+    fun `local processing errors remain distinct from source timeouts`() {
+        val summary = sample().copy(failureReasons = mapOf("local_update" to 2, "timeout" to 1, "http_502" to 2))
+        assertTrue(summary.failureReasonText().contains("Ошибка локальной обработки глав: 2"))
+        assertTrue(summary.failureReasonText().contains("Таймаут сетевого запроса: 1"))
+        assertTrue(summary.failureReasonText().contains("HTTP 502: 2"))
+    }
+
+    @Test
     fun `cancelled update retains unfinished count`() {
         val summary = sample("cancelled")
         assertEquals(10, summary.unfinished)

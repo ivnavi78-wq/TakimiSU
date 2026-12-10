@@ -59,6 +59,20 @@ internal data class LibraryUpdateSummary(
         }
     }
 
+    fun failureReasonText(): String = failureReasons.entries.sortedByDescending { it.value }.joinToString("\n") { (reason, count) ->
+        val label = when (reason) {
+            "authentication" -> "Требуется вход"
+            "empty_chapters" -> "Источник не вернул главы"
+            "missing_source" -> "Расширение недоступно"
+            "timeout" -> "Таймаут сетевого запроса"
+            "io" -> "Ошибка ввода-вывода"
+            "local_update" -> "Ошибка локальной обработки глав"
+            "other" -> "Другая ошибка"
+            else -> if (reason.startsWith("http_")) "HTTP ${reason.removePrefix("http_")}" else "Неуточнённая ошибка"
+        }
+        "$label: $count"
+    }.ifBlank { "Причины не записаны в этой версии отчёта" }
+
     fun queueSelectionText(): String? {
         val library = librarySize ?: return null
         val scope = selectedScopeSize ?: return null

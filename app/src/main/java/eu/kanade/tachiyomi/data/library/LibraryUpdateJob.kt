@@ -180,6 +180,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val key = mangaId.toString()
         if (key in ids) deferredIdsPref.set(ids - key)
     }
+    private class LocalChapterUpdateException(cause: Exception) : Exception("Ошибка локальной обработки глав", cause)
+
     private val lastProgressNotifAtMs = AtomicLong(0L)
     private var lastShownCompletedCount = 0
     private val progressNotifMutex = Mutex()
@@ -610,6 +612,18 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         fun recordFailure(reason: String) {
             failureReasons.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
         }
+        suspend fun recordLocalFailure(manga: Manga) {
+            val message = "Ошибка локальной обработки глав"
+            recordFailure("local_update")
+            failedUpdates.add(manga to message)
+            try {
+                writeErrorToDB(manga to message, markRadarBroken = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                logcat(LogPriority.WARN) { "Unable to save local chapter processing error" }
+            }
+        }
         val sourceDeferrals = java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>>()
         fun recordDeferred(manga: Manga, reason: String) {
             markDeferred(manga.id)
@@ -811,9 +825,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                         } catch (e: TimeoutCancellationException) {
                                                             ensureActive()
                                                             if (chaptersUpdated) {
-                                                                recordFailure("local_update")
                                                                 consecutiveFailures.set(0)
-                                                                failedUpdates.add(manga to "Ошибка локальной обработки глав")
+                                                                recordLocalFailure(manga)
                                                                 return@withUpdateNotification
                                                             }
                                                             recordFailure("timeout")
@@ -836,8 +849,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             ensureActive()
                                                             if (chaptersUpdated || e is LocalChapterUpdateException) {
                                                                 consecutiveFailures.set(0)
-                                                                recordFailure("local_update")
-                                                                failedUpdates.add(manga to "Ошибка локальной обработки глав")
+                                                                recordLocalFailure(manga)
                                                                 // A local database or post-processing error is not evidence
                                                                 // of a broken source or an invalid title URL.
                                                                 logcat(LogPriority.WARN) { "Local chapter processing failed" }
@@ -1026,10 +1038,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
      * Updates the chapters for the given manga and adds them to the database.
      *
      * @param manga the manga to update.
-     * @return a pair of the inserted and removed chapters.
+     * @return the inserted chapters.
      */
-    private class LocalChapterUpdateException(cause: Exception) : Exception("Ошибка локальной обработки глав", cause)
-
     private suspend fun updateManga(
         manga: Manga,
         fetchWindow: Pair<Long, Long>,
@@ -1277,7 +1287,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         deleteLibraryUpdateErrors.deleteMangaError(mangaIds = listOf(mangaId))
     }
 
-    private suspend fun writeErrorToDB(error: Pair<Manga, String?>) {
+    private suspend fun writeErrorToDB(error: Pair<Manga, String?>, markRadarBroken: Boolean = true) {
         val errorMessage = error.second ?: context.stringResource(MR.strings.unknown_error)
         val errorMessageId = insertLibraryUpdateErrorMessages.insert(
             libraryUpdateErrorMessage = LibraryUpdateErrorMessage(-1L, errorMessage),
@@ -1286,7 +1296,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         insertLibraryUpdateErrors.upsert(
             LibraryUpdateError(id = -1L, mangaId = error.first.id, messageId = errorMessageId),
         )
-        SourceRadar.markBrokenError(error.first.id, errorMessage)
+        if (markRadarBroken) SourceRadar.markBrokenError(error.first.id, errorMessage)
     }
 
     private suspend fun writeErrorsToDB(errors: List<Pair<Manga, String?>>) {

@@ -418,7 +418,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 }
                                 if (it.failed > 0) {
                                     Text("Причины ошибок", style = MaterialTheme.typography.titleSmall)
-                                    Text(it.failureReasons.entries.sortedByDescending { entry -> entry.value }.joinToString("\n") { entry -> "${entry.key}: ${entry.value}" }.ifBlank { "Причины не записаны в этой версии отчёта" })
+                                    Text(it.failureReasonText())
                                 }
                                 if (it.authenticationReasons.isNotEmpty()) {
                                     Text("Ошибки входа", style = MaterialTheme.typography.titleSmall)
