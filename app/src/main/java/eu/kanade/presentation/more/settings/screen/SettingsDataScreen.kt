@@ -129,8 +129,8 @@ object SettingsDataScreen : SearchableSettings {
         val syncService by syncPreferences.syncService().collectAsState()
 
         return getBackupAndRestoreGroups(backupPreferences) +
-            getStorageAndCacheGroups(storagePreferences) +
             getSyncPreferences(syncPreferences = syncPreferences, syncService = syncService) +
+            getStorageAndCacheGroups(storagePreferences) +
             getExportGroup()
     }
 
@@ -597,7 +597,12 @@ object SettingsDataScreen : SearchableSettings {
         val basePreferences = getBasePreferences(syncServiceType, syncPreferences)
 
         return if (syncServiceType != SyncManager.SyncService.NONE) {
-            basePreferences + getAdditionalPreferences(syncPreferences)
+            basePreferences + getAdditionalPreferences(syncPreferences) +
+                if (syncServiceType == SyncManager.SyncService.GOOGLE_DRIVE) {
+                    listOf(Preference.PreferenceGroup(title = "Удаление облачных данных", preferenceItems = persistentListOf(getGoogleDrivePurge())))
+                } else {
+                    emptyList()
+                }
         } else {
             basePreferences
         }
@@ -682,7 +687,6 @@ object SettingsDataScreen : SearchableSettings {
                     }
                 },
             ),
-            getGoogleDrivePurge(),
         )
     }
 

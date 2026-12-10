@@ -128,73 +128,82 @@ object SettingsAdvancedScreen : SearchableSettings {
         // SY <--
 
         return listOf(
-            Preference.PreferenceItem.TextPreference(
-                title = stringResource(MR.strings.pref_dump_crash_logs),
-                subtitle = stringResource(MR.strings.pref_dump_crash_logs_summary),
-                onClick = {
-                    scope.launch {
-                        CrashLogUtil(context).dumpLogs()
-                    }
-                },
-            ),
-            /* SY --> Preference.PreferenceItem.SwitchPreference(
-                preference = networkPreferences.verboseLogging(),
-                title = stringResource(MR.strings.pref_verbose_logging),
-                subtitle = stringResource(MR.strings.pref_verbose_logging_summary),
-                onValueChanged = {
-                    context.toast(MR.strings.requires_app_restart)
-                    true
-                },
-            ), SY <-- */
-            Preference.PreferenceItem.TextPreference(
-                title = stringResource(MR.strings.pref_debug_info),
-                onClick = { navigator.push(DebugInfoScreen()) },
-            ),
-            Preference.PreferenceItem.TextPreference(
-                title = stringResource(MR.strings.pref_onboarding_guide),
-                onClick = { navigator.push(OnboardingScreen()) },
-            ),
-            Preference.PreferenceItem.TextPreference(
-                title = stringResource(MR.strings.pref_manage_notifications),
-                onClick = {
-                    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                    }
-                    context.startActivity(intent)
-                },
-            ),
-            // KMK -->
-            Preference.PreferenceItem.MultiSelectListPreference(
-                preference = exhPreferences.appShouldAutoUpdate(),
-                entries = persistentMapOf(
-                    AppUpdatePolicy.DEVICE_ONLY_ON_WIFI to stringResource(MR.strings.connected_to_wifi),
-                    AppUpdatePolicy.DEVICE_NETWORK_NOT_METERED to stringResource(MR.strings.network_not_metered),
-                    AppUpdatePolicy.DEVICE_CHARGING to stringResource(MR.strings.charging),
-                    AppUpdatePolicy.DISABLE_AUTO_DOWNLOAD to stringResource(KMR.strings.auto_update_app_disable_auto_download),
+            Preference.PreferenceGroup(
+                title = "Уведомления и обновление приложения",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(MR.strings.pref_manage_notifications),
+                        onClick = {
+                            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            }
+                            context.startActivity(intent)
+                        },
+                    ),
+                    // KMK -->
+                    Preference.PreferenceItem.MultiSelectListPreference(
+                        preference = exhPreferences.appShouldAutoUpdate(),
+                        entries = persistentMapOf(
+                            AppUpdatePolicy.DEVICE_ONLY_ON_WIFI to stringResource(MR.strings.connected_to_wifi),
+                            AppUpdatePolicy.DEVICE_NETWORK_NOT_METERED to stringResource(MR.strings.network_not_metered),
+                            AppUpdatePolicy.DEVICE_CHARGING to stringResource(MR.strings.charging),
+                            AppUpdatePolicy.DISABLE_AUTO_DOWNLOAD to stringResource(KMR.strings.auto_update_app_disable_auto_download),
+                        ),
+                        title = stringResource(KMR.strings.auto_update_app),
+                        subtitle = stringResource(MR.strings.restrictions),
+                        onValueChanged = {
+                            // Post to event looper to allow the preference to be updated.
+                            ContextCompat.getMainExecutor(context).execute { AppUpdateJob.setupTask(context) }
+                            true
+                        },
+                    ),
                 ),
-                title = stringResource(KMR.strings.auto_update_app),
-                subtitle = stringResource(MR.strings.restrictions),
-                onValueChanged = {
-                    // Post to event looper to allow the preference to be updated.
-                    ContextCompat.getMainExecutor(context).execute { AppUpdateJob.setupTask(context) }
-                    true
-                },
             ),
             // KMK <--
             getBackgroundActivityGroup(),
-            getDataGroup(),
             getNetworkGroup(networkPreferences = networkPreferences),
+            getExtensionsGroup(basePreferences = basePreferences),
             getLibraryGroup(libraryPreferences = libraryPreferences),
-            // SY -->
-            getDownloadsGroup(downloadPreferences = downloadPreferences),
             // SY <--
             getReaderGroup(basePreferences = basePreferences),
-            getExtensionsGroup(basePreferences = basePreferences),
+            // SY -->
+            getDownloadsGroup(downloadPreferences = downloadPreferences),
             // SY -->
             // getDownloaderGroup(),
             getDataSaverGroup(),
+            getDataGroup(),
+            Preference.PreferenceGroup(
+                title = "Диагностика и помощь",
+                preferenceItems = persistentListOf(
+                    /* SY --> Preference.PreferenceItem.SwitchPreference(
+                        preference = networkPreferences.verboseLogging(),
+                        title = stringResource(MR.strings.pref_verbose_logging),
+                        subtitle = stringResource(MR.strings.pref_verbose_logging_summary),
+                        onValueChanged = {
+                            context.toast(MR.strings.requires_app_restart)
+                            true
+                        },
+                    ), SY <-- */
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(MR.strings.pref_debug_info),
+                        onClick = { navigator.push(DebugInfoScreen()) },
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(MR.strings.pref_dump_crash_logs),
+                        subtitle = stringResource(MR.strings.pref_dump_crash_logs_summary),
+                        onClick = {
+                            scope.launch {
+                                CrashLogUtil(context).dumpLogs()
+                            }
+                        },
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(MR.strings.pref_onboarding_guide),
+                        onClick = { navigator.push(OnboardingScreen()) },
+                    ),
+                ),
+            ),
             getDeveloperToolsGroup(),
-            // SY <--
         )
     }
 

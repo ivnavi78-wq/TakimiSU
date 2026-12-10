@@ -71,10 +71,20 @@ object SettingsMangadexScreen : SearchableSettings {
         val mdex = remember { MdUtil.getEnabledMangaDex(sourcePreferences) } ?: return emptyList()
 
         return listOf(
-            loginPreference(mdex, trackPreferences),
-            preferredMangaDexId(sourcePreferences),
-            syncMangaDexIntoThis(sourcePreferences),
-            syncLibraryToMangaDex(),
+            Preference.PreferenceGroup(
+                title = "Подключение",
+                preferenceItems = kotlinx.collections.immutable.persistentListOf(
+                    loginPreference(mdex, trackPreferences),
+                    preferredMangaDexId(sourcePreferences),
+                ),
+            ),
+            Preference.PreferenceGroup(
+                title = "Перенос библиотеки",
+                preferenceItems = kotlinx.collections.immutable.persistentListOf(
+                    syncMangaDexIntoThis(sourcePreferences),
+                    syncLibraryToMangaDex(),
+                ),
+            ),
         )
     }
 

@@ -72,9 +72,26 @@ object SettingsBrowseScreen : SearchableSettings {
         val relatedMangasInOverflow by uiPreferences.expandRelatedMangas().collectAsState()
         // KMK <--
         return listOf(
+            // SY <--
+            Preference.PreferenceGroup(
+                title = "Расширения и каталог",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = sourcePreferences.hideInLibraryItems(),
+                        title = stringResource(MR.strings.pref_hide_in_library_items),
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(MR.strings.extensionStores),
+                        subtitle = pluralStringResource(MR.plurals.num_repos, reposCount.toInt(), reposCount),
+                        onClick = {
+                            navigator.push(ExtensionStoresScreen())
+                        },
+                    ),
+                ),
+            ),
             // SY -->
             Preference.PreferenceGroup(
-                title = stringResource(MR.strings.label_sources),
+                title = "Организация источников и рекомендации",
                 preferenceItems = persistentListOf(
                     // KMK -->
                     Preference.PreferenceItem.SwitchPreference(
@@ -147,23 +164,6 @@ object SettingsBrowseScreen : SearchableSettings {
                         title = stringResource(MR.strings.pref_hide_in_library_items),
                     ),
                     // KMK <--
-                ),
-            ),
-            // SY <--
-            Preference.PreferenceGroup(
-                title = stringResource(MR.strings.label_sources),
-                preferenceItems = persistentListOf(
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = sourcePreferences.hideInLibraryItems(),
-                        title = stringResource(MR.strings.pref_hide_in_library_items),
-                    ),
-                    Preference.PreferenceItem.TextPreference(
-                        title = stringResource(MR.strings.extensionStores),
-                        subtitle = pluralStringResource(MR.plurals.num_repos, reposCount.toInt(), reposCount),
-                        onClick = {
-                            navigator.push(ExtensionStoresScreen())
-                        },
-                    ),
                 ),
             ),
             Preference.PreferenceGroup(

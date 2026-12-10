@@ -51,12 +51,9 @@ object SettingsAppearanceScreen : SearchableSettings {
 
         return listOf(
             getThemeGroup(uiPreferences = uiPreferences),
-            // KMK -->
-            getMangaInfoThemeGroup(uiPreferences = uiPreferences),
-            // KMK <--
             getDisplayGroup(uiPreferences = uiPreferences),
-            // SY -->
             getNavbarGroup(uiPreferences = uiPreferences),
+            getMangaInfoThemeGroup(uiPreferences = uiPreferences),
             getForkGroup(uiPreferences = uiPreferences),
             // SY <--
         )
@@ -238,6 +235,7 @@ object SettingsAppearanceScreen : SearchableSettings {
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.pref_app_language) +
                         if (currentLanguage.isNotEmpty() && !currentLanguage.startsWith("en")) " (App Language)" else "",
+                    subtitle = currentLanguage.takeIf { it.isNotEmpty() }?.let { java.util.Locale.forLanguageTag(it).getDisplayName(java.util.Locale.forLanguageTag(it)) },
                     onClick = { navigator.push(AppLanguageScreen()) },
                 ),
                 Preference.PreferenceItem.ListPreference(
@@ -284,7 +282,7 @@ object SettingsAppearanceScreen : SearchableSettings {
         val previewsRowCount by uiPreferences.previewsRowCount().collectAsState()
 
         return Preference.PreferenceGroup(
-            stringResource(SYMR.strings.pref_category_fork),
+            title = "Поиск и карточки тайтлов",
             preferenceItems = persistentListOf(
                 // KMK -->
                 Preference.PreferenceItem.SwitchPreference(

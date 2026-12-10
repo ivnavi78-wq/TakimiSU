@@ -85,7 +85,7 @@ object SettingsConnectionScreen : SearchableSettings {
 
         return listOf(
             Preference.PreferenceGroup(
-                title = stringResource(KMR.strings.special_services),
+                title = "Аккаунты и интеграции",
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.ConnectionPreference(
                         title = stringResource(connectionsManager.discord.nameStrRes()),

@@ -187,20 +187,6 @@ object SettingsMainScreen : Screen() {
 
     private val items = listOf(
         Item(
-            titleRes = StringResource(0),
-            subtitleRes = StringResource(0),
-            titleText = "TakimiSU",
-            formatSubtitle = { "Радар, календарь, читалка и дополнительные функции" },
-            icon = Icons.Outlined.Tune,
-            screen = SettingsTakimiScreen,
-        ),
-        Item(
-            titleRes = MR.strings.pref_category_appearance,
-            subtitleRes = MR.strings.pref_appearance_summary,
-            icon = Icons.Outlined.Palette,
-            screen = SettingsAppearanceScreen,
-        ),
-        Item(
             titleRes = MR.strings.pref_category_library,
             subtitleRes = MR.strings.pref_library_summary,
             icon = Icons.Outlined.CollectionsBookmark,
@@ -219,24 +205,18 @@ object SettingsMainScreen : Screen() {
             screen = SettingsDownloadScreen,
         ),
         Item(
-            titleRes = MR.strings.pref_category_tracking,
-            subtitleRes = MR.strings.pref_tracking_summary,
-            icon = Icons.Outlined.Sync,
-            screen = SettingsTrackingScreen,
+            titleRes = MR.strings.pref_category_appearance,
+            subtitleRes = MR.strings.pref_appearance_summary,
+            icon = Icons.Outlined.Palette,
+            screen = SettingsAppearanceScreen,
         ),
-        // AM (CONNECTIONS) -->
         Item(
-            titleRes = KMR.strings.pref_category_connections,
-            subtitleRes = KMR.strings.pref_connections_summary,
-            icon = Icons.Outlined.Link,
-            screen = SettingsConnectionScreen,
-        ),
-        // <-- AM (CONNECTIONS)
-        Item(
-            titleRes = MR.strings.browse,
-            subtitleRes = MR.strings.pref_browse_summary,
-            icon = Icons.Outlined.Explore,
-            screen = SettingsBrowseScreen,
+            titleRes = StringResource(0),
+            subtitleRes = StringResource(0),
+            titleText = "TakimiSU",
+            formatSubtitle = { "Радар, календарь, читалка и дополнительные функции" },
+            icon = Icons.Outlined.Tune,
+            screen = SettingsTakimiScreen,
         ),
         Item(
             titleRes = MR.strings.label_data_storage,
@@ -249,6 +229,26 @@ object SettingsMainScreen : Screen() {
             subtitleRes = MR.strings.pref_security_summary,
             icon = Icons.Outlined.Security,
             screen = SettingsSecurityScreen,
+        ),
+        // <-- AM (CONNECTIONS)
+        Item(
+            titleRes = MR.strings.browse,
+            subtitleRes = MR.strings.pref_browse_summary,
+            icon = Icons.Outlined.Explore,
+            screen = SettingsBrowseScreen,
+        ),
+        Item(
+            titleRes = MR.strings.pref_category_tracking,
+            subtitleRes = MR.strings.pref_tracking_summary,
+            icon = Icons.Outlined.Sync,
+            screen = SettingsTrackingScreen,
+        ),
+        // AM (CONNECTIONS) -->
+        Item(
+            titleRes = KMR.strings.pref_category_connections,
+            subtitleRes = KMR.strings.pref_connections_summary,
+            icon = Icons.Outlined.Link,
+            screen = SettingsConnectionScreen,
         ),
         // SY -->
         Item(

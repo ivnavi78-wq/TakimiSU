@@ -141,29 +141,32 @@ object SettingsEhScreen : SearchableSettings {
         ConfigureExhDialog(run = runConfigureDialog, onRunning = { runConfigureDialog = false })
 
         return listOf(
-            // KMK -->
-            Preference.PreferenceGroup(
-                stringResource(MR.strings.source_settings),
-                preferenceItems = persistentListOf(
-                    ehIncognitoMode(exhPreferences),
-                ),
-            ),
-            // KMK <--
             Preference.PreferenceGroup(
                 stringResource(SYMR.strings.ehentai_prefs_account_settings),
                 preferenceItems = persistentListOf(
                     getLoginPreference(exhPreferences, openWarnConfigureDialogController),
+                    ehIncognitoMode(exhPreferences),
+                ),
+            ),
+            Preference.PreferenceGroup(
+                title = "Отображение и качество",
+                preferenceItems = persistentListOf(
                     useHentaiAtHome(exhentaiEnabled, exhPreferences),
                     useJapaneseTitle(exhentaiEnabled, exhPreferences),
                     useOriginalImages(exhentaiEnabled, exhPreferences),
+                    imageQuality(exhentaiEnabled, exhPreferences),
+                    enhancedEhentaiView(exhPreferences),
+                ),
+            ),
+            Preference.PreferenceGroup(
+                title = "Фильтры и подписки",
+                preferenceItems = persistentListOf(
                     watchedTags(exhentaiEnabled),
                     tagFilterThreshold(exhentaiEnabled, exhPreferences),
                     tagWatchingThreshold(exhentaiEnabled, exhPreferences),
                     settingsLanguages(exhentaiEnabled, exhPreferences),
                     enabledCategories(exhentaiEnabled, exhPreferences),
                     watchedListDefaultState(exhentaiEnabled, exhPreferences),
-                    imageQuality(exhentaiEnabled, exhPreferences),
-                    enhancedEhentaiView(exhPreferences),
                 ),
             ),
             Preference.PreferenceGroup(

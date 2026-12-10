@@ -158,9 +158,14 @@ object SettingsDiscordScreen : SearchableSettings {
         }
 
         return listOf(
-            Preference.PreferenceItem.TextPreference(
-                title = stringResource(KMR.strings.discord_accounts),
-                onClick = { navigator.push(DiscordAccountsScreen) },
+            Preference.PreferenceGroup(
+                title = "Аккаунты",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(KMR.strings.discord_accounts),
+                        onClick = { navigator.push(DiscordAccountsScreen) },
+                    ),
+                ),
             ),
             Preference.PreferenceGroup(
                 title = stringResource(KMR.strings.connections_discord),
@@ -229,20 +234,25 @@ object SettingsDiscordScreen : SearchableSettings {
                     ),
                 ),
             ),
-            Preference.PreferenceItem.CustomPreference(
-                title = stringResource(MR.strings.logout),
-                content = {
-                    TextPreferenceWidget(
-                        modifier = Modifier
-                            .padding(horizontal = MaterialTheme.padding.large),
+            Preference.PreferenceGroup(
+                title = "Отключение",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.CustomPreference(
                         title = stringResource(MR.strings.logout),
-                        icon = Icons.AutoMirrored.Filled.Logout,
-                        iconTint = MaterialTheme.colorScheme.error,
-                        onPreferenceClick = {
-                            dialog = LogoutConnectionDialog(connectionsManager.discord)
+                        content = {
+                            TextPreferenceWidget(
+                                modifier = Modifier
+                                    .padding(horizontal = MaterialTheme.padding.large),
+                                title = stringResource(MR.strings.logout),
+                                icon = Icons.AutoMirrored.Filled.Logout,
+                                iconTint = MaterialTheme.colorScheme.error,
+                                onPreferenceClick = {
+                                    dialog = LogoutConnectionDialog(connectionsManager.discord)
+                                },
+                            )
                         },
-                    )
-                },
+                    ),
+                ),
             ),
         )
     }

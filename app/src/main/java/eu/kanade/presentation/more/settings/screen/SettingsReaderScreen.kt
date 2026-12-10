@@ -43,55 +43,41 @@ object SettingsReaderScreen : SearchableSettings {
         // SY <--
 
         return listOf(
-            Preference.PreferenceItem.ListPreference(
-                preference = readerPref.defaultReadingMode(),
-                entries = ReadingMode.entries.drop(1)
-                    .associate { it.flagValue to stringResource(it.stringRes) }
-                    .toImmutableMap(),
-                title = stringResource(MR.strings.pref_viewer_type),
-            ),
-            Preference.PreferenceItem.ListPreference(
-                preference = readerPref.doubleTapAnimSpeed(),
-                entries = persistentMapOf(
-                    1 to stringResource(MR.strings.double_tap_anim_speed_0),
-                    500 to stringResource(MR.strings.double_tap_anim_speed_normal),
-                    250 to stringResource(MR.strings.double_tap_anim_speed_fast),
+            Preference.PreferenceGroup(
+                title = "Режим чтения и управление",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.ListPreference(
+                        preference = readerPref.defaultReadingMode(),
+                        entries = ReadingMode.entries.drop(1)
+                            .associate { it.flagValue to stringResource(it.stringRes) }
+                            .toImmutableMap(),
+                        title = stringResource(MR.strings.pref_viewer_type),
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = readerPref.showReadingMode(),
+                        title = stringResource(MR.strings.pref_show_reading_mode),
+                        subtitle = stringResource(MR.strings.pref_show_reading_mode_summary),
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = readerPref.showNavigationOverlayOnStart(),
+                        title = stringResource(MR.strings.pref_show_navigation_mode),
+                        subtitle = stringResource(MR.strings.pref_show_navigation_mode_summary),
+                    ),
+                    // KMK -->
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = readerPref.smallerTapZone(),
+                        title = stringResource(KMR.strings.pref_viewer_nav_smaller_tap_zone),
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = readerPref.doubleTapAnimSpeed(),
+                        entries = persistentMapOf(
+                            1 to stringResource(MR.strings.double_tap_anim_speed_0),
+                            500 to stringResource(MR.strings.double_tap_anim_speed_normal),
+                            250 to stringResource(MR.strings.double_tap_anim_speed_fast),
+                        ),
+                        title = stringResource(MR.strings.pref_double_tap_anim_speed),
+                    ),
                 ),
-                title = stringResource(MR.strings.pref_double_tap_anim_speed),
-            ),
-            Preference.PreferenceItem.SwitchPreference(
-                preference = readerPref.showReadingMode(),
-                title = stringResource(MR.strings.pref_show_reading_mode),
-                subtitle = stringResource(MR.strings.pref_show_reading_mode_summary),
-            ),
-            Preference.PreferenceItem.SwitchPreference(
-                preference = readerPref.showNavigationOverlayOnStart(),
-                title = stringResource(MR.strings.pref_show_navigation_mode),
-                subtitle = stringResource(MR.strings.pref_show_navigation_mode_summary),
-            ),
-            // KMK -->
-            Preference.PreferenceItem.SwitchPreference(
-                preference = readerPref.smallerTapZone(),
-                title = stringResource(KMR.strings.pref_viewer_nav_smaller_tap_zone),
-            ),
-            // KMK <--
-            // SY -->
-            Preference.PreferenceItem.SwitchPreference(
-                preference = readerPref.forceHorizontalSeekbar(),
-                title = "Горизонтальный ползунок страниц",
-                subtitle = "Всегда использовать горизонтальный ползунок вместо вертикального",
-            ),
-            Preference.PreferenceItem.SwitchPreference(
-                preference = readerPref.landscapeVerticalSeekbar(),
-                title = "Вертикальный ползунок в альбомном режиме",
-                subtitle = "Включать вертикальный ползунок при горизонтальной ориентации",
-                enabled = !forceHorizontalSeekbar,
-            ),
-            Preference.PreferenceItem.SwitchPreference(
-                preference = readerPref.leftVerticalSeekbar(),
-                title = "Вертикальный ползунок слева",
-                subtitle = "Перенести вертикальный ползунок на левую сторону экрана",
-                enabled = !forceHorizontalSeekbar,
             ),
             // SY <--
             /* SY -->
@@ -101,19 +87,42 @@ object SettingsReaderScreen : SearchableSettings {
             ),
             SY <-- */
             getDisplayGroup(readerPreferences = readerPref),
-            getEInkGroup(readerPreferences = readerPref),
             getReadingGroup(readerPreferences = readerPref),
             getPagedGroup(readerPreferences = readerPref),
             getWebtoonGroup(readerPreferences = readerPref),
             // SY -->
             getContinuousVerticalGroup(readerPreferences = readerPref),
+            Preference.PreferenceGroup(
+                title = "Ползунок страниц",
+                preferenceItems = persistentListOf(
+                    // KMK <--
+                    // SY -->
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = readerPref.forceHorizontalSeekbar(),
+                        title = "Горизонтальный ползунок страниц",
+                        subtitle = "Всегда использовать горизонтальный ползунок вместо вертикального",
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = readerPref.landscapeVerticalSeekbar(),
+                        title = "Вертикальный ползунок в альбомном режиме",
+                        subtitle = "Включать вертикальный ползунок при горизонтальной ориентации",
+                        enabled = !forceHorizontalSeekbar,
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = readerPref.leftVerticalSeekbar(),
+                        title = "Вертикальный ползунок слева",
+                        subtitle = "Перенести вертикальный ползунок на левую сторону экрана",
+                        enabled = !forceHorizontalSeekbar,
+                    ),
+                ),
+            ),
             // SY <--
             getNavigationGroup(readerPreferences = readerPref),
             getActionsGroup(readerPreferences = readerPref),
             // SY -->
             getPageDownloadingGroup(readerPreferences = readerPref),
             getForkSettingsGroup(readerPreferences = readerPref),
-            // SY <--
+            getEInkGroup(readerPreferences = readerPref),
         )
     }
 
@@ -615,7 +624,7 @@ object SettingsReaderScreen : SearchableSettings {
     private fun getForkSettingsGroup(readerPreferences: ReaderPreferences): Preference.PreferenceGroup {
         val pageLayout by readerPreferences.pageLayout().collectAsState()
         return Preference.PreferenceGroup(
-            title = stringResource(SYMR.strings.pref_category_fork),
+            title = "Дополнительные параметры чтения",
             preferenceItems = persistentListOf(
                 Preference.PreferenceItem.SwitchPreference(
                     preference = readerPreferences.readerInstantRetry(),
