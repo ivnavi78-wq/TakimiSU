@@ -204,16 +204,28 @@ object SourceRateLimiter {
                         )
                     }
                 }
-                in 200..299 -> {
-                    if (bucket.dynamicPenaltyMs > 0L && SystemClock.elapsedRealtime() >= bucket.cooldownUntilElapsedMs) {
-                        bucket.successStreak++
-                        if (bucket.successStreak >= 2) {
-                            bucket.dynamicPenaltyMs = (bucket.dynamicPenaltyMs / 2L).let { if (it < 150L) 0L else it }
-                            bucket.successStreak = 0
-                        }
-                    }
-                }
+                in 200..299 -> bucket.recordSuccess(SystemClock.elapsedRealtime())
             }
+        }
+    }
+
+    /**
+     * A successful extension fetch may not expose its HTTP response code.
+     * Recover the temporary spacing penalty, never clear an active server cooldown.
+     */
+    internal fun onRequestSuccess(sourceId: Long) {
+        val bucket = buckets[sourceId] ?: return
+        synchronized(bucket.stateLock) {
+            bucket.recordSuccess(SystemClock.elapsedRealtime())
+        }
+    }
+
+    private fun Bucket.recordSuccess(now: Long) {
+        if (dynamicPenaltyMs <= 0L || now < cooldownUntilElapsedMs) return
+        successStreak++
+        if (successStreak >= 2) {
+            dynamicPenaltyMs = (dynamicPenaltyMs / 2L).let { if (it < 150L) 0L else it }
+            successStreak = 0
         }
     }
 
