@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more.settings.screen
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -36,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -208,6 +211,14 @@ private fun SearchResult(
                         )
                     }
             }
+            .plus(index.asSequence().flatMap { section ->
+                section.contents.asSequence()
+                    .filterIsInstance<Preference.PreferenceGroup>()
+                    .filter { it.enabled && it.title.isNotBlank() }
+                    .map { group ->
+                        SearchResultItem(section.route, group.title, section.title, group.title, "")
+                    }
+            })
             .plus(index.asSequence().map { section ->
                 SearchResultItem(section.route, section.title, settingsLabel, null, "")
             })
@@ -249,14 +260,17 @@ private fun SearchResult(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 2.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
                             .clickable { onItemClick(item) }
-                            .padding(horizontal = 24.dp, vertical = 14.dp),
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                     ) {
                         Text(
                             text = item.title,
                             overflow = TextOverflow.Ellipsis,
                             maxLines = 2,
-                            fontWeight = FontWeight.Normal,
+                            fontWeight = FontWeight.Medium,
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Text(
