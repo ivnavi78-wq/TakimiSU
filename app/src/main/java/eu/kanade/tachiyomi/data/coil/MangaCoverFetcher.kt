@@ -15,6 +15,7 @@ import com.hippo.unifile.UniFile
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.coil.MangaCoverFetcher.Companion.USE_CUSTOM_COVER_KEY
+import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.network.await
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.CancellationException
@@ -211,13 +212,18 @@ class MangaCoverFetcher(
     }
 
     private suspend fun executeNetworkRequest(): Response {
-        val client = sourceLazy.value?.client ?: callFactoryLazy.value
-        val response = client.newCall(newRequest()).await()
-        if (!response.isSuccessful && response.code != HTTP_NOT_MODIFIED) {
-            response.close()
-            throw IOException(response.message)
+        val token = if (isLibraryManga) TakimiTimings.begin(TakimiTimings.Metric.LIBRARY_COVER_NETWORK) else null
+        try {
+            val client = sourceLazy.value?.client ?: callFactoryLazy.value
+            val response = client.newCall(newRequest()).await()
+            if (!response.isSuccessful && response.code != HTTP_NOT_MODIFIED) {
+                response.close()
+                throw IOException(response.message)
+            }
+            return response
+        } finally {
+            TakimiTimings.finish(token)
         }
-        return response
     }
 
     private fun newRequest(): Request {

@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.backup.restore.restorers
 
+import eu.kanade.tachiyomi.data.backup.models.BackupHistoryChapterIdentity
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 
@@ -9,6 +10,7 @@ internal object ReadingSessionRestorePolicy {
         val source: Long,
         val mangaUrl: String,
         val chapterUrl: String,
+        val chapterIdentity: BackupHistoryChapterIdentity?,
         val session: BackupReadingSession,
     )
 
@@ -38,7 +40,7 @@ internal object ReadingSessionRestorePolicy {
                     for (session in history.readingSessions) {
                         checkCancelled()
                         validateSession(session)
-                        val owner = Owner(entry.source, entry.url, history.url, session)
+                        val owner = Owner(entry.source, entry.url, history.url, history.chapterIdentity, session)
                         val previous = owners.putIfAbsent(session.id, owner)
                         check(previous == null || previous == owner) { "Conflicting reading session identity" }
                     }

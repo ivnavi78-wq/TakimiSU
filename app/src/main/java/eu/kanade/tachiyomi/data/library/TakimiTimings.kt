@@ -56,6 +56,7 @@ internal object TakimiTimings {
         RADAR_BATCH("Радар: пакетная обработка"),
         MIGRATION_MOVE("Миграция: перенос"),
         MIGRATION_COPY("Миграция: копирование"),
+        LIBRARY_COVER_NETWORK("Сетевой запрос обложки библиотеки до ответа"),
         LIBRARY_UPDATE_MANUAL("Полное ручное обновление библиотеки"),
         LIBRARY_UPDATE_AUTO("Полное фоновое обновление библиотеки"),
         BACKUP_CREATE("Создание бэкапа: работа задачи"),

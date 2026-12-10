@@ -26,6 +26,9 @@ import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.more.LogoHeader
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.OutlinedCard
 import eu.kanade.presentation.util.LocalBackPress
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.BuildConfig
@@ -95,7 +98,7 @@ class AboutScreen : Screen() {
                 }
 
                 item {
-                    TextPreferenceWidget(
+                    AboutPreferenceCard(
                         title = stringResource(MR.strings.version),
                         subtitle = getVersionName(withBuildDate = true),
                         onPreferenceClick = {
@@ -107,7 +110,7 @@ class AboutScreen : Screen() {
 
                 if (updaterEnabled) {
                     item {
-                        TextPreferenceWidget(
+                        AboutPreferenceCard(
                             title = stringResource(MR.strings.check_for_updates),
                             widget = {
                                 AnimatedVisibility(visible = isCheckingUpdates) {
@@ -146,7 +149,7 @@ class AboutScreen : Screen() {
 
                 // KMK -->
                 item {
-                    TextPreferenceWidget(
+                    AboutPreferenceCard(
                         title = stringResource(MR.strings.whats_new),
                         widget = {
                             AnimatedVisibility(visible = isCheckingWhatsNew) {
@@ -184,7 +187,7 @@ class AboutScreen : Screen() {
 
                 if (isReleaseBuildType || isDebugBuildType) {
                     item {
-                        TextPreferenceWidget(
+                        AboutPreferenceCard(
                             title = stringResource(KMR.strings.whats_coming),
                             widget = {
                                 AnimatedVisibility(visible = isCheckingWhatsComing) {
@@ -224,7 +227,7 @@ class AboutScreen : Screen() {
                 // KMK <--
 
                 item {
-                    TextPreferenceWidget(
+                    AboutPreferenceCard(
                         title = stringResource(MR.strings.help_translate),
                         onPreferenceClick = {
                             uriHandler.openUri(
@@ -235,14 +238,14 @@ class AboutScreen : Screen() {
                 }
 
                 item {
-                    TextPreferenceWidget(
+                    AboutPreferenceCard(
                         title = stringResource(MR.strings.licenses),
                         onPreferenceClick = { navigator.push(OpenSourceLicensesScreen()) },
                     )
                 }
 
                 item {
-                    TextPreferenceWidget(
+                    AboutPreferenceCard(
                         title = stringResource(MR.strings.privacy_policy),
                         onPreferenceClick = { uriHandler.openUri("https://komikku-app.github.io/privacy/") },
                     )
@@ -405,5 +408,21 @@ class AboutScreen : Screen() {
                 BuildConfig.BUILD_TIME
             }
         }
+    }
+}
+
+@Composable
+private fun AboutPreferenceCard(
+    title: String,
+    subtitle: CharSequence? = null,
+    widget: @Composable (() -> Unit)? = null,
+    onPreferenceClick: (() -> Unit)? = null,
+) {
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
+        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        TextPreferenceWidget(title = title, subtitle = subtitle, widget = widget, onPreferenceClick = onPreferenceClick)
     }
 }

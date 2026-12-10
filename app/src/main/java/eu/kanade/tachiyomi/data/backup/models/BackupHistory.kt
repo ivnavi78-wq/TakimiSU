@@ -19,7 +19,7 @@ data class BackupReadingSession(
 @Serializable
 data class BackupHistoryChapterIdentity(
     @ProtoNumber(1) val name: String,
-    @ProtoNumber(2) val scanlator: String?,
+    @ProtoNumber(2) val scanlator: String? = null,
     @ProtoNumber(3) val number: Float,
     @ProtoNumber(4) val dateFetch: Long,
     @ProtoNumber(5) val dateUpload: Long,
@@ -28,6 +28,9 @@ data class BackupHistoryChapterIdentity(
     fun matchesRelease(chapter: Chapter): Boolean =
         name == chapter.name && scanlator?.ifBlank { null } == chapter.scanlator?.ifBlank { null } &&
             number == chapter.chapterNumber.toFloat()
+
+    fun sameRelease(other: BackupHistoryChapterIdentity): Boolean =
+        name == other.name && scanlator?.ifBlank { null } == other.scanlator?.ifBlank { null } && number == other.number
 
     fun matchesExact(chapter: Chapter): Boolean =
         matchesRelease(chapter) && dateFetch > 0 && dateFetch == chapter.dateFetch &&

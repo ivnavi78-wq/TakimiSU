@@ -60,6 +60,9 @@ class MangaRestorer(
         private set
     internal var manualChapterConflicts = 0
         private set
+    internal var manualHistoryConflicts = 0
+        private set
+    private val manualIncomingIdentities = mutableMapOf<String, List<BackupHistoryChapterIdentity>>()
     private val manualAmbiguousHistoryUrls = mutableSetOf<String>()
     private var now = ZonedDateTime.now()
     private var currentFetchWindow = fetchInterval.getWindow(now)
@@ -104,6 +107,8 @@ class MangaRestorer(
     ) {
         restoreStage = "identity"
         manualChapterConflicts = 0
+        manualHistoryConflicts = 0
+        manualIncomingIdentities.clear()
         manualAmbiguousHistoryUrls.clear()
         handler.await(inTransaction = true) {
             val manga = EXHMigrations.migrateBackupEntry(backupManga.getMangaImpl())
@@ -254,7 +259,11 @@ class MangaRestorer(
         val incoming = backupChapters.map { it.toChapterImpl().copy(mangaId = manga.id) }
         val incomingByUrl = incoming.groupBy { it.url }
         if (!isSync) {
-            incomingByUrl.filterValues { it.size > 1 }.keys.toCollection(manualAmbiguousHistoryUrls)
+            val duplicates = incomingByUrl.filterValues { it.size > 1 }
+            duplicates.keys.toCollection(manualAmbiguousHistoryUrls)
+            duplicates.forEach { (url, rows) ->
+                manualIncomingIdentities[url] = rows.map(BackupHistoryChapterIdentity::from)
+            }
         }
         if (isSync) {
             check(localByUrl.values.all { it.size == 1 }) { "Ambiguous local chapter identity" }
@@ -273,8 +282,8 @@ class MangaRestorer(
                 }
                 // Only use additional identity fields when the URL alone is ambiguous.
                 // Never delete or arbitrarily choose a local duplicate.
-                val incomingKeys = chapters.groupBy { Triple(it.name, it.scanlator, it.chapterNumber.toFloat()) }
-                val localKeys = local.groupBy { Triple(it.name, it.scanlator, it.chapterNumber.toFloat()) }
+                val incomingKeys = chapters.groupBy { Triple(it.name, it.scanlator?.ifBlank { null }, it.chapterNumber.toFloat()) }
+                val localKeys = local.groupBy { Triple(it.name, it.scanlator?.ifBlank { null }, it.chapterNumber.toFloat()) }
                 for ((key, copies) in incomingKeys) {
                     val candidates = localKeys[key].orEmpty()
                     if (candidates.isEmpty()) {
@@ -290,8 +299,9 @@ class MangaRestorer(
                             chapter to localChapter
                         }
                         // Never assign two incoming rows to one local row or guess by list order.
+                        val matchCounts = exactMatches.mapNotNull { it.second?.id }.groupingBy { it }.eachCount()
                         for ((chapter, localChapter) in exactMatches) {
-                            if (localChapter != null && exactMatches.count { it.second?.id == localChapter.id } == 1 && matchedIds.add(localChapter.id)) {
+                            if (localChapter != null && matchCounts[localChapter.id] == 1 && matchedIds.add(localChapter.id)) {
                                 add(chapter to localChapter)
                             } else {
                                 manualChapterConflicts++
@@ -533,7 +543,7 @@ class MangaRestorer(
             for (urls in historyByUrl.keys.chunked(400)) {
                 currentCoroutineContext().ensureActive()
                 for (row in chaptersQueries.getHistoryChapterIdsByMangaAndUrls(manga.id, urls).executeAsList()) {
-                    chapterIds.getOrPut(row.url, ::mutableListOf).add(row._id)
+                    chapterIds.getOrPut(row.url, { mutableListOf() }).add(row._id)
                 }
             }
             val needsDisambiguation = historyByUrl.keys.any { url ->
@@ -556,7 +566,13 @@ class MangaRestorer(
                     val target = when {
                         isSync -> ids.singleOrNull()
                         !ambiguous && identity == null -> ids.singleOrNull()
-                        identity != null -> identity.resolve(candidatesByUrl[chapterUrl].orEmpty())?.id
+                        identity != null -> {
+                            val candidates = candidatesByUrl[chapterUrl].orEmpty()
+                            val repeatedRelease = manualIncomingIdentities[chapterUrl].orEmpty().count(identity::sameRelease) > 1 ||
+                                copies.count { it.chapterIdentity?.let(identity::sameRelease) == true } > 1
+                            if (repeatedRelease) candidates.filter(identity::matchesExact).singleOrNull()?.id
+                            else identity.resolve(candidates)?.id
+                        }
                         else -> {
                             // Legacy URL-only history: an already-recorded session can prove its exact owner.
                             val owners = mutableSetOf<Long>()
@@ -576,10 +592,20 @@ class MangaRestorer(
                         }
                     }
                     if (target == null) {
-                        if (ambiguous || identity != null) manualChapterConflicts++
+                        if (ambiguous || identity != null) manualHistoryConflicts++
                         continue
                     }
-                    resolvedHistory.getOrPut(target, ::mutableListOf).add(copy)
+                    if (!isSync && copy.readingSessions.any { session ->
+                            val existing = historyQueries.getReadingSessionById(session.id).executeAsOneOrNull()
+                            existing != null && (existing.chapter_id != target ||
+                                existing.ended_at_millis != session.endedAtMillis ||
+                                existing.duration_millis != session.durationMillis)
+                        }
+                    ) {
+                        manualHistoryConflicts++
+                        continue
+                    }
+                    resolvedHistory.getOrPut(target) { mutableListOf() }.add(copy)
                 }
             }
             for ((chapterId, copies) in resolvedHistory) {

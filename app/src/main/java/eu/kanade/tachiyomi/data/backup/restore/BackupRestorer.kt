@@ -302,11 +302,14 @@ class BackupRestorer(
                 try {
                     mangaRestorer.restore(it, backupCategories)
                     if (it.favorite) restoredFavorites++
-                    val conflicts = mangaRestorer.manualChapterConflicts
-                    if (conflicts > 0) {
-                        val reason = "library_chapter_identity_conflict"
-                        failuresByReason[reason] = (failuresByReason[reason] ?: 0) + conflicts
-                        errors.add(Date() to "Library entry: $reason ($conflicts)")
+                    for ((reason, conflicts) in listOf(
+                        "library_chapter_identity_conflict" to mangaRestorer.manualChapterConflicts,
+                        "library_history_identity_conflict" to mangaRestorer.manualHistoryConflicts,
+                    )) {
+                        if (conflicts > 0) {
+                            failuresByReason[reason] = (failuresByReason[reason] ?: 0) + conflicts
+                            errors.add(Date() to "Library entry: $reason ($conflicts)")
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e

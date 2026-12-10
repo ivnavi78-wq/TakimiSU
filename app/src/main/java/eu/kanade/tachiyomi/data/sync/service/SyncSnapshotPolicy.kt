@@ -19,6 +19,7 @@ internal object SyncSnapshotPolicy {
     /** Validate both sides, including entries with no counterpart and initial uploads. */
     fun validate(backup: Backup) {
         validateCondition(backup.backupManga.distinctBy { it.source to it.url }.size == backup.backupManga.size, "duplicate_manga")
+        validateCondition(backup.backupManga.none { manga -> manga.history.any { it.chapterIdentity != null } }, "ambiguous_history_chapter")
         ReadingSessionRestorePolicy.validateSnapshot(backup.backupManga)
         var affectedManga = 0
         var duplicateRows = 0
