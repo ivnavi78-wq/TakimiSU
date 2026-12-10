@@ -206,3 +206,4 @@ jobs:
 # Device acceptance checkpoint: diagnostic UX, source cooldowns, scheduling, backup identity and notification fixes; CI timing profiles.
 # Device acceptance checkpoint: Build 177 queue accounting, legacy frozen backup repair, sync diagnostics and notification progress.
 # Device acceptance checkpoint: Build 178 critical restore, update chain and JSON diagnostic regression fixes.
+# Build 180: settings visual consolidation and pending backup restore regression fixes.
