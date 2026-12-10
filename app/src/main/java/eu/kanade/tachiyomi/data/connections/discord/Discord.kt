@@ -7,7 +7,8 @@ package eu.kanade.tachiyomi.data.connections.discord
 import android.graphics.Color
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.connections.ConnectionsService
-import exh.log.xLogE
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import tachiyomi.i18n.kmk.KMR
 import timber.log.Timber
@@ -35,6 +36,12 @@ class Discord(id: Long) : ConnectionsService(id) {
     override val isLogged: Boolean
         get() = getToken().isNotBlank()
 
+    // KMK -->
+    override val isLoggedInFlow: Flow<Boolean> by lazy {
+        connectionsPreferences.connectionsToken(this).changes().map { it.isNotBlank() }
+    }
+    // KMK <--
+
     override fun getToken(): String {
         return connectionsPreferences.connectionsToken(this).get()
     }
@@ -60,7 +67,6 @@ class Discord(id: Long) : ConnectionsService(id) {
 
         if (account.isActive) {
             accounts.replaceAll { it.copy(isActive = false) }
-            connectionsPreferences.connectionsToken(this).set(account.token)
         }
 
         val index = accounts.indexOfFirst { it.id == account.id }
@@ -71,22 +77,44 @@ class Discord(id: Long) : ConnectionsService(id) {
         }
 
         saveAccounts(accounts)
+        // KMK -->
+        if (account.isActive) {
+            connectionsPreferences.connectionsToken(this).set(account.token)
+        }
+        // KMK <--
     }
 
-    fun removeAccount(accountId: String) {
-        val accounts = getAccounts().toMutableList()
-        accounts.removeAll { it.id == accountId }
-        saveAccounts(accounts)
+    // KMK -->
+    /** Returns true when the removed account owned the current RPC connection. */
+    fun removeAccount(accountId: String): Boolean {
+        val accounts = getAccounts()
+        val removed = accounts.filter { it.id == accountId }
+        if (removed.isEmpty()) return false
+        val remaining = accounts.filterNot { it.id == accountId }
+        saveAccounts(remaining)
+
+        val currentToken = getToken()
+        val ownsCurrentToken = currentToken.isNotBlank() &&
+            removed.any { it.token == currentToken } &&
+            remaining.none { it.token == currentToken }
+        if (ownsCurrentToken) {
+            logout()
+            connectionsPreferences.enableDiscordRPC().set(false)
+        }
+        return ownsCurrentToken
     }
+    // KMK <--
 
     fun setActiveAccount(accountId: String) {
         val accounts = getAccounts().toMutableList()
+        // KMK -->
+        val selectedAccount = accounts.firstOrNull { it.id == accountId } ?: return
+        // KMK <--
         accounts.replaceAll { it.copy(isActive = it.id == accountId) }
         saveAccounts(accounts)
-        // Update active token (should restart RPC later)
-        accounts.find { it.id == accountId }?.let { account ->
-            connectionsPreferences.connectionsToken(this).set(account.token)
-        }
+        // KMK -->
+        connectionsPreferences.connectionsToken(this).set(selectedAccount.token)
+        // KMK <--
     }
 
     fun restartRichPresence(context: android.content.Context) {
@@ -95,12 +123,11 @@ class Discord(id: Long) : ConnectionsService(id) {
     }
 
     private fun saveAccounts(accounts: List<DiscordAccount>) {
-        try {
-            val accountsJson = json.encodeToString(accounts)
-            connectionsPreferences.discordAccounts().set(accountsJson)
-        } catch (e: Exception) {
-            xLogE("Failed to save Discord accounts", e)
-        }
+        // KMK -->
+        // Let the caller report failure before changing the separate active credentials.
+        val accountsJson = json.encodeToString(accounts)
+        connectionsPreferences.discordAccounts().set(accountsJson)
+        // KMK <--
     }
 }
 // <-- AM (DISCORD)

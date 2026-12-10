@@ -1,7 +1,7 @@
 package eu.kanade.presentation.more.settings.screen
 
 import android.content.Context
-import androidx.compose.foundation.BorderStroke
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,27 +13,36 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.core.model.StateScreenModel
+import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -43,7 +52,9 @@ import eu.kanade.domain.connections.service.ConnectionsPreferences
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.tachiyomi.data.connections.ConnectionsManager
 import eu.kanade.tachiyomi.data.connections.discord.DiscordAccount
+import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.ui.setting.connections.DiscordLoginScreen
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
@@ -59,7 +70,10 @@ object DiscordAccountsScreen : Screen {
 
     @Composable
     override fun Content() {
-        DiscordAccountsScreenContent()
+        // KMK -->
+        val screenModel = rememberScreenModel { DiscordAccountsScreenModel() }
+        DiscordAccountsScreenContent(screenModel)
+        // KMK <--
     }
 }
 
@@ -69,14 +83,37 @@ data class DiscordAccountsScreenState(
     val error: String? = null,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DiscordAccountsScreenContent() {
+private fun DiscordAccountsScreenContent(screenModel: DiscordAccountsScreenModel) {
     val navigator = LocalNavigator.currentOrThrow
-    val screenModel = remember { DiscordAccountsScreenModel() }
     val state by screenModel.state.collectAsState()
-
-    val noAccountsFoundString = stringResource(KMR.strings.no_accounts_found)
+    // KMK -->
+    val context = LocalContext.current
+    var removeAccountId by rememberSaveable { mutableStateOf<String?>(null) }
+    state.accounts.firstOrNull { it.id == removeAccountId }?.let { account ->
+        AlertDialog(
+            onDismissRequest = { removeAccountId = null },
+            title = { Text(stringResource(KMR.strings.discord_remove_account_title, account.username)) },
+            text = { Text(stringResource(KMR.strings.discord_remove_account_message)) },
+            dismissButton = {
+                TextButton(onClick = { removeAccountId = null }) {
+                    Text(stringResource(MR.strings.action_cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        removeAccountId = null
+                        screenModel.removeAccount(account.id, context)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text(stringResource(MR.strings.action_delete))
+                }
+            },
+        )
+    }
+    // KMK <--
 
     Scaffold(
         topBar = {
@@ -104,8 +141,6 @@ private fun DiscordAccountsScreenContent() {
                 .padding(paddingValues),
         ) {
             val (isLoading, error, accounts) = state.let { Triple(it.isLoading, it.error, it.accounts) }
-            val context = LocalContext.current
-
             when {
                 isLoading -> {
                     CircularProgressIndicator(
@@ -113,28 +148,64 @@ private fun DiscordAccountsScreenContent() {
                     )
                 }
                 error != null -> {
-                    Text(
-                        text = error,
-                        color = MaterialTheme.colorScheme.error,
+                    // KMK -->
+                    Column(
                         modifier = Modifier
                             .align(Alignment.Center)
                             .padding(16.dp),
-                    )
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(text = error, color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = screenModel::refreshAccounts) {
+                            Text(stringResource(MR.strings.action_retry))
+                        }
+                    }
+                    // KMK <--
                 }
+                // KMK -->
+                accounts.isEmpty() -> {
+                    Column(
+                        modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = stringResource(KMR.strings.no_accounts_found),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        TextButton(onClick = { navigator.push(DiscordLoginScreen()) }) {
+                            Text(stringResource(MR.strings.action_add))
+                        }
+                    }
+                }
+                // KMK <--
                 else -> {
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
+                        // KMK -->
+                        modifier = Modifier.fillMaxSize().selectableGroup(),
+                        // KMK <--
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(16.dp),
                     ) {
                         item {
-                            Text("Аккаунтов: ${accounts.size}. Нажмите на аккаунт, чтобы сделать его активным.", style = MaterialTheme.typography.bodyMedium)
+                            // KMK -->
+                            Text(
+                                text = stringResource(KMR.strings.discord_accounts_summary, accounts.size),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            // KMK <--
                         }
                         items(accounts.sortedByDescending { it.isActive }, key = { it.id }) { account ->
                             DiscordAccountItem(
                                 account = account,
-                                onRemove = { screenModel.removeAccount(account.id) },
-                                onSetActive = { screenModel.setActiveAccount(account.id, context) },
+                                // KMK -->
+                                onRemove = { removeAccountId = account.id },
+                                onSetActive = {
+                                    if (!account.isActive) screenModel.setActiveAccount(account.id, context)
+                                },
+                                // KMK <--
                             )
                         }
                     }
@@ -142,51 +213,54 @@ private fun DiscordAccountsScreenContent() {
             }
         }
     }
-
-    LaunchedEffect(Unit) {
-        screenModel.setNoAccountsFoundString(noAccountsFoundString)
-        screenModel.refreshAccounts()
-    }
 }
 
 class DiscordAccountsScreenModel : StateScreenModel<DiscordAccountsScreenState>(DiscordAccountsScreenState()) {
     private val discord = Injekt.get<ConnectionsManager>().discord
     private val connectionsPreferences = Injekt.get<ConnectionsPreferences>()
-    private var noAccountsFoundString: String = ""
 
     init {
         screenModelScope.launch {
-            connectionsPreferences.discordAccounts().changes()
-                .collect { loadAccounts() }
+            // KMK -->
+            combine(
+                connectionsPreferences.discordAccounts().changes(),
+                connectionsPreferences.connectionsToken(discord).changes(),
+            ) { _, _ -> Unit }.collect { loadAccounts() }
+            // KMK <--
         }
         loadAccounts()
     }
 
-    fun setNoAccountsFoundString(value: String) {
-        noAccountsFoundString = value
+    private fun loadAccounts() {
+        // KMK -->
+        runCatching {
+            val accounts = discord.getAccounts()
+            val token = discord.getToken().takeIf { it.isNotBlank() }
+            val current = accounts.firstOrNull { it.token == token && it.isActive }
+                ?: accounts.firstOrNull { it.token == token }
+            val displayedAccounts = accounts.map { it.copy(isActive = it.id == current?.id) }
+            mutableState.update { it.copy(accounts = displayedAccounts, isLoading = false, error = null) }
+        }.onFailure { e ->
+            mutableState.update {
+                it.copy(
+                    isLoading = false,
+                    error = e.message ?: "Unknown error",
+                )
+            }
+        }
+        // KMK <--
     }
 
-    private fun loadAccounts() {
+    // KMK -->
+    fun removeAccount(accountId: String, context: Context) {
         screenModelScope.launch {
             mutableState.update { it.copy(isLoading = true, error = null) }
             runCatching {
-                val accounts = discord.getAccounts()
-                if (accounts.isEmpty()) {
-                    mutableState.update {
-                        it.copy(
-                            accounts = emptyList(),
-                            isLoading = false,
-                            error = noAccountsFoundString,
-                        )
-                    }
-                } else {
-                    mutableState.update {
-                        it.copy(
-                            accounts = accounts,
-                            isLoading = false,
-                        )
-                    }
+                if (discord.removeAccount(accountId)) {
+                    // Stop the existing service directly: restarting with an empty token does not close its socket.
+                    context.stopService(Intent(context, DiscordRPCService::class.java))
                 }
+                loadAccounts()
             }.onFailure { e ->
                 mutableState.update {
                     it.copy(
@@ -198,17 +272,7 @@ class DiscordAccountsScreenModel : StateScreenModel<DiscordAccountsScreenState>(
         }
     }
 
-    fun removeAccount(accountId: String) {
-        screenModelScope.launch {
-            mutableState.update { it.copy(isLoading = true, error = null) }
-            runCatching {
-                discord.removeAccount(accountId)
-                loadAccounts()
-            }.onFailure { e ->
-                mutableState.update { it.copy(isLoading = false, error = e.message ?: "Unknown error") }
-            }
-        }
-    }
+    // KMK <--
 
     fun setActiveAccount(accountId: String, context: Context) {
         screenModelScope.launch {
@@ -234,28 +298,29 @@ private fun DiscordAccountItem(
     onRemove: () -> Unit,
     onSetActive: () -> Unit,
 ) {
-    OutlinedCard(
-        onClick = onSetActive,
+    // KMK -->
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        border = BorderStroke(1.dp, if (account.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+        shape = MaterialTheme.shapes.large,
+        color = if (account.isActive) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .selectable(selected = account.isActive, role = Role.RadioButton, onClick = onSetActive)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AsyncImage(
                 model = account.avatarUrl,
                 contentDescription = null,
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(40.dp).clip(CircleShape),
             )
 
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 12.dp),
             ) {
                 Text(
                     text = account.username,
@@ -265,10 +330,12 @@ private fun DiscordAccountItem(
                     Text(
                         text = stringResource(KMR.strings.active_account),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                 }
             }
+
+            RadioButton(selected = account.isActive, onClick = null)
 
             IconButton(onClick = onRemove) {
                 Icon(
@@ -279,4 +346,5 @@ private fun DiscordAccountItem(
             }
         }
     }
+    // KMK <--
 }

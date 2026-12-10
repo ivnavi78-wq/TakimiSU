@@ -16,6 +16,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,17 +48,21 @@ import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.connections.ConnectionsManager
 import eu.kanade.tachiyomi.data.connections.discord.DiscordAccount
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.network.await
 import eu.kanade.tachiyomi.util.system.isDebugBuildType
 import eu.kanade.tachiyomi.util.system.setDefaultSettings
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.persistentListOf
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import tachiyomi.core.common.util.lang.launchIO
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
@@ -83,6 +88,30 @@ class DiscordLoginScreen : Screen() {
         val context = LocalContext.current
 
         var currentUrl by remember { mutableStateOf(DISCORD_LOGIN_URL) }
+        // KMK -->
+        var signingIn by remember { mutableStateOf(false) }
+        val closeScreen: () -> Unit = {
+            if (scope.isActive) {
+                scope.cancel()
+                navigator.pop()
+            }
+        }
+        val onTokenRetrieved: (String, WebView) -> Unit = { token, view ->
+            // JavascriptInterface callbacks arrive off-main; serialize both entry points with the screen UI.
+            scope.launch {
+                if (signingIn || token.isBlank() || token == JS_TOKEN_NULL || token == JS_TOKEN_ERROR) return@launch
+                signingIn = true
+                try {
+                    if (login(token, context)) {
+                        view.loadUrl("about:blank")
+                        closeScreen()
+                    }
+                } finally {
+                    signingIn = false
+                }
+            }
+        }
+        // KMK <--
 
         val webViewClient = remember {
             object : AccompanistWebViewClient() {
@@ -93,7 +122,9 @@ class DiscordLoginScreen : Screen() {
                             "priority=${detail.rendererPriorityAtExit()}"
                     }
                     context.toast(MR.strings.information_webview_crashed, Toast.LENGTH_LONG)
-                    navigator.pop()
+                    // KMK -->
+                    closeScreen()
+                    // KMK <--
                     return true
                 }
 
@@ -182,13 +213,9 @@ class DiscordLoginScreen : Screen() {
                     message: String,
                     result: JsResult,
                 ): Boolean {
-                    if (message != JS_TOKEN_NULL && message != JS_TOKEN_ERROR) {
-                        login(message, context)
-                        scope.launch(Dispatchers.Main) {
-                            view.loadUrl("about:blank")
-                            navigator.pop()
-                        }
-                    }
+                    // KMK -->
+                    onTokenRetrieved(message, view)
+                    // KMK <--
                     result.confirm()
                     return true
                 }
@@ -201,8 +228,10 @@ class DiscordLoginScreen : Screen() {
                     Column {
                         AppBar(
                             title = stringResource(MR.strings.login_title, stringResource(KMR.strings.connections_discord)),
-                            subtitle = currentUrl,
-                            navigateUp = { navigator.pop() },
+                            // KMK -->
+                            subtitle = if (signingIn) stringResource(MR.strings.logging_in) else currentUrl,
+                            navigateUp = closeScreen,
+                            // KMK <--
                             actions = {
                                 AppBarActions(
                                     persistentListOf(
@@ -220,19 +249,27 @@ class DiscordLoginScreen : Screen() {
                         )
                     }
 
-                    when (val loadingState = state.loadingState) {
-                        is LoadingState.Initializing -> LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .align(Alignment.BottomCenter),
+                    // KMK -->
+                    if (signingIn) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
                         )
-                        is LoadingState.Loading -> LinearProgressIndicator(
-                            progress = { loadingState.progress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .align(Alignment.BottomCenter),
-                        )
-                        else -> {}
+                    } else {
+                        when (val loadingState = state.loadingState) {
+                            // KMK <--
+                            is LoadingState.Initializing -> LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.BottomCenter),
+                            )
+                            is LoadingState.Loading -> LinearProgressIndicator(
+                                progress = { loadingState.progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.BottomCenter),
+                            )
+                            else -> {}
+                        }
                     }
                 }
             },
@@ -262,13 +299,9 @@ class DiscordLoginScreen : Screen() {
                             @Suppress("unused")
                             @JavascriptInterface
                             fun onRetrieveToken(token: String) {
-                                if (token != JS_TOKEN_NULL && token != JS_TOKEN_ERROR) {
-                                    login(token, context)
-                                    scope.launch(Dispatchers.Main) {
-                                        webView.loadUrl("about:blank")
-                                        navigator.pop()
-                                    }
-                                }
+                                // KMK -->
+                                onTokenRetrieved(token, webView)
+                                // KMK <--
                             }
                         },
                         "Android",
@@ -278,61 +311,57 @@ class DiscordLoginScreen : Screen() {
                 chromeClient = webChromeClient,
             )
         }
+        // KMK -->
+        BackHandler(enabled = signingIn, onBack = closeScreen)
+        // KMK <--
     }
 
-    private fun login(token: String, context: Context) {
+    // KMK -->
+    private suspend fun login(token: String, context: Context): Boolean {
         val connectionsManager: ConnectionsManager by lazy { Injekt.get() }
         val connectionsPreferences: ConnectionsPreferences by lazy { Injekt.get() }
         val networkHelper: NetworkHelper by lazy { Injekt.get() }
         val json: Json by lazy { Injekt.get<Json>() }
 
-        @Suppress("OPT_IN_USAGE")
-        launchIO {
-            try {
+        return try {
+            val account = withIOContext {
                 networkHelper.client.newCall(
                     okhttp3.Request.Builder()
                         .url(DISCORD_USER_API_URL)
                         .addHeader("Authorization", token)
                         .build(),
-                ).execute().use { response ->
-                    if (response.isSuccessful) {
-                        val body = response.body.string()
-                        val account = json.decodeFromString<DiscordAccount>(body)
-                            .copy(
-                                token = token,
-                                isActive = true,
-                            )
-                        connectionsManager.discord.addAccount(account)
-
-                        // Move preference writes into background coroutine
-                        connectionsPreferences.connectionsToken(connectionsManager.discord).set(token)
-                        connectionsPreferences.setConnectionsCredentials(
-                            connectionsManager.discord,
-                            "Discord",
-                            "Logged In",
+                ).await().use { response ->
+                    check(response.isSuccessful) { "Discord account lookup failed" }
+                    json.decodeFromString<DiscordAccount>(response.body.string())
+                        .copy(
+                            token = token,
+                            isActive = true,
                         )
-                    }
-                }
-                // Show toast on main thread
-                withContext(Dispatchers.Main) {
-                    context.toast(MR.strings.login_success)
-                }
-            } catch (e: Exception) {
-                logcat(LogPriority.ERROR, e) { "Discord login error: ${e.message}" }
-                // Show toast on main thread
-                withContext(Dispatchers.Main) {
-                    context.toast(KMR.strings.login_failed)
                 }
             }
+            // The screen's Main coroutine owns these writes, just like account selection and removal.
+            currentCoroutineContext().ensureActive()
+            connectionsManager.discord.addAccount(account)
+            connectionsPreferences.setConnectionsCredentials(connectionsManager.discord, "Discord", "Logged In")
+            context.toast(MR.strings.login_success)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            context.toast(KMR.strings.login_failed)
+            false
         }
     }
+    // KMK <--
 
     private fun clearCookies(url: String) {
         val networkHelper: NetworkHelper by lazy { Injekt.get() }
 
         url.toHttpUrlOrNull()?.let {
             val cleared = networkHelper.cookieJar.remove(it)
-            logcat { "Cleared $cleared cookies for: $url" }
+            // KMK -->
+            logcat { "Cleared $cleared Discord cookies" }
+            // KMK <--
         }
     }
 }

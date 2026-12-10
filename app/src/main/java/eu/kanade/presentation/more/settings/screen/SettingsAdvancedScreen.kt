@@ -342,11 +342,17 @@ object SettingsAdvancedScreen : SearchableSettings {
                     onClick = {
                         try {
                             WebView(context).run {
-                                setDefaultSettings()
-                                clearCache(true)
-                                clearFormData()
-                                clearHistory()
-                                clearSslPreferences()
+                                // KMK -->
+                                try {
+                                    setDefaultSettings()
+                                    clearCache(true)
+                                    clearFormData()
+                                    clearHistory()
+                                    clearSslPreferences()
+                                } finally {
+                                    destroy()
+                                }
+                                // KMK <--
                             }
                             WebStorage.getInstance().deleteAllData()
                             context.applicationInfo?.dataDir?.let {

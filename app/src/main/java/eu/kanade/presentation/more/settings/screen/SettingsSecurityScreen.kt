@@ -1,10 +1,11 @@
 package eu.kanade.presentation.more.settings.screen
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -22,18 +23,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -57,6 +61,7 @@ import kotlinx.collections.immutable.toImmutableMap
 import mihon.core.archive.CbzCrypto
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
@@ -148,7 +153,9 @@ object SettingsSecurityScreen : SearchableSettings {
                     },
                     run {
                         val selection by securityPreferences.authenticatorDays().collectAsState()
-                        var dialogOpen by remember { mutableStateOf(false) }
+                        // KMK -->
+                        var dialogOpen by rememberSaveable { mutableStateOf(false) }
+                        // KMK <--
                         if (dialogOpen) {
                             SetLockedDaysDialog(
                                 onDismissRequest = { dialogOpen = false },
@@ -298,41 +305,44 @@ object SettingsSecurityScreen : SearchableSettings {
         initialSelection: Int,
         onDaysSelected: (Int) -> Unit,
     ) {
-        val selected = remember(initialSelection) {
-            DayOption.entries.filter { it.day and initialSelection == it.day }
-                .toMutableStateList()
+        // KMK -->
+        var selected by rememberSaveable(initialSelection) {
+            mutableIntStateOf(initialSelection and DayOption.entries.fold(0) { mask, day -> mask or day.day })
         }
+        // KMK <--
         AlertDialog(
             onDismissRequest = onDismissRequest,
             title = { Text(text = stringResource(SYMR.strings.biometric_lock_days)) },
             text = {
                 LazyColumn {
                     DayOption.entries.forEach { day ->
-                        item {
-                            val isSelected = selected.contains(day)
-                            val onSelectionChanged = {
-                                when (!isSelected) {
-                                    true -> selected.add(day)
-                                    false -> selected.remove(day)
-                                }
-                            }
+                        // KMK -->
+                        item(key = day.day) {
+                            val isSelected = selected and day.day == day.day
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onSelectionChanged() },
+                                    .heightIn(min = 48.dp)
+                                    .toggleable(
+                                        value = isSelected,
+                                        role = Role.Checkbox,
+                                        onValueChange = { selected = selected xor day.day },
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
                             ) {
                                 Checkbox(
                                     checked = isSelected,
-                                    onCheckedChange = { onSelectionChanged() },
+                                    onCheckedChange = null,
                                 )
                                 Text(
                                     text = stringResource(day.stringRes),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.padding(start = 12.dp),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.weight(1f).padding(start = 16.dp),
                                 )
                             }
                         }
+                        // KMK <--
                     }
                 }
             },
@@ -341,13 +351,9 @@ object SettingsSecurityScreen : SearchableSettings {
             ),
             confirmButton = {
                 TextButton(
-                    onClick = {
-                        onDaysSelected(
-                            selected.fold(0) { i, day ->
-                                i or day.day
-                            },
-                        )
-                    },
+                    // KMK -->
+                    onClick = { onDaysSelected(selected) },
+                    // KMK <--
                 ) {
                     Text(text = stringResource(MR.strings.action_ok))
                 }
@@ -391,12 +397,14 @@ object SettingsSecurityScreen : SearchableSettings {
                             },
                         ) {
                             Icon(
+                                // KMK -->
                                 imageVector = if (passwordVisibility) {
-                                    Icons.Default.Visibility
-                                } else {
                                     Icons.Default.VisibilityOff
+                                } else {
+                                    Icons.Default.Visibility
                                 },
-                                contentDescription = null,
+                                contentDescription = stringResource(if (passwordVisibility) KMR.strings.hide_password else KMR.strings.show_password),
+                                // KMK <--
                             )
                         }
                     },
@@ -407,12 +415,18 @@ object SettingsSecurityScreen : SearchableSettings {
                     keyboardActions = KeyboardActions(
                         onDone = { onReturnPassword(password) },
                     ),
-                    modifier = Modifier.onKeyEvent {
-                        if (it.key == Key.Enter) {
-                            return@onKeyEvent true
-                        }
-                        false
-                    },
+                    // KMK -->
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onPreviewKeyEvent {
+                            if (it.key == Key.Enter || it.key == Key.NumPadEnter) {
+                                if (it.type == KeyEventType.KeyUp) onReturnPassword(password)
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                    // KMK <--
                     visualTransformation = if (passwordVisibility) {
                         VisualTransformation.None
                     } else {

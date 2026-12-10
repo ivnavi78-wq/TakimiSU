@@ -4,17 +4,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -28,7 +30,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.StringResource
@@ -56,32 +58,42 @@ fun TrackStatusSelector(
         title = stringResource(MR.strings.status),
         content = {
             val state = rememberLazyListState()
-            ScrollbarLazyColumn(state = state) {
+            // KMK -->
+            ScrollbarLazyColumn(state = state, modifier = Modifier.selectableGroup()) {
+                // KMK <--
                 selections.forEach { (key, value) ->
                     val isSelected = selection == key
-                    item {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .selectable(
-                                    selected = isSelected,
-                                    onClick = { onSelectionChange(key) },
-                                )
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize(),
+                    // KMK -->
+                    item(key = key) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
                         ) {
-                            RadioButton(
-                                selected = isSelected,
-                                onClick = null,
-                            )
-                            Text(
-                                text = value?.let { stringResource(it) } ?: "",
-                                style = MaterialTheme.typography.bodyLarge.merge(),
-                                modifier = Modifier.padding(start = 24.dp),
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .selectable(
+                                        selected = isSelected,
+                                        role = Role.RadioButton,
+                                        onClick = { onSelectionChange(key) },
+                                    )
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = null,
+                                )
+                                Text(
+                                    text = value?.let { stringResource(it) } ?: "",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.weight(1f).padding(start = 16.dp),
+                                )
+                            }
                         }
                     }
+                    // KMK <--
                 }
             }
             if (state.canScrollBackward) HorizontalDivider(modifier = Modifier.align(Alignment.TopCenter))
@@ -129,7 +141,9 @@ fun TrackScoreSelector(
             WheelTextPicker(
                 items = selections,
                 modifier = Modifier.align(Alignment.Center),
-                startIndex = selections.indexOf(selection).takeIf { it > 0 } ?: (selections.size / 2),
+                // KMK -->
+                startIndex = selections.indexOf(selection).takeIf { it >= 0 } ?: (selections.size / 2),
+                // KMK <--
                 onSelectionChanged = { onSelectionChange(selections[it]) },
             )
         },
@@ -151,38 +165,52 @@ fun TrackDateSelector(
         initialSelectedDateMillis = initialSelectedDateMillis,
         selectableDates = selectableDates,
     )
+    // KMK -->
+    val selectedDate = pickerState.selectedDateMillis
+    val canConfirm = selectedDate?.let(selectableDates::isSelectableDate) == true
+    // KMK <--
     AlertDialogContent(
         modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
         title = { Text(text = title) },
         content = {
+            // KMK -->
             Column {
                 DatePicker(
                     state = pickerState,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
                     title = null,
                     headline = null,
-                    showModeToggle = false,
+                    showModeToggle = true,
                 )
 
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small, Alignment.End),
                 ) {
                     if (onRemove != null) {
-                        TextButton(onClick = onRemove) {
+                        TextButton(
+                            onClick = onRemove,
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        ) {
                             Text(text = stringResource(MR.strings.action_remove))
                         }
-                        Spacer(modifier = Modifier.weight(1f))
                     }
                     TextButton(onClick = onDismissRequest) {
                         Text(text = stringResource(MR.strings.action_cancel))
                     }
-                    TextButton(onClick = { onConfirm(pickerState.selectedDateMillis!!) }) {
+                    TextButton(
+                        enabled = canConfirm,
+                        onClick = { selectedDate?.takeIf(selectableDates::isSelectableDate)?.let(onConfirm) },
+                    ) {
                         Text(text = stringResource(MR.strings.action_ok))
                     }
                 }
             }
+            // KMK <--
         },
     )
 }
@@ -193,7 +221,6 @@ private fun BaseSelector(
     content: @Composable BoxScope.() -> Unit,
     onConfirm: () -> Unit,
     onDismissRequest: () -> Unit,
-    thirdButton: @Composable (RowScope.() -> Unit)? = null,
 ) {
     AlertDialogContent(
         modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
@@ -205,14 +232,11 @@ private fun BaseSelector(
             )
         },
         buttons = {
-            Row(
+            // KMK -->
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small, Alignment.End),
             ) {
-                if (thirdButton != null) {
-                    thirdButton()
-                    Spacer(modifier = Modifier.weight(1f))
-                }
                 TextButton(onClick = onDismissRequest) {
                     Text(text = stringResource(MR.strings.action_cancel))
                 }
@@ -220,6 +244,7 @@ private fun BaseSelector(
                     Text(text = stringResource(MR.strings.action_ok))
                 }
             }
+            // KMK <--
         },
     )
 }

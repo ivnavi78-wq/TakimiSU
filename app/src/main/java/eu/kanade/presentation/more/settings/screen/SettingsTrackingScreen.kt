@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.Visibility
@@ -18,9 +21,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
@@ -31,7 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
@@ -40,7 +45,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.track.model.AutoTrackState
@@ -58,13 +62,14 @@ import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentMap
-import tachiyomi.core.common.util.lang.launchIO
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
-import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -235,6 +240,29 @@ object SettingsTrackingScreen : SearchableSettings {
         var password by remember { mutableStateOf(TextFieldValue(tracker.getPassword())) }
         var processing by remember { mutableStateOf(false) }
         var inputError by remember { mutableStateOf(false) }
+        // KMK -->
+        val focusManager = LocalFocusManager.current
+        val submitLogin: () -> Unit = {
+            if (!processing && username.text.isNotBlank() && password.text.isNotBlank()) {
+                val enteredUsername = username.text
+                val enteredPassword = password.text
+                processing = true
+                inputError = false
+                focusManager.clearFocus()
+                scope.launch {
+                    try {
+                        val result = withIOContext {
+                            checkLogin(context, tracker, enteredUsername, enteredPassword)
+                        }
+                        inputError = !result
+                        if (result) onDismissRequest()
+                    } finally {
+                        processing = false
+                    }
+                }
+            }
+        }
+        // KMK <--
 
         AlertDialog(
             onDismissRequest = onDismissRequest,
@@ -253,15 +281,29 @@ object SettingsTrackingScreen : SearchableSettings {
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // KMK -->
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    // KMK <--
                     OutlinedTextField(
                         modifier = Modifier
                             .fillMaxWidth()
                             .semantics { contentType = ContentType.Username + ContentType.EmailAddress },
                         value = username,
-                        onValueChange = { username = it },
+                        // KMK -->
+                        onValueChange = {
+                            username = it
+                            inputError = false
+                        },
+                        enabled = !processing,
+                        // KMK <--
                         label = { Text(text = stringResource(uNameStringRes)) },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        // KMK -->
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                        // KMK <--
                         singleLine = true,
                         isError = inputError && !processing,
                     )
@@ -272,7 +314,13 @@ object SettingsTrackingScreen : SearchableSettings {
                             .fillMaxWidth()
                             .semantics { contentType = ContentType.Password },
                         value = password,
-                        onValueChange = { password = it },
+                        // KMK -->
+                        onValueChange = {
+                            password = it
+                            inputError = false
+                        },
+                        enabled = !processing,
+                        // KMK <--
                         label = { Text(text = stringResource(MR.strings.password)) },
                         trailingIcon = {
                             IconButton(onClick = { hidePassword = !hidePassword }) {
@@ -282,7 +330,9 @@ object SettingsTrackingScreen : SearchableSettings {
                                     } else {
                                         Icons.Filled.VisibilityOff
                                     },
-                                    contentDescription = null,
+                                    // KMK -->
+                                    contentDescription = stringResource(if (hidePassword) KMR.strings.show_password else KMR.strings.hide_password),
+                                    // KMK <--
                                 )
                             }
                         },
@@ -295,29 +345,30 @@ object SettingsTrackingScreen : SearchableSettings {
                             keyboardType = KeyboardType.Password,
                             imeAction = ImeAction.Done,
                         ),
+                        // KMK -->
+                        keyboardActions = KeyboardActions(onDone = { submitLogin() }),
+                        // KMK <--
                         singleLine = true,
                         isError = inputError && !processing,
                     )
+                    // KMK -->
+                    if (inputError) {
+                        Text(
+                            text = stringResource(KMR.strings.login_failed),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    // KMK <--
                 }
             },
             confirmButton = {
                 Button(
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !processing && username.text.isNotBlank() && password.text.isNotBlank(),
-                    onClick = {
-                        scope.launchIO {
-                            processing = true
-                            val result = checkLogin(
-                                context = context,
-                                tracker = tracker,
-                                username = username.text,
-                                password = password.text,
-                            )
-                            inputError = !result
-                            if (result) onDismissRequest()
-                            processing = false
-                        }
-                    },
+                    // KMK -->
+                    onClick = submitLogin,
+                    // KMK <--
                 ) {
                     val id = if (processing) MR.strings.logging_in else MR.strings.login
                     Text(text = stringResource(id))
@@ -336,7 +387,11 @@ object SettingsTrackingScreen : SearchableSettings {
             tracker.login(username, password)
             withUIContext { context.toast(MR.strings.login_success) }
             true
-        } catch (e: Throwable) {
+            // KMK -->
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // KMK <--
             tracker.logout()
             withUIContext { context.toast(e.message.toString()) }
             false
@@ -354,34 +409,27 @@ object SettingsTrackingScreen : SearchableSettings {
             title = {
                 Text(
                     text = stringResource(MR.strings.logout_title, tracker.name),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
                 )
             },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall)) {
-                    OutlinedButton(
-                        modifier = Modifier.weight(1f),
-                        onClick = onDismissRequest,
-                    ) {
-                        Text(text = stringResource(MR.strings.action_cancel))
-                    }
-                    Button(
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            tracker.logout()
-                            onDismissRequest()
-                            context.toast(MR.strings.logout_success)
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError,
-                        ),
-                    ) {
-                        Text(text = stringResource(MR.strings.logout))
-                    }
+            // KMK -->
+            dismissButton = {
+                TextButton(onClick = onDismissRequest) {
+                    Text(text = stringResource(MR.strings.action_cancel))
                 }
             },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        tracker.logout()
+                        onDismissRequest()
+                        context.toast(MR.strings.logout_success)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text(text = stringResource(MR.strings.logout))
+                }
+            },
+            // KMK <--
         )
     }
 }
