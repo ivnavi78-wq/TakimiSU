@@ -1,6 +1,7 @@
 package eu.kanade.presentation.more.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,7 +42,7 @@ fun PreferenceScreen(
     items: List<Preference>,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    groupedCards: Boolean = false,
+    groupedCards: Boolean = true,
 ) {
     val state = rememberLazyListState()
     // Consume the navigation request once, then keep the highlight local to this screen.
@@ -148,9 +149,10 @@ private fun GroupedPreferenceRow(
                 if (item.title == highlightKey) {
                     MaterialTheme.colorScheme.primaryContainer
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainer
+                    MaterialTheme.colorScheme.surfaceContainerHigh
                 },
-            ),
+            )
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
     ) {
         PreferenceItem(item = item, highlightKey = null)
     }

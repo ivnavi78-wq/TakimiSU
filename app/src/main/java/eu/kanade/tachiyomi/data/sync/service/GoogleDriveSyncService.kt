@@ -255,6 +255,8 @@ class GoogleDriveService(private val context: Context) {
         const val REDIRECT_URI = "eu.kanade.google.oauth:/oauth2redirect"
         private val authorizationAttempts = DriveAuthorizationAttempts(SystemClock::elapsedRealtime)
 
+        internal class SignInLaunchFailure(val stage: String) : IllegalStateException(stage)
+
         internal fun currentConnectionEpoch(): Long = authorizationAttempts.connectionEpoch()
 
         internal fun selectSyncService(preferences: SyncPreferences, value: Int) {
@@ -302,11 +304,22 @@ class GoogleDriveService(private val context: Context) {
             authorizationAttempts.begin(syncPreferences.googleDriveRefreshToken().get())
         }
         try {
+            val authorizationUrl = try {
+                generateAuthorizationUrl(attempt)
+            } catch (_: java.io.FileNotFoundException) {
+                throw SignInLaunchFailure("В APK отсутствует конфигурация OAuth Google Drive")
+            } catch (_: Exception) {
+                throw SignInLaunchFailure("Некорректная конфигурация OAuth Google Drive")
+            }
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                data = Uri.parse(generateAuthorizationUrl(attempt))
+                data = Uri.parse(authorizationUrl)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            launch(intent)
+            try {
+                launch(intent)
+            } catch (_: android.content.ActivityNotFoundException) {
+                throw SignInLaunchFailure("Не найден браузер для входа в Google Drive")
+            }
         } catch (e: Exception) {
             authorizationAttempts.discard(attempt)
             throw e

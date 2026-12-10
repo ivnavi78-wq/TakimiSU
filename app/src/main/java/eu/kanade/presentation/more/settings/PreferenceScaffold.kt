@@ -12,7 +12,7 @@ fun PreferenceScaffold(
     titleRes: StringResource,
     actions: @Composable RowScope.() -> Unit = {},
     onBackPressed: (() -> Unit)? = null,
-    groupedCards: Boolean = false,
+    groupedCards: Boolean = true,
     itemsProvider: @Composable () -> List<Preference>,
 ) {
     Scaffold(

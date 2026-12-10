@@ -79,7 +79,6 @@ class LibraryUpdateNotifier(
         context.notificationBuilder(Notifications.CHANNEL_LIBRARY_PROGRESS) {
             setContentTitle(context.stringResource(MR.strings.app_name))
             setSmallIcon(R.drawable.ic_takimisu_status)
-            setLargeIcon(notificationBitmap)
             automatic?.let { setContentText(if (it) "Автоматически · по расписанию" else "Вручную") }
             setOngoing(true)
             setOnlyAlertOnce(true)

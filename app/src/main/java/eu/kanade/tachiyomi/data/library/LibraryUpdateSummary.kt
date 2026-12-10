@@ -90,6 +90,7 @@ internal data class LibraryUpdateSummary(
         )
         return buildString {
             val scopeLabel = when (selectionScope) {
+                "all_library" -> "Вся библиотека (вручную)"
                 "selected_titles" -> "Выбранные тайтлы / умная полка"
                 "category" -> "Текущая категория"
                 "library_categories" -> "Библиотека с настройками категорий"

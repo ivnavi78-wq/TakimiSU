@@ -657,9 +657,11 @@ object SettingsDataScreen : SearchableSettings {
                 onClick = {
                     try {
                         googleDriveSync.launchSignIn { context.startActivity(it) }
-                    } catch (_: Exception) {
-                        logcat(LogPriority.WARN) { "Unable to launch Google Drive authorization" }
-                        context.toast(context.stringResource(SYMR.strings.google_drive_login_failed, "Google Drive authorization failed"))
+                    } catch (e: Exception) {
+                        val detail = (e as? GoogleDriveService.Companion.SignInLaunchFailure)?.stage
+                            ?: "Не удалось запустить вход в браузере"
+                        logcat(LogPriority.WARN) { "Unable to launch Google Drive authorization: $detail" }
+                        context.toast(context.stringResource(SYMR.strings.google_drive_login_failed, detail))
                     }
                 },
             ),

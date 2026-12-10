@@ -1,6 +1,7 @@
 package eu.kanade.presentation.more.settings.widget
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,7 +57,8 @@ internal fun SettingsNavigationTile(
             .padding(horizontal = 12.dp)
             .padding(bottom = if (last) 0.dp else 2.dp)
             .clip(shape)
-            .background(if (selected) colors.secondaryContainer else colors.surfaceContainer)
+            .background(if (selected) colors.secondaryContainer else colors.surfaceContainerHigh)
+            .border(1.dp, colors.outlineVariant, shape)
             .selectable(selected = selected, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

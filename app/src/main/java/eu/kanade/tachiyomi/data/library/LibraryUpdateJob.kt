@@ -387,6 +387,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             selectionScope = "category"
             libraryManga.filter { categoryId in it.categories }
             // SY -->
+        } else if (target == Target.CHAPTERS && !automaticChapterUpdate && group == LibraryGroup.BY_DEFAULT) {
+            // An explicit whole-library refresh is not a scheduled category-filtered update.
+            selectionScope = "all_library"
+            libraryManga
         } else if (
             group == LibraryGroup.BY_DEFAULT ||
             groupLibraryUpdateType == GroupLibraryMode.GLOBAL ||
