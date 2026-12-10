@@ -194,6 +194,26 @@ class FetchIntervalTest {
         next shouldBe testTime.plusDays(FetchInterval.MANUAL_DISABLE.toLong()).toInstant().toEpochMilli()
     }
 
+    // KMK -->
+    @Test
+    fun `only a new release reaching the expected day advances an automatic due date`() {
+        val day = ZonedDateTime.parse("2025-03-08T00:00:00-05:00[America/New_York]")
+        val due = day.toInstant().toEpochMilli()
+        val now = day.plusHours(12)
+        val window = fetchInterval.getWindow(now)
+        val manga = Manga.create().copy(nextUpdate = due)
+
+        fun next(release: Long?, interval: Int = 7) =
+            fetchInterval.calculateNextUpdate(manga, interval, now, window, release)
+
+        next(due) shouldBe day.plusDays(7).toInstant().toEpochMilli()
+        next(null) shouldBe due
+        next(due - 1) shouldBe due
+        next(now.plusDays(1).toInstant().toEpochMilli()) shouldBe due
+        next(due, -7) shouldBe due
+    }
+    // KMK <--
+
     private fun chapterWithTime(chapter: Chapter, duration: Duration): Chapter {
         val newTime = testTime.plus(duration.toJavaDuration()).toEpochSecond() * 1000
         return chapter.copy(dateFetch = newTime, dateUpload = newTime)

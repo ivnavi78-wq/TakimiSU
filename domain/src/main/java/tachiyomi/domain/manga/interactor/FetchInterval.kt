@@ -18,6 +18,9 @@ class FetchInterval(
         manga: Manga,
         dateTime: ZonedDateTime,
         window: Pair<Long, Long>,
+        // KMK -->
+        latestRelease: Long? = null,
+        // KMK <--
     ): MangaUpdate {
         val interval = manga.fetchInterval.takeIf { it < 0 } ?: calculateInterval(
             chapters = getChaptersByMangaId.awaitStrict(manga.id, applyFilter = true),
@@ -29,7 +32,9 @@ class FetchInterval(
         } else {
             window
         }
-        val nextUpdate = calculateNextUpdate(manga, interval, dateTime, currentWindow)
+        // KMK -->
+        val nextUpdate = calculateNextUpdate(manga, interval, dateTime, currentWindow, latestRelease)
+        // KMK <--
 
         return MangaUpdate(id = manga.id, nextUpdate = nextUpdate, fetchInterval = interval)
     }
@@ -75,10 +80,24 @@ class FetchInterval(
         interval: Int,
         dateTime: ZonedDateTime,
         window: Pair<Long, Long>,
+        // KMK -->
+        latestRelease: Long? = null,
+        // KMK <--
     ): Long {
         // A restored disabled entry may still have an old near-term nextUpdate.
         // Do not preserve that date as though it were a normal scheduling window.
         if (interval != -MANUAL_DISABLE && manga.nextUpdate > 0L && manga.nextUpdate in window.first..window.second) {
+            // KMK -->
+            if (interval > 0 && latestRelease != null && latestRelease in 1L..dateTime.toInstant().toEpochMilli()) {
+                val releaseDay = Instant.ofEpochMilli(latestRelease).atZone(dateTime.zone).toLocalDate()
+                val expectedDay = Instant.ofEpochMilli(manga.nextUpdate).atZone(dateTime.zone).toLocalDate()
+                if (releaseDay >= expectedDay) {
+                    val elapsed = ChronoUnit.DAYS.between(releaseDay, dateTime.toLocalDate())
+                    val next = releaseDay.plusDays((elapsed / interval + 1) * interval)
+                    return next.atStartOfDay(dateTime.zone).toInstant().toEpochMilli()
+                }
+            }
+            // KMK <--
             return manga.nextUpdate
         }
 

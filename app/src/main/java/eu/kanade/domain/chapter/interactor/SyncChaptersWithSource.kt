@@ -271,15 +271,22 @@ class SyncChaptersWithSource(
         // The durable intent is written before the DB commit. Recovery rechecks
         // the committed metadata and exact observed artifact before any move.
         downloadManager.recoverChapterRenames(manga, source, dbChapters)
+        val excludedScanlators = getExcludedScanlators.await(manga.id).toHashSet()
+        val releases = updatedToAdd.filterNot { it.url in changedOrDuplicateReadUrls || it.scanlator in excludedScanlators }
+        // Source order indexes the deduplicated response. Ignore inferred dates and future dates clamped to now.
+        val latestRelease = releases.asSequence()
+            .map { sourceChapters[it.sourceOrder.toInt()].dateUpload }
+            .filter { it in 1L until nowMillis }
+            .maxOrNull()
+        updateManga.awaitUpdateFetchInterval(manga, now, fetchWindow, latestRelease)
         // KMK <--
-        updateManga.awaitUpdateFetchInterval(manga, now, fetchWindow)
 
         // Set this manga as updated since chapters were changed
         // Note that last_update actually represents last time the chapter list changed at all
         updateManga.awaitUpdateLastUpdate(manga.id)
 
-        val excludedScanlators = getExcludedScanlators.await(manga.id).toHashSet()
-
-        return updatedToAdd.filterNot { it.url in changedOrDuplicateReadUrls || it.scanlator in excludedScanlators }
+        // KMK -->
+        return releases
+        // KMK <--
     }
 }

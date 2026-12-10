@@ -24,6 +24,9 @@ class UpdateManga(
         manga: Manga,
         dateTime: ZonedDateTime = ZonedDateTime.now(),
         window: Pair<Long, Long> = fetchInterval.getWindow(dateTime),
+        // KMK -->
+        latestRelease: Long? = null,
+        // KMK <--
     ): Boolean {
         val live = mangaRepository.getMangaByIdOrNull(manga.id) ?: return false
         if (live.source != manga.source || live.url != manga.url ||
@@ -31,7 +34,9 @@ class UpdateManga(
         ) {
             return false
         }
-        return saveSchedule(live, live, dateTime, window)
+        // KMK -->
+        return saveSchedule(live, live, dateTime, window, latestRelease)
+        // KMK <--
     }
 
     /** Manual changes are explicit and must recalculate the next date immediately. */
@@ -52,8 +57,13 @@ class UpdateManga(
         calculationInput: Manga,
         dateTime: ZonedDateTime,
         window: Pair<Long, Long>,
+        // KMK -->
+        latestRelease: Long? = null,
+        // KMK <--
     ): Boolean {
-        val update = fetchInterval.toMangaUpdate(calculationInput, dateTime, window)
+        // KMK -->
+        val update = fetchInterval.toMangaUpdate(calculationInput, dateTime, window, latestRelease)
+        // KMK <--
         return mangaRepository.updateFetchScheduleIfUnchanged(
             expected,
             checkNotNull(update.fetchInterval),
