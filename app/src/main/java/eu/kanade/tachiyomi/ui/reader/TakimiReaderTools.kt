@@ -35,10 +35,10 @@ import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import eu.kanade.presentation.reader.settings.ReaderControlSection
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
@@ -1076,6 +1077,7 @@ fun TakimiControlsPage(
     val mangaId = manga?.id ?: -1L
 
     val autoScrollActive by TakimiReaderSession.autoScrollActive.collectAsState()
+    val autoScrollPaused by TakimiReaderSession.autoScrollPausedByButton.collectAsState()
     val autoScrollSpeed by TakimiReaderSession.autoScrollSpeed.collectAsState()
     val timerMode by TakimiReaderSession.mode.collectAsState()
     val remainingSec by TakimiReaderSession.remainingSeconds.collectAsState()
@@ -1098,415 +1100,445 @@ fun TakimiControlsPage(
     val showFps by showFpsPref.changes().collectAsState(initial = showFpsPref.get())
 
     val slots = remember { TakimiReaderSession.getSpeedSlots(prefStore) }
+    val context = LocalContext.current
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            text = "Автоскролл",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ReaderControlSection("Автоскролл", "Скорость, пауза и управление") {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Text(
+                text = when {
+                    !autoScrollActive -> "Автоскролл выключен"
+                    autoScrollPaused -> "Автоскролл на паузе"
+                    else -> "Автоскролл работает"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                color = if (autoScrollActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (autoScrollActive) {
+                    FilledTonalButton(
+                        onClick = { TakimiReaderSession.stopAutoScroll() },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Остановить автоскролл")
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            val effectiveId = TakimiChapterBridgeStore.resolvePrimaryMangaId(mangaId)
+                            TakimiReaderSession.startAutoScroll(effectiveId, prefStore)
+                            onDismissSheet()
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Запустить автоскролл")
+                    }
+                }
+            }
+
             if (autoScrollActive) {
                 FilledTonalButton(
-                    onClick = { TakimiReaderSession.stopAutoScroll() },
-                    modifier = Modifier.weight(1f),
+                    onClick = { TakimiReaderSession.toggleAutoScrollPause() },
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Остановить автоскролл")
-                }
-            } else {
-                Button(
-                    onClick = {
-                        val effectiveId = TakimiChapterBridgeStore.resolvePrimaryMangaId(mangaId)
-                        TakimiReaderSession.startAutoScroll(effectiveId, prefStore)
-                        onDismissSheet()
-                    },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text("Запустить автоскролл")
+                    Text(if (autoScrollPaused) "Продолжить автоскролл" else "Пауза")
                 }
             }
-        }
 
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            slots.forEach { (label, spd) ->
-                FilterChip(
-                    selected = abs(autoScrollSpeed - spd) < 0.06f,
-                    onClick = { TakimiReaderSession.setAutoScrollSpeed(spd, prefStore) },
-                    label = { Text("$label %.1fx".format(spd)) },
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                slots.forEach { (label, spd) ->
+                    FilterChip(
+                        selected = abs(autoScrollSpeed - spd) < 0.06f,
+                        onClick = { TakimiReaderSession.setAutoScrollSpeed(spd, prefStore) },
+                        label = { Text("$label %.1fx".format(spd)) },
+                    )
+                }
+            }
+
+            Column {
+                Text(
+                    text = "Скорость для этого тайтла: %.1fx".format(autoScrollSpeed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Slider(
+                    value = autoScrollSpeed,
+                    onValueChange = { TakimiReaderSession.setAutoScrollSpeed(it, prefStore) },
+                    valueRange = 0.4f..6.0f,
                 )
             }
-        }
 
-        Column {
+            TakimiSheetSwitchRow(
+                title = "Скорость кнопками громкости",
+                checked = volKeys,
+                onCheckedChange = { volKeysPref.set(it) },
+            )
+            TakimiSheetSwitchRow(
+                title = "Затухание мини-пульта через 3 сек",
+                checked = autoFade,
+                onCheckedChange = { autoFadePref.set(it) },
+            )
+            TakimiSheetSwitchRow(
+                title = "Мягкий стоп на стыке глав",
+                checked = softStop,
+                onCheckedChange = { softStopPref.set(it) },
+            )
+        }
+    }
+
+    ReaderControlSection("Таймер сна", "Остановка по времени или главам") {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val activeTimer = TakimiReaderSession.formatCompactLabel(timerMode, remainingSec, remainingCh)
             Text(
-                text = "Скорость для этого тайтла: %.1fx".format(autoScrollSpeed),
-                style = MaterialTheme.typography.bodySmall,
+                text = activeTimer ?: "Таймер выключен",
+                style = MaterialTheme.typography.titleLarge,
+                color = if (activeTimer != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                FilterChip(
+                    selected = timerMode == SleepTimerMode.OFF,
+                    onClick = { TakimiReaderSession.cancelSleepTimer() },
+                    label = { Text("Выкл") },
+                )
+                listOf(15, 30, 45, 60).forEach { mins ->
+                    AssistChip(
+                        onClick = {
+                            TakimiReaderSession.startMinutes(mins)
+                            onDismissSheet()
+                        },
+                        label = { Text("${mins}м") },
+                    )
+                }
+                listOf(1, 3, 5).forEach { chCount ->
+                    AssistChip(
+                        onClick = {
+                            TakimiReaderSession.startChapters(chCount)
+                            onDismissSheet()
+                        },
+                        label = { Text("$chCount гл.") },
+                    )
+                }
+            }
+        }
+    }
+
+    ReaderControlSection("Индикаторы", "Информация поверх страниц") {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TakimiSheetSwitchRow(
+                title = "Оставшееся время чтения (ETA)",
+                checked = showEta,
+                onCheckedChange = { showEtaPref.set(it) },
+            )
+            TakimiSheetSwitchRow(
+                title = "Тонкая полоска прогресса (2 dp)",
+                checked = chapterBar,
+                onCheckedChange = { chapterBarPref.set(it) },
+            )
+            TakimiSheetSwitchRow(
+                title = "Компактный разделитель глав",
+                checked = compactTrans,
+                onCheckedChange = { compactTransPref.set(it) },
+            )
+            TakimiSheetSwitchRow(
+                title = "Мини-счётчик Hz / FPS в углу",
+                checked = showFps,
+                onCheckedChange = { showFpsPref.set(it) },
+            )
+        }
+    }
+
+    ReaderControlSection("Закладки", "Переход к сохранённым страницам") {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val allBookmarks by TakimiPageBookmarkStore.bookmarks.collectAsState()
+            val rawMangaId = TakimiReaderSession.activeRawMangaId.takeIf { it > 0L } ?: mangaId
+            val mangaBookmarks = remember(allBookmarks, rawMangaId) {
+                allBookmarks
+                    .filter { it.mangaId == rawMangaId }
+                    .sortedWith(compareByDescending<PageBookmarkEntry> { it.chapterNumber }.thenBy { it.pageIndex })
+            }
+            var showAddBookmarkDialog by remember { mutableStateOf(false) }
+
+            Text(
+                text = "Сохранено: ${mangaBookmarks.size}",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Slider(
-                value = autoScrollSpeed,
-                onValueChange = { TakimiReaderSession.setAutoScrollSpeed(it, prefStore) },
-                valueRange = 0.4f..6.0f,
-            )
-        }
-
-        TakimiSheetSwitchRow(
-            title = "Скорость кнопками громкости",
-            checked = volKeys,
-            onCheckedChange = { volKeysPref.set(it) },
-        )
-        TakimiSheetSwitchRow(
-            title = "Затухание мини-пульта через 3 сек",
-            checked = autoFade,
-            onCheckedChange = { autoFadePref.set(it) },
-        )
-        TakimiSheetSwitchRow(
-            title = "Мягкий стоп на стыке глав",
-            checked = softStop,
-            onCheckedChange = { softStopPref.set(it) },
-        )
-
-        HorizontalDivider()
-
-        val activeTimer = TakimiReaderSession.formatCompactLabel(timerMode, remainingSec, remainingCh)
-        Text(
-            text = if (activeTimer != null) "Таймер сна ($activeTimer)" else "Таймер сна",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            FilterChip(
-                selected = timerMode == SleepTimerMode.OFF,
-                onClick = { TakimiReaderSession.cancelSleepTimer() },
-                label = { Text("Выкл") },
-            )
-            listOf(15, 30, 45, 60).forEach { mins ->
-                FilterChip(
-                    selected = timerMode == SleepTimerMode.MINUTES && remainingSec in ((mins - 1) * 60 + 1)..(mins * 60),
-                    onClick = {
-                        TakimiReaderSession.startMinutes(mins)
-                        onDismissSheet()
-                    },
-                    label = { Text("${mins}м") },
-                )
+            FilledTonalButton(
+                onClick = { showAddBookmarkDialog = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val curPage = TakimiReaderSession.activePageIndex + 1
+                Text("Добавить закладку на стр. $curPage")
             }
-            listOf(1, 3, 5).forEach { chCount ->
-                FilterChip(
-                    selected = (timerMode == SleepTimerMode.CHAPTER_LIMIT && remainingCh == chCount) ||
-                        (chCount == 1 && timerMode == SleepTimerMode.END_OF_CHAPTER),
-                    onClick = {
-                        TakimiReaderSession.startChapters(chCount)
-                        onDismissSheet()
-                    },
-                    label = { Text("$chCount гл.") },
-                )
-            }
-        }
 
-        HorizontalDivider()
-
-        Text(
-            text = "Индикаторы и лента",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        TakimiSheetSwitchRow(
-            title = "Оставшееся время чтения (ETA)",
-            checked = showEta,
-            onCheckedChange = { showEtaPref.set(it) },
-        )
-        TakimiSheetSwitchRow(
-            title = "Тонкая полоска прогресса (2 dp)",
-            checked = chapterBar,
-            onCheckedChange = { chapterBarPref.set(it) },
-        )
-        TakimiSheetSwitchRow(
-            title = "Компактный разделитель глав",
-            checked = compactTrans,
-            onCheckedChange = { compactTransPref.set(it) },
-        )
-        TakimiSheetSwitchRow(
-            title = "Мини-счётчик Hz / FPS в углу",
-            checked = showFps,
-            onCheckedChange = { showFpsPref.set(it) },
-        )
-
-        HorizontalDivider()
-
-        val context = LocalContext.current
-        val allBookmarks by TakimiPageBookmarkStore.bookmarks.collectAsState()
-        val rawMangaId = TakimiReaderSession.activeRawMangaId.takeIf { it > 0L } ?: mangaId
-        val mangaBookmarks = remember(allBookmarks, rawMangaId) {
-            allBookmarks
-                .filter { it.mangaId == rawMangaId }
-                .sortedWith(compareByDescending<PageBookmarkEntry> { it.chapterNumber }.thenBy { it.pageIndex })
-        }
-        var showAddBookmarkDialog by remember { mutableStateOf(false) }
-
-        Text(
-            text = "Закладки на страницы (${mangaBookmarks.size})",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        FilledTonalButton(
-            onClick = { showAddBookmarkDialog = true },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            val curPage = TakimiReaderSession.activePageIndex + 1
-            Text("Добавить закладку на стр. $curPage")
-        }
-
-        var showAllBookmarks by remember(rawMangaId) { mutableStateOf(false) }
-        val visibleBookmarks = if (showAllBookmarks) mangaBookmarks else mangaBookmarks.take(6)
-        visibleBookmarks.forEach { bm ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        onDismissSheet()
-                        if (bm.chapterId == TakimiReaderSession.activeChapterId) {
-                            TakimiReaderSession.jumpToPageInCurrentChapter?.invoke(bm.pageIndex)
-                        } else {
-                            val intent = Intent(context, ReaderActivity::class.java).apply {
-                                putExtra("manga", rawMangaId)
-                                putExtra("chapter", bm.chapterId)
-                                putExtra("page", bm.pageIndex)
+            var showAllBookmarks by remember(rawMangaId) { mutableStateOf(false) }
+            val visibleBookmarks = if (showAllBookmarks) mangaBookmarks else mangaBookmarks.take(6)
+            visibleBookmarks.forEach { bm ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onDismissSheet()
+                            if (bm.chapterId == TakimiReaderSession.activeChapterId) {
+                                TakimiReaderSession.jumpToPageInCurrentChapter?.invoke(bm.pageIndex)
+                            } else {
+                                val intent = Intent(context, ReaderActivity::class.java).apply {
+                                    putExtra("manga", rawMangaId)
+                                    putExtra("chapter", bm.chapterId)
+                                    putExtra("page", bm.pageIndex)
+                                }
+                                context.startActivity(intent)
                             }
-                            context.startActivity(intent)
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${bm.chapterName.ifBlank { "Гл. ${bm.chapterNumber}" }} • стр. ${bm.pageIndex + 1}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        if (bm.label.isNotBlank()) {
+                            Text(
+                                text = bm.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "${bm.chapterName.ifBlank { "Гл. ${bm.chapterNumber}" }} • стр. ${bm.pageIndex + 1}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    if (bm.label.isNotBlank()) {
-                        Text(
-                            text = bm.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    IconButton(
+                        onClick = {
+                            if (!TakimiPageBookmarkStore.removeChecked(bm.id)) {
+                                context.toast("Не удалось удалить закладку. Проверьте хранилище закладок в настройках TakimiSU.")
+                            }
+                        },
+                    ) {
+                        Icon(
+                            Icons.Outlined.Delete,
+                            contentDescription = "Удалить закладку",
+                            tint = MaterialTheme.colorScheme.error,
                         )
                     }
                 }
-                IconButton(
-                    onClick = {
-                        if (!TakimiPageBookmarkStore.removeChecked(bm.id)) {
-                            context.toast("Не удалось удалить закладку. Проверьте хранилище закладок в настройках TakimiSU.")
-                        }
-                    },
+            }
+
+            if (mangaBookmarks.size > 6) {
+                TextButton(
+                    onClick = { showAllBookmarks = !showAllBookmarks },
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(
-                        Icons.Outlined.Delete,
-                        contentDescription = "Удалить закладку",
-                        tint = MaterialTheme.colorScheme.error,
-                    )
+                    Text(if (showAllBookmarks) "Свернуть список" else "Показать все закладки (${mangaBookmarks.size})")
                 }
             }
-        }
 
-        if (mangaBookmarks.size > 6) {
-            TextButton(
-                onClick = { showAllBookmarks = !showAllBookmarks },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(if (showAllBookmarks) "Свернуть список" else "Показать все закладки (${mangaBookmarks.size})")
+            if (showAddBookmarkDialog) {
+                var bmLabel by remember { mutableStateOf("") }
+                val curChId = TakimiReaderSession.activeChapterId
+                val curPageIdx = TakimiReaderSession.activePageIndex
+                AlertDialog(
+                    onDismissRequest = { showAddBookmarkDialog = false },
+                    title = { Text("Закладка: стр. ${curPageIdx + 1}") },
+                    text = {
+                        OutlinedTextField(
+                            value = bmLabel,
+                            onValueChange = { bmLabel = it },
+                            label = { Text("Подпись (необязательно)") },
+                            singleLine = true,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                val saved = TakimiPageBookmarkStore.addOrUpdateChecked(
+                                    mangaId = rawMangaId,
+                                    chapterId = curChId,
+                                    chapterNumber = TakimiReaderSession.activeChapterNumber,
+                                    chapterName = TakimiReaderSession.activeChapterName,
+                                    pageIndex = curPageIdx,
+                                    label = bmLabel,
+                                )
+                                if (saved) {
+                                    showAddBookmarkDialog = false
+                                    context.toast("Закладка на стр. ${curPageIdx + 1} сохранена")
+                                } else {
+                                    context.toast("Не удалось сохранить закладку. Проверьте хранилище закладок в настройках TakimiSU.")
+                                }
+                            },
+                        ) { Text("Сохранить") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showAddBookmarkDialog = false }) { Text("Отмена") }
+                    },
+                )
             }
         }
+    }
 
-        if (showAddBookmarkDialog) {
-            var bmLabel by remember { mutableStateOf("") }
-            val curChId = TakimiReaderSession.activeChapterId
-            val curPageIdx = TakimiReaderSession.activePageIndex
-            AlertDialog(
-                onDismissRequest = { showAddBookmarkDialog = false },
-                title = { Text("Закладка: стр. ${curPageIdx + 1}") },
-                text = {
-                    OutlinedTextField(
-                        value = bmLabel,
-                        onValueChange = { bmLabel = it },
-                        label = { Text("Подпись (необязательно)") },
-                        singleLine = true,
-                    )
-                },
-                confirmButton = {
+    ReaderControlSection("Баннеры переводчиков", "Фильтр повторяющихся страниц") {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val bannerEnabledPref = remember { prefStore.getBoolean(TakimiBannerFilterStore.ENABLED_PREF_KEY, true) }
+            val bannerEnabled by bannerEnabledPref.changes().collectAsState(initial = bannerEnabledPref.get())
+            val bannerEntries by TakimiBannerFilterStore.entries.collectAsState()
+            val bannerScope = rememberCoroutineScope()
+
+            Text(
+                text = "Записей фильтра: ${bannerEntries.size}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TakimiSheetSwitchRow(
+                title = "Авто-скрытие совпавших баннеров",
+                checked = bannerEnabled,
+                onCheckedChange = { bannerEnabledPref.set(it) },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val chId = TakimiReaderSession.activeChapterId
+                        val pIdx = TakimiReaderSession.activePageIndex
+                        bannerScope.launch {
+                            val hash = withIOContext {
+                                TakimiBannerFilterStore.getOrComputePageHash(chId, pIdx)
+                            }
+                            if (hash == null) {
+                                context.toast("Дождитесь загрузки страницы или страница однотонная")
+                            } else {
+                                TakimiBannerFilterStore.addBannerHash(
+                                    hash = hash,
+                                    label = "Стр. ${pIdx + 1}",
+                                )
+                                TakimiScanEnhancer.requestChapterReload()
+                                onDismissSheet()
+                                context.toast("Баннер добавлен в фильтр (скрывается везде)")
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Скрыть стр. ${TakimiReaderSession.activePageIndex + 1} как баннер")
+                }
+                if (bannerEntries.isNotEmpty()) {
                     TextButton(
                         onClick = {
-                            val saved = TakimiPageBookmarkStore.addOrUpdateChecked(
-                                mangaId = rawMangaId,
-                                chapterId = curChId,
-                                chapterNumber = TakimiReaderSession.activeChapterNumber,
-                                chapterName = TakimiReaderSession.activeChapterName,
-                                pageIndex = curPageIdx,
-                                label = bmLabel,
-                            )
-                            if (saved) {
-                                showAddBookmarkDialog = false
-                                context.toast("Закладка на стр. ${curPageIdx + 1} сохранена")
-                            } else {
-                                context.toast("Не удалось сохранить закладку. Проверьте хранилище закладок в настройках TakimiSU.")
-                            }
-                        },
-                    ) { Text("Сохранить") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showAddBookmarkDialog = false }) { Text("Отмена") }
-                },
-            )
-        }
-
-        HorizontalDivider()
-
-        val bannerEnabledPref = remember { prefStore.getBoolean(TakimiBannerFilterStore.ENABLED_PREF_KEY, true) }
-        val bannerEnabled by bannerEnabledPref.changes().collectAsState(initial = bannerEnabledPref.get())
-        val bannerEntries by TakimiBannerFilterStore.entries.collectAsState()
-        val bannerScope = rememberCoroutineScope()
-
-        Text(
-            text = "Баннеры переводчиков (dHash: ${bannerEntries.size})",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        TakimiSheetSwitchRow(
-            title = "Авто-скрытие совпавших баннеров",
-            checked = bannerEnabled,
-            onCheckedChange = { bannerEnabledPref.set(it) },
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedButton(
-                onClick = {
-                    val chId = TakimiReaderSession.activeChapterId
-                    val pIdx = TakimiReaderSession.activePageIndex
-                    bannerScope.launch {
-                        val hash = withIOContext {
-                            TakimiBannerFilterStore.getOrComputePageHash(chId, pIdx)
-                        }
-                        if (hash == null) {
-                            context.toast("Дождитесь загрузки страницы или страница однотонная")
-                        } else {
-                            TakimiBannerFilterStore.addBannerHash(
-                                hash = hash,
-                                label = "Стр. ${pIdx + 1}",
-                            )
+                            TakimiBannerFilterStore.clearAll()
                             TakimiScanEnhancer.requestChapterReload()
-                            onDismissSheet()
-                            context.toast("Баннер добавлен в фильтр (скрывается везде)")
-                        }
+                            context.toast("Список баннеров очищен")
+                        },
+                    ) {
+                        Text("Сброс")
                     }
-                },
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("Скрыть стр. ${TakimiReaderSession.activePageIndex + 1} как баннер")
+                }
             }
-            if (bannerEntries.isNotEmpty()) {
-                TextButton(
+
+            val curScanlator = TakimiReaderSession.activeScanlator.trim()
+            val curTotal = TakimiReaderSession.activeTotalPages
+            val curIdx = TakimiReaderSession.activePageIndex
+            val isEdgePage = curTotal <= 0 || curIdx <= 1 || curIdx >= curTotal - 2
+            if (curScanlator.isNotBlank() && isEdgePage) {
+                OutlinedButton(
                     onClick = {
-                        TakimiBannerFilterStore.clearAll()
-                        TakimiScanEnhancer.requestChapterReload()
-                        context.toast("Список баннеров очищен")
+                        val chId = TakimiReaderSession.activeChapterId
+                        bannerScope.launch {
+                            val hash = withIOContext {
+                                TakimiBannerFilterStore.getOrComputePageHash(chId, curIdx)
+                            }
+                            if (hash == null) {
+                                context.toast("Дождитесь загрузки страницы или страница однотонная")
+                            } else {
+                                TakimiBannerFilterStore.addBannerHash(
+                                    hash = hash,
+                                    label = "Кредиты: ${curScanlator.take(24)}",
+                                    scanlator = curScanlator,
+                                    edgeOnly = true,
+                                )
+                                TakimiScanEnhancer.requestChapterReload()
+                                onDismissSheet()
+                                context.toast("Умный пропуск концовки/шапки включён для $curScanlator")
+                            }
+                        }
                     },
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Сброс")
+                    Text("Концовка/шапка (${curScanlator.take(20)}) — только края главы")
                 }
             }
         }
+    }
 
-        val curScanlator = TakimiReaderSession.activeScanlator.trim()
-        val curTotal = TakimiReaderSession.activeTotalPages
-        val curIdx = TakimiReaderSession.activePageIndex
-        val isEdgePage = curTotal <= 0 || curIdx <= 1 || curIdx >= curTotal - 2
-        if (curScanlator.isNotBlank() && isEdgePage) {
+    ReaderControlSection("Восстановление чтения", "Найти текущую главу на другом источнике") {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val repairScope = rememberCoroutineScope()
+            var isRepairingSource by remember { mutableStateOf(false) }
             OutlinedButton(
+                enabled = !isRepairingSource && TakimiReaderSession.activeRawMangaId > 0L &&
+                    TakimiReaderSession.activeChapterId > 0L,
                 onClick = {
-                    val chId = TakimiReaderSession.activeChapterId
-                    bannerScope.launch {
-                        val hash = withIOContext {
-                            TakimiBannerFilterStore.getOrComputePageHash(chId, curIdx)
-                        }
-                        if (hash == null) {
-                            context.toast("Дождитесь загрузки страницы или страница однотонная")
-                        } else {
-                            TakimiBannerFilterStore.addBannerHash(
-                                hash = hash,
-                                label = "Кредиты: ${curScanlator.take(24)}",
-                                scanlator = curScanlator,
-                                edgeOnly = true,
-                            )
-                            TakimiScanEnhancer.requestChapterReload()
-                            onDismissSheet()
-                            context.toast("Умный пропуск концовки/шапки включён для $curScanlator")
+                    val requestedMangaId = TakimiReaderSession.activeRawMangaId
+                    val requestedChapterId = TakimiReaderSession.activeChapterId
+                    isRepairingSource = true
+                    repairScope.launch {
+                        try {
+                            val ok = eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
+                                .interceptAndOpenChapterOnAlternativeSource(
+                                    context = context,
+                                    mangaId = requestedMangaId,
+                                    chapterId = requestedChapterId,
+                                )
+                            if (ok) {
+                                onDismissSheet()
+                            } else if (TakimiReaderSession.activeRawMangaId == requestedMangaId &&
+                                TakimiReaderSession.activeChapterId == requestedChapterId
+                            ) {
+                                context.toast("Альтернативный источник с этой главой не найден")
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (TakimiReaderSession.activeRawMangaId == requestedMangaId &&
+                                TakimiReaderSession.activeChapterId == requestedChapterId
+                            ) {
+                                context.toast("Не удалось выполнить поиск замены")
+                            }
+                        } finally {
+                            isRepairingSource = false
                         }
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Концовка/шапка (${curScanlator.take(20)}) — только края главы")
+                Text(if (isRepairingSource) "Радар ищет замену..." else "Источник битый? Найти эту главу (Радар)")
             }
-        }
-
-        HorizontalDivider()
-
-        val repairScope = rememberCoroutineScope()
-        var isRepairingSource by remember { mutableStateOf(false) }
-        OutlinedButton(
-            enabled = !isRepairingSource && TakimiReaderSession.activeRawMangaId > 0L &&
-                TakimiReaderSession.activeChapterId > 0L,
-            onClick = {
-                val requestedMangaId = TakimiReaderSession.activeRawMangaId
-                val requestedChapterId = TakimiReaderSession.activeChapterId
-                isRepairingSource = true
-                repairScope.launch {
-                    try {
-                        val ok = eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
-                            .interceptAndOpenChapterOnAlternativeSource(
-                                context = context,
-                                mangaId = requestedMangaId,
-                                chapterId = requestedChapterId,
-                            )
-                        if (ok) {
-                            onDismissSheet()
-                        } else if (TakimiReaderSession.activeRawMangaId == requestedMangaId &&
-                            TakimiReaderSession.activeChapterId == requestedChapterId
-                        ) {
-                            context.toast("Альтернативный источник с этой главой не найден")
-                        }
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        if (TakimiReaderSession.activeRawMangaId == requestedMangaId &&
-                            TakimiReaderSession.activeChapterId == requestedChapterId
-                        ) {
-                            context.toast("Не удалось выполнить поиск замены")
-                        }
-                    } finally {
-                        isRepairingSource = false
-                    }
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(if (isRepairingSource) "Радар ищет замену..." else "Источник битый? Найти эту главу (Радар)")
         }
     }
 }
