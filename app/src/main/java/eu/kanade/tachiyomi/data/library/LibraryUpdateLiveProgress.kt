@@ -6,7 +6,8 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * In-process view of the current chapter update. No title IDs, URLs, persistence,
  * diagnostic consent changes or network queries. Only the visible UI samples snapshots.
- * LibraryUpdateJob serializes runs and clears this state in its outer finally.
+ * LibraryUpdateJob serializes runs and freezes one aggregate result in its outer finally.
+ * That result is process-local and replaced at the next run; no diagnostic consent is needed.
  */
 internal class LibraryUpdateLiveProgress(
     private val clockMillis: () -> Long = { System.nanoTime() / 1_000_000L },
@@ -14,6 +15,12 @@ internal class LibraryUpdateLiveProgress(
     enum class Phase { CHAPTERS, FINALIZING }
 
     enum class SourcePhase { WAITING, ACTIVE, FINISHED }
+
+    // KMK -->
+    enum class Completion { COMPLETED, CANCELLED, FAILED }
+
+    data class ResultSnapshot(val snapshot: Snapshot, val completion: Completion)
+    // KMK <--
 
     data class SourceSnapshot(
         val id: Long,
@@ -49,12 +56,14 @@ internal class LibraryUpdateLiveProgress(
     }
 
     private class Source(val total: Int) {
-        var processed = 0
         var active = 0
         var deferred = 0
         var successful = 0
         var failed = 0
         var skipped = 0
+        // KMK --> An outcome is terminal even if cancellation interrupts the following notification.
+        val processed: Int get() = successful + failed + deferred + skipped
+        // KMK <--
         val deferredReasons = mutableMapOf<String, Int>()
         var startedAt: Long? = null
         var finishedAt: Long? = null
@@ -67,6 +76,10 @@ internal class LibraryUpdateLiveProgress(
     private var selectedScopeSize: Int? = null
     private var selectionScope: String? = null
     private var phase = Phase.CHAPTERS
+    // KMK -->
+    private val _result = MutableStateFlow<ResultSnapshot?>(null)
+    val result = _result.asStateFlow()
+    // KMK <--
     private val _running = MutableStateFlow(false)
     val running = _running.asStateFlow()
 
@@ -79,6 +92,9 @@ internal class LibraryUpdateLiveProgress(
         selectionScope: String? = null,
     ) {
         sources.clear()
+        // KMK -->
+        _result.value = null
+        // KMK <--
         queue.forEach { (id, total) -> sources[id] = Source(total) }
         startedAt = clockMillis()
         this.automatic = automatic
@@ -100,11 +116,10 @@ internal class LibraryUpdateLiveProgress(
     }
 
     @Synchronized
-    fun endTitle(id: Long, processed: Boolean) {
-        sources[id]?.let {
-            it.active--
-            if (processed) it.processed++
-        }
+    fun endTitle(id: Long) {
+        // KMK --> Progress is derived from recorded terminal outcomes, not cleanup completion.
+        sources[id]?.let { it.active-- }
+        // KMK <--
     }
 
     @Synchronized
@@ -176,6 +191,18 @@ internal class LibraryUpdateLiveProgress(
         )
     }
 
+    // KMK -->
+    @Synchronized
+    fun lastResult(): ResultSnapshot? = _result.value
+
+    @Synchronized
+    fun finish(completion: Completion) {
+        val finalSnapshot = snapshot()?.let { ResultSnapshot(it, completion) }
+        clear()
+        _result.value = finalSnapshot
+    }
+    // KMK <--
+
     @Synchronized
     fun clear() {
         sources.clear()
@@ -183,6 +210,9 @@ internal class LibraryUpdateLiveProgress(
         librarySize = null
         selectedScopeSize = null
         selectionScope = null
+        // KMK -->
+        _result.value = null
+        // KMK <--
         _running.value = false
     }
 }

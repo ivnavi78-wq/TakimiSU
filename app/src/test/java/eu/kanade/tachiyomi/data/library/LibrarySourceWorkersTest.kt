@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.library
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -9,8 +10,10 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
+// KMK -->
 class LibrarySourceWorkersTest {
     @Test
     fun `adaptive worker waits until tail and health conditions hold then drains unique queue entries`() = runBlocking {
@@ -24,9 +27,16 @@ class LibrarySourceWorkersTest {
             val next = AtomicInteger()
             val processed = mutableListOf<Int>()
             val run = async {
-                runLibrarySourceWorkers(2, true, remaining, healthy, {
-                    TakimiUpdateAccelerator.canAddTailWorker(remaining.value, healthy.value, false)
-                }) { extra ->
+                runLibrarySourceWorkers(
+                    primaryCount = 2,
+                    allowTailWorker = true,
+                    remainingSources = remaining,
+                    healthyStreak = healthy,
+                    tailEligible = {
+                        TakimiUpdateAccelerator.canAddTailWorker(remaining.value, healthy.value, false)
+                    },
+                    hasRemainingWork = { next.get() < 20 },
+                ) { extra ->
                     if (extra) {
                         extraStarted.complete(Unit)
                     } else {
@@ -58,13 +68,120 @@ class LibrarySourceWorkersTest {
                 val remaining = MutableStateFlow(if (adaptive) 3 else 1)
                 val healthy = MutableStateFlow(8)
                 val entered = AtomicInteger()
-                runLibrarySourceWorkers(2, adaptive, remaining, healthy, {
-                    TakimiUpdateAccelerator.canAddTailWorker(remaining.value, healthy.value, false)
-                }) { extra ->
+                runLibrarySourceWorkers(
+                    primaryCount = 2,
+                    allowTailWorker = adaptive,
+                    remainingSources = remaining,
+                    healthyStreak = healthy,
+                    tailEligible = {
+                        TakimiUpdateAccelerator.canAddTailWorker(remaining.value, healthy.value, false)
+                    },
+                    hasRemainingWork = { true },
+                ) { extra ->
                     assertFalse(extra)
                     entered.incrementAndGet()
                 }
                 assertEquals(2, entered.get())
+            }
+        }
+    }
+
+    @Test
+    fun `tail resumes after recovery without bypassing backoff or claiming entries twice`() = runBlocking {
+        withTimeout(5_000) {
+            val remaining = MutableStateFlow(1)
+            val healthy = MutableStateFlow(8)
+            val backoff = AtomicBoolean(false)
+            val releasePrimary = CompletableDeferred<Unit>()
+            val firstPassFinished = CompletableDeferred<Unit>()
+            val checkedBackoff = CompletableDeferred<Unit>()
+            val resumed = CompletableDeferred<Unit>()
+            val tailPasses = AtomicInteger()
+            val next = AtomicInteger()
+            val processed = mutableListOf<Int>()
+            val run = async {
+                runLibrarySourceWorkers(
+                    primaryCount = 2,
+                    allowTailWorker = true,
+                    remainingSources = remaining,
+                    healthyStreak = healthy,
+                    tailEligible = {
+                        if (backoff.get() && healthy.value >= 8) checkedBackoff.complete(Unit)
+                        TakimiUpdateAccelerator.canAddTailWorker(remaining.value, healthy.value, backoff.get())
+                    },
+                    hasRemainingWork = { next.get() < 4 },
+                ) { extra ->
+                    if (!extra) {
+                        releasePrimary.await()
+                    } else if (tailPasses.incrementAndGet() == 1) {
+                        processed.add(next.getAndIncrement())
+                        backoff.set(true)
+                        healthy.value = 0
+                        firstPassFinished.complete(Unit)
+                    } else {
+                        while (next.get() < 4) processed.add(next.getAndIncrement())
+                        resumed.complete(Unit)
+                    }
+                }
+            }
+            firstPassFinished.await()
+            healthy.value = 8
+            checkedBackoff.await()
+            assertEquals(1, tailPasses.get())
+            backoff.set(false)
+            healthy.value = 9
+            resumed.await()
+            releasePrimary.complete(Unit)
+            run.await()
+            assertEquals(2, tailPasses.get())
+            assertEquals((0 until 4).toList(), processed.sorted())
+        }
+    }
+
+    @Test
+    fun `waiting for tail recovery ends with primary completion or cancellation`() = runBlocking {
+        withTimeout(5_000) {
+            for (cancel in listOf(false, true)) {
+                val remaining = MutableStateFlow(1)
+                val healthy = MutableStateFlow(8)
+                val releasePrimary = CompletableDeferred<Unit>()
+                val tailPaused = CompletableDeferred<Unit>()
+                val activePrimary = AtomicInteger()
+                val tailPasses = AtomicInteger()
+                val run = async {
+                    runLibrarySourceWorkers(
+                        primaryCount = 2,
+                        allowTailWorker = true,
+                        remainingSources = remaining,
+                        healthyStreak = healthy,
+                        tailEligible = {
+                            TakimiUpdateAccelerator.canAddTailWorker(remaining.value, healthy.value, false)
+                        },
+                        hasRemainingWork = { true },
+                    ) { extra ->
+                        if (extra) {
+                            tailPasses.incrementAndGet()
+                            healthy.value = 0
+                            tailPaused.complete(Unit)
+                        } else {
+                            activePrimary.incrementAndGet()
+                            try {
+                                releasePrimary.await()
+                            } finally {
+                                activePrimary.decrementAndGet()
+                            }
+                        }
+                    }
+                }
+                tailPaused.await()
+                if (cancel) {
+                    run.cancelAndJoin()
+                } else {
+                    releasePrimary.complete(Unit)
+                    run.await()
+                }
+                assertEquals(0, activePrimary.get())
+                assertEquals(1, tailPasses.get())
             }
         }
     }
@@ -79,3 +196,4 @@ class LibrarySourceWorkersTest {
         assertTrue(TakimiUpdateAccelerator.canAddTailWorker(1, 8, false))
     }
 }
+// KMK <--

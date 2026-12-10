@@ -8,13 +8,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 
-/** The optional tail worker must not keep a completed source alive waiting for eligibility. */
+// KMK -->
+/** The optional tail worker can recover, but must not keep an exhausted source alive waiting. */
 internal suspend fun runLibrarySourceWorkers(
     primaryCount: Int,
     allowTailWorker: Boolean,
     remainingSources: StateFlow<Int>,
     healthyStreak: StateFlow<Int>,
     tailEligible: () -> Boolean,
+    hasRemainingWork: () -> Boolean,
     consumeQueue: suspend (extra: Boolean) -> Unit,
 ) = coroutineScope {
     val primaryDone = MutableStateFlow(false)
@@ -23,10 +25,14 @@ internal suspend fun runLibrarySourceWorkers(
     }
     val tail = if (allowTailWorker) {
         async {
-            combine(remainingSources, healthyStreak, primaryDone) { _, _, done ->
-                done || tailEligible()
-            }.first { it }
-            if (!primaryDone.value && tailEligible()) consumeQueue(true)
+            while (!primaryDone.value && hasRemainingWork()) {
+                combine(remainingSources, healthyStreak, primaryDone) { _, _, done ->
+                    done || tailEligible()
+                }.first { it }
+                if (primaryDone.value || !hasRemainingWork()) break
+                // A temporary backoff stops new claims, not the worker for the entire run.
+                if (tailEligible()) consumeQueue(true)
+            }
         }
     } else {
         null
@@ -36,3 +42,4 @@ internal suspend fun runLibrarySourceWorkers(
     tail?.await()
     Unit
 }
+// KMK <--

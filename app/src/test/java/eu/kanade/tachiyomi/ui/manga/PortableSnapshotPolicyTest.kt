@@ -106,6 +106,14 @@ class PortableSnapshotPolicyTest {
         assertTrue(PortableSnapshotPolicy.acceptSettingValue("takimisu_update_manga_timeout_sec_v1", 120))
         assertFalse(PortableSnapshotPolicy.acceptSettingValue("takimisu_update_manga_timeout_sec_v1", -1))
         assertFalse(PortableSnapshotPolicy.acceptSettingValue("takimisu_update_per_source_concurrency_v1", 100))
+        // KMK --> Adaptive and every explicit worker choice must survive portable restore.
+        for (workers in 0..4) {
+            assertTrue(PortableSnapshotPolicy.acceptSettingValue("takimisu_update_per_source_concurrency_v1", workers))
+        }
+        assertFalse(PortableSnapshotPolicy.acceptSettingValue("takimisu_update_per_source_concurrency_v1", -1))
+        assertFalse(PortableSnapshotPolicy.acceptSettingValue("takimisu_update_per_source_concurrency_v1", 5))
+        assertFalse(PortableSnapshotPolicy.acceptSettingValue("takimisu_update_per_source_concurrency_v1", "0"))
+        // KMK <--
         assertTrue(PortableSnapshotPolicy.acceptSettingValue("takimisu_reader_autoscroll_speed_v1", 0.4f))
         assertFalse(PortableSnapshotPolicy.acceptSettingValue("takimisu_reader_autoscroll_speed_v1", Float.POSITIVE_INFINITY))
         assertFalse(PortableSnapshotPolicy.acceptSettingValue("takimisu_reader_night_start_hour_v1", 24))

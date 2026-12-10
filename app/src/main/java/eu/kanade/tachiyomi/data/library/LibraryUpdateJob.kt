@@ -232,6 +232,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     private suspend fun runUpdate(): Result {
         // KMK -->
         libraryUpdateStatus.start()
+        liveLibraryUpdate.clear()
+        var completion = LibraryUpdateLiveProgress.Completion.FAILED
 
         // Everything below can fail before the per-manga progress loop ever runs (bad input data,
         // a DB error while pruning stale errors, a throw while building the queue...). The
@@ -301,6 +303,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         }
                     }
                     // TakimiSU <--
+                    // KMK -->
+                    completion = LibraryUpdateLiveProgress.Completion.COMPLETED
+                    // KMK <--
                     Result.success()
                 } catch (e: Exception) {
                     if (e is CancellationException) {
@@ -317,12 +322,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             // Propagate instead of returning success, so the work item is recorded as CANCELLED
             // rather than FINISHED and pending manga are not silently treated as up to date; the
             // finally below still clears the banner and the progress notification.
+            completion = LibraryUpdateLiveProgress.Completion.CANCELLED
             throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             Result.failure()
         } finally {
-            liveLibraryUpdate.clear()
+            liveLibraryUpdate.finish(completion)
             notifier.cancelProgressNotification()
             libraryUpdateStatus.stop()
         }
@@ -1003,13 +1009,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
                                             val executeOne: suspend () -> Unit = {
                                                 liveLibraryUpdate.startTitle(sourceId)
-                                                var processed = false
+                                                // KMK --> Terminal outcomes count completion before notification work.
                                                 try {
                                                     processOne()
-                                                    processed = true
                                                 } finally {
-                                                    liveLibraryUpdate.endTitle(sourceId, processed)
+                                                    liveLibraryUpdate.endTitle(sourceId)
                                                 }
+                                                // KMK <--
                                             }
                                             if (effectiveConcurrency <= 1 || throttledToSingle.get()) {
                                                 throttleMutex.withLock { executeOne() }
@@ -1024,6 +1030,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                         remainingSources = remainingSources,
                                         healthyStreak = healthyStreak,
                                         tailEligible = ::canAddTailWorker,
+                                        // KMK -->
+                                        hasRemainingWork = { nextMangaIndex.get() < mangaInSource.size },
+                                        // KMK <--
                                         consumeQueue = ::consumeQueue,
                                     )
                                 }

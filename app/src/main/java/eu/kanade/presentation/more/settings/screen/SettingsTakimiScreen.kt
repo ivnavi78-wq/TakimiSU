@@ -195,7 +195,9 @@ object TakimiBootstrap {
                 TakimiReaderSession.AUTO_RETRY_COUNT_PREF_KEY to 2,
                 TakimiDownloadCleaner.CLEANUP_DAYS_PREF_KEY to 0,
                 TakimiUpdateAccelerator.CONCURRENT_SOURCES_KEY to 8,
-                TakimiUpdateAccelerator.PER_SOURCE_CONCURRENCY_KEY to 2,
+                // KMK --> Export an unset choice as the actual adaptive default, not a fixed worker count.
+                TakimiUpdateAccelerator.PER_SOURCE_CONCURRENCY_KEY to TakimiUpdateAccelerator.ADAPTIVE_SOURCE_CONCURRENCY,
+                // KMK <--
                 TakimiUpdateAccelerator.MANGA_TIMEOUT_SEC_KEY to 20,
                 TakimiUpdateAccelerator.CIRCUIT_BREAKER_THRESHOLD_KEY to 3,
                 TakimiTextCruiseControl.STRENGTH_PREF_KEY to 1,

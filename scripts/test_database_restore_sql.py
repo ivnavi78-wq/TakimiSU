@@ -46,6 +46,28 @@ class RestoreSqlTest(unittest.TestCase):
         for table in ("mangas", "chapters"):
             self.db.execute(query(table, "resetIsSyncingForManga"), {"mangaId": manga_id})
 
+    # KMK -->
+    def test_update_error_lookup_and_cleanup_are_limited_to_requested_titles(self):
+        self.db.executescript(schema("libraryUpdateError", "getAllErrors"))
+        for manga_id in (1, 2, 3):
+            self.db.execute(query("libraryUpdateError", "insert"), {"mangaId": manga_id, "messageId": 10})
+        lookup = query("libraryUpdateError", "getFirstMangaErrorId")
+        self.assertIsNone(self.db.execute(lookup.replace(":mangaIds", "(?,?)"), (8, 9)).fetchone())
+        error_id = self.db.execute(lookup.replace(":mangaIds", "(?)"), (2,)).fetchone()[0]
+        self.assertEqual(self.db.execute(
+            "SELECT manga_id FROM libraryUpdateError WHERE _id=?", (error_id,)
+        ).fetchone(), (2,))
+        # The actual indexed lookup finds one match even with unrelated or repeated IDs.
+        selected = (2, 2, 3, 9)
+        lookup_batch = lookup.replace(":mangaIds", "(?,?,?,?)")
+        self.assertEqual(len(self.db.execute(lookup_batch, selected).fetchall()), 1)
+        remove = query("libraryUpdateError", "deleteMangaErrors").replace(":mangaIds", "(?,?,?,?)")
+        with self.db:
+            self.db.execute(remove, selected)
+        self.assertIsNone(self.db.execute(lookup_batch, selected).fetchone())
+        self.assertEqual(self.db.execute("SELECT manga_id FROM libraryUpdateError").fetchall(), [(1,)])
+    # KMK <--
+
     def test_chapter_refresh_transaction_rolls_back_delete_on_failed_insert(self):
         before = self.db.execute("SELECT * FROM chapters ORDER BY _id").fetchall()
         remove = query("chapters", "removeChaptersWithIds").replace(":chapterIds", "(?)")

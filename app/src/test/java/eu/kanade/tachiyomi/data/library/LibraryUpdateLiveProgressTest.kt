@@ -1,5 +1,9 @@
 package eu.kanade.tachiyomi.data.library
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -7,6 +11,90 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class LibraryUpdateLiveProgressTest {
+    // KMK -->
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `final result is observable when an empty run finishes between collector dispatches`() = runTest {
+        val tracker = LibraryUpdateLiveProgress { 100L }
+        var observed: LibraryUpdateLiveProgress.ResultSnapshot? = null
+        backgroundScope.launch { tracker.result.collect { observed = it } }
+        runCurrent()
+        tracker.begin(emptyMap(), automatic = false)
+        tracker.finish(LibraryUpdateLiveProgress.Completion.COMPLETED)
+        runCurrent()
+        assertFalse(tracker.running.value)
+        assertEquals(LibraryUpdateLiveProgress.Completion.COMPLETED, observed?.completion)
+        assertEquals(0, observed?.snapshot?.total)
+    }
+
+    @Test
+    fun `cancellation after a terminal outcome does not put that title back in remaining work`() {
+        val tracker = LibraryUpdateLiveProgress { 100L }
+        tracker.begin(mapOf(1L to 2), automatic = false)
+        tracker.startSource(1L)
+        tracker.startTitle(1L)
+        tracker.recordSuccess(1L)
+        // A cancellation can arrive while reporting this result, before title cleanup returns.
+        assertEquals(1, tracker.snapshot()!!.processed)
+        tracker.endTitle(1L)
+        tracker.finish(LibraryUpdateLiveProgress.Completion.CANCELLED)
+        val snapshot = tracker.lastResult()!!.snapshot
+        assertEquals(1, snapshot.successful)
+        assertEquals(1, snapshot.processed)
+        assertEquals(1, snapshot.total - snapshot.processed)
+        assertEquals(0, snapshot.active)
+    }
+
+    @Test
+    fun `completed result includes final unpolled title and freezes its time`() {
+        var now = 100L
+        val tracker = LibraryUpdateLiveProgress { now }
+        tracker.begin(mapOf(1L to 2), automatic = false)
+        tracker.startSource(1L)
+        repeat(2) {
+            tracker.startTitle(1L)
+            tracker.recordSuccess(1L)
+            tracker.endTitle(1L)
+        }
+        now = 600L
+        tracker.finishSource(1L)
+        tracker.finishChapterPhase()
+        tracker.finish(LibraryUpdateLiveProgress.Completion.COMPLETED)
+        now = 10_000L
+
+        assertFalse(tracker.running.value)
+        assertNull(tracker.snapshot())
+        val result = tracker.lastResult()!!
+        assertEquals(LibraryUpdateLiveProgress.Completion.COMPLETED, result.completion)
+        assertEquals(2, result.snapshot.processed)
+        assertEquals(2, result.snapshot.successful)
+        assertEquals(500L, result.snapshot.elapsedMillis)
+        assertEquals(500L, result.snapshot.sources.single().elapsedMillis)
+    }
+
+    @Test
+    fun `cancelled result keeps remaining work and is replaced by next run`() {
+        val tracker = LibraryUpdateLiveProgress { 100L }
+        tracker.begin(mapOf(1L to 2), automatic = false)
+        tracker.startSource(1L)
+        tracker.startTitle(1L)
+        tracker.endTitle(1L)
+        tracker.finish(LibraryUpdateLiveProgress.Completion.CANCELLED)
+        val result = tracker.lastResult()!!
+        assertEquals(LibraryUpdateLiveProgress.Completion.CANCELLED, result.completion)
+        assertEquals(2, result.snapshot.total - result.snapshot.processed)
+        assertEquals(0, result.snapshot.active)
+
+        tracker.begin(mapOf(2L to 1), automatic = true)
+        assertNull(tracker.lastResult())
+        assertEquals(1, tracker.snapshot()!!.total)
+        tracker.finish(LibraryUpdateLiveProgress.Completion.FAILED)
+        assertEquals(LibraryUpdateLiveProgress.Completion.FAILED, tracker.lastResult()!!.completion)
+        tracker.clear()
+        assertNull(tracker.lastResult())
+    }
+    // KMK <--
+
     @Test
     fun `queued active deferred and finished sources are distinct`() {
         var now = 100L
@@ -18,7 +106,7 @@ class LibraryUpdateLiveProgressTest {
         tracker.startSource(1L)
         tracker.startTitle(1L)
         tracker.recordDeferred(1L, "rate_limit_cooldown")
-        tracker.endTitle(1L, processed = true)
+        tracker.endTitle(1L)
         tracker.startTitle(1L)
         now = 600L
         val active = tracker.snapshot()!!
@@ -30,7 +118,7 @@ class LibraryUpdateLiveProgressTest {
         assertEquals(500L, active.sources.first().elapsedMillis)
 
         tracker.recordSuccess(1L)
-        tracker.endTitle(1L, processed = true)
+        tracker.endTitle(1L)
         tracker.finishSource(1L)
         now = 900L
         assertEquals(500L, tracker.snapshot()!!.sources.first().elapsedMillis)
@@ -62,7 +150,7 @@ class LibraryUpdateLiveProgressTest {
     fun `scope counts and aggregate reasons do not leak raw values`() {
         val tracker = LibraryUpdateLiveProgress { 10L }
         tracker.begin(
-            queue = mapOf(1L to 2),
+            queue = mapOf(1L to 3),
             automatic = false,
             librarySize = 20,
             selectedScopeSize = 10,
@@ -74,7 +162,8 @@ class LibraryUpdateLiveProgressTest {
         val snapshot = tracker.snapshot()!!
         assertEquals(20, snapshot.librarySize)
         assertEquals(10, snapshot.selectedScopeSize)
-        assertEquals(2, snapshot.total)
+        assertEquals(3, snapshot.total)
+        assertEquals(3, snapshot.processed)
         assertEquals(1, snapshot.failed)
         assertEquals(1, snapshot.skipped)
         assertEquals(mapOf("other" to 1), snapshot.sources.single().deferredReasons)
@@ -86,7 +175,7 @@ class LibraryUpdateLiveProgressTest {
         tracker.begin(mapOf(1L to 1), automatic = true)
         tracker.startSource(1L)
         tracker.startTitle(1L)
-        tracker.endTitle(1L, processed = false)
+        tracker.endTitle(1L)
         assertEquals(0, tracker.snapshot()!!.processed)
         assertEquals(0, tracker.snapshot()!!.active)
         tracker.clear()

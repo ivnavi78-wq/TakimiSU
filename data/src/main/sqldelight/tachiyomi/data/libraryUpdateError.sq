@@ -9,6 +9,14 @@ getAllErrors:
 SELECT *
 FROM libraryUpdateError;
 
+-- KMK -->
+getFirstMangaErrorId:
+SELECT _id
+FROM libraryUpdateError
+WHERE manga_id IN :mangaIds
+LIMIT 1;
+-- KMK <--
+
 insert:
 INSERT INTO libraryUpdateError(manga_id, message_id, last_update) VALUES (:mangaId, :messageId, strftime('%s', 'now'));
 

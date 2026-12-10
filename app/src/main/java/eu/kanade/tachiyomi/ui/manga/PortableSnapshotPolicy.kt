@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
 import eu.kanade.tachiyomi.ui.library.FrozenIdentityPolicy
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -38,7 +39,9 @@ internal object PortableSnapshotPolicy {
             value is Int && value in 0..23
         "takimisu_reader_auto_retry_count_v1" -> value is Int && value in 0..20
         "takimisu_update_concurrent_sources_v1" -> value is Int && value in 3..16
-        "takimisu_update_per_source_concurrency_v1" -> value is Int && value in 1..4
+        // KMK --> Zero is the supported adaptive mode, not an invalid fixed worker count.
+        TakimiUpdateAccelerator.PER_SOURCE_CONCURRENCY_KEY -> value is Int && value in 0..4
+        // KMK <--
         "takimisu_update_manga_timeout_sec_v1" -> value is Int && (value == 0 || value in 8..120)
         "takimisu_update_cb_threshold_v1" -> value is Int && value in 2..10
         "takimisu_autoscroll_text_cruise_strength_v1" -> value is Int && value in 0..2
