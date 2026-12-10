@@ -1,6 +1,5 @@
 package eu.kanade.presentation.reader.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -9,10 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,7 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.alpha
 import androidx.core.graphics.blue
@@ -84,261 +80,253 @@ internal fun ColorFilterPage(screenModel: ReaderSettingsScreenModel) {
         mutableStateOf(TakimiScanEnhancer.hasExplicitPresetForManga(mangaId))
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = "Цветовой пресет сканов",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ReaderControlSection("Цветовой пресет", "Настройка для тайтла с предпросмотром на открытой странице") {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (mangaId > 0L) {
-                FilterChip(
-                    selected = !hasOverride,
-                    onClick = {
-                        TakimiScanEnhancer.clearPresetOverrideForManga(mangaId, prefStore)
-                        hasOverride = false
-                    },
-                    label = { Text("По умолч. (${defaultPreset.label})") },
-                )
-            }
-            ScanGpuPreset.entries.forEach { preset ->
-                FilterChip(
-                    selected = (hasOverride && activePreset == preset) || (mangaId <= 0L && activePreset == preset),
-                    onClick = {
-                        TakimiScanEnhancer.setPresetForManga(mangaId, preset, prefStore)
-                        hasOverride = TakimiScanEnhancer.hasExplicitPresetForManga(mangaId)
-                    },
-                    label = { Text(preset.label) },
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = if (showManualTuning) "Скрыть тонкую подстройку" else "Тонкая подстройка (Контраст / Цвет / Теплота)",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.weight(1f).clickable { showManualTuning = !showManualTuning }.padding(vertical = 12.dp),
-            )
-            if (!manualAdj.isIdentity) {
-                TextButton(onClick = { TakimiScanEnhancer.resetManualAdjustments(prefStore) }) {
-                    Text("Сброс")
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (mangaId > 0L) {
+                    FilterChip(
+                        selected = !hasOverride,
+                        onClick = {
+                            TakimiScanEnhancer.clearPresetOverrideForManga(mangaId, prefStore)
+                            hasOverride = false
+                        },
+                        label = { Text("По умолч. (${defaultPreset.label})") },
+                    )
+                }
+                ScanGpuPreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = (hasOverride && activePreset == preset) || (mangaId <= 0L && activePreset == preset),
+                        onClick = {
+                            TakimiScanEnhancer.setPresetForManga(mangaId, preset, prefStore)
+                            hasOverride = TakimiScanEnhancer.hasExplicitPresetForManga(mangaId)
+                        },
+                        label = { Text(preset.label) },
+                    )
                 }
             }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                TextButton(
+                    onClick = { showManualTuning = !showManualTuning },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(if (showManualTuning) "Скрыть тонкую подстройку" else "Контраст, цвет и теплота")
+                }
+                if (!manualAdj.isIdentity) {
+                    TextButton(onClick = { TakimiScanEnhancer.resetManualAdjustments(prefStore) }) {
+                        Text("Сброс")
+                    }
+                }
+            }
+
+            if (showManualTuning) {
+                Text(
+                    text = "Контраст: %.2fx".format(manualAdj.contrast),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                Slider(
+                    value = manualAdj.contrast,
+                    onValueChange = { TakimiScanEnhancer.setManualAdjustments(contrast = it, preferenceStore = prefStore) },
+                    valueRange = 0.70f..1.50f,
+                )
+                Text(
+                    text = "Насыщенность: %.2fx".format(manualAdj.saturation),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                Slider(
+                    value = manualAdj.saturation,
+                    onValueChange = { TakimiScanEnhancer.setManualAdjustments(saturation = it, preferenceStore = prefStore) },
+                    valueRange = 0.0f..1.80f,
+                )
+                Text(
+                    text = "Теплота: %+.0f".format(manualAdj.warmth),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                Slider(
+                    value = manualAdj.warmth,
+                    onValueChange = { TakimiScanEnhancer.setManualAdjustments(warmth = it, preferenceStore = prefStore) },
+                    valueRange = -30f..30f,
+                )
+            }
         }
+    }
 
-        if (showManualTuning) {
-            Text(
-                text = "Контраст: %.2fx".format(manualAdj.contrast),
-                style = MaterialTheme.typography.labelSmall,
-            )
-            Slider(
-                value = manualAdj.contrast,
-                onValueChange = { TakimiScanEnhancer.setManualAdjustments(contrast = it, preferenceStore = prefStore) },
-                valueRange = 0.70f..1.50f,
-            )
-            Text(
-                text = "Насыщенность: %.2fx".format(manualAdj.saturation),
-                style = MaterialTheme.typography.labelSmall,
-            )
-            Slider(
-                value = manualAdj.saturation,
-                onValueChange = { TakimiScanEnhancer.setManualAdjustments(saturation = it, preferenceStore = prefStore) },
-                valueRange = 0.0f..1.80f,
-            )
-            Text(
-                text = "Теплота: %+.0f".format(manualAdj.warmth),
-                style = MaterialTheme.typography.labelSmall,
-            )
-            Slider(
-                value = manualAdj.warmth,
-                onValueChange = { TakimiScanEnhancer.setManualAdjustments(warmth = it, preferenceStore = prefStore) },
-                valueRange = -30f..30f,
-            )
-        }
-
-        HorizontalDivider()
-
-        Text(
-            text = "Обработка страниц (вебтун / сканы)",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        TakimiSheetSwitchRow(
-            title = "Сжатие длинных пустых полос",
-            checked = gapTrim,
-            onCheckedChange = { gapTrimPref.set(it) },
-        )
-        TakimiSheetSwitchRow(
-            title = "Срез артефактных швов (1–3 px)",
-            checked = seamTrim,
-            onCheckedChange = { seamTrimPref.set(it) },
-        )
-        TakimiSheetSwitchRow(
-            title = "Умный AMOLED Ч/Б (только для Ч/Б)",
-            checked = smartAmoled,
-            onCheckedChange = { smartAmoledPref.set(it) },
-        )
-        TakimiSheetSwitchRow(
-            title = "Лёгкая резкость сканов",
-            checked = sharpen,
-            onCheckedChange = { sharpenPref.set(it) },
-        )
-        Text(
-            text = "Для применения обработки к уже открытой главе используйте кнопку ниже.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        FilledTonalButton(
-            onClick = { TakimiScanEnhancer.requestChapterReload() },
-            modifier = Modifier.fillMaxWidth(),
+    ReaderControlSection("Обработка страниц", "Изменения применяются к текущей главе отдельной кнопкой") {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Применить обработку к текущей главе")
-        }
-
-        HorizontalDivider()
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = "Ночной фильтр по часам ($nightStart:00–$nightEnd:00)",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            Switch(checked = nightEnabled, onCheckedChange = { nightEnabledPref.set(it) })
-        }
-        if (nightEnabled) {
-            Text(
-                text = "Сила фильтра: ${(nightAlpha * 100).toInt()}%",
-                style = MaterialTheme.typography.labelSmall,
-            )
-            Slider(
-                value = nightAlpha,
-                onValueChange = { nightAlphaPref.set(it.coerceIn(0.05f, 0.65f)) },
-                valueRange = 0.05f..0.65f,
+            TakimiSheetSwitchRow(
+                title = "Сжатие длинных пустых полос",
+                checked = gapTrim,
+                onCheckedChange = { gapTrimPref.set(it) },
             )
             TakimiSheetSwitchRow(
-                title = "Тёплый янтарный оттенок",
-                checked = nightWarm,
-                onCheckedChange = { nightWarmPref.set(it) },
+                title = "Срез артефактных швов (1–3 px)",
+                checked = seamTrim,
+                onCheckedChange = { seamTrimPref.set(it) },
             )
+            TakimiSheetSwitchRow(
+                title = "Умный AMOLED Ч/Б (только для Ч/Б)",
+                checked = smartAmoled,
+                onCheckedChange = { smartAmoledPref.set(it) },
+            )
+            TakimiSheetSwitchRow(
+                title = "Лёгкая резкость сканов",
+                checked = sharpen,
+                onCheckedChange = { sharpenPref.set(it) },
+            )
+            Text(
+                text = "Для применения обработки к уже открытой главе используйте кнопку ниже.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FilledTonalButton(
+                onClick = { TakimiScanEnhancer.requestChapterReload() },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Применить обработку к текущей главе")
+            }
         }
-
-        HorizontalDivider()
     }
 
-    val customBrightness by screenModel.preferences.customBrightness().collectAsState()
-    CheckboxItem(
-        label = stringResource(MR.strings.pref_custom_brightness),
-        pref = screenModel.preferences.customBrightness(),
-    )
-
-    if (customBrightness) {
-        val customBrightnessValue by screenModel.preferences.customBrightnessValue().collectAsState()
-        SliderItem(
-            value = customBrightnessValue,
-            valueRange = -75..100,
-            steps = 0,
-            label = stringResource(MR.strings.pref_custom_brightness),
-            onChange = { screenModel.preferences.customBrightnessValue().set(it) },
-            pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        )
-    }
-
-    val colorFilter by screenModel.preferences.colorFilter().collectAsState()
-    CheckboxItem(
-        label = stringResource(MR.strings.pref_custom_color_filter),
-        pref = screenModel.preferences.colorFilter(),
-    )
-    if (colorFilter) {
-        val colorFilterValue by screenModel.preferences.colorFilterValue().collectAsState()
-        SliderItem(
-            value = colorFilterValue.red,
-            valueRange = 0..255,
-            steps = 0,
-            label = stringResource(MR.strings.color_filter_r_value),
-            onChange = { newRValue ->
-                screenModel.preferences.colorFilterValue().getAndSet {
-                    getColorValue(it, newRValue, RED_MASK, 16)
-                }
-            },
-            pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        )
-        SliderItem(
-            value = colorFilterValue.green,
-            valueRange = 0..255,
-            steps = 0,
-            label = stringResource(MR.strings.color_filter_g_value),
-            onChange = { newGValue ->
-                screenModel.preferences.colorFilterValue().getAndSet {
-                    getColorValue(it, newGValue, GREEN_MASK, 8)
-                }
-            },
-            pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        )
-        SliderItem(
-            value = colorFilterValue.blue,
-            valueRange = 0..255,
-            steps = 0,
-            label = stringResource(MR.strings.color_filter_b_value),
-            onChange = { newBValue ->
-                screenModel.preferences.colorFilterValue().getAndSet {
-                    getColorValue(it, newBValue, BLUE_MASK, 0)
-                }
-            },
-            pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        )
-        SliderItem(
-            value = colorFilterValue.alpha,
-            valueRange = 0..255,
-            steps = 0,
-            label = stringResource(MR.strings.color_filter_a_value),
-            onChange = { newAValue ->
-                screenModel.preferences.colorFilterValue().getAndSet {
-                    getColorValue(it, newAValue, ALPHA_MASK, 24)
-                }
-            },
-            pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        )
-
-        val colorFilterMode by screenModel.preferences.colorFilterMode().collectAsState()
-        SettingsChipRow(MR.strings.pref_color_filter_mode) {
-            ColorFilterMode.mapIndexed { index, it ->
-                FilterChip(
-                    selected = colorFilterMode == index,
-                    onClick = { screenModel.preferences.colorFilterMode().set(index) },
-                    label = { Text(stringResource(it.first)) },
+    ReaderControlSection("Ночной режим", "Фильтр по расписанию") {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TakimiSheetSwitchRow(
+                title = "Ночной фильтр ($nightStart:00–$nightEnd:00)",
+                checked = nightEnabled,
+                onCheckedChange = { nightEnabledPref.set(it) },
+            )
+            if (nightEnabled) {
+                Text(
+                    text = "Сила фильтра: ${(nightAlpha * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                Slider(
+                    value = nightAlpha,
+                    onValueChange = { nightAlphaPref.set(it.coerceIn(0.05f, 0.65f)) },
+                    valueRange = 0.05f..0.65f,
+                )
+                TakimiSheetSwitchRow(
+                    title = "Тёплый янтарный оттенок",
+                    checked = nightWarm,
+                    onCheckedChange = { nightWarmPref.set(it) },
                 )
             }
         }
     }
 
-    CheckboxItem(
-        label = stringResource(MR.strings.pref_grayscale),
-        pref = screenModel.preferences.grayscale(),
-    )
-    CheckboxItem(
-        label = stringResource(MR.strings.pref_inverted_colors),
-        pref = screenModel.preferences.invertedColors(),
-    )
+    ReaderControlSection("Яркость и цветовой фильтр", "Дополнительные настройки изображения") {
+        val customBrightness by screenModel.preferences.customBrightness().collectAsState()
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_custom_brightness),
+            pref = screenModel.preferences.customBrightness(),
+        )
+
+        if (customBrightness) {
+            val customBrightnessValue by screenModel.preferences.customBrightnessValue().collectAsState()
+            SliderItem(
+                value = customBrightnessValue,
+                valueRange = -75..100,
+                steps = 0,
+                label = stringResource(MR.strings.pref_custom_brightness),
+                onChange = { screenModel.preferences.customBrightnessValue().set(it) },
+                pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            )
+        }
+
+        val colorFilter by screenModel.preferences.colorFilter().collectAsState()
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_custom_color_filter),
+            pref = screenModel.preferences.colorFilter(),
+        )
+        if (colorFilter) {
+            val colorFilterValue by screenModel.preferences.colorFilterValue().collectAsState()
+            SliderItem(
+                value = colorFilterValue.red,
+                valueRange = 0..255,
+                steps = 0,
+                label = stringResource(MR.strings.color_filter_r_value),
+                onChange = { newRValue ->
+                    screenModel.preferences.colorFilterValue().getAndSet {
+                        getColorValue(it, newRValue, RED_MASK, 16)
+                    }
+                },
+                pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            )
+            SliderItem(
+                value = colorFilterValue.green,
+                valueRange = 0..255,
+                steps = 0,
+                label = stringResource(MR.strings.color_filter_g_value),
+                onChange = { newGValue ->
+                    screenModel.preferences.colorFilterValue().getAndSet {
+                        getColorValue(it, newGValue, GREEN_MASK, 8)
+                    }
+                },
+                pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            )
+            SliderItem(
+                value = colorFilterValue.blue,
+                valueRange = 0..255,
+                steps = 0,
+                label = stringResource(MR.strings.color_filter_b_value),
+                onChange = { newBValue ->
+                    screenModel.preferences.colorFilterValue().getAndSet {
+                        getColorValue(it, newBValue, BLUE_MASK, 0)
+                    }
+                },
+                pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            )
+            SliderItem(
+                value = colorFilterValue.alpha,
+                valueRange = 0..255,
+                steps = 0,
+                label = stringResource(MR.strings.color_filter_a_value),
+                onChange = { newAValue ->
+                    screenModel.preferences.colorFilterValue().getAndSet {
+                        getColorValue(it, newAValue, ALPHA_MASK, 24)
+                    }
+                },
+                pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            )
+
+            val colorFilterMode by screenModel.preferences.colorFilterMode().collectAsState()
+            SettingsChipRow(MR.strings.pref_color_filter_mode) {
+                ColorFilterMode.mapIndexed { index, it ->
+                    FilterChip(
+                        selected = colorFilterMode == index,
+                        onClick = { screenModel.preferences.colorFilterMode().set(index) },
+                        label = { Text(stringResource(it.first)) },
+                    )
+                }
+            }
+        }
+
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_grayscale),
+            pref = screenModel.preferences.grayscale(),
+        )
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_inverted_colors),
+            pref = screenModel.preferences.invertedColors(),
+        )
+    }
 }
 
 private fun getColorValue(currentColor: Int, color: Int, mask: Long, bitShift: Int): Int {
