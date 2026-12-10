@@ -76,6 +76,7 @@ fun TextPreferenceWidget(
                         tint = iconTint,
                         contentDescription = null,
                     )
+                    else -> Unit
                 }
             }
         } else {
