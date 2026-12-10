@@ -52,7 +52,7 @@ private fun DialogContent(
     orientation: ReaderOrientation,
     onChangeOrientation: (ReaderOrientation) -> Unit,
 ) {
-    var selected by remember { mutableStateOf(orientation) }
+    var selected by remember(orientation) { mutableStateOf(orientation) }
 
     ModeSelectionDialog(
         onUseDefault = {

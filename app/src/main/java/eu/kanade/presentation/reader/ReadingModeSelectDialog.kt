@@ -54,7 +54,7 @@ private fun DialogContent(
     readingMode: ReadingMode,
     onChangeReadingMode: (ReadingMode) -> Unit,
 ) {
-    var selected by remember { mutableStateOf(readingMode) }
+    var selected by remember(readingMode) { mutableStateOf(readingMode) }
 
     ModeSelectionDialog(
         onUseDefault = { onChangeReadingMode(ReadingMode.DEFAULT) }.takeIf { readingMode != ReadingMode.DEFAULT },
