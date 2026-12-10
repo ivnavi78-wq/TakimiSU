@@ -1,11 +1,19 @@
 package eu.kanade.presentation.more.settings.screen.data
 
 import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -46,12 +54,39 @@ class SyncSettingsSelector : Screen() {
         ) { contentPadding ->
             LazyColumnWithAction(
                 contentPadding = contentPadding,
-                actionLabel = stringResource(MR.strings.action_save),
+                actionLabel = stringResource(MR.strings.action_ok),
                 actionEnabled = true,
                 onClickAction = {
                     navigator.pop()
                 },
             ) {
+                item(key = "summary") {
+                    val options = BackupOptions.libraryOptions + BackupOptions.settingsOptions
+                    val selectedCount = options.count { it.enabled(state.options) && it.getter(state.options) }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("Состав синхронизации", style = MaterialTheme.typography.titleLarge)
+                            Text("$selectedCount из ${options.size}", style = MaterialTheme.typography.displaySmall)
+                            Text("Изменения сохраняются сразу. Резервные копии не заменяются синхронизацией.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                            Text("Выбирайте только данные, которые должны совпадать между устройствами.", style = MaterialTheme.typography.bodySmall)
+                            if (state.options.privateSettings && (state.options.appSettings || state.options.sourceSettings)) {
+                                Text(
+                                    "Включены приватные настройки. Храните эти данные безопасно.",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 item {
                     SectionCard(MR.strings.label_library) {
                         Text("Выберите данные, которые должны совпадать на подключённых устройствах. Резервные копии хранятся отдельно.")
