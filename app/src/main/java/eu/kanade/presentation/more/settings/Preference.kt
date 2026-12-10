@@ -185,8 +185,11 @@ sealed class Preference {
 
         data class CustomPreference(
             override val title: String,
+            val searchAliases: List<String>,
             val content: @Composable () -> Unit,
         ) : PreferenceItem<Unit, Unit>() {
+            constructor(title: String, content: @Composable () -> Unit) : this(title, emptyList(), content)
+
             override val enabled: Boolean = true
             override val subtitle: String? = null
             override val icon: ImageVector? = null

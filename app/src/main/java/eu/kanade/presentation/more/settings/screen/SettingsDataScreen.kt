@@ -271,7 +271,7 @@ object SettingsDataScreen : SearchableSettings {
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.label_backup),
                 preferenceItems = persistentListOf(
-                    Preference.PreferenceItem.CustomPreference(title = "$createTitle · $restoreTitle") {
+                    Preference.PreferenceItem.CustomPreference(title = createTitle, searchAliases = listOf(restoreTitle)) {
                         val create: () -> Unit = { navigator.push(CreateBackupScreen()) }
                         val restore: () -> Unit = {
                             if (!BackupRestoreJob.isRunning(context)) {
@@ -657,7 +657,7 @@ object SettingsDataScreen : SearchableSettings {
         val basePreferences = getBasePreferences(syncServiceType, syncPreferences)
 
         return if (syncServiceType != SyncManager.SyncService.NONE) {
-            basePreferences + getAdditionalPreferences(syncPreferences) +
+            basePreferences + getAdditionalPreferences(syncPreferences, syncServiceType) +
                 if (syncServiceType == SyncManager.SyncService.GOOGLE_DRIVE) {
                     listOf(Preference.PreferenceGroup(title = "Удаление облачных данных", preferenceItems = persistentListOf(getGoogleDrivePurge())))
                 } else {
@@ -705,9 +705,12 @@ object SettingsDataScreen : SearchableSettings {
     }
 
     @Composable
-    private fun getAdditionalPreferences(syncPreferences: SyncPreferences): List<Preference> {
+    private fun getAdditionalPreferences(
+        syncPreferences: SyncPreferences,
+        syncServiceType: SyncManager.SyncService,
+    ): List<Preference> {
         return listOf(
-            getSyncNowPref(),
+            getSyncNowPref(includeManualSync = syncServiceType != SyncManager.SyncService.GOOGLE_DRIVE),
             getAutomaticSyncGroup(syncPreferences),
         )
     }
@@ -724,6 +727,8 @@ object SettingsDataScreen : SearchableSettings {
         val refreshToken by syncPreferences.googleDriveRefreshToken().collectAsState()
         val hasCredentials = refreshToken.isNotBlank()
         val signInTitle = stringResource(SYMR.strings.pref_google_drive_sign_in)
+        val syncNowTitle = stringResource(SYMR.strings.pref_sync_now)
+        val syncNow = manualSyncAction()
         val signIn: () -> Unit = {
             try {
                 googleDriveSync.launchSignIn { context.startActivity(it) }
@@ -735,7 +740,7 @@ object SettingsDataScreen : SearchableSettings {
             }
         }
         return listOf(
-            Preference.PreferenceItem.CustomPreference(title = signInTitle) {
+            Preference.PreferenceItem.CustomPreference(title = signInTitle, searchAliases = listOf(syncNowTitle)) {
                 Card(
                     modifier = Modifier
                         .highlightBackground(LocalPreferenceHighlighted.current)
@@ -769,8 +774,17 @@ object SettingsDataScreen : SearchableSettings {
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
-                        FilledTonalButton(onClick = signIn, modifier = Modifier.fillMaxWidth()) {
-                            Text(signInTitle)
+                        FilledTonalButton(
+                            onClick = if (hasCredentials) syncNow else signIn,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(if (hasCredentials) syncNowTitle else signInTitle)
+                        }
+                        TextButton(
+                            onClick = if (hasCredentials) signIn else syncNow,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(if (hasCredentials) signInTitle else syncNowTitle)
                         }
                     }
                 }
@@ -1066,27 +1080,39 @@ object SettingsDataScreen : SearchableSettings {
     // KMK <--
 
     @Composable
-    private fun getSyncNowPref(): Preference.PreferenceGroup {
+    private fun manualSyncAction(): () -> Unit {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
-        return Preference.PreferenceGroup(
-            title = stringResource(SYMR.strings.pref_sync_now_group_title),
-            preferenceItems = persistentListOf(
-                getSyncOptionsPref(),
+        return {
+            scope.launch {
+                if (!withContext(Dispatchers.IO) { SyncDataJob.isRunning(context) }) {
+                    SyncDataJob.startNow(context, manual = true)
+                } else {
+                    context.toast(SYMR.strings.sync_in_progress)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun getSyncNowPref(includeManualSync: Boolean): Preference.PreferenceGroup {
+        val syncNow = manualSyncAction()
+        val options = getSyncOptionsPref()
+        val items = if (includeManualSync) {
+            persistentListOf(
+                options,
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(SYMR.strings.pref_sync_now),
                     subtitle = stringResource(SYMR.strings.pref_sync_now_subtitle),
-                    onClick = {
-                        scope.launch {
-                            if (!withContext(Dispatchers.IO) { SyncDataJob.isRunning(context) }) {
-                                SyncDataJob.startNow(context, manual = true)
-                            } else {
-                                context.toast(SYMR.strings.sync_in_progress)
-                            }
-                        }
-                    },
+                    onClick = syncNow,
                 ),
-            ),
+            )
+        } else {
+            persistentListOf(options)
+        }
+        return Preference.PreferenceGroup(
+            title = stringResource(SYMR.strings.pref_sync_now_group_title),
+            preferenceItems = items,
         )
     }
 

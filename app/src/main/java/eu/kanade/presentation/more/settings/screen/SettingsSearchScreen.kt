@@ -203,15 +203,18 @@ private fun SearchResult(
                         }
                     }
                     .filterNot { it.second is Preference.PreferenceItem.InfoPreference }
-                    .map { (categoryTitle, preference) ->
-                        SearchResultItem(
-                            route = settingsData.route,
-                            title = preference.title,
-                            breadcrumbs = getLocalizedBreadcrumb(settingsData.title, categoryTitle, isLtr),
-                            highlightKey = preference.title,
-                            highlightGroup = categoryTitle,
-                            searchDescription = preference.subtitle?.toString().orEmpty(),
-                        )
+                    .flatMap { (categoryTitle, preference) ->
+                        val aliases = (preference as? Preference.PreferenceItem.CustomPreference)?.searchAliases.orEmpty()
+                        (listOf(preference.title) + aliases).distinct().asSequence().map { title ->
+                            SearchResultItem(
+                                route = settingsData.route,
+                                title = title,
+                                breadcrumbs = getLocalizedBreadcrumb(settingsData.title, categoryTitle, isLtr),
+                                highlightKey = preference.title,
+                                highlightGroup = categoryTitle,
+                                searchDescription = preference.subtitle?.toString().orEmpty(),
+                            )
+                        }
                     }
             }
             .plus(

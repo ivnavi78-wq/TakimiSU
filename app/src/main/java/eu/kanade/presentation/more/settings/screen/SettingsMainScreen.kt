@@ -78,7 +78,13 @@ object SettingsMainScreen : Screen() {
             topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(topBarState),
             topBar = { scrollBehavior ->
                 AppBar(
-                    title = stringResource(MR.strings.label_settings),
+                    titleContent = {
+                        Text(
+                            text = stringResource(MR.strings.label_settings),
+                            style = MaterialTheme.typography.headlineMedium,
+                        )
+                    },
+                    backgroundColor = containerColor,
                     navigateUp = backPress::invoke,
                     scrollBehavior = scrollBehavior,
                 )
@@ -91,7 +97,7 @@ object SettingsMainScreen : Screen() {
                     .sortedWith(compareBy<Item> { it.section.ordinal }.thenBy { it.order })
                 // SY <--
                 val indexSelected = if (twoPane) {
-                    items.indexOfFirst { it.screen::class == navigator.items.first()::class }
+                    items.indexOfFirst { it.screen::class == navigator.items.last()::class }
                         .takeIf { it >= 0 }
                         ?.also { selectedIndex ->
                             LaunchedEffect(selectedIndex) {
