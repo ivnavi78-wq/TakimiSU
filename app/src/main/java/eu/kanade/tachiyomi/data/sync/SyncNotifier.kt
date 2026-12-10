@@ -11,6 +11,8 @@ import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.notificationBrandBitmap
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notify
+import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.i18n.kmk.KMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -94,7 +96,7 @@ class SyncNotifier(private val context: Context) {
         }
     }
 
-    fun showSyncSuccess(message: String?) {
+    fun showSyncSuccess(message: String? = null) {
         context.cancelNotification(Notifications.ID_SYNC_PROGRESS)
 
         with(completeNotificationBuilder) {
@@ -105,4 +107,20 @@ class SyncNotifier(private val context: Context) {
             show(Notifications.ID_SYNC_COMPLETE)
         }
     }
+
+    // KMK -->
+    fun showSyncPartial(deferredHistoryRows: Int) {
+        context.cancelNotification(Notifications.ID_SYNC_PROGRESS)
+
+        with(completeNotificationBuilder) {
+            setContentTitle(context.stringResource(KMR.strings.takimi_sync_partial_title))
+            val message = context.stringResource(KMR.strings.takimi_sync_history_deferred, deferredHistoryRows)
+                .takeUnless { preferences.hideNotificationContent().get() }
+            setContentText(message)
+            setStyle(message?.let { NotificationCompat.BigTextStyle().bigText(it) })
+
+            show(Notifications.ID_SYNC_COMPLETE)
+        }
+    }
+    // KMK <--
 }

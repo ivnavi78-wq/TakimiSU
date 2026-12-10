@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.library
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -183,6 +184,61 @@ class LibrarySourceWorkersTest {
                 assertEquals(0, activePrimary.get())
                 assertEquals(1, tailPasses.get())
             }
+        }
+    }
+
+    @Test
+    fun `cancelled source records every active phase before its final partial snapshot`() = runBlocking {
+        withTimeout(5_000) {
+            var now = 0L
+            val phases = LibrarySourcePhaseTimings { now }
+            val allStarted = CompletableDeferred<Unit>()
+            val active = AtomicInteger()
+            var result: LibraryUpdateSummary.SourceTiming? = null
+            var snapshots = 0
+            val run = async {
+                var completed = false
+                try {
+                    runLibrarySourceWorkers(
+                        primaryCount = 2,
+                        allowTailWorker = true,
+                        remainingSources = MutableStateFlow(1),
+                        healthyStreak = MutableStateFlow(8),
+                        tailEligible = { true },
+                        hasRemainingWork = { true },
+                    ) {
+                        phases.measurePhase(LibrarySourcePhaseTimings.Phase.TITLE_REFRESH) {
+                            if (active.incrementAndGet() == 3) allStarted.complete(Unit)
+                            try {
+                                awaitCancellation()
+                            } finally {
+                                active.decrementAndGet()
+                            }
+                        }
+                    }
+                    completed = true
+                } finally {
+                    snapshots++
+                    result = LibraryUpdateSummary.SourceTiming(
+                        queued = 12,
+                        waitMillis = 0,
+                        elapsedMillis = now,
+                        throttledTitles = 0,
+                        effectiveConcurrency = 3,
+                        phases = phases.snapshot(),
+                        completed = completed,
+                    )
+                }
+            }
+            allStarted.await()
+            now = 40L
+            run.cancelAndJoin()
+            assertTrue(run.isCancelled)
+            assertEquals(0, active.get())
+            assertEquals(1, snapshots)
+            assertEquals(false, result?.completed)
+            assertEquals(40L, result?.elapsedMillis)
+            assertEquals(LibraryUpdateSummary.PhaseTiming(3L, 120L), result?.phases?.get("title_refresh"))
         }
     }
 

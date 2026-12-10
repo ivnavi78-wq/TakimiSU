@@ -69,6 +69,10 @@ class BackupRestorer(
     private var attemptedFavorites = 0
     private var restoredFavorites = 0
     private val failuresByReason = mutableMapOf<String, Int>()
+    // KMK -->
+    internal var syncDeferredHistoryRows = 0
+        private set
+    // KMK <--
 
     internal fun diagnosticCounts(): Map<String, Int> = buildMap {
         put("favorites_attempted", attemptedFavorites)
@@ -95,6 +99,9 @@ class BackupRestorer(
         RestoreMutationGate.requireNoPendingMigration()
         attemptedFavorites = 0
         restoredFavorites = 0
+        // KMK -->
+        syncDeferredHistoryRows = 0
+        // KMK <--
         failuresByReason.clear()
         restoreAmount = 0
         restoreProgress = 0
@@ -301,6 +308,10 @@ class BackupRestorer(
                 if (it.favorite) attemptedFavorites++
                 try {
                     mangaRestorer.restore(it, backupCategories)
+                    // KMK -->
+                    // Count only committed entries; a failed manga transaction is reported as an error.
+                    syncDeferredHistoryRows += mangaRestorer.syncDeferredHistoryRows
+                    // KMK <--
                     if (it.favorite) restoredFavorites++
                     for ((reason, conflicts) in listOf(
                         "library_chapter_identity_conflict" to mangaRestorer.manualChapterConflicts,

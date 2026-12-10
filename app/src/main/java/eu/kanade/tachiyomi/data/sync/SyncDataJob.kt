@@ -110,7 +110,13 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
                 setForegroundSafely()
                 currentCoroutineContext().ensureActive()
                 if (!enabledForRequest()) return disabled()
-                SyncManager(context).syncData { stage = it }
+                // KMK -->
+                val deferredHistoryRows = SyncManager(context).syncData { stage = it }
+                if (deferredHistoryRows > 0) {
+                    report("sync_history_deferred", mapOf("history_missing_chapter" to deferredHistoryRows))
+                }
+                // An already uploaded snapshot needs chapter refresh, not automatic sync retry.
+                // KMK <--
                 Result.success()
             } catch (e: CancellationException) {
                 throw e

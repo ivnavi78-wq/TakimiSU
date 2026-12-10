@@ -89,9 +89,14 @@ class SyncManager(
      * This function retrieves local data (favorites, manga, extensions, and categories)
      * from the database using the BackupManager, then synchronizes the data with a sync service.
      */
-    suspend fun syncData() = syncData { }
+    suspend fun syncData() {
+        syncData { }
+    }
 
-    internal suspend fun syncData(onStage: (SyncStage) -> Unit) {
+    // KMK -->
+    /** Returns history rows retained remotely because their local chapters are still missing. */
+    internal suspend fun syncData(onStage: (SyncStage) -> Unit): Int {
+        // KMK <--
         onStage(SyncStage.LOCAL_SNAPSHOT)
         // Reset isSyncing in case it was left over or failed syncing during restore.
         handler.await(inTransaction = true) {
@@ -295,8 +300,8 @@ class SyncManager(
             // nothing changed
             logcat(LogPriority.DEBUG) { "Skip restore due to remote was overwrite from local" }
             syncPreferences.lastSyncTimestamp().set(Date().time)
-            notifier.showSyncSuccess("Sync completed successfully")
-            return
+            notifier.showSyncSuccess()
+            return 0
         }
 
         onStage(SyncStage.PREPARE_RESTORE)
@@ -409,13 +414,14 @@ class SyncManager(
             }
         }, expectedCustomInfo = { id -> expectedCustomInfo[id] })
         onStage(SyncStage.LOCAL_RESTORE)
-        val failures = BackupRestorer(
+        val restorer = BackupRestorer(
             context,
             BackupNotifier(context),
             isSync = true,
             mangaRestorer = guardedMangaRestorer,
             progressNotificationId = Notifications.ID_SYNC_PROGRESS,
-        ).restore(
+        )
+        val failures = restorer.restore(
             newSyncData,
             RestoreOptions(
                 libraryEntries = syncOptions.libraryEntries,
@@ -435,8 +441,16 @@ class SyncManager(
         if (syncOptions.libraryEntries && nonFavorites.isNotEmpty()) updateNonFavorites(nonFavorites, applyLocalManga)
         currentCoroutineContext().ensureActive()
         requireCurrentSelection()
-        syncPreferences.lastSyncTimestamp().set(Date().time)
-        notifier.showSyncSuccess("Sync completed successfully")
+        // KMK -->
+        val deferredHistoryRows = restorer.syncDeferredHistoryRows
+        if (deferredHistoryRows == 0) {
+            syncPreferences.lastSyncTimestamp().set(Date().time)
+            notifier.showSyncSuccess()
+        } else {
+            notifier.showSyncPartial(deferredHistoryRows)
+        }
+        return deferredHistoryRows
+        // KMK <--
     }
 
     // KMK -->

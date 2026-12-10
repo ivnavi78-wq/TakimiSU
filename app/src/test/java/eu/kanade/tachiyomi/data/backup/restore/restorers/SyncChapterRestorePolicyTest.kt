@@ -3,9 +3,12 @@ package eu.kanade.tachiyomi.data.backup.restore.restorers
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupHistoryChapterIdentity
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
+import eu.kanade.tachiyomi.data.sync.service.SyncNoOpPolicy
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.chapter.model.Chapter
 
@@ -84,6 +87,31 @@ class SyncChapterRestorePolicyTest {
         }
         assertThrows(IllegalStateException::class.java) {
             SyncChapterRestorePolicy.historyTarget(history, emptyList(), listOf(first, first.copy(id = 30L)))
+        }
+    }
+
+    @Test
+    fun `deferred history is not a no-op on repeat and resolves after its chapter arrives`() {
+        val known = history(first)
+        val missingChapter = second.copy(url = "/not-fetched-yet")
+        val missing = history(missingChapter).copy(
+            readingSessions = listOf(BackupReadingSession("session-missing", 600L, 100L)),
+        )
+        for (deferred in listOf(missing, missing.copy(chapterIdentity = null))) {
+            val remote = listOf(known, deferred)
+            val unchanged = remote.map { it.copy() }
+            repeat(2) {
+                assertFalse(SyncNoOpPolicy.historyAlreadyApplied(listOf(known), remote))
+                assertNull(SyncChapterRestorePolicy.historyTarget(deferred, emptyList(), emptyList()))
+                assertEquals(unchanged, remote)
+            }
+
+            assertEquals(
+                missingChapter.id,
+                SyncChapterRestorePolicy.historyTarget(deferred, emptyList(), listOf(missingChapter)),
+            )
+            assertTrue(SyncNoOpPolicy.historyAlreadyApplied(listOf(known, deferred.copy()), remote))
+            assertEquals(unchanged, remote)
         }
     }
 

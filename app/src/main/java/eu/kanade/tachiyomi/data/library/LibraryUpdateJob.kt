@@ -1039,26 +1039,36 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                             }
                                         }
                                     }
-                                    runLibrarySourceWorkers(
-                                        primaryCount = minOf(effectiveConcurrency, mangaInSource.size),
-                                        allowTailWorker = allowTailWorker,
-                                        remainingSources = remainingSources,
-                                        healthyStreak = healthyStreak,
-                                        tailEligible = ::canAddTailWorker,
-                                        // KMK -->
-                                        hasRemainingWork = { nextMangaIndex.get() < mangaInSource.size },
-                                        // KMK <--
-                                        consumeQueue = ::consumeQueue,
-                                    )
+                                    // KMK --> Keep the slow active source in cancelled/failed reports too.
+                                    var sourceCompleted = false
+                                    try {
+                                        runLibrarySourceWorkers(
+                                            primaryCount = minOf(effectiveConcurrency, mangaInSource.size),
+                                            allowTailWorker = allowTailWorker,
+                                            remainingSources = remainingSources,
+                                            healthyStreak = healthyStreak,
+                                            tailEligible = ::canAddTailWorker,
+                                            hasRemainingWork = { nextMangaIndex.get() < mangaInSource.size },
+                                            consumeQueue = ::consumeQueue,
+                                        )
+                                        sourceCompleted = true
+                                    } finally {
+                                        // All child workers have unwound, including their active phase timers.
+                                        // This is an in-memory snapshot; the outer summary still checks consent.
+                                        if (diagnosticConsent != null) {
+                                            sourceTimings[sourceId] = LibraryUpdateSummary.SourceTiming(
+                                                queued = mangaInSource.size,
+                                                waitMillis = (sourceStarted - queuedAt).coerceAtLeast(0L),
+                                                elapsedMillis = (SystemClock.elapsedRealtime() - sourceStarted).coerceAtLeast(0L),
+                                                throttledTitles = throttledTitles.get(),
+                                                effectiveConcurrency = peakWorkerCount.get(),
+                                                phases = phaseTimings?.snapshot().orEmpty(),
+                                                completed = sourceCompleted,
+                                            )
+                                        }
+                                    }
+                                    // KMK <--
                                 }
-                                sourceTimings[sourceId] = LibraryUpdateSummary.SourceTiming(
-                                    queued = mangaInSource.size,
-                                    waitMillis = sourceStarted - queuedAt,
-                                    elapsedMillis = SystemClock.elapsedRealtime() - sourceStarted,
-                                    throttledTitles = throttledTitles.get(),
-                                    effectiveConcurrency = peakWorkerCount.get(),
-                                    phases = phaseTimings?.snapshot().orEmpty(),
-                                )
                                 liveLibraryUpdate.finishSource(sourceId)
                                 remainingSources.update { it - 1 }
                             }

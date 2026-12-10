@@ -56,7 +56,9 @@ import org.json.JSONObject
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.manga.interactor.GetLibraryManga
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import tachiyomi.presentation.core.util.collectAsState as collectPreference
@@ -200,6 +202,9 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 .put("elapsed_ms", source.elapsedMillis)
                                 .put("throttled_titles", source.throttledTitles)
                                 .put("effective_concurrency", source.effectiveConcurrency)
+                                // KMK --> Older reports do not claim either completion state.
+                                .put("completed", source.completed ?: JSONObject.NULL)
+                                // KMK <--
                                 .put(
                                     "phases",
                                     JSONObject().apply {
@@ -523,6 +528,17 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                                 "Источник ${index + 1} · ${source.elapsedMillis / 1000} с",
                                                 style = MaterialTheme.typography.titleSmall,
                                             )
+                                            // KMK --> Partial timings remain useful without looking like full runs.
+                                            source.completed?.let { completed ->
+                                                Text(
+                                                    stringResource(
+                                                        if (completed) KMR.strings.takimi_update_completed else KMR.strings.takimi_update_source_unfinished,
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            // KMK <--
                                             LinearProgressIndicator(
                                                 progress = { (source.elapsedMillis.toDouble() / longest).toFloat().coerceIn(0f, 1f) },
                                                 modifier = Modifier.fillMaxWidth().height(6.dp),

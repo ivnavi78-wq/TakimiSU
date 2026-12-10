@@ -48,6 +48,9 @@ internal data class LibraryUpdateSummary(
         val throttledTitles: Int,
         val effectiveConcurrency: Int,
         val phases: Map<String, PhaseTiming> = emptyMap(),
+        // KMK --> Null preserves the unknown status of reports created before this field existed.
+        val completed: Boolean? = null,
+        // KMK <--
     )
 
     @Serializable

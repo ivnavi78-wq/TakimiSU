@@ -65,6 +65,8 @@ class MangaRestorer(
     private val manualIncomingIdentities = mutableMapOf<String, List<BackupHistoryChapterIdentity>>()
     private val manualAmbiguousHistoryUrls = mutableSetOf<String>()
     // KMK -->
+    internal var syncDeferredHistoryRows = 0
+        private set
     private var syncedChapterTargets = emptyMap<String, List<SyncChapterRestorePolicy.RestoredChapter>>()
     // KMK <--
     private var now = ZonedDateTime.now()
@@ -114,6 +116,7 @@ class MangaRestorer(
         manualIncomingIdentities.clear()
         manualAmbiguousHistoryUrls.clear()
         // KMK -->
+        syncDeferredHistoryRows = 0
         syncedChapterTargets = emptyMap()
         // KMK <--
         handler.await(inTransaction = true) {
@@ -623,6 +626,8 @@ class MangaRestorer(
                         }
                     }
                     if (target == null) {
+                        // The remote snapshot retains history until this device has its chapter.
+                        if (isSync) syncDeferredHistoryRows++
                         if (!isSync && (ambiguous || identity != null)) manualHistoryConflicts++
                         continue
                     }

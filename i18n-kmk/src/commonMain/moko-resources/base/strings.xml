@@ -265,4 +265,13 @@
     <string name="takimi_update_no_result">Пока нет данных об обновлении глав. При запуске здесь появятся очередь и активность источников.</string>
     <string name="takimi_source_categories_selected">Выбрано категорий: %1$d из %2$d</string>
     <string name="takimi_extension_management_title">Управление расширением</string>
+    <!-- KMK: accurate sync results and nested account controls -->
+    <string name="takimi_sync_partial_title">Синхронизация завершена частично</string>
+    <string name="takimi_sync_history_deferred">Не применены записи истории: %1$d. Соответствующих глав ещё нет на этом устройстве. История сохранена в облаке; повторите синхронизацию после обновления списка глав.</string>
+    <string name="tracking_not_connected">Не подключён</string>
+    <string name="show_password">Показать пароль</string>
+    <string name="hide_password">Скрыть пароль</string>
+    <string name="discord_accounts_summary">Аккаунтов: %1$d. Выберите аккаунт для Rich Presence.</string>
+    <string name="discord_remove_account_title">Удалить аккаунт %1$s?</string>
+    <string name="discord_remove_account_message">Аккаунт будет удалён с этого устройства. Если он используется для Rich Presence, подключение будет остановлено.</string>
 </resources>
