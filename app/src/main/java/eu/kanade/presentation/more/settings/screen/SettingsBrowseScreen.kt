@@ -3,7 +3,12 @@ package eu.kanade.presentation.more.settings.screen
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -77,16 +82,16 @@ object SettingsBrowseScreen : SearchableSettings {
             Preference.PreferenceGroup(
                 title = "Расширения и каталог",
                 preferenceItems = persistentListOf(
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = sourcePreferences.hideInLibraryItems(),
-                        title = stringResource(MR.strings.pref_hide_in_library_items),
-                    ),
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(MR.strings.extensionStores),
                         subtitle = pluralStringResource(MR.plurals.num_repos, reposCount.toInt(), reposCount),
-                        onClick = {
-                            navigator.push(ExtensionStoresScreen())
-                        },
+                        onClick = { navigator.push(ExtensionStoresScreen()) },
+                        icon = Icons.Outlined.Extension,
+                        widget = { BrowseNavigationArrow() },
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = sourcePreferences.hideInLibraryItems(),
+                        title = stringResource(MR.strings.pref_hide_in_library_items),
                     ),
                 ),
             ),
@@ -100,9 +105,9 @@ object SettingsBrowseScreen : SearchableSettings {
                         Preference.PreferenceItem.TextPreference(
                             title = stringResource(MR.strings.action_edit_categories),
                             subtitle = pluralStringResource(MR.plurals.num_categories, count.size, count.size),
-                            onClick = {
-                                navigator.push(SourceCategoryScreen())
-                            },
+                            onClick = { navigator.push(SourceCategoryScreen()) },
+                            icon = Icons.AutoMirrored.Outlined.Label,
+                            widget = { BrowseNavigationArrow() },
                         )
                     },
                     Preference.PreferenceItem.SwitchPreference(
@@ -115,6 +120,11 @@ object SettingsBrowseScreen : SearchableSettings {
                         title = stringResource(SYMR.strings.pref_source_navigation),
                         subtitle = stringResource(SYMR.strings.pref_source_navigation_summery),
                     ),
+                ),
+            ),
+            Preference.PreferenceGroup(
+                title = "Локальный источник",
+                preferenceItems = persistentListOf(
                     Preference.PreferenceItem.SwitchPreference(
                         preference = sourcePreferences.allowLocalSourceHiddenFolders(),
                         title = stringResource(SYMR.strings.pref_local_source_hidden_folders),
@@ -139,7 +149,7 @@ object SettingsBrowseScreen : SearchableSettings {
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = uiPreferences.relatedMangasInOverflow(),
-                        enabled = !relatedMangasInOverflow,
+                        enabled = relatedMangasEnabled && !relatedMangasInOverflow,
                         title = stringResource(KMR.strings.put_related_mangas_in_overflow),
                         subtitle = stringResource(KMR.strings.put_related_mangas_in_overflow_summary),
                     ),
@@ -191,4 +201,12 @@ object SettingsBrowseScreen : SearchableSettings {
             ),
         )
     }
+}
+
+@Composable
+private fun BrowseNavigationArrow() {
+    Icon(
+        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+        contentDescription = null,
+    )
 }
