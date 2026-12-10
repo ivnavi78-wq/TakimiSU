@@ -49,36 +49,19 @@ object SettingsDownloadScreen : SearchableSettings {
         val parallelSourceLimit by downloadPreferences.parallelSourceLimit().collectAsState()
         val parallelPageLimit by downloadPreferences.parallelPageLimit().collectAsState()
         return listOf(
+            // KMK -->
+            getAutoDownloadGroup(
+                downloadPreferences = downloadPreferences,
+                allCategories = allCategories,
+            ),
             Preference.PreferenceGroup(
-                title = "Сеть и формат файлов",
+                title = stringResource(KMR.strings.takimi_download_network_speed),
+                collapsible = true,
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.SwitchPreference(
                         preference = downloadPreferences.downloadOnlyOverWifi(),
                         title = stringResource(MR.strings.connected_to_wifi),
                     ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = downloadPreferences.saveChaptersAsCBZ(),
-                        title = stringResource(MR.strings.save_chapter_as_cbz),
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = downloadPreferences.splitTallImages(),
-                        title = stringResource(MR.strings.split_tall_images),
-                        subtitle = stringResource(MR.strings.split_tall_images_summary),
-                    ),
-                ),
-            ),
-            getAutoDownloadGroup(
-                downloadPreferences = downloadPreferences,
-                allCategories = allCategories,
-            ),
-            getDownloadAheadGroup(downloadPreferences = downloadPreferences),
-            getDeleteChaptersGroup(
-                downloadPreferences = downloadPreferences,
-                categories = allCategories,
-            ),
-            Preference.PreferenceGroup(
-                title = "Скорость загрузки",
-                preferenceItems = persistentListOf(
                     Preference.PreferenceItem.SliderPreference(
                         value = parallelSourceLimit,
                         valueRange = 1..10,
@@ -94,8 +77,27 @@ object SettingsDownloadScreen : SearchableSettings {
                     ),
                 ),
             ),
-            // KMK -->
+            Preference.PreferenceGroup(
+                title = stringResource(KMR.strings.takimi_download_file_format),
+                collapsible = true,
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = downloadPreferences.saveChaptersAsCBZ(),
+                        title = stringResource(MR.strings.save_chapter_as_cbz),
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = downloadPreferences.splitTallImages(),
+                        title = stringResource(MR.strings.split_tall_images),
+                        subtitle = stringResource(MR.strings.split_tall_images_summary),
+                    ),
+                ),
+            ),
+            getDeleteChaptersGroup(
+                downloadPreferences = downloadPreferences,
+                categories = allCategories,
+            ),
             getDownloadCacheRenewInterval(downloadPreferences = downloadPreferences),
+            // KMK <--
         )
     }
 
@@ -106,6 +108,7 @@ object SettingsDownloadScreen : SearchableSettings {
     ): Preference.PreferenceGroup {
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pref_category_delete_chapters),
+            collapsible = true,
             preferenceItems = persistentListOf(
                 Preference.PreferenceItem.SwitchPreference(
                     preference = downloadPreferences.removeAfterMarkedAsRead(),
@@ -210,17 +213,6 @@ object SettingsDownloadScreen : SearchableSettings {
                     enabled = downloadNewChapters,
                     onClick = { showDialog = true },
                 ),
-            ),
-        )
-    }
-
-    @Composable
-    private fun getDownloadAheadGroup(
-        downloadPreferences: DownloadPreferences,
-    ): Preference.PreferenceGroup {
-        return Preference.PreferenceGroup(
-            title = stringResource(MR.strings.download_ahead),
-            preferenceItems = persistentListOf(
                 Preference.PreferenceItem.ListPreference(
                     preference = downloadPreferences.autoDownloadWhileReading(),
                     entries = listOf(0, 2, 3, 5, 10)
@@ -245,7 +237,8 @@ object SettingsDownloadScreen : SearchableSettings {
         downloadPreferences: DownloadPreferences,
     ): Preference.PreferenceGroup {
         return Preference.PreferenceGroup(
-            title = stringResource(KMR.strings.download_cache_renew_interval),
+            title = stringResource(KMR.strings.takimi_download_cache),
+            collapsible = true,
             preferenceItems = persistentListOf(
                 Preference.PreferenceItem.ListPreference(
                     preference = downloadPreferences.downloadCacheRenewInterval(),

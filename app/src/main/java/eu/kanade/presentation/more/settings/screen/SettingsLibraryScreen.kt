@@ -1,15 +1,26 @@
 package eu.kanade.presentation.more.settings.screen
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastMap
 import androidx.core.content.ContextCompat
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -17,7 +28,10 @@ import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.category.visualName
 import eu.kanade.presentation.more.settings.Preference
+import eu.kanade.presentation.more.settings.PreferenceScaffold
+import eu.kanade.presentation.more.settings.findHighlightedIndex
 import eu.kanade.presentation.more.settings.widget.TriStateListDialog
+import eu.kanade.presentation.util.LocalBackPress
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.category.genre.SortTagScreen
@@ -59,18 +73,57 @@ object SettingsLibraryScreen : SearchableSettings {
 
     @Composable
     override fun getPreferences(): List<Preference> {
+        val (shelves, updates) = sections()
+        return shelves + updates
+    }
+
+    // KMK -->
+    @Composable
+    override fun Content() {
+        val (shelves, updates) = sections()
+        var showUpdates by rememberSaveable {
+            val target = SearchableSettings.highlightKey
+            mutableStateOf(target != null && updates.findHighlightedIndex(target, SearchableSettings.highlightGroup) >= 0)
+        }
+        val back = LocalBackPress.current
+        key(showUpdates) {
+            PreferenceScaffold(
+                titleRes = getTitleRes(),
+                onBackPressed = back,
+                bottomBar = {
+                    SingleChoiceSegmentedButtonRow(
+                        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp),
+                    ) {
+                        val labels = listOf(stringResource(KMR.strings.takimi_library_shelves), stringResource(KMR.strings.updating))
+                        labels.forEachIndexed { index, label ->
+                            SegmentedButton(
+                                selected = showUpdates == (index == 1),
+                                onClick = { showUpdates = index == 1 },
+                                shape = SegmentedButtonDefaults.itemShape(index, labels.size),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text(label) }
+                        }
+                    }
+                },
+            ) { if (showUpdates) updates else shelves }
+        }
+    }
+
+    @Composable
+    private fun sections(): Pair<List<Preference>, List<Preference>> {
         val getCategories = remember { Injekt.get<GetCategories>() }
         val libraryPreferences = remember { Injekt.get<LibraryPreferences>() }
         val allCategories by getCategories.subscribe().collectAsState(initial = emptyList())
 
-        return getGlobalUpdateGroups(allCategories, libraryPreferences) + listOf(
+        return listOf(
             getCategoriesGroup(LocalNavigator.currentOrThrow, allCategories, libraryPreferences),
             getBehaviorGroup(libraryPreferences),
             // SY -->
             getSortingCategory(LocalNavigator.currentOrThrow, libraryPreferences),
             // SY <--
-        )
+        ) to getGlobalUpdateGroups(allCategories, libraryPreferences)
     }
+    // KMK <--
 
     @Composable
     private fun getCategoriesGroup(

@@ -202,5 +202,8 @@ sealed class Preference {
         override val enabled: Boolean = true,
 
         val preferenceItems: ImmutableList<PreferenceItem<out Any, out Any>>,
+        // KMK -->
+        val collapsible: Boolean = false,
+        // KMK <--
     ) : Preference()
 }

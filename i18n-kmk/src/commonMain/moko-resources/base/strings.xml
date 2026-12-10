@@ -381,4 +381,8 @@
     <string name="reader_background_auto_short">Auto</string>
     <string name="appearance_language_dates">Language and dates</string>
     <string name="appearance_layout_navigation">Layout and navigation</string>
+    <string name="takimi_library_shelves">Полки</string>
+    <string name="takimi_download_network_speed">Сеть и скорость</string>
+    <string name="takimi_download_file_format">Формат файлов</string>
+    <string name="takimi_download_cache">Кэш</string>
 </resources>

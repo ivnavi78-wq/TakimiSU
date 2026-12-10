@@ -15,9 +15,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.more.settings.screen.SearchableSettings
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
@@ -28,11 +31,33 @@ fun PreferenceScaffold(
     actions: @Composable RowScope.() -> Unit = {},
     onBackPressed: (() -> Unit)? = null,
     groupedCards: Boolean = true,
+    bottomBar: @Composable () -> Unit = {},
     itemsProvider: @Composable () -> List<Preference>,
 ) {
-    val items = itemsProvider()
+    // KMK -->
+    val groups = itemsProvider()
+    var expanded by rememberSaveable {
+        val target = SearchableSettings.highlightKey
+        mutableStateOf(
+            ArrayList(
+                groups.filterIsInstance<Preference.PreferenceGroup>().filter { group ->
+                    group.collapsible && target != null &&
+                        listOf(group).findHighlightedIndex(target, SearchableSettings.highlightGroup) >= 0
+                }.map { it.title },
+            ),
+        )
+    }
+    val items = groups.map { group ->
+        if (group is Preference.PreferenceGroup && group.collapsible && group.title !in expanded) {
+            group.copy(preferenceItems = persistentListOf())
+        } else {
+            group
+        }
+    }
+    // KMK <--
     val state = rememberLazyListState()
     Scaffold(
+        bottomBar = bottomBar,
         topBar = {
             AppBar(
                 title = stringResource(titleRes),
@@ -50,6 +75,9 @@ fun PreferenceScaffold(
                 state = state,
                 contentPadding = contentPadding,
                 groupedCards = groupedCards,
+                onToggleGroup = { title ->
+                    expanded = ArrayList(if (title in expanded) expanded - title else expanded + title)
+                },
             )
         },
     )
@@ -62,7 +90,7 @@ internal fun List<Preference>.sectionDestinations(): List<Pair<String, Int>> = b
         when (preference) {
             is Preference.PreferenceGroup -> {
                 if (!preference.enabled) continue
-                if (preference.title.isNotBlank() && preference.preferenceItems.any { it.enabled }) {
+                if (preference.title.isNotBlank() && (preference.collapsible || preference.preferenceItems.any { it.enabled })) {
                     add(preference.title to index)
                 }
                 index += preference.preferenceItems.size + 2
