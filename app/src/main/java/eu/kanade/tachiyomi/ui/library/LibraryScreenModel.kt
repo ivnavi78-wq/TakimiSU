@@ -1326,14 +1326,15 @@ class LibraryScreenModel(
         }
     }
 
-    fun getDisplayMode(): PreferenceMutableState<LibraryDisplayMode> {
-        return libraryPreferences.displayMode().asState(screenModelScope)
-    }
+    // Each asState starts a preference collector for the lifetime of this screen model.
+    private val displayModeState by lazy { libraryPreferences.displayMode().asState(screenModelScope) }
+    private val portraitColumnsState by lazy { libraryPreferences.portraitColumns().asState(screenModelScope) }
+    private val landscapeColumnsState by lazy { libraryPreferences.landscapeColumns().asState(screenModelScope) }
 
-    fun getColumnsForOrientation(isLandscape: Boolean): PreferenceMutableState<Int> {
-        return (if (isLandscape) libraryPreferences.landscapeColumns() else libraryPreferences.portraitColumns())
-            .asState(screenModelScope)
-    }
+    fun getDisplayMode(): PreferenceMutableState<LibraryDisplayMode> = displayModeState
+
+    fun getColumnsForOrientation(isLandscape: Boolean): PreferenceMutableState<Int> =
+        if (isLandscape) landscapeColumnsState else portraitColumnsState
 
     fun getRandomLibraryItemForCurrentCategory(): LibraryItem? {
         val state = state.value
