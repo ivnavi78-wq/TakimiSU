@@ -5,8 +5,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.Label
-import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -86,7 +84,6 @@ object SettingsBrowseScreen : SearchableSettings {
                         title = stringResource(MR.strings.extensionStores),
                         subtitle = pluralStringResource(MR.plurals.num_repos, reposCount.toInt(), reposCount),
                         onClick = { navigator.push(ExtensionStoresScreen()) },
-                        icon = Icons.Outlined.Extension,
                         widget = { BrowseNavigationArrow() },
                     ),
                     Preference.PreferenceItem.SwitchPreference(
@@ -106,7 +103,6 @@ object SettingsBrowseScreen : SearchableSettings {
                             title = stringResource(MR.strings.action_edit_categories),
                             subtitle = pluralStringResource(MR.plurals.num_categories, count.size, count.size),
                             onClick = { navigator.push(SourceCategoryScreen()) },
-                            icon = Icons.AutoMirrored.Outlined.Label,
                             widget = { BrowseNavigationArrow() },
                         )
                     },
