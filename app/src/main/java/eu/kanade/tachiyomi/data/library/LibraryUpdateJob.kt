@@ -57,7 +57,10 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -607,7 +610,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val prefStore = Injekt.get<PreferenceStore>()
         val diagnosticConsent = LibraryUpdateSummary.begin(prefStore)
         val maxConcurrentSources = TakimiUpdateAccelerator.getConcurrentSources(prefStore)
-        val perSourceConcurrency = TakimiUpdateAccelerator.getPerSourceConcurrency(prefStore)
+        val concurrencySetting = TakimiUpdateAccelerator.getSourceConcurrencySetting(prefStore)
+        val perSourceConcurrency = TakimiUpdateAccelerator.baseSourceConcurrency(concurrencySetting)
+        val adaptiveConcurrency = concurrencySetting == TakimiUpdateAccelerator.ADAPTIVE_SOURCE_CONCURRENCY
         val mangaTimeoutMillis = TakimiUpdateAccelerator.getMangaTimeoutMillis(prefStore)
         val cbEnabled = TakimiUpdateAccelerator.isCircuitBreakerEnabled(prefStore)
         val cbThreshold = TakimiUpdateAccelerator.getCircuitBreakerThreshold(prefStore)
@@ -621,6 +626,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         lastProgressNotifAtMs.set(0L)
         lastShownCompletedCount = 0
         val semaphore = Semaphore(maxConcurrentSources)
+        val remainingSources = MutableStateFlow(mangaToUpdate.map { it.manga.source }.distinct().size)
         val progressCount = AtomicInt(0)
         val currentlyUpdatingManga = CopyOnWriteArrayList<Manga>()
         val newUpdates = CopyOnWriteArrayList<Pair<Manga, Array<Chapter>>>()
@@ -740,273 +746,302 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                 val consecutiveFailures = AtomicInteger(0)
                                 val recoveredSuccesses = AtomicInteger(0)
                                 val throttledTitles = AtomicInteger(0)
+                                val allowTailWorker = adaptiveConcurrency && effectiveConcurrency == 2 && mangaInSource.size >= 3
+                                val healthyStreak = MutableStateFlow(0)
+                                val primaryDone = MutableStateFlow(false)
+                                val peakWorkerCount = AtomicInteger(effectiveConcurrency)
+                                fun canAddTailWorker(): Boolean = TakimiUpdateAccelerator.canAddTailWorker(
+                                    remainingSources.value,
+                                    healthyStreak.value,
+                                    throttledToSingle.get() || SourceRateLimiter.hasActiveBackoff(sourceId),
+                                )
 
                                 coroutineScope {
-                                    // A fixed number of workers consumes the ordered queue.
-                                    // awaitAll also propagates an independently cancelled worker.
-                                    List(minOf(effectiveConcurrency, mangaInSource.size)) {
-                                        async {
-                                            while (true) {
+                                    // Start with the configured base; an adaptive worker may join only the healthy tail.
+                                    suspend fun consumeQueue(extra: Boolean) {
+                                        while (true) {
+                                            ensureActive()
+                                            if (extra && !canAddTailWorker()) break
+                                            val libraryManga = mangaInSource.getOrNull(nextMangaIndex.getAndIncrement())
+                                                ?: break
+                                            val manga = libraryManga.manga
+                                            if (extra) peakWorkerCount.set(3)
+
+                                            val processOne: suspend () -> Unit = executeOne@{
                                                 ensureActive()
-                                                val libraryManga = mangaInSource.getOrNull(nextMangaIndex.getAndIncrement())
-                                                    ?: break
-                                                val manga = libraryManga.manga
+                                                // Only actual network cooldowns defer work; local failures reduce concurrency.
+                                                val cooldownReason = SourceRateLimiter.activeCooldownReason(sourceId)
+                                                if (cooldownReason != null) {
+                                                    recordDeferred(manga, cooldownReason)
+                                                    logcat { "Library update deferred by source protection" }
+                                                    val done = progressCount.incrementAndFetch()
+                                                    maybeShowProgressNotification(
+                                                        updatingManga = currentlyUpdatingManga,
+                                                        completedCount = done,
+                                                        force = done >= mangaToUpdate.size,
+                                                    )
+                                                    return@executeOne
+                                                }
 
-                                                val processOne: suspend () -> Unit = executeOne@{
-                                                    ensureActive()
-                                                    // Only actual network cooldowns defer work; local failures reduce concurrency.
-                                                    val cooldownReason = SourceRateLimiter.activeCooldownReason(sourceId)
-                                                    if (cooldownReason != null) {
-                                                        recordDeferred(manga, cooldownReason)
-                                                        logcat { "Library update deferred by source protection" }
-                                                        val done = progressCount.incrementAndFetch()
-                                                        maybeShowProgressNotification(
-                                                            updatingManga = currentlyUpdatingManga,
-                                                            completedCount = done,
-                                                            force = done >= mangaToUpdate.size,
-                                                        )
-                                                        return@executeOne
-                                                    }
+                                                if (throttledToSingle.get()) throttledTitles.incrementAndGet()
 
-                                                    if (throttledToSingle.get()) throttledTitles.incrementAndGet()
+                                                // Re-read after waiting; never fetch a stale queue identity.
+                                                val liveManga = getManga.await(manga.id)
+                                                if (liveManga?.favorite != true ||
+                                                    liveManga.source != manga.source || liveManga.url != manga.url ||
+                                                    (automatic && liveManga.fetchInterval == -FetchInterval.MANUAL_DISABLE)
+                                                ) {
+                                                    clearDeferred(manga.id)
+                                                    skippedCount.incrementAndGet()
+                                                    liveLibraryUpdate.recordSkipped(sourceId)
+                                                    val done = progressCount.incrementAndFetch()
+                                                    maybeShowProgressNotification(
+                                                        updatingManga = currentlyUpdatingManga,
+                                                        completedCount = done,
+                                                        force = done >= mangaToUpdate.size,
+                                                    )
+                                                    return@executeOne
+                                                }
 
-                                                    // Re-read after waiting; never fetch a stale queue identity.
-                                                    val liveManga = getManga.await(manga.id)
-                                                    if (liveManga?.favorite != true ||
-                                                        liveManga.source != manga.source || liveManga.url != manga.url ||
-                                                        (automatic && liveManga.fetchInterval == -FetchInterval.MANUAL_DISABLE)
-                                                    ) {
+                                                withUpdateNotification(
+                                                    currentlyUpdatingManga,
+                                                    progressCount,
+                                                    manga,
+                                                ) {
+                                                    var chaptersUpdated = false
+                                                    try {
+                                                        val fetched = updateManga(liveManga, fetchWindow, mangaTimeoutMillis)
+                                                        chaptersUpdated = true
+                                                        val newChapters = fetched.sortedByDescending { it.sourceOrder }
+
+                                                        consecutiveFailures.set(0)
+                                                        if (throttledToSingle.get() && recoveredSuccesses.incrementAndGet() >= 2) {
+                                                            throttledToSingle.set(false)
+                                                            recoveredSuccesses.set(0)
+                                                        }
+
+                                                        if (newChapters.isNotEmpty()) {
+                                                            // TakimiSU v2.6.3 --> Reconcile Bridge & auto-restore BEFORE badge / auto-download / notifications
+                                                            val bridgeReadIds = runCatching {
+                                                                eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.onMangaChaptersUpdatedReturningBridgeReadIds(
+                                                                    manga = manga,
+                                                                    addedChaptersCount = newChapters.size,
+                                                                )
+                                                            }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptySet())
+                                                            runCatching {
+                                                                eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateManga(manga.id)
+                                                            }
+                                                            val effectiveNewChapters = if (bridgeReadIds.isEmpty()) {
+                                                                newChapters
+                                                            } else {
+                                                                newChapters.map { ch -> if (ch.id in bridgeReadIds) ch.copy(read = true) else ch }
+                                                            }
+                                                            val unreadNewChapters = effectiveNewChapters.filter { !it.read }
+                                                            val chaptersToDownload = if (unreadNewChapters.isNotEmpty()) {
+                                                                filterChaptersForDownload.await(manga, unreadNewChapters)
+                                                            } else {
+                                                                emptyList()
+                                                            }
+
+                                                            if (chaptersToDownload.isNotEmpty()) {
+                                                                downloadChapters(manga, chaptersToDownload)
+                                                                hasDownloads.store(true)
+                                                            }
+
+                                                            val unreadAddedCount = unreadNewChapters.size
+                                                            if (unreadAddedCount > 0 && !eu.kanade.tachiyomi.ui.updates.UpdatesTab.isCurrentlyVisible) {
+                                                                updatesBadgeMutex.withLock {
+                                                                    libraryPreferences.newUpdatesCount().getAndSet { (it + unreadAddedCount).coerceAtLeast(0) }
+                                                                }
+                                                            }
+
+                                                            if (unreadNewChapters.isNotEmpty()) {
+                                                                newUpdates.add(manga to unreadNewChapters.toTypedArray())
+                                                            }
+                                                        } else if (eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.isFrozen(manga.id)) {
+                                                            try {
+                                                                eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.retryFrozenRestoreAfterUpdate(manga)
+                                                            } catch (e: CancellationException) {
+                                                                throw e
+                                                            } catch (_: Exception) {
+                                                                logcat(LogPriority.WARN) { "Frozen shelf restoration deferred" }
+                                                            }
+                                                        }
+                                                        clearErrorFromDB(mangaId = manga.id)
+                                                        SourceRadar.clearBrokenError(manga.id)
                                                         clearDeferred(manga.id)
-                                                        skippedCount.incrementAndGet()
-                                                        liveLibraryUpdate.recordSkipped(sourceId)
-                                                        val done = progressCount.incrementAndFetch()
-                                                        maybeShowProgressNotification(
-                                                            updatingManga = currentlyUpdatingManga,
-                                                            completedCount = done,
-                                                            force = done >= mangaToUpdate.size,
-                                                        )
-                                                        return@executeOne
-                                                    }
-
-                                                    withUpdateNotification(
-                                                        currentlyUpdatingManga,
-                                                        progressCount,
-                                                        manga,
-                                                    ) {
-                                                        var chaptersUpdated = false
-                                                        try {
-                                                            val fetched = updateManga(liveManga, fetchWindow, mangaTimeoutMillis)
-                                                            chaptersUpdated = true
-                                                            val newChapters = fetched.sortedByDescending { it.sourceOrder }
-
+                                                        if (sourceId != MERGED_SOURCE_ID) {
+                                                            eu.kanade.tachiyomi.ui.manga.RadarSourceHealth.recordSuccess(sourceId)
+                                                        }
+                                                        successfulCount.incrementAndGet()
+                                                        liveLibraryUpdate.recordSuccess(sourceId)
+                                                        if (allowTailWorker) healthyStreak.update { it + 1 }
+                                                    } catch (e: SourceRateLimiter.SourceCooldownException) {
+                                                        if (allowTailWorker) healthyStreak.value = 0
+                                                        recordDeferred(manga, e.reason)
+                                                        logcat { "Library update deferred by cooldown" }
+                                                    } catch (e: TimeoutCancellationException) {
+                                                        if (allowTailWorker) healthyStreak.value = 0
+                                                        ensureActive()
+                                                        if (chaptersUpdated) {
                                                             consecutiveFailures.set(0)
-                                                            if (throttledToSingle.get() && recoveredSuccesses.incrementAndGet() >= 2) {
-                                                                throttledToSingle.set(false)
-                                                                recoveredSuccesses.set(0)
+                                                            recordLocalFailure(manga)
+                                                            return@withUpdateNotification
+                                                        }
+                                                        recordFailure("timeout")
+                                                        val errorMessage = "Таймаут запроса источника"
+                                                        writeErrorToDB(manga to errorMessage)
+                                                        failedUpdates.add(manga to errorMessage)
+                                                        liveLibraryUpdate.recordFailure(sourceId)
+                                                        if (sourceId != MERGED_SOURCE_ID) {
+                                                            eu.kanade.tachiyomi.ui.manga.RadarSourceHealth.recordFailure(
+                                                                sourceId = sourceId,
+                                                                sourceName = sourceManager.getOrStub(sourceId).name,
+                                                                error = e,
+                                                            )
+                                                            recoveredSuccesses.set(0)
+                                                            if (cbEnabled && consecutiveFailures.incrementAndGet() >= cbThreshold) {
+                                                                throttledToSingle.set(true)
                                                             }
+                                                        }
+                                                    } catch (e: CancellationException) {
+                                                        throw e
+                                                    } catch (e: Exception) {
+                                                        if (allowTailWorker) healthyStreak.value = 0
+                                                        ensureActive()
+                                                        if (chaptersUpdated || e is LocalChapterUpdateException) {
+                                                            consecutiveFailures.set(0)
+                                                            recordLocalFailure(manga)
+                                                            // A local database or post-processing error is not evidence
+                                                            // of a broken source or an invalid title URL.
+                                                            logcat(LogPriority.WARN) { "Local chapter processing failed" }
+                                                            return@withUpdateNotification
+                                                        }
+                                                        val errorMessage = when (e) {
+                                                            is NoChaptersException ->
+                                                                context.stringResource(MR.strings.no_chapters_error)
+                                                            // failedUpdates will already have the source,
+                                                            // don't need to copy it into the message
+                                                            is SourceNotInstalledException -> context.stringResource(
+                                                                MR.strings.loader_not_implemented_error,
+                                                            )
 
-                                                            if (newChapters.isNotEmpty()) {
-                                                                // TakimiSU v2.6.3 --> Reconcile Bridge & auto-restore BEFORE badge / auto-download / notifications
-                                                                val bridgeReadIds = runCatching {
-                                                                    eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.onMangaChaptersUpdatedReturningBridgeReadIds(
-                                                                        manga = manga,
-                                                                        addedChaptersCount = newChapters.size,
-                                                                    )
-                                                                }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptySet())
-                                                                runCatching {
-                                                                    eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateManga(manga.id)
-                                                                }
-                                                                val effectiveNewChapters = if (bridgeReadIds.isEmpty()) {
-                                                                    newChapters
-                                                                } else {
-                                                                    newChapters.map { ch -> if (ch.id in bridgeReadIds) ch.copy(read = true) else ch }
-                                                                }
-                                                                val unreadNewChapters = effectiveNewChapters.filter { !it.read }
-                                                                val chaptersToDownload = if (unreadNewChapters.isNotEmpty()) {
-                                                                    filterChaptersForDownload.await(manga, unreadNewChapters)
-                                                                } else {
-                                                                    emptyList()
-                                                                }
-
-                                                                if (chaptersToDownload.isNotEmpty()) {
-                                                                    downloadChapters(manga, chaptersToDownload)
-                                                                    hasDownloads.store(true)
-                                                                }
-
-                                                                val unreadAddedCount = unreadNewChapters.size
-                                                                if (unreadAddedCount > 0 && !eu.kanade.tachiyomi.ui.updates.UpdatesTab.isCurrentlyVisible) {
-                                                                    updatesBadgeMutex.withLock {
-                                                                        libraryPreferences.newUpdatesCount().getAndSet { (it + unreadAddedCount).coerceAtLeast(0) }
-                                                                    }
-                                                                }
-
-                                                                if (unreadNewChapters.isNotEmpty()) {
-                                                                    newUpdates.add(manga to unreadNewChapters.toTypedArray())
-                                                                }
-                                                            } else if (eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.isFrozen(manga.id)) {
-                                                                try {
-                                                                    eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.retryFrozenRestoreAfterUpdate(manga)
-                                                                } catch (e: CancellationException) {
-                                                                    throw e
-                                                                } catch (_: Exception) {
-                                                                    logcat(LogPriority.WARN) { "Frozen shelf restoration deferred" }
-                                                                }
+                                                            else -> e.message
+                                                        }
+                                                        val signal = SourceFailureSignal.from(e)
+                                                        val isRateOrCf = signal.rateLimited || signal.challenge
+                                                        val isTemporaryRestriction = isRateOrCf || signal.deferred ||
+                                                            (
+                                                                signal.sourceWideAccessDenied &&
+                                                                    SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
+                                                                )
+                                                        if (isTemporaryRestriction) {
+                                                            recordDeferred(
+                                                                manga,
+                                                                when {
+                                                                    signal.rateLimited -> "rate_limit"
+                                                                    signal.challenge -> "challenge"
+                                                                    signal.deferred -> "limiter_defer"
+                                                                    signal.sourceWideAccessDenied -> "access_denied"
+                                                                    else -> "other"
+                                                                },
+                                                            )
+                                                            logcat { "Library update deferred by source restriction" }
+                                                        } else {
+                                                            signal.authenticationReason?.let { reason ->
+                                                                authenticationReasons.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
                                                             }
-                                                            clearErrorFromDB(mangaId = manga.id)
-                                                            SourceRadar.clearBrokenError(manga.id)
-                                                            clearDeferred(manga.id)
-                                                            if (sourceId != MERGED_SOURCE_ID) {
-                                                                eu.kanade.tachiyomi.ui.manga.RadarSourceHealth.recordSuccess(sourceId)
-                                                            }
-                                                            successfulCount.incrementAndGet()
-                                                            liveLibraryUpdate.recordSuccess(sourceId)
-                                                        } catch (e: SourceRateLimiter.SourceCooldownException) {
-                                                            recordDeferred(manga, e.reason)
-                                                            logcat { "Library update deferred by cooldown" }
-                                                        } catch (e: TimeoutCancellationException) {
-                                                            ensureActive()
-                                                            if (chaptersUpdated) {
-                                                                consecutiveFailures.set(0)
-                                                                recordLocalFailure(manga)
-                                                                return@withUpdateNotification
-                                                            }
-                                                            recordFailure("timeout")
-                                                            val errorMessage = "Таймаут запроса источника"
+                                                            recordFailure(
+                                                                when {
+                                                                    e is NoChaptersException -> "empty_chapters"
+                                                                    e is SourceNotInstalledException -> "missing_source"
+                                                                    signal.authentication -> "authentication"
+                                                                    signal.httpCode != null -> "http_${signal.httpCode}"
+                                                                    e is java.net.SocketTimeoutException -> "timeout"
+                                                                    e is java.io.IOException -> "io"
+                                                                    else -> "other"
+                                                                },
+                                                            )
                                                             writeErrorToDB(manga to errorMessage)
                                                             failedUpdates.add(manga to errorMessage)
                                                             liveLibraryUpdate.recordFailure(sourceId)
-                                                            if (sourceId != MERGED_SOURCE_ID) {
+                                                        }
+                                                        val isCbTrippable = TakimiUpdateAccelerator.isCircuitBreakerTrippableError(e, errorMessage)
+                                                        recoveredSuccesses.set(0)
+                                                        // The limiter already enforces explicit server cooldowns.
+                                                        // Reduce concurrency for a challenge without a source-wide cooldown only.
+                                                        if (cbEnabled && isRateOrCf && SourceRateLimiter.remainingCooldownMillis(sourceId) == 0L) {
+                                                            throttledToSingle.set(true)
+                                                        }
+                                                        if (sourceId != MERGED_SOURCE_ID) {
+                                                            if (isRateOrCf || isCbTrippable) {
                                                                 eu.kanade.tachiyomi.ui.manga.RadarSourceHealth.recordFailure(
                                                                     sourceId = sourceId,
                                                                     sourceName = sourceManager.getOrStub(sourceId).name,
                                                                     error = e,
                                                                 )
-                                                                recoveredSuccesses.set(0)
-                                                                if (cbEnabled && consecutiveFailures.incrementAndGet() >= cbThreshold) {
+                                                            }
+                                                            // An explicit source cooldown already enforces backoff.
+                                                            // Do not additionally latch the source off for the entire run
+                                                            // because of the very same rate-limit/challenge signal.
+                                                            val coveredByCooldown = isRateOrCf &&
+                                                                SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
+                                                            if (cbEnabled && isCbTrippable && !coveredByCooldown) {
+                                                                if (consecutiveFailures.incrementAndGet() >= cbThreshold) {
                                                                     throttledToSingle.set(true)
                                                                 }
-                                                            }
-                                                        } catch (e: CancellationException) {
-                                                            throw e
-                                                        } catch (e: Exception) {
-                                                            ensureActive()
-                                                            if (chaptersUpdated || e is LocalChapterUpdateException) {
+                                                            } else if (!isCbTrippable && !signal.deferred) {
+                                                                // Non-transport failures break a consecutive transport-error streak.
                                                                 consecutiveFailures.set(0)
-                                                                recordLocalFailure(manga)
-                                                                // A local database or post-processing error is not evidence
-                                                                // of a broken source or an invalid title URL.
-                                                                logcat(LogPriority.WARN) { "Local chapter processing failed" }
-                                                                return@withUpdateNotification
-                                                            }
-                                                            val errorMessage = when (e) {
-                                                                is NoChaptersException ->
-                                                                    context.stringResource(MR.strings.no_chapters_error)
-                                                                // failedUpdates will already have the source,
-                                                                // don't need to copy it into the message
-                                                                is SourceNotInstalledException -> context.stringResource(
-                                                                    MR.strings.loader_not_implemented_error,
-                                                                )
-
-                                                                else -> e.message
-                                                            }
-                                                            val signal = SourceFailureSignal.from(e)
-                                                            val isRateOrCf = signal.rateLimited || signal.challenge
-                                                            val isTemporaryRestriction = isRateOrCf || signal.deferred ||
-                                                                (
-                                                                    signal.sourceWideAccessDenied &&
-                                                                        SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
-                                                                    )
-                                                            if (isTemporaryRestriction) {
-                                                                recordDeferred(
-                                                                    manga,
-                                                                    when {
-                                                                        signal.rateLimited -> "rate_limit"
-                                                                        signal.challenge -> "challenge"
-                                                                        signal.deferred -> "limiter_defer"
-                                                                        signal.sourceWideAccessDenied -> "access_denied"
-                                                                        else -> "other"
-                                                                    },
-                                                                )
-                                                                logcat { "Library update deferred by source restriction" }
-                                                            } else {
-                                                                signal.authenticationReason?.let { reason ->
-                                                                    authenticationReasons.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
-                                                                }
-                                                                recordFailure(
-                                                                    when {
-                                                                        e is NoChaptersException -> "empty_chapters"
-                                                                        e is SourceNotInstalledException -> "missing_source"
-                                                                        signal.authentication -> "authentication"
-                                                                        signal.httpCode != null -> "http_${signal.httpCode}"
-                                                                        e is java.net.SocketTimeoutException -> "timeout"
-                                                                        e is java.io.IOException -> "io"
-                                                                        else -> "other"
-                                                                    },
-                                                                )
-                                                                writeErrorToDB(manga to errorMessage)
-                                                                failedUpdates.add(manga to errorMessage)
-                                                                liveLibraryUpdate.recordFailure(sourceId)
-                                                            }
-                                                            val isCbTrippable = TakimiUpdateAccelerator.isCircuitBreakerTrippableError(e, errorMessage)
-                                                            recoveredSuccesses.set(0)
-                                                            // The limiter already enforces explicit server cooldowns.
-                                                            // Reduce concurrency for a challenge without a source-wide cooldown only.
-                                                            if (cbEnabled && isRateOrCf && SourceRateLimiter.remainingCooldownMillis(sourceId) == 0L) {
-                                                                throttledToSingle.set(true)
-                                                            }
-                                                            if (sourceId != MERGED_SOURCE_ID) {
-                                                                if (isRateOrCf || isCbTrippable) {
-                                                                    eu.kanade.tachiyomi.ui.manga.RadarSourceHealth.recordFailure(
-                                                                        sourceId = sourceId,
-                                                                        sourceName = sourceManager.getOrStub(sourceId).name,
-                                                                        error = e,
-                                                                    )
-                                                                }
-                                                                // An explicit source cooldown already enforces backoff.
-                                                                // Do not additionally latch the source off for the entire run
-                                                                // because of the very same rate-limit/challenge signal.
-                                                                val coveredByCooldown = isRateOrCf &&
-                                                                    SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
-                                                                if (cbEnabled && isCbTrippable && !coveredByCooldown) {
-                                                                    if (consecutiveFailures.incrementAndGet() >= cbThreshold) {
-                                                                        throttledToSingle.set(true)
-                                                                    }
-                                                                } else if (!isCbTrippable && !signal.deferred) {
-                                                                    // Non-transport failures break a consecutive transport-error streak.
-                                                                    consecutiveFailures.set(0)
-                                                                }
                                                             }
                                                         }
                                                     }
                                                 }
+                                            }
 
-                                                val executeOne: suspend () -> Unit = {
-                                                    liveLibraryUpdate.startTitle(sourceId)
-                                                    var processed = false
-                                                    try {
-                                                        processOne()
-                                                        processed = true
-                                                    } finally {
-                                                        liveLibraryUpdate.endTitle(sourceId, processed)
-                                                    }
-                                                }
-                                                if (effectiveConcurrency <= 1 || throttledToSingle.get()) {
-                                                    throttleMutex.withLock { executeOne() }
-                                                } else {
-                                                    executeOne()
+                                            val executeOne: suspend () -> Unit = {
+                                                liveLibraryUpdate.startTitle(sourceId)
+                                                var processed = false
+                                                try {
+                                                    processOne()
+                                                    processed = true
+                                                } finally {
+                                                    liveLibraryUpdate.endTitle(sourceId, processed)
                                                 }
                                             }
+                                            if (effectiveConcurrency <= 1 || throttledToSingle.get()) {
+                                                throttleMutex.withLock { executeOne() }
+                                            } else {
+                                                executeOne()
+                                            }
                                         }
-                                    }.awaitAll()
+                                    }
+                                    val primary = List(minOf(effectiveConcurrency, mangaInSource.size)) {
+                                        async { consumeQueue(extra = false) }
+                                    }
+                                    val tail = if (allowTailWorker) {
+                                        async {
+                                            combine(remainingSources, healthyStreak, primaryDone) { _, _, done ->
+                                                done || canAddTailWorker()
+                                            }.first { it }
+                                            if (!primaryDone.value && canAddTailWorker()) consumeQueue(extra = true)
+                                        }
+                                    } else {
+                                        null
+                                    }
+                                    primary.awaitAll()
+                                    primaryDone.value = true
+                                    tail?.await()
                                 }
                                 sourceTimings[sourceId] = LibraryUpdateSummary.SourceTiming(
                                     queued = mangaInSource.size,
                                     waitMillis = sourceStarted - queuedAt,
                                     elapsedMillis = SystemClock.elapsedRealtime() - sourceStarted,
                                     throttledTitles = throttledTitles.get(),
-                                    effectiveConcurrency = effectiveConcurrency,
+                                    effectiveConcurrency = peakWorkerCount.get(),
                                 )
                                 liveLibraryUpdate.finishSource(sourceId)
+                                remainingSources.update { it - 1 }
                             }
                         }
                     }
