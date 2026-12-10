@@ -218,3 +218,4 @@ jobs:
 # Device acceptance checkpoint: nested reader, data, library, chapter and specialized menu layouts after successful Verification Only.
 # Build 185 retry: fix exact extension-details Spotless violation, retain all verification gates.
 # User-requested APK checkpoint: verified UI, account lifecycles, cover integrity and library/sync result reporting.
+# Build checkpoint: approved AMOLED screens and ReManga update changes.
