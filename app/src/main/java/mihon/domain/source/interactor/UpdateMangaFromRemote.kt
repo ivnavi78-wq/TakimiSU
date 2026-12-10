@@ -6,6 +6,9 @@ import eu.kanade.domain.manga.model.hasCustomCover
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
+import eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimings
+import eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimings.Phase
+import eu.kanade.tachiyomi.data.library.measurePhase
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
@@ -134,8 +137,9 @@ class UpdateMangaFromRemote(
         timeoutMillis: Long,
         onSourceFailure: (Exception) -> Unit,
         onSourceSuccess: () -> Unit = {},
+        phaseTimings: LibrarySourcePhaseTimings? = null,
     ): Result<RemoteMangaUpdate> = updateWithSource(
-        source, manga, fetchDetails, true, false, fetchWindow, {}, onSourceFailure, timeoutMillis, onSourceSuccess,
+        source, manga, fetchDetails, true, false, fetchWindow, {}, onSourceFailure, timeoutMillis, onSourceSuccess, phaseTimings,
     )
 
     private suspend fun updateWithSource(
@@ -149,16 +153,19 @@ class UpdateMangaFromRemote(
         onSourceFailure: ((Exception) -> Unit)? = null,
         remoteTimeoutMillis: Long = 0L,
         onSourceSuccess: (() -> Unit)? = null,
+        phaseTimings: LibrarySourcePhaseTimings? = null,
     ): Result<RemoteMangaUpdate> {
         return try {
-            val chapters = readChapterSnapshot(manga.id)
+            val chapters = phaseTimings.measurePhase(Phase.CHAPTER_SNAPSHOT) { readChapterSnapshot(manga.id) }
             val update = try {
-                if (remoteTimeoutMillis > 0L) {
-                    withTimeoutOrNull(remoteTimeoutMillis) {
+                phaseTimings.measurePhase(Phase.REMOTE_FETCH) {
+                    if (remoteTimeoutMillis > 0L) {
+                        withTimeoutOrNull(remoteTimeoutMillis) {
+                            fetchRemote(source, manga, chapters, fetchDetails, fetchChapters, throttleFunc)
+                        } ?: throw java.net.SocketTimeoutException("Таймаут запроса источника")
+                    } else {
                         fetchRemote(source, manga, chapters, fetchDetails, fetchChapters, throttleFunc)
-                    } ?: throw java.net.SocketTimeoutException("Таймаут запроса источника")
-                } else {
-                    fetchRemote(source, manga, chapters, fetchDetails, fetchChapters, throttleFunc)
+                    }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -168,7 +175,11 @@ class UpdateMangaFromRemote(
             }
             currentCoroutineContext().ensureActive()
             onSourceSuccess?.invoke()
-            Result.success(applyRemote(source, manga, update, fetchChapters, manualFetch, fetchWindow))
+            Result.success(
+                phaseTimings.measurePhase(Phase.LOCAL_APPLY) {
+                    applyRemote(source, manga, update, fetchChapters, manualFetch, fetchWindow)
+                },
+            )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
