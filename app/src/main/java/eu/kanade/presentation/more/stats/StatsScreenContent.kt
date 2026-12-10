@@ -458,17 +458,28 @@ private fun StatsPanel(
 
 @Composable
 private fun MetricPair(first: String, firstLabel: String, second: String? = null, secondLabel: String = "") {
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(first, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Text(firstLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (second != null) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(second, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                Text(secondLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        if (second != null && maxWidth.value >= 240f * LocalDensity.current.fontScale) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                StatMetric(first, firstLabel, Modifier.weight(1f))
+                StatMetric(second, secondLabel, Modifier.weight(1f))
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatMetric(first, firstLabel, Modifier.fillMaxWidth())
+                if (second != null) {
+                    StatMetric(second, secondLabel, Modifier.fillMaxWidth())
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun StatMetric(value: String, label: String, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
