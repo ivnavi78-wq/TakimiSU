@@ -34,6 +34,7 @@ fun LibraryToolbar(
     selectedCount: Int,
     onClickOpenMarathon: (() -> Unit)? = null,
     onClickAddCategoryToMarathon: (() -> Unit)? = null,
+    onClickUpdateDetails: (() -> Unit)? = null,
     title: LibraryToolbarTitle,
     onClickUnselectAll: () -> Unit,
     onClickSelectAll: () -> Unit,
@@ -69,6 +70,7 @@ fun LibraryToolbar(
         onClickOpenRandomManga = onClickOpenRandomManga,
         onClickOpenMarathon = onClickOpenMarathon,
         onClickAddCategoryToMarathon = onClickAddCategoryToMarathon,
+        onClickUpdateDetails = onClickUpdateDetails,
         onClickSyncNow = onClickSyncNow,
         // SY -->
         onClickSyncExh = onClickSyncExh,
@@ -85,6 +87,7 @@ private fun LibraryRegularToolbar(
     hasFilters: Boolean,
     onClickOpenMarathon: (() -> Unit)? = null,
     onClickAddCategoryToMarathon: (() -> Unit)? = null,
+    onClickUpdateDetails: (() -> Unit)? = null,
     searchQuery: String?,
     onSearchQueryChange: (String?) -> Unit,
     onClickFilter: () -> Unit,
@@ -150,6 +153,9 @@ private fun LibraryRegularToolbar(
                         },
                     ),
                 ).builder().apply {
+                    if (onClickUpdateDetails != null) {
+                        add(0, AppBar.OverflowAction(title = "Ход обновления библиотеки", onClick = onClickUpdateDetails))
+                    }
                     // SY -->
                     if (onClickSyncExh != null) {
                         add(

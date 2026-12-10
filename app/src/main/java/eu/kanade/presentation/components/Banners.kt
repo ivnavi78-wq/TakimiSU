@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +19,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +33,8 @@ import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.util.fastMap
 import androidx.compose.ui.util.fastMaxBy
 import dev.icerock.moko.resources.StringResource
+import eu.kanade.presentation.library.components.LibraryUpdateDetailsDialog
+import eu.kanade.tachiyomi.data.library.liveLibraryUpdate
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import java.math.RoundingMode
@@ -91,6 +95,11 @@ fun AppStateBanners(
     progress: Float? = null,
     // KMK <--
 ) {
+    val liveUpdateRunning by liveLibraryUpdate.running.collectAsState()
+    var showUpdateDetails by remember { mutableStateOf(false) }
+    if (showUpdateDetails) {
+        LibraryUpdateDetailsDialog(onDismissRequest = { showUpdateDetails = false })
+    }
     val density = LocalDensity.current
     val mainInsets = WindowInsets.statusBars
     val mainInsetsTop = mainInsets.getTop(density)
@@ -104,15 +113,24 @@ fun AppStateBanners(
                 exit = shrinkVertically(),
             ) {
                 IndexingDownloadBanner(
-                    modifier = Modifier.windowInsetsPadding(mainInsets),
+                    modifier = Modifier
+                        .windowInsetsPadding(mainInsets)
+                        .then(
+                            if (updating && liveUpdateRunning) {
+                                Modifier.clickable(onClickLabel = "Подробнее об обновлении") { showUpdateDetails = true }
+                            } else {
+                                Modifier
+                            },
+                        ),
                     // KMK -->
                     text = when {
-                        updating -> progress?.let {
+                        updating -> (progress?.let {
                             stringResource(
                                 MR.strings.notification_updating_progress,
                                 percentFormatter.format(it),
                             )
-                        } ?: stringResource(MR.strings.updating_library)
+                        } ?: stringResource(MR.strings.updating_library)) +
+                            if (liveUpdateRunning) " · Подробнее" else ""
                         syncing -> progress?.let {
                             stringResource(MR.strings.syncing_library) + " (${percentFormatter.format(it)})"
                         } ?: stringResource(MR.strings.syncing_library)

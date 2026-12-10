@@ -37,6 +37,7 @@ import eu.kanade.presentation.library.LibrarySettingsDialog
 import eu.kanade.presentation.library.ResetInfoMangaDialog
 import eu.kanade.presentation.library.SmartShelvesDialog
 import eu.kanade.presentation.library.components.LibraryContent
+import eu.kanade.presentation.library.components.LibraryUpdateDetailsDialog
 import eu.kanade.presentation.library.components.LibraryToolbar
 import eu.kanade.presentation.library.components.SyncFavoritesConfirmDialog
 import eu.kanade.presentation.library.components.SyncFavoritesProgressDialog
@@ -50,6 +51,7 @@ import eu.kanade.tachiyomi.data.connections.discord.DiscordScreen
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.TakimiDownloadCleaner
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
+import eu.kanade.tachiyomi.data.library.liveLibraryUpdate
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.ui.browse.source.SourcesScreen
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
@@ -128,6 +130,11 @@ data object LibraryTab : Tab {
             true
         }
         var showMarathonDialog by remember { mutableStateOf(false) }
+        val liveUpdateRunning by liveLibraryUpdate.running.collectAsState()
+        var showUpdateDetails by remember { mutableStateOf(false) }
+        if (showUpdateDetails) {
+            LibraryUpdateDetailsDialog(onDismissRequest = { showUpdateDetails = false })
+        }
         // TakimiSU <--
 
         val onClickRefresh: (Category?) -> Boolean = { category ->
@@ -240,6 +247,7 @@ data object LibraryTab : Tab {
                     },
                     // TakimiSU v2.6a -->
                     onClickOpenMarathon = { showMarathonDialog = true },
+                    onClickUpdateDetails = if (liveUpdateRunning) ({ showUpdateDetails = true }) else null,
                     onClickAddCategoryToMarathon = {
                         val activeCat = state.activeCategory
                         val unreadIds = if (activeCat != null) {
