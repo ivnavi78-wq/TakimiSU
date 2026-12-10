@@ -823,11 +823,16 @@ object SettingsTakimiLibraryScreen : Screen() {
                             title = TakimiSetting.LIBRARY_PARALLEL_SOURCES.title,
                         ),
                         Preference.PreferenceItem.ListPreference(
-                            preference = prefStore.getInt(TakimiUpdateAccelerator.PER_SOURCE_CONCURRENCY_KEY, 2),
+                            preference = prefStore.getInt(
+                                TakimiUpdateAccelerator.PER_SOURCE_CONCURRENCY_KEY,
+                                TakimiUpdateAccelerator.ADAPTIVE_SOURCE_CONCURRENCY,
+                            ),
                             entries = persistentMapOf(
+                                TakimiUpdateAccelerator.ADAPTIVE_SOURCE_CONCURRENCY to "Адаптивно: 2 потока, до 3 в конце",
                                 1 to "1 поток (бережно)",
-                                2 to "2 потока + автотормоз по 429",
-                                3 to "3 потока + автотормоз по 429",
+                                2 to "2 потока",
+                                3 to "3 потока",
+                                4 to "4 потока",
                             ),
                             title = TakimiSetting.LIBRARY_SOURCE_THREADS.title,
                         ),
