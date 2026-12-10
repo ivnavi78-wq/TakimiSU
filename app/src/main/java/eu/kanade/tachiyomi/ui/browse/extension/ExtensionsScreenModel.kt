@@ -178,11 +178,7 @@ class ExtensionsScreenModel(
 
     fun updateAllExtensions() {
         screenModelScope.launchIO {
-            state.value.items.values.flatten()
-                .map { it.extension }
-                .filterIsInstance<Extension.Installed>()
-                .filter { it.hasUpdate }
-                .forEach(::updateExtension)
+            state.value.pendingUpdates.forEach(::updateExtension)
         }
     }
 
@@ -276,6 +272,9 @@ class ExtensionsScreenModel(
         val nsfwOnly: Boolean = false,
         // KMK <--
     ) {
+        val pendingUpdates = items[ExtensionUiModel.Header.Resource(MR.strings.ext_updates_pending)].orEmpty()
+            .filter { it.installStep == InstallStep.Idle || it.installStep == InstallStep.Error }
+            .mapNotNull { it.extension as? Extension.Installed }
         val isEmpty = items.isEmpty()
     }
 }

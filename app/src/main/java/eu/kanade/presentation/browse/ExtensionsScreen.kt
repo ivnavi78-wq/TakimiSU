@@ -1,6 +1,7 @@
 package eu.kanade.presentation.browse
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,13 +9,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.GetApp
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
@@ -24,8 +28,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,6 +40,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +51,6 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
-import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.browse.components.BaseBrowseItem
 import eu.kanade.presentation.browse.components.ExtensionIcon
 import eu.kanade.presentation.components.WarningBanner
@@ -53,6 +61,7 @@ import eu.kanade.presentation.util.rememberRequestPackageInstallsPermissionState
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
 import eu.kanade.tachiyomi.ui.browse.extension.ExtensionUiModel
+import eu.kanade.tachiyomi.ui.browse.extension.ItemGroups
 import eu.kanade.tachiyomi.ui.browse.extension.ExtensionsScreenModel
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import eu.kanade.tachiyomi.util.system.launchRequestPackageInstallsPermission
@@ -93,54 +102,82 @@ fun ExtensionScreen(
 ) {
     val navigator = LocalNavigator.currentOrThrow
 
-    PullRefresh(
-        refreshing = state.isRefreshing,
-        onRefresh = onRefresh,
-        enabled = !state.isLoading,
-    ) {
-        when {
-            state.isLoading -> LoadingScreen(Modifier.padding(contentPadding))
-            state.isEmpty -> {
-                val msg = if (!searchQuery.isNullOrEmpty()) {
-                    MR.strings.no_results_found
-                } else {
-                    MR.strings.empty_screen
-                }
-                EmptyScreen(
-                    msg,
-                    modifier = Modifier.padding(contentPadding),
-                    actions = persistentListOf(
-                        EmptyScreenAction(
-                            stringRes = MR.strings.extensionStores,
-                            icon = Icons.Outlined.Settings,
-                            onClick = { navigator.push(ExtensionStoresScreen()) },
-                        ),
-                    ),
-                )
+    // KMK -->
+    var catalog by rememberSaveable { mutableStateOf(false) }
+    val groups = remember(catalog, state.items) {
+        state.items.filterKeys { header ->
+            val mine = header is ExtensionUiModel.Header.Resource &&
+                (header.textRes == MR.strings.ext_updates_pending || header.textRes == MR.strings.ext_installed)
+            catalog != mine
+        }
+    }
+    Column(Modifier.fillMaxSize().padding(contentPadding)) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+            listOf(KMR.strings.extension_segment_mine, KMR.strings.extension_segment_catalog).forEachIndexed { index, label ->
+                SegmentedButton(
+                    selected = catalog == (index == 1),
+                    onClick = { catalog = index == 1 },
+                    shape = SegmentedButtonDefaults.itemShape(index, 2),
+                    icon = {},
+                ) { Text(stringResource(label)) }
             }
-            else -> {
-                ExtensionContent(
-                    state = state,
-                    contentPadding = contentPadding,
-                    onLongClickItem = onLongClickItem,
-                    onClickItemCancel = onClickItemCancel,
-                    onOpenWebView = onOpenWebView,
-                    onInstallExtension = onInstallExtension,
-                    onUninstallExtension = onUninstallExtension,
-                    onUpdateExtension = onUpdateExtension,
-                    onTrustExtension = onTrustExtension,
-                    onOpenExtension = onOpenExtension,
-                    onClickUpdateAll = onClickUpdateAll,
-                )
+        }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            PullRefresh(refreshing = state.isRefreshing, onRefresh = onRefresh, enabled = !state.isLoading) {
+                when {
+                    state.isLoading -> LoadingScreen()
+                    groups.isEmpty() -> EmptyScreen(
+                        if (!searchQuery.isNullOrEmpty() || state.nsfwOnly) MR.strings.no_results_found
+                        else if (catalog) MR.strings.empty_screen else KMR.strings.extension_mine_empty,
+                        actions = persistentListOf(
+                            if (catalog) {
+                                EmptyScreenAction(
+                                    stringRes = MR.strings.extensionStores,
+                                    icon = Icons.Outlined.Settings,
+                                    onClick = { navigator.push(ExtensionStoresScreen()) },
+                                )
+                            } else {
+                                EmptyScreenAction(
+                                    stringRes = KMR.strings.extension_segment_catalog,
+                                    icon = Icons.Outlined.Public,
+                                    onClick = { catalog = true },
+                                )
+                            },
+                        ),
+                    )
+                    else -> key(catalog) {
+                        ExtensionContent(
+                            state = state,
+                            groups = groups,
+                            onLongClickItem = onLongClickItem,
+                            onClickItemCancel = onClickItemCancel,
+                            onOpenWebView = onOpenWebView,
+                            onInstallExtension = onInstallExtension,
+                            onUninstallExtension = onUninstallExtension,
+                            onUpdateExtension = onUpdateExtension,
+                            onTrustExtension = onTrustExtension,
+                            onOpenExtension = onOpenExtension,
+                        )
+                    }
+                }
+            }
+        }
+        if (!catalog && state.pendingUpdates.isNotEmpty()) {
+            Button(
+                onClick = onClickUpdateAll,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text("${stringResource(MR.strings.ext_update_all)} · ${state.pendingUpdates.size}")
             }
         }
     }
+    // KMK <--
 }
 
 @Composable
 private fun ExtensionContent(
     state: ExtensionsScreenModel.State,
-    contentPadding: PaddingValues,
+    groups: ItemGroups,
     onLongClickItem: (Extension) -> Unit,
     onClickItemCancel: (Extension) -> Unit,
     onOpenWebView: (Extension.Available) -> Unit,
@@ -149,7 +186,6 @@ private fun ExtensionContent(
     onUpdateExtension: (Extension.Installed) -> Unit,
     onTrustExtension: (Extension.Untrusted) -> Unit,
     onOpenExtension: (Extension.Installed) -> Unit,
-    onClickUpdateAll: () -> Unit,
 ) {
     val context = LocalContext.current
     var trustState by remember { mutableStateOf<Extension.Untrusted?>(null) }
@@ -158,8 +194,9 @@ private fun ExtensionContent(
     val navigator = LocalNavigator.current
     // KMK <--
 
+    var collapsed by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     FastScrollLazyColumn(
-        contentPadding = contentPadding + topSmallPaddingValues,
+        contentPadding = PaddingValues(horizontal = 12.dp) + topSmallPaddingValues,
     ) {
         if (!installGranted && state.installer?.requiresSystemPermission == true) {
             item(key = "extension-permissions-warning") {
@@ -172,64 +209,44 @@ private fun ExtensionContent(
             }
         }
 
-        state.items.forEach { (header, items) ->
-            item(
-                contentType = "header",
-                key = "extensionHeader-${header.hashCode()}",
-            ) {
-                when (header) {
-                    is ExtensionUiModel.Header.Resource -> {
-                        val action: @Composable RowScope.() -> Unit =
-                            when (header.textRes) {
-                                MR.strings.ext_updates_pending -> {
-                                    {
-                                        Button(onClick = { onClickUpdateAll() }) {
-                                            Text(
-                                                text = stringResource(MR.strings.ext_update_all),
-                                                style = LocalTextStyle.current.copy(
-                                                    color = MaterialTheme.colorScheme.onPrimary,
-                                                ),
-                                            )
-                                        }
-                                    }
-                                }
-                                // KMK -->
-                                KMR.strings.extensions_page_more -> {
-                                    {
-                                        Button(onClick = { navigator?.push(ExtensionStoresScreen()) }) {
-                                            Text(
-                                                text = stringResource(MR.strings.action_addExtensionStore),
-                                                style = LocalTextStyle.current.copy(
-                                                    color = MaterialTheme.colorScheme.onPrimary,
-                                                ),
-                                            )
-                                        }
-                                    }
-                                }
-                                // KMK <--
-                                else -> {
-                                    {}
-                                }
+        groups.forEach { (header, items) ->
+            val groupKey = when (header) {
+                is ExtensionUiModel.Header.Text -> "lang:${header.text}"
+                is ExtensionUiModel.Header.Resource -> "group:${header.textRes.hashCode()}"
+            }
+            item(contentType = "header", key = groupKey) {
+                val label = when (header) {
+                    is ExtensionUiModel.Header.Text -> header.text
+                    is ExtensionUiModel.Header.Resource -> stringResource(header.textRes)
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Row(
+                        modifier = Modifier.clickable(enabled = items.isNotEmpty()) {
+                            collapsed = ArrayList(if (groupKey in collapsed) collapsed - groupKey else collapsed + groupKey)
+                        }.heightIn(min = 48.dp).padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (items.isNotEmpty()) {
+                            Icon(if (groupKey in collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess, null)
+                        }
+                        Text(
+                            text = if (items.isEmpty()) label else "$label · ${items.size}",
+                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                            style = MaterialTheme.typography.header,
+                        )
+                        if (header is ExtensionUiModel.Header.Resource && header.textRes == KMR.strings.extensions_page_more) {
+                            TextButton(onClick = { navigator?.push(ExtensionStoresScreen()) }) {
+                                Text(stringResource(MR.strings.action_addExtensionStore))
                             }
-                        ExtensionHeader(
-                            textRes = header.textRes,
-                            modifier = Modifier
-                                // KMK -->
-                                .padding(end = MaterialTheme.padding.small)
-                                // KMK <--
-                                .animateItemFastScroll(),
-                            action = action,
-                        )
-                    }
-                    is ExtensionUiModel.Header.Text -> {
-                        ExtensionHeader(
-                            text = header.text,
-                            modifier = Modifier.animateItemFastScroll(),
-                        )
+                        }
                     }
                 }
             }
-
+            if (groupKey in collapsed) return@forEach
             items(
                 items = items,
                 contentType = { "item" },
@@ -242,7 +259,7 @@ private fun ExtensionContent(
                 },
             ) { item ->
                 ExtensionItem(
-                    modifier = Modifier.animateItemFastScroll(),
+                    modifier = Modifier.animateItemFastScroll().background(MaterialTheme.colorScheme.surfaceContainer),
                     item = item,
                     onClickItem = {
                         when (it) {
@@ -470,11 +487,8 @@ private fun ExtensionItemActions(
                         }
 
                         if (extension.hasUpdate) {
-                            IconButton(onClick = { onClickItemAction(extension) }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.GetApp,
-                                    contentDescription = stringResource(MR.strings.ext_update),
-                                )
+                            OutlinedButton(onClick = { onClickItemAction(extension) }) {
+                                Text(stringResource(MR.strings.ext_update))
                             }
                         }
                     }
@@ -498,50 +512,13 @@ private fun ExtensionItemActions(
                             }
                         }
 
-                        IconButton(onClick = { onClickItemAction(extension) }) {
-                            Icon(
-                                imageVector = Icons.Outlined.GetApp,
-                                contentDescription = stringResource(MR.strings.ext_install),
-                            )
+                        OutlinedButton(onClick = { onClickItemAction(extension) }) {
+                            Text(stringResource(MR.strings.ext_install))
                         }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ExtensionHeader(
-    textRes: StringResource,
-    modifier: Modifier = Modifier,
-    action: @Composable RowScope.() -> Unit = {},
-) {
-    ExtensionHeader(
-        text = stringResource(textRes),
-        modifier = modifier,
-        action = action,
-    )
-}
-
-@Composable
-private fun ExtensionHeader(
-    text: String,
-    modifier: Modifier = Modifier,
-    action: @Composable RowScope.() -> Unit = {},
-) {
-    Row(
-        modifier = modifier.padding(horizontal = MaterialTheme.padding.medium),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = text,
-            modifier = Modifier
-                .padding(vertical = 8.dp)
-                .weight(1f),
-            style = MaterialTheme.typography.header,
-        )
-        action()
     }
 }
 
