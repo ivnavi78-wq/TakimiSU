@@ -7,12 +7,14 @@
     android:layout_height="wrap_content"
     app:cardBackgroundColor="@android:color/transparent"
     app:cardElevation="0dp"
+    app:strokeWidth="0dp"
     app:cardForegroundColor="@color/draggable_card_foreground">
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingVertical="4dp">
+        android:minHeight="64dp"
+        android:paddingVertical="8dp">
 
         <ImageView
             android:id="@+id/reorder"
@@ -36,8 +38,8 @@
             android:layout_marginEnd="8dp"
             android:layout_toEndOf="@id/reorder"
             android:ellipsize="end"
-            android:maxLines="1"
-            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:maxLines="2"
+            android:textAppearance="?attr/textAppearanceBodyLarge"
             app:layout_constraintEnd_toStartOf="@+id/download_progress_text"
             app:layout_constraintStart_toEndOf="@+id/reorder"
             app:layout_constraintTop_toTopOf="parent"
@@ -50,9 +52,9 @@
             android:layout_marginTop="2dp"
             android:layout_toEndOf="@id/reorder"
             android:ellipsize="end"
-            android:maxLines="1"
+            android:maxLines="2"
             android:textAppearance="?attr/textAppearanceBodyMedium"
-            android:textSize="12sp"
+            android:textColor="?attr/colorOnSurfaceVariant"
             app:layout_constraintEnd_toStartOf="@+id/menu"
             app:layout_constraintStart_toStartOf="@+id/manga_full_title"
             app:layout_constraintTop_toBottomOf="@+id/manga_full_title"
@@ -76,7 +78,7 @@
             android:layout_toEndOf="@id/manga_full_title"
             android:maxLines="1"
             android:textAppearance="?attr/textAppearanceBodyMedium"
-            android:textColor="?android:textColorSecondary"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="12sp"
             app:layout_constraintBottom_toBottomOf="@+id/manga_full_title"
             app:layout_constraintEnd_toStartOf="@+id/menu"
@@ -91,8 +93,10 @@
             android:layout_toEndOf="@id/download_progress_text"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/action_menu"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="16dp"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="12dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="parent"
