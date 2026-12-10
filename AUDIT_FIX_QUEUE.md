@@ -1,5 +1,11 @@
 # TakimiSU targeted fix queue
 
+## 2026-12-10 — Cloud sync release identity (verification pending)
+
+SYNC-02 / SYNC-03 / DB-06 implementation 6a4f653: shared chapter URLs no longer automatically reject distinguishable releases. Source-bound history, release-aware no-op, canonical local release persistence and actual local-row history mapping replace URL-only matching. Existing indistinguishable-release rejection and session conflict checks retained. Native manual restore unchanged, no row deletion, no new wire fields. Local ktlint and 37/37 SQLite passed; 16 added JVM methods await grouped verification. Previous verify 48582828312 JVM passed, only format failed and was corrected in 0b99928.
+
+Acceptance OPEN: actual supplied library duplicate classes, two-device round trip/session ownership, provider exchange, history-only missing-chapter result visibility (existing DB-06 skip semantics retained). Full details and next actions in current AUDIT_HANDOFF/AUDIT_TODO. No APK, audit score unchanged.
+
 ## 2026-12-10 — Build 186 follow-up: reduce local write amplification and expose real bottleneck (OPEN)
 
 Verification Only 48567308790 at c9d57bd5 completed SUCCESS: ledger, SQLite, synthetic benchmark, Spotless and domain/core/app JVM tests. This verifies the preceding adaptive-worker/scope/UI block, not on-device speed. Published APK still Build 186.

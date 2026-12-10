@@ -1,5 +1,15 @@
 # TakimiSU — открытые задачи аудита
 
+## 2026-12-10 — Cloud sync release identity (verification pending)
+
+SYNC-02 / SYNC-03 / DB-06: implementation 6a4f653 now carries release identity through merge, restore and no-op, preserving separate states and sessions for distinct shared-URL chapters. Reuses existing protobuf; no data deletion. See current AUDIT_HANDOFF entry for boundaries and local results. Previous verification 48582828312 passed JVM/SQLite, failed only formatter (exact correction 0b99928).
+
+- Run one grouped Verification Only checkpoint and repair actual compiler/test/format failures; 16 new JVM methods are not yet executed. Local ktlint and 37 SQLite tests passed.
+- On two disposable libraries verify initial upload, both directions, repeated sync, distinct shared-URL releases, legacy unique→duplicate evolution, renamed unique URL followed by another release, read/unread reset, bookmarks, duration and unique session ownership. Confirm counts after full and history-only selections.
+- Same-release indistinguishable duplicates and unsupported legacy history remain explicit conflicts. No assumption that anonymized device counts are all supported.
+- DB-06 follow-up: show unresolved/deferred history-only records when the target chapter does not exist locally. Established skip-and-retain-remote behavior preserved; do not silently claim those sessions were applied or roll back all selected library data without a deliberate behavior decision.
+- Continue existing OAuth, complete individual UI/device acceptance, actual cover startup and update-tail performance tasks. No new APK or progress credit from this code-only checkpoint.
+
 ## 2026-12-10 — Build 186 follow-up: reduce local write amplification and expose real bottleneck (OPEN)
 
 Verification Only 48567308790 at c9d57bd5 completed SUCCESS: ledger, SQLite, synthetic benchmark, Spotless and domain/core/app JVM tests. This verifies the preceding adaptive-worker/scope/UI block, not on-device speed. Published APK still Build 186.

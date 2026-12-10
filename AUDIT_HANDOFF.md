@@ -1,5 +1,17 @@
 # TakimiSU — передача контекста между чатами
 
+## 2026-12-10 — Cloud sync release identity (verification pending)
+
+Verification Only 48582828312 at f631716 completed: ledger, SQLite, benchmark and all configured domain/core/app JVM tasks succeeded; only Spotless failed. Exact one-file formatting artifact applied in 0b99928. Published APK is still Build 186; no new APK requested for this checkpoint.
+
+Implementation 6a4f653 replaces URL-only sync matching throughout validation, merge, local restore and no-op detection. Unique URLs retain existing rename semantics; shared URLs use normalized name/scanlator/Float chapter number. Distinct releases retain independent read/bookmark/page state, history durations and sessions; session IDs retain global owner/payload checks. History is resolved on its originating snapshot before following the merged chapter. Legacy URL-only history can be promoted only from a unique originating chapter. Existing protobuf field 601 is reused; no schema, dependency, package, signing or selection changes, and no deletion/deduplication of chapter rows.
+
+Sync restore persists selected release metadata as well as progress in ONE exact update per changed chapter (nullable scanlator can actually clear). This prevents unique-URL rename A→B from misbinding old B state when another A later appears at the same URL. Incoming→actual local ID mapping keeps history attached through inserts and renames. Manual native restore behavior is retained. Fresh history/chapter no-op comparisons use the same release identity; device-local fetch/order observations do not force repeated history apply. History-only export checks only affected local titles, in batches of 32 at initial snapshot and before upload, to detect an indistinguishable sibling with no history row; excluded chapters are not added to the payload.
+
+Local checks: exact project ktlint 1.8.0 applied and checked all 13 touched Kotlin files, exit 0; full SQLite suite 37/37 passed including nullable-scanlator/state/owner regression; ledger and diff checks passed. Added 16 JVM test methods across four files; these and generated SQLDelight bindings still require the single grouped Verification Only checkpoint. Tests include protobuf round trip, repeat merge, unique→duplicate evolution, deliberate newer reset, rename→later duplicate, history-only and conflicting session ownership. No Android/device success or measured performance improvement claimed.
+
+Remaining limits: same URL+same release multiplicity and unresolved legacy history still fail explicitly rather than guessing. Submitted anonymous counts cannot establish whether all device duplicates are distinguishable. Preserve established DB-06 behavior: history-only data whose chapter is absent locally remains in the cloud for later; it is not applied to a nonexistent row, and visible partial-result reporting remains OPEN. No server/account or two-device acceptance yet; Google OAuth setup, full UX/AMOLED acceptance, startup covers and actual update-tail timings remain OPEN. Audit score unchanged. Do not launch APK or duplicate active verification; inspect the actual new run before claiming compilation.
+
 ## 2026-12-10 — Build 186 follow-up: reduce local write amplification and expose real bottleneck (OPEN)
 
 Verification Only 48567308790 at c9d57bd5 completed SUCCESS: ledger, SQLite, synthetic benchmark, Spotless and domain/core/app JVM tests. This verifies the preceding adaptive-worker/scope/UI block, not on-device speed. Published APK still Build 186.

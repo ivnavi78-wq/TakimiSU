@@ -1,5 +1,11 @@
 # TakimiSU — обоснованность и упрощение всего приложения
 
+## 2026-12-10 — Cloud sync release identity (verification pending)
+
+MERGE: 6a4f653 uses one release-key policy across sync merge, snapshot validation, no-op and restore instead of independent URL-only interpretations. Keeps URL matching for ordinary unique chapters and only adds release fields when needed. Existing protobuf identity reused; no GUID registry, extra mutex, migration, wire-version layer or row deletion.
+
+KEEP: reject indistinguishable same-release rows and conflicting session owners; actual device diagnostics established duplicate/history ambiguity. A history-only export checks only affected titles in bounded local reads, not every chapter on normal sync. SIMPLIFY: one exact SQL update per changed sync chapter includes nullable scanlator and selected progress; unchanged rows retain no-op. Runtime speed and heap impact are not measured. Missing local chapters in history-only imports retain existing DB-06 semantics; partial-result visibility remains a separate open item.
+
 Согласовано пользователем 2026-12-09. Ветка fix/full-audit. Базовый проверенный срез [954b158](https://github.com/ivnavi78-wq/TakimiSU/commit/954b1582bdaa16fbf0634001ee23cfad8e3ad674). Verification Only #14 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48356903518, job 148492514527, checkout 954b1582bdaa16fbf0634001ee23cfad8e3ad674: all steps successful, Spotless, audit ledger, SQLite 34/34, synthetic benchmark, 498 JVM PASSED lines including FetchIntervalTest 16/16, DownloadStoreTest 4/4, DownloadRenameJournalTest 6/6; no APK/device/SAF/integration acceptance.
 
 ## Цель и границы
