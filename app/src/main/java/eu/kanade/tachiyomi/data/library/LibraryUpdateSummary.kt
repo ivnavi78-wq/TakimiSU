@@ -47,7 +47,11 @@ internal data class LibraryUpdateSummary(
         val elapsedMillis: Long,
         val throttledTitles: Int,
         val effectiveConcurrency: Int,
+        val phases: Map<String, PhaseTiming> = emptyMap(),
     )
+
+    @Serializable
+    data class PhaseTiming(val count: Long, val workerMillis: Long)
 
     val unfinished: Int get() = (queued - successful - deferred - skipped - failed).coerceAtLeast(0)
 
