@@ -48,10 +48,14 @@ fun PreferenceScreen(
 ) {
     // Consume the navigation request once, then keep the highlight local to this screen.
     var highlightKey by remember { mutableStateOf(SearchableSettings.highlightKey) }
+    val highlightGroup = remember { SearchableSettings.highlightGroup }
     LaunchedEffect(Unit) {
         val target = highlightKey ?: return@LaunchedEffect
-        if (SearchableSettings.highlightKey == target) SearchableSettings.highlightKey = null
-        val i = items.findHighlightedIndex(target)
+        if (SearchableSettings.highlightKey == target && SearchableSettings.highlightGroup == highlightGroup) {
+            SearchableSettings.highlightKey = null
+            SearchableSettings.highlightGroup = null
+        }
+        val i = items.findHighlightedIndex(target, highlightGroup)
         if (i >= 0) {
             delay(0.5.seconds)
             state.animateScrollToItem(i)
@@ -71,8 +75,9 @@ fun PreferenceScreen(
                 is Preference.PreferenceGroup -> {
                     if (!preference.enabled) return@fastForEachIndexed
 
+                    val groupHighlight = highlightKey.takeIf { highlightGroup == null || highlightGroup == preference.title }
                     item {
-                        Column(modifier = Modifier.highlightBackground(highlightKey == preference.title)) {
+                        Column(modifier = Modifier.highlightBackground(groupHighlight == preference.title)) {
                             if (groupedCards) {
                                 Text(
                                     text = preference.title,
@@ -94,12 +99,12 @@ fun PreferenceScreen(
                             val last = index == lastEnabled
                             GroupedPreferenceRow(
                                 item = item,
-                                highlightKey = highlightKey,
+                                highlightKey = groupHighlight,
                                 first = first,
                                 last = last,
                             )
                         } else {
-                            PreferenceItem(item = item, highlightKey = highlightKey)
+                            PreferenceItem(item = item, highlightKey = groupHighlight)
                         }
                     }
                     item {
@@ -114,12 +119,12 @@ fun PreferenceScreen(
                     if (groupedCards && preference !is Preference.PreferenceItem.InfoPreference) {
                         GroupedPreferenceRow(
                             item = preference,
-                            highlightKey = highlightKey,
+                            highlightKey = highlightKey.takeIf { highlightGroup == null },
                             first = i == 0 || items[i - 1] is Preference.PreferenceGroup,
                             last = i == items.lastIndex || items[i + 1] is Preference.PreferenceGroup,
                         )
                     } else {
-                        PreferenceItem(item = preference, highlightKey = highlightKey)
+                        PreferenceItem(item = preference, highlightKey = highlightKey.takeIf { highlightGroup == null })
                     }
                 }
             }
@@ -160,23 +165,24 @@ private fun GroupedPreferenceRow(
     }
 }
 
-internal fun List<Preference>.findHighlightedIndex(highlightKey: String): Int {
+internal fun List<Preference>.findHighlightedIndex(highlightKey: String, highlightGroup: String? = null): Int {
     var index = 0
     var groupIndex = -1
     for (preference in this) {
         when (preference) {
             is Preference.PreferenceGroup -> {
                 if (!preference.enabled) continue
-                if (groupIndex < 0 && preference.title == highlightKey) groupIndex = index
+                val groupMatches = highlightGroup == null || highlightGroup == preference.title
+                if (groupMatches && groupIndex < 0 && preference.title == highlightKey) groupIndex = index
                 index++ // Header
                 for (item in preference.preferenceItems) {
-                    if (item.enabled && item.title == highlightKey) return index
+                    if (groupMatches && item.enabled && item.title == highlightKey) return index
                     index++
                 }
                 index++ // Spacer item, including the final empty spacer
             }
             is Preference.PreferenceItem<*, *> -> {
-                if (preference.enabled && preference.title == highlightKey) return index
+                if (highlightGroup == null && preference.enabled && preference.title == highlightKey) return index
                 index++
             }
         }

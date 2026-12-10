@@ -154,6 +154,7 @@ class SettingsSearchScreen : Screen() {
                 focusManager.clearFocus()
                 softKeyboardController?.hide()
                 SearchableSettings.highlightKey = result.highlightKey
+                SearchableSettings.highlightGroup = result.highlightGroup
                 if (navigator.canPop) {
                     navigator.push(result.route)
                 } else {
@@ -208,6 +209,7 @@ private fun SearchResult(
                             title = preference.title,
                             breadcrumbs = getLocalizedBreadcrumb(settingsData.title, categoryTitle, isLtr),
                             highlightKey = preference.title,
+                            highlightGroup = categoryTitle,
                             searchDescription = preference.subtitle?.toString().orEmpty(),
                         )
                     }
@@ -446,6 +448,7 @@ private fun takimiSearchResults(isLtr: Boolean): Sequence<SearchResultItem> = se
                         title = setting.title,
                         breadcrumbs = groupPath,
                         highlightKey = setting.title,
+                        highlightGroup = group,
                         searchDescription = setting.aliases,
                     ),
                 )
@@ -466,6 +469,7 @@ private data class SearchResultItem(
     val breadcrumbs: String,
     val highlightKey: String?,
     val searchDescription: String,
+    val highlightGroup: String? = null,
 ) {
     val stableKey: String
         get() = listOf(route.key, title, breadcrumbs).joinToString("|") { "${it.length}:$it" }

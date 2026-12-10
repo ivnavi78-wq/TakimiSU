@@ -46,5 +46,6 @@ interface SearchableSettings : Screen {
         // Set before showing the destination screen and reset after
         // See BasePreferenceWidget.highlightBackground
         var highlightKey: String? = null
+        var highlightGroup: String? = null
     }
 }

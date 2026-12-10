@@ -3,7 +3,6 @@ package eu.kanade.presentation.category.components.sources
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -40,21 +39,19 @@ fun SourceCategoryListItem(
                 .clickable { onRename() }
                 .padding(
                     start = MaterialTheme.padding.medium,
-                    top = MaterialTheme.padding.medium,
+                    top = MaterialTheme.padding.small,
+                    bottom = MaterialTheme.padding.small,
                     end = MaterialTheme.padding.medium,
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(imageVector = Icons.AutoMirrored.Outlined.Label, contentDescription = "")
-            Text(text = category, modifier = Modifier.padding(start = MaterialTheme.padding.medium))
-        }
-        Row {
-            Spacer(modifier = Modifier.weight(1f))
+            Text(text = category, modifier = Modifier.weight(1f).padding(start = MaterialTheme.padding.medium))
             IconButton(onClick = onRename) {
-                Icon(imageVector = Icons.Outlined.Edit, contentDescription = "")
+                Icon(imageVector = Icons.Outlined.Edit, contentDescription = "Переименовать")
             }
             IconButton(onClick = onDelete) {
-                Icon(imageVector = Icons.Outlined.Delete, contentDescription = "")
+                Icon(imageVector = Icons.Outlined.Delete, contentDescription = "Удалить")
             }
         }
     }

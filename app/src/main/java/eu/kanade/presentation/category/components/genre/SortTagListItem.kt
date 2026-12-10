@@ -2,7 +2,6 @@ package eu.kanade.presentation.category.components.genre
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -42,30 +41,28 @@ fun SortTagListItem(
                 .fillMaxWidth()
                 .padding(
                     start = MaterialTheme.padding.medium,
-                    top = MaterialTheme.padding.medium,
+                    top = MaterialTheme.padding.small,
+                    bottom = MaterialTheme.padding.small,
                     end = MaterialTheme.padding.medium,
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(imageVector = Icons.AutoMirrored.Outlined.Label, contentDescription = "")
-            Text(text = tag, modifier = Modifier.padding(start = MaterialTheme.padding.medium))
-        }
-        Row {
+            Text(text = tag, modifier = Modifier.weight(1f).padding(start = MaterialTheme.padding.medium))
             IconButton(
                 onClick = onMoveUp,
                 enabled = canMoveUp,
             ) {
-                Icon(imageVector = Icons.Outlined.ArrowDropUp, contentDescription = "")
+                Icon(imageVector = Icons.Outlined.ArrowDropUp, contentDescription = "Выше")
             }
             IconButton(
                 onClick = onMoveDown,
                 enabled = canMoveDown,
             ) {
-                Icon(imageVector = Icons.Outlined.ArrowDropDown, contentDescription = "")
+                Icon(imageVector = Icons.Outlined.ArrowDropDown, contentDescription = "Ниже")
             }
-            Spacer(modifier = Modifier.weight(1f))
             IconButton(onClick = onDelete) {
-                Icon(imageVector = Icons.Outlined.Delete, contentDescription = "")
+                Icon(imageVector = Icons.Outlined.Delete, contentDescription = "Удалить")
             }
         }
     }

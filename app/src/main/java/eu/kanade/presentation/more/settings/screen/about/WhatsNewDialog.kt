@@ -14,7 +14,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 @Composable
 fun WhatsNewDialog(
     onDismissRequest: () -> Unit,
-    onOpenWhatsNew: () -> Unit = {},
+    onOpenWhatsNew: () -> Unit = onDismissRequest,
 ) {
     AlertDialog(
         onDismissRequest = onDismissRequest,
