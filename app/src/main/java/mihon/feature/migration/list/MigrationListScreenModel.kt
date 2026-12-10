@@ -442,11 +442,12 @@ class MigrationListScreenModel(
 
     fun showMigrateDialog(copy: Boolean) {
         mutableState.update { state ->
+            if (!state.migrationComplete()) return@update state
             state.copy(
                 dialog = Dialog.Migrate(
                     copy = copy,
                     // KMK -->
-                    totalCount = state.items.size,
+                    totalCount = state.items.count { it.searchResult.value is SearchResult.Success },
                     skippedCount = state.items.count { it.searchResult.value == SearchResult.NotFound },
                     // KMK <--
                 ),

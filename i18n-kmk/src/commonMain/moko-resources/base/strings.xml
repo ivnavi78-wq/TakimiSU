@@ -331,4 +331,12 @@
     <string name="migration_search_standard">Обычный поиск</string>
     <string name="migration_summary_smart">Умный поиск</string>
     <string name="migration_start_search">Начать поиск</string>
+    <string name="migration_result_title">Результаты поиска</string>
+    <string name="migration_result_progress">Проверено %1$d из %2$d</string>
+    <string name="migration_result_transfer">Перенести найденные · %1$d</string>
+    <string name="migration_result_unmatched">Без замены</string>
+    <string name="migration_result_searching">Идёт поиск</string>
+    <string name="migration_result_found">Найдена замена</string>
+    <string name="migration_result_before">Было</string>
+    <string name="migration_result_after">Найдено</string>
 </resources>

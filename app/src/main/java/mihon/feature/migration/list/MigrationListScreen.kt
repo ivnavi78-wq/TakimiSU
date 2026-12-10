@@ -112,7 +112,8 @@ class MigrationListScreen(
         MigrationListScreenContent(
             items = state.items,
             migrationComplete = state.migrationComplete,
-            finishedCount = state.finishedCount,
+            singleEntry = mangaIds.size == 1,
+            onBack = screenModel::showExitDialog,
             onItemClick = {
                 navigator.push(MangaScreen(it.id, true))
             },
