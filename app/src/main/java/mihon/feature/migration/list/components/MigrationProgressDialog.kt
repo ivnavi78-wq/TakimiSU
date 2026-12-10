@@ -25,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -43,7 +44,7 @@ fun MigrationProgressDialog(progress: Progress, onStop: () -> Unit, onDone: () -
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                 Surface(
                     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = MaterialTheme.colorScheme.surface,
                 ) {
                     TransferContent(progress, onStop, onDone)
                 }
@@ -107,7 +108,7 @@ private fun TransferContent(progress: Progress, onStop: () -> Unit, onDone: () -
             }
             if (progress.currentTitle != null) {
                 item {
-                    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Surface(shape = MaterialTheme.shapes.large, color = Color.Transparent) {
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
                             Text(stringResource(KMR.strings.transfer_current), color = MaterialTheme.colorScheme.primary)
                             Text(progress.currentTitle, style = MaterialTheme.typography.titleMedium)
@@ -121,7 +122,7 @@ private fun TransferContent(progress: Progress, onStop: () -> Unit, onDone: () -
                     item { Text(stringResource(if (showFailures) KMR.strings.transfer_all_errors else KMR.strings.transfer_recent)) }
                 }
                 items(rows) { row ->
-                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Surface(shape = MaterialTheme.shapes.medium, color = Color.Transparent) {
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             Text(row.title, style = MaterialTheme.typography.titleMedium)
                             Text(

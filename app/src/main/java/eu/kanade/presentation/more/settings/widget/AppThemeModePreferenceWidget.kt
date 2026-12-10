@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -61,7 +62,7 @@ internal fun AppThemeModePreferenceWidget(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(MaterialTheme.shapes.medium)
-                            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer)
+                            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                             .selectable(selected = selected, role = Role.RadioButton, onClick = { onItemClick(mode) })
                             .heightIn(min = 48.dp)
                             .padding(horizontal = 12.dp, vertical = 8.dp),

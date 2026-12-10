@@ -1,5 +1,9 @@
 # TakimiSU — передача контекста между чатами
 
+## Оформление меню — новое решение пользователя
+
+Обычные строки всех меню и подменю используют открытый фон экрана, в AMOLED чёрный. Эталон — снимок главного экрана настроек с поиском и акцентной строкой TakimiSU. Сохранять утверждённую навигацию, иконки источников и различимость выбранных состояний. Подробности в UX_ACCEPTANCE.md. Проверка на устройстве открыта.
+
 ## 2026-12-10 — Build 187 rejected on device, acceptance OPEN
 
 Build 187 ARM64 release APK (SHA-256 38ac333951d63582c15dc84740d56f8af56c383248f584e346c112b8f13562b4) was disassembled. The yellow mark in drawable/komikku (0x7f0806ae) matches the visible pixels of src/debug/res/drawable-nodpi/komikku.png; devRelease includes debug resources. It is referenced by foreground notification code, including extension installation and chapter downloads. The manifest launcher/round icon points to the kitsune adaptive icon. The sync notification code uses ic_takimisu_status for the small icon; the exact system selection of the left/group image on the device was not observed. Local 392c692 removes all three stale drawable bitmap variants and preserves the old resource name as an alias to the approved brand. Keep the separate extension-store signature artwork.

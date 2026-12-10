@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -148,7 +149,7 @@ data class MigrateMangaScreen(private val sourceId: Long) : Screen() {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
                                 .fillMaxWidth().clip(MaterialTheme.shapes.medium)
-                                .background(if (checked) colors.secondaryContainer else colors.surfaceContainer)
+                                .background(if (checked) colors.secondaryContainer else Color.Transparent)
                                 .semantics { if (selecting) toggleableState = ToggleableState(checked) }
                                 .combinedClickable(
                                     onClick = {

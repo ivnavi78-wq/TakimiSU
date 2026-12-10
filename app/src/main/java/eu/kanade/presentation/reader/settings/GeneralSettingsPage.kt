@@ -76,7 +76,7 @@ internal fun GeneralPage(screenModel: ReaderSettingsScreenModel) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Surface(shape = MaterialTheme.shapes.large, color = Color.Transparent) {
             Column {
                 Text(
                     stringResource(MR.strings.pref_reader_theme),
@@ -263,7 +263,7 @@ private fun BackgroundChoices(selected: Int, onSelect: (Int) -> Unit) {
 private fun ExpandableReaderSection(title: String, content: @Composable () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val state = stringResource(if (expanded) KMR.strings.backup_group_expanded else KMR.strings.backup_group_collapsed)
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(shape = MaterialTheme.shapes.large, color = Color.Transparent) {
         Column {
             Row(
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
@@ -291,7 +291,7 @@ internal fun ReaderControlSection(title: String, subtitle: String, content: @Com
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = Color.Transparent,
         ) {
             Column(modifier = Modifier.padding(vertical = 4.dp)) { content() }
         }

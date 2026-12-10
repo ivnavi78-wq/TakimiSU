@@ -127,7 +127,7 @@ class AppLanguageScreen : Screen() {
                             .clip(MaterialTheme.shapes.medium)
                             .selectable(selected = selected, role = Role.RadioButton, onClick = { currentLanguage = it.langTag }),
                         colors = ListItemDefaults.colors(
-                            containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                            containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                             headlineColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
                         ),
                         headlineContent = { Text(it.displayName) },

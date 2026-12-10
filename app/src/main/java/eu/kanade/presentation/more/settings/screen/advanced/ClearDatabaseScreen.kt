@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -221,7 +222,7 @@ class ClearDatabaseScreen : Screen() {
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 3.dp)
                 .clip(MaterialTheme.shapes.medium)
-                .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
+                .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                 .toggleable(value = isSelected, role = Role.Checkbox, onValueChange = { onClickSelect() })
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,

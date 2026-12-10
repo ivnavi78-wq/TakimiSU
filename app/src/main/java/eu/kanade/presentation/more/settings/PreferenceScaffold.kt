@@ -30,7 +30,6 @@ fun PreferenceScaffold(
     titleRes: StringResource,
     actions: @Composable RowScope.() -> Unit = {},
     onBackPressed: (() -> Unit)? = null,
-    groupedCards: Boolean = true,
     bottomBar: @Composable () -> Unit = {},
     itemsProvider: @Composable () -> List<Preference>,
 ) {
@@ -74,7 +73,6 @@ fun PreferenceScaffold(
                 items = items,
                 state = state,
                 contentPadding = contentPadding,
-                groupedCards = groupedCards,
                 onToggleGroup = { title ->
                     expanded = ArrayList(if (title in expanded) expanded - title else expanded + title)
                 },

@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -158,7 +159,7 @@ fun SourcesScreen(
                                         contentType = "item",
                                     ) {
                                         SourceItem(
-                                            modifier = Modifier.animateItemFastScroll().fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer),
+                                            modifier = Modifier.animateItemFastScroll().fillMaxWidth(),
                                             source = model.source,
                                             // SY -->
                                             showLatest = state.showLatest,
@@ -332,7 +333,7 @@ fun SourceOptionsDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = Color.Transparent,
                     shape = MaterialTheme.shapes.large,
                 ) {
                     Column {
@@ -437,7 +438,7 @@ fun SourceCategoriesDialog(
                             Row(
                                 modifier = Modifier.fillMaxWidth()
                                     .clip(MaterialTheme.shapes.small)
-                                    .background(if (checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .background(if (checked) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                                     .toggleable(value = checked, role = Role.Checkbox) { selected ->
                                         newCategories = if (selected) newCategories + category else newCategories - category
                                     }

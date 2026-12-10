@@ -55,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -601,7 +602,7 @@ object SettingsDataScreen : SearchableSettings {
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                    Surface(shape = MaterialTheme.shapes.large, color = Color.Transparent) {
                         Column {
                             ExportColumnRow(stringResource(MR.strings.title), titleSelected) { titleSelected = it }
                             HorizontalDivider(Modifier.padding(horizontal = 12.dp))
@@ -790,7 +791,7 @@ object SettingsDataScreen : SearchableSettings {
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                         .fillMaxWidth(),
                     shape = MaterialTheme.shapes.extraLarge,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),

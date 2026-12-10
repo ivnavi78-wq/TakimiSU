@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -82,7 +83,7 @@ fun SourcesFilterScreen(
                         val name = LocaleHelper.getSourceDisplayName(language, LocalContext.current)
                         val enabled = language in state.enabledLanguages
                         val count = counts.getValue(language)
-                        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+                        Surface(shape = MaterialTheme.shapes.medium, color = Color.Transparent) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(end = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -128,7 +129,7 @@ fun SourcesFilterScreen(
         }
         ModalBottomSheet(
             onDismissRequest = { openLanguage = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = MaterialTheme.colorScheme.surface,
         ) {
             Text(
                 stringResource(KMR.strings.sources_for_language, LocaleHelper.getSourceDisplayName(language, LocalContext.current)),

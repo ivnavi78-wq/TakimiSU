@@ -206,7 +206,6 @@ private fun MigrateSourceList(
                         item(key = "migration-group-$index") {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.medium)
                                     .clickable(enabled = firstGroup && !searching) { collapsed = !collapsed }
                                     .heightIn(min = 48.dp).padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -226,8 +225,7 @@ private fun MigrateSourceList(
                     if (firstGroup && collapsed && !searching) continue
                     items(group, key = { (source, _) -> source.id }) { (source, count) ->
                         MigrateSourceItem(
-                            modifier = Modifier.animateItemFastScroll().padding(horizontal = 12.dp, vertical = 1.dp)
-                                .background(MaterialTheme.colorScheme.surfaceContainer),
+                            modifier = Modifier.animateItemFastScroll().padding(horizontal = 12.dp, vertical = 1.dp),
                             source = source,
                             obsolete = source.id in obsoleteIds,
                             count = count,

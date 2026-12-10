@@ -92,7 +92,7 @@ private fun StorageInfo(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.secondaryContainer,
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

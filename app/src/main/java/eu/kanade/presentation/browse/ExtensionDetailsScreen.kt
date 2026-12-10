@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -230,7 +231,7 @@ private fun ExtensionDetails(
                 Surface(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = Color.Transparent,
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Включено источников", style = MaterialTheme.typography.titleMedium)
@@ -415,7 +416,7 @@ private fun DetailsHeader(
 
         Surface(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = Color.Transparent,
             shape = MaterialTheme.shapes.large,
         ) {
             SwitchPreferenceWidget(
@@ -499,7 +500,7 @@ private fun SourceSwitchPreference(
     val configurable = source.source is ConfigurableSource
     Surface(
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = if (last) 0.dp else 2.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = Color.Transparent,
         shape = RoundedCornerShape(
             topStart = if (first) 20.dp else 4.dp,
             topEnd = if (first) 20.dp else 4.dp,

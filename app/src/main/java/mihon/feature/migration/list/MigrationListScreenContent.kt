@@ -151,7 +151,7 @@ fun MigrationListScreenContent(
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
-                            .clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .clip(MaterialTheme.shapes.medium)
                             .clickable { collapsed = ArrayList(if (index in collapsed) collapsed - index else collapsed + index) }
                             .heightIn(min = 48.dp).padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -166,7 +166,7 @@ fun MigrationListScreenContent(
                     var expanded by rememberSaveable { mutableStateOf(singleEntry) }
                     Column(
                         Modifier.fillMaxWidth().animateItemFastScroll().padding(horizontal = 12.dp, vertical = 1.dp)
-                            .clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer).padding(8.dp),
+                            .clip(MaterialTheme.shapes.medium).padding(8.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Row(

@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -61,7 +62,7 @@ internal fun AppThemePreferenceWidget(
         onClick = { showPicker = true },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = Color.Transparent,
     ) {
         BoxWithConstraints {
             val stackPalette = maxWidth.value < 340f * LocalDensity.current.fontScale
@@ -128,7 +129,7 @@ private fun AppThemePicker(
             LazyColumn(
                 state = state,
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
-                    .clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .clip(MaterialTheme.shapes.large)
                     .selectableGroup(),
             ) {
                 items(themes, key = { it.name }) { theme ->

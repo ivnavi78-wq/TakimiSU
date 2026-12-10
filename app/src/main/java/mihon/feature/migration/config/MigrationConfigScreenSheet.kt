@@ -159,7 +159,7 @@ fun MigrationConfigScreenSheet(
                 ListItem(
                     modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium)
                         .clip(MaterialTheme.shapes.large).clickable { searchExpanded = !searchExpanded },
-                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     headlineContent = { Text(stringResource(KMR.strings.migration_search_options)) },
                     supportingContent = {
@@ -284,7 +284,7 @@ private fun MigrationSheetSwitchItem(
             )
         },
         colors = ListItemDefaults.colors(
-            containerColor = if (destructive) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
+            containerColor = if (destructive) MaterialTheme.colorScheme.errorContainer else Color.Transparent,
         ),
         modifier = (if (destructive) Modifier.padding(horizontal = MaterialTheme.padding.medium).clip(MaterialTheme.shapes.large) else Modifier)
             .toggleable(value = checked, role = Role.Switch, onValueChange = { onClick() }),

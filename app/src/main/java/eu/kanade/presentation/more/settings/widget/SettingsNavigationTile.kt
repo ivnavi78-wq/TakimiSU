@@ -48,9 +48,6 @@ internal fun SettingsNavigationTile(
     first: Boolean = true,
     last: Boolean = true,
     featured: Boolean = false,
-    // KMK -->
-    tonalBackground: Boolean = true,
-    // KMK <--
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(
@@ -74,7 +71,6 @@ internal fun SettingsNavigationTile(
         shape = shape,
         color = when {
             selected || featured -> colors.secondaryContainer
-            tonalBackground -> colors.surfaceContainer
             else -> Color.Transparent
         },
         contentColor = foreground,

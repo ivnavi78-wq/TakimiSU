@@ -75,7 +75,7 @@ class AppCustomThemeColorPickerScreen : Screen() {
             ) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                     shape = MaterialTheme.shapes.extraLarge,
                 ) {
                     Row(

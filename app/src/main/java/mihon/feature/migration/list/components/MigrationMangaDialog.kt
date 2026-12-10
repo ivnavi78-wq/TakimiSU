@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.AdaptiveSheet
@@ -56,7 +57,7 @@ fun MigrationMangaDialog(
                     Text(stringResource(KMR.strings.migration_confirm_counts, matches.size, dialog.skippedCount))
                 }
                 items(if (expanded) matches else matches.take(2), key = { it.first.manga.id }) { (item, target) ->
-                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Surface(shape = MaterialTheme.shapes.medium, color = Color.Transparent) {
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             Text(item.manga.title, style = MaterialTheme.typography.titleMedium)
                             if (item.manga.title != target.manga.title) Text(target.manga.title)

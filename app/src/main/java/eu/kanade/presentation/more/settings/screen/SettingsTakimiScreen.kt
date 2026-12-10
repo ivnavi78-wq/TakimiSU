@@ -54,13 +54,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -267,7 +267,6 @@ private fun TakimiPrefScaffold(
     title: String,
     onBack: () -> Unit,
     items: List<Preference>,
-    groupedCards: Boolean = true,
     subtitle: String? = null,
     bottomBar: @Composable () -> Unit = {},
 ) {
@@ -288,7 +287,6 @@ private fun TakimiPrefScaffold(
             items = items,
             state = state,
             contentPadding = contentPadding,
-            groupedCards = groupedCards,
         )
     }
 }
@@ -345,7 +343,7 @@ object SettingsTakimiScreen : Screen() {
                 }
                 item(key = "radar") {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                         shape = MaterialTheme.shapes.extraLarge,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     ) {
@@ -1200,7 +1198,7 @@ object SettingsTakimiNetworkScreen : Screen() {
                                     .highlightBackground(LocalPreferenceHighlighted.current)
                                     .padding(horizontal = 12.dp, vertical = 4.dp)
                                     .fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                             ) {
                                 Column(
                                     modifier = Modifier.padding(16.dp),

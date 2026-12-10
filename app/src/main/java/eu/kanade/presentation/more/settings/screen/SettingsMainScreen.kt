@@ -153,7 +153,6 @@ object SettingsMainScreen : Screen() {
                                 selected = indexSelected == index,
                                 featured = item.screen == SettingsTakimiScreen,
                                 // KMK --> Keep the approved open rows on the settings landing screen.
-                                tonalBackground = false,
                                 // KMK <--
                                 first = index == 0 || items[index - 1].section != item.section,
                                 last = index == items.lastIndex || items[index + 1].section != item.section,
