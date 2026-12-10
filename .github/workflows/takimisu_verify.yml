@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: allow missing dependencies after offline cache miss
+# Control checkpoint: individual settings UX and prior formatting patch
 
 on:
   push:
