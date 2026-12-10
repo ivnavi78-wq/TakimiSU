@@ -28,6 +28,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -331,12 +332,16 @@ object SettingsDataScreen : SearchableSettings {
 
         val chapterCache = remember { Injekt.get<ChapterCache>() }
         var cacheReadableSizeSema by remember { mutableIntStateOf(0) }
-        val cacheReadableSize = remember(cacheReadableSizeSema) { chapterCache.readableSize }
+        val cacheReadableSize by produceState<String?>(null, cacheReadableSizeSema) {
+            value = withContext(Dispatchers.IO) { chapterCache.readableSize }
+        }
 
         // SY -->
         val pagePreviewCache = remember { Injekt.get<PagePreviewCache>() }
         var pagePreviewReadableSizeSema by remember { mutableIntStateOf(0) }
-        val pagePreviewReadableSize = remember(pagePreviewReadableSizeSema) { pagePreviewCache.readableSize }
+        val pagePreviewReadableSize by produceState<String?>(null, pagePreviewReadableSizeSema) {
+            value = withContext(Dispatchers.IO) { pagePreviewCache.readableSize }
+        }
         // SY <--
 
         return listOf(
@@ -363,7 +368,7 @@ object SettingsDataScreen : SearchableSettings {
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(MR.strings.pref_clear_chapter_cache),
-                        subtitle = stringResource(MR.strings.used_cache, cacheReadableSize),
+                        subtitle = cacheReadableSize?.let { stringResource(MR.strings.used_cache, it) } ?: "Подсчёт размера…",
                         onClick = {
                             scope.launchNonCancellable {
                                 try {
@@ -382,7 +387,7 @@ object SettingsDataScreen : SearchableSettings {
                     // SY -->
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(SYMR.strings.pref_clear_page_preview_cache),
-                        subtitle = stringResource(MR.strings.used_cache, pagePreviewReadableSize),
+                        subtitle = pagePreviewReadableSize?.let { stringResource(MR.strings.used_cache, it) } ?: "Подсчёт размера…",
                         onClick = {
                             scope.launchNonCancellable {
                                 try {
@@ -429,18 +434,25 @@ object SettingsDataScreen : SearchableSettings {
             contract = ActivityResultContracts.CreateDocument("text/csv"),
         ) { uri ->
             uri?.let {
+                val selectedOptions = exportOptions
                 scope.launch {
-                    LibraryExporter.exportToCsv(
-                        context = context,
-                        uri = it,
-                        favorites = getFavorites.await(),
-                        options = exportOptions,
-                        onExportComplete = {
-                            scope.launch(Dispatchers.Main) {
-                                context.toast(MR.strings.library_exported)
-                            }
-                        },
-                    )
+                    try {
+                        LibraryExporter.exportToCsv(
+                            context = context,
+                            uri = it,
+                            favorites = getFavorites.await(),
+                            options = selectedOptions,
+                            onExportComplete = {
+                                scope.launch(Dispatchers.Main) {
+                                    context.toast(MR.strings.library_exported)
+                                }
+                            },
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        context.toast("Не удалось экспортировать список библиотеки")
+                    }
                 }
             }
         }
