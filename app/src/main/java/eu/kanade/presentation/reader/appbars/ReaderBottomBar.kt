@@ -1,7 +1,8 @@
 package eu.kanade.presentation.reader.appbars
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FormatListNumbered
@@ -12,7 +13,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
@@ -25,6 +25,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.i18n.stringResource
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReaderBottomBar(
     // SY -->
@@ -53,11 +54,11 @@ fun ReaderBottomBar(
     // KMK -->
     val iconColor = MaterialTheme.colorScheme.primary
     // KMK <--
-    Row(
+    // Preserve the touch target of every enabled action on narrow screens.
+    FlowRow(
         modifier = modifier
             .pointerInput(Unit) {},
         horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
     ) {
         // SY -->
         if (ReaderBottomButton.ViewChapters.isIn(enabledButtons)) {
