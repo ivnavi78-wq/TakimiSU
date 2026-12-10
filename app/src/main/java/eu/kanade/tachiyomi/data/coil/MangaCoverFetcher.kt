@@ -168,7 +168,17 @@ class MangaCoverFetcher(
             }
 
             // Fetch from network
-            val response = executeNetworkRequest()
+            val missReason = if (isLibraryManga) {
+                when {
+                    !options.diskCachePolicy.readEnabled -> "disk_read_disabled"
+                    libraryCoverCacheFile?.isFile != true -> "library_file_missing"
+                    libraryCoverCacheFile.length() == 0L -> "library_file_empty"
+                    else -> "library_file_changed"
+                }
+            } else {
+                null
+            }
+            val response = executeNetworkRequest(missReason)
             val responseBody = checkNotNull(response.body) { "Null response source" }
             try {
                 // Read from cover cache after library manga cover updated
@@ -214,9 +224,10 @@ class MangaCoverFetcher(
         }
     }
 
-    private suspend fun executeNetworkRequest(): Response {
+    private suspend fun executeNetworkRequest(missReason: String?): Response {
         val token = if (isLibraryManga) TakimiTimings.begin(TakimiTimings.Metric.LIBRARY_COVER_NETWORK) else null
         var outcome = "failed"
+        var responsePath: String? = null
         try {
             val client = sourceLazy.value?.client ?: callFactoryLazy.value
             val response = client.newCall(newRequest()).await()
@@ -225,12 +236,22 @@ class MangaCoverFetcher(
                 throw IOException(response.message)
             }
             outcome = "returned"
+            responsePath = when {
+                response.networkResponse != null -> "network"
+                response.cacheResponse != null -> "http_cache"
+                else -> "interceptor_or_unknown"
+            }
             return response
         } catch (e: CancellationException) {
             outcome = "cancelled"
             throw e
         } finally {
-            TakimiTimings.finish(token, outcome = outcome)
+            TakimiTimings.finish(
+                token,
+                outcome = outcome,
+                dataPath = responsePath,
+                reasonCounts = if (token != null && missReason != null) mapOf(missReason to 1) else null,
+            )
         }
     }
 
