@@ -167,43 +167,58 @@ private fun SearchResult(
     contentPadding: PaddingValues = PaddingValues(),
     onItemClick: (SearchResultItem) -> Unit,
 ) {
-    if (searchKey.isBlank()) return
-
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
-    val index = getIndex()
-    val query = remember(searchKey) { SettingsSearchQuery(searchKey) }
-    val result = index.asSequence()
-        .flatMap { settingsData ->
-            settingsData.contents.asSequence()
-                .filter { it.enabled && it.title.isNotBlank() }
-                .flatMap { preference ->
-                    when (preference) {
-                        is Preference.PreferenceGroup -> preference.preferenceItems.asSequence()
-                            .filter { it.enabled && it.title.isNotBlank() }
-                            .map { preference.title to it }
-                        is Preference.PreferenceItem<*, *> -> sequenceOf(null to preference)
+    val result = if (searchKey.isBlank()) {
+        // Show section shortcuts without composing the preference bodies.
+        settingScreens.filter(SearchableSettings::isEnabled).map { screen ->
+            SearchResultItem(
+                route = screen,
+                title = stringResource(screen.getTitleRes()),
+                breadcrumbs = stringResource(MR.strings.label_settings),
+                highlightKey = null,
+                searchDescription = "",
+            )
+        } + takimiSearchSections
+    } else {
+        val index = getIndex()
+        val query = remember(searchKey) { SettingsSearchQuery(searchKey) }
+        val settingsLabel = stringResource(MR.strings.label_settings)
+        index.asSequence()
+            .flatMap { settingsData ->
+                settingsData.contents.asSequence()
+                    .filter { it.enabled && it.title.isNotBlank() }
+                    .flatMap { preference ->
+                        when (preference) {
+                            is Preference.PreferenceGroup -> preference.preferenceItems.asSequence()
+                                .filter { it.enabled && it.title.isNotBlank() }
+                                .map { preference.title to it }
+                            is Preference.PreferenceItem<*, *> -> sequenceOf(null to preference)
+                        }
                     }
-                }
-                .filterNot { it.second is Preference.PreferenceItem.InfoPreference }
-                .map { (categoryTitle, preference) ->
-                    SearchResultItem(
-                        route = settingsData.route,
-                        title = preference.title,
-                        breadcrumbs = getLocalizedBreadcrumb(settingsData.title, categoryTitle, isLtr),
-                        highlightKey = preference.title,
-                        searchDescription = preference.subtitle?.toString().orEmpty(),
-                    )
-                }
-        }
-        .plus(takimiSearchSections)
-        .plus(takimiSearchResults(isLtr))
-        .mapNotNull { item ->
-            query.rank(item.title, "${item.breadcrumbs} ${item.searchDescription}")?.let { it to item }
-        }
-        .sortedBy { it.first }
-        .map { it.second }
-        .distinctBy { Triple(it.route, it.title, it.breadcrumbs) }
-        .toList()
+                    .filterNot { it.second is Preference.PreferenceItem.InfoPreference }
+                    .map { (categoryTitle, preference) ->
+                        SearchResultItem(
+                            route = settingsData.route,
+                            title = preference.title,
+                            breadcrumbs = getLocalizedBreadcrumb(settingsData.title, categoryTitle, isLtr),
+                            highlightKey = preference.title,
+                            searchDescription = preference.subtitle?.toString().orEmpty(),
+                        )
+                    }
+            }
+            .plus(index.asSequence().map { section ->
+                SearchResultItem(section.route, section.title, settingsLabel, null, "")
+            })
+            .plus(takimiSearchSections)
+            .plus(takimiSearchResults(isLtr))
+            .mapNotNull { item ->
+                query.rank(item.title, "${item.breadcrumbs} ${item.searchDescription}")?.let { it to item }
+            }
+            .sortedBy { it.first }
+            .map { it.second }
+            .distinctBy { Triple(it.route, it.title, it.breadcrumbs) }
+            .toList()
+    }
 
     Crossfade(targetState = result) {
         when {
