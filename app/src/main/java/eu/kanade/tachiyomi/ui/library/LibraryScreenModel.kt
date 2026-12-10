@@ -1900,7 +1900,7 @@ class LibraryScreenModel(
                 // KMK <--
             }
             else -> emptyMap()
-        }.toSortedMap(compareBy { it.order })
+        }.toSortedMap(compareBy<Category> { it.order }.thenBy { it.id })
     }
 
     // KMK -->
