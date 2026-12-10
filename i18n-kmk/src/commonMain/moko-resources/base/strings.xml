@@ -278,4 +278,19 @@
     <string name="takimi_library_update_content">Что проверять при обновлении</string>
     <string name="takimi_library_metadata_cost">Вместе с главами проверять обложку и описание. Некоторые источники делают для этого дополнительный запрос.</string>
     <string name="takimi_reader_inherit_preset">По умолчанию (%1$s)</string>
+    <string name="takimi_radar_loading">Загрузка находок…</string>
+    <string name="takimi_radar_empty">В библиотеке пока нет найденных опережений</string>
+    <string name="takimi_radar_count">Тайтлов с опережением: %1$d</string>
+    <string name="takimi_radar_all">Показать все %1$d</string>
+    <string name="takimi_radar_title">Находки Радара</string>
+    <string name="takimi_radar_query">Название тайтла</string>
+    <string name="takimi_radar_no_hits">Нет совпадений</string>
+    <string name="takimi_radar_pauses">Источники на паузе</string>
+    <string name="takimi_radar_no_pauses">Нет активных пауз</string>
+    <string name="takimi_radar_pause_count">Источников на паузе: %1$d</string>
+    <string name="takimi_radar_start">Запустить проверку</string>
+    <string name="takimi_radar_stop">Остановить проверку</string>
+    <string name="takimi_radar_status">Состояние проверки</string>
+    <string name="takimi_radar_processed">Проверено: %1$d / %2$d · найдено: %3$d</string>
+    <string name="takimi_radar_scope">Проверка тайтлов с 0–1 непрочитанной главой</string>
 </resources>

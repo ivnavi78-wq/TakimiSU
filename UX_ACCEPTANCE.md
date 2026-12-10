@@ -113,3 +113,5 @@ Prior CI passed only at bd0e4f36. Later candidates require build and real screen
 ### Device layout choice — More and reader scans
 
 The user chose the single-column More concept with a correction for one-handed use. Keep Settings pinned directly above tab navigation, reachable on entry and after scrolling. Keep Download Queue at the top with actual active status. The remaining destinations scroll in tonal groups. For reader scans the user preferred the compact left preview concept. These decisions approve the layout direction; device acceptance is still open.
+
+Radar layout approved: one cover card for one library title ahead, compact rows for two or three, three-row preview and searchable full list for four or more. Sort by last reading activity, count each library title once, and open its matching sources. Keep scan control at the bottom and allow inspecting active local pauses. Device acceptance open.

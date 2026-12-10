@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -111,7 +112,10 @@ import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.model.Category
+import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.IOException
@@ -257,9 +261,11 @@ private fun TakimiPrefScaffold(
     onBack: () -> Unit,
     items: List<Preference>,
     groupedCards: Boolean = true,
+    bottomBar: @Composable () -> Unit = {},
 ) {
     val state = rememberLazyListState()
     Scaffold(
+        bottomBar = bottomBar,
         topBar = { scrollBehavior ->
             AppBar(
                 title = title,
@@ -564,6 +570,21 @@ object SettingsTakimiRadarScreen : Screen() {
             }
         }
 
+        var showPauses by rememberSaveable { mutableStateOf(false) }
+        if (showPauses) {
+            AlertDialog(
+                onDismissRequest = { showPauses = false },
+                title = { Text(stringResource(KMR.strings.takimi_radar_pauses)) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (activeCooldowns.isEmpty()) Text(stringResource(KMR.strings.takimi_radar_no_pauses))
+                        activeCooldowns.forEach { Text("${it.sourceName} · ${it.remainingMinutes()} мин · ${it.lastReason}") }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showPauses = false }) { Text(stringResource(MR.strings.action_close)) } },
+            )
+        }
+
         if (showPriorityDialog) {
             // KMK --> Keep an open draft independent of later preference emissions.
             var draft by rememberSaveable { mutableStateOf(prioritySourcesVal) }
@@ -665,67 +686,38 @@ object SettingsTakimiRadarScreen : Screen() {
         TakimiPrefScaffold(
             title = "Радар и источники",
             onBack = navigator::pop,
+            bottomBar = {
+                Button(
+                    onClick = { if (radarBatchState.isRunning) SourceRadar.stopBatchScan() else SourceRadar.startBatchScan() },
+                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+                ) { Text(if (radarBatchState.isRunning) stringResource(KMR.strings.takimi_radar_stop) else stringResource(KMR.strings.takimi_radar_start)) }
+            },
             items = listOf(
+                Preference.PreferenceItem.CustomPreference(title = stringResource(KMR.strings.takimi_radar_title)) {
+                    RadarFindingsPreview()
+                },
                 Preference.PreferenceGroup(
                     title = TakimiSettingsGroup.RADAR_SCAN,
                     preferenceItems = persistentListOf(
-                        Preference.PreferenceItem.CustomPreference(
-                            title = if (radarBatchState.isRunning) "Остановить пакетный скан" else "Запустить пакетный скан",
-                        ) {
-                            Card(
-                                modifier = Modifier
-                                    .highlightBackground(LocalPreferenceHighlighted.current)
-                                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                                    .fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        text = when {
-                                            radarBatchState.isRunning -> "Проверка выполняется"
-                                            radarBatchState.total > 0 -> "Последняя проверка"
-                                            else -> "Поиск новых глав"
-                                        },
-                                        style = MaterialTheme.typography.titleMedium,
-                                    )
-                                    if (radarBatchState.total > 0) {
-                                        Text(
-                                            text = "${radarBatchState.processed} / ${radarBatchState.total}",
-                                            style = MaterialTheme.typography.headlineMedium,
-                                        )
-                                        LinearProgressIndicator(
-                                            progress = {
-                                                (radarBatchState.processed.toFloat() / radarBatchState.total).coerceIn(0f, 1f)
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                        Text(
-                                            text = "Найдено опережений: ${radarBatchState.foundAhead}",
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    } else if (radarBatchState.isRunning) {
-                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                                    } else {
-                                        Text(
-                                            text = "Проверить тайтлы с 0–1 непрочитанной главой",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                        Preference.PreferenceItem.CustomPreference(title = stringResource(KMR.strings.takimi_radar_status)) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                if (activeCooldowns.isNotEmpty()) {
+                                    TextButton(onClick = { showPauses = true }) {
+                                        Text(stringResource(KMR.strings.takimi_radar_pause_count, activeCooldowns.size))
                                     }
+                                }
+                                if (radarBatchState.total > 0) {
+                                    Text(stringResource(KMR.strings.takimi_radar_processed, radarBatchState.processed, radarBatchState.total, radarBatchState.foundAhead))
                                     if (radarBatchState.isRunning) {
-                                        FilledTonalButton(
-                                            onClick = { SourceRadar.stopBatchScan() },
+                                        LinearProgressIndicator(
+                                            progress = { (radarBatchState.processed.toFloat() / radarBatchState.total).coerceIn(0f, 1f) },
                                             modifier = Modifier.fillMaxWidth(),
-                                        ) { Text("Остановить пакетный скан") }
-                                    } else {
-                                        Button(
-                                            onClick = { SourceRadar.startBatchScan() },
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) { Text("Запустить пакетный скан") }
+                                        )
                                     }
+                                } else if (radarBatchState.isRunning) {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                } else {
+                                    Text(stringResource(KMR.strings.takimi_radar_scope), style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         },
