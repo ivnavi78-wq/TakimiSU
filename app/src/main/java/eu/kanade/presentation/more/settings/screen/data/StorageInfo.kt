@@ -15,6 +15,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,6 +24,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.util.storage.DiskUtil
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import tachiyomi.presentation.core.components.material.padding
 import java.io.File
 import java.text.NumberFormat
@@ -31,28 +35,53 @@ fun StorageInfo(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val storages = remember { DiskUtil.getExternalStorages(context) }
+    val storages by produceState<List<StorageSnapshot>?>(null, context) {
+        value = withContext(Dispatchers.IO) {
+            DiskUtil.getExternalStorages(context).map { file ->
+                StorageSnapshot(
+                    file = file,
+                    available = DiskUtil.getAvailableStorageSpace(file),
+                    total = DiskUtil.getTotalStorageSpace(file),
+                )
+            }
+        }
+    }
 
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
     ) {
-        storages.forEach {
-            StorageInfo(it)
+        val snapshots = storages
+        when {
+            snapshots == null -> Text(
+                "Получение данных о хранилище…",
+                modifier = Modifier.padding(16.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            snapshots.isEmpty() -> Text(
+                "Доступные хранилища не найдены",
+                modifier = Modifier.padding(16.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            else -> snapshots.forEach { StorageInfo(it) }
         }
     }
 }
 
+private data class StorageSnapshot(
+    val file: File,
+    val available: Long,
+    val total: Long,
+)
+
 @Composable
 private fun StorageInfo(
-    file: File,
+    snapshot: StorageSnapshot,
 ) {
     val context = LocalContext.current
-
-    val available = remember(file) { DiskUtil.getAvailableStorageSpace(file) }
-    val availableText = remember(available) { Formatter.formatFileSize(context, available) }
-    val total = remember(file) { DiskUtil.getTotalStorageSpace(file) }
-    val totalText = remember(total) { Formatter.formatFileSize(context, total) }
+    val (file, available, total) = snapshot
+    val availableText = remember(context, available) { Formatter.formatFileSize(context, available) }
+    val totalText = remember(context, total) { Formatter.formatFileSize(context, total) }
 
     val usedFraction = if (total > 0L && available in 0L..total) {
         (1.0 - available.toDouble() / total).toFloat()
