@@ -1,0 +1,74 @@
+{
+  "build": 179,
+  "android_api": 37,
+  "acceptance": "failed",
+  "library_update": {
+    "library_size": 1805,
+    "scope_size": 1204,
+    "outside_scope": 601,
+    "queued": 1204,
+    "successful": 1088,
+    "deferred": 0,
+    "failed": 116,
+    "unfinished": 0,
+    "elapsed_ms": 786013,
+    "source_count": 20,
+    "queue_exclusions": {},
+    "failure_reasons": {
+      "other": 23,
+      "missing_source": 1,
+      "http_404": 5,
+      "http_502": 12,
+      "io": 4,
+      "empty_chapters": 19,
+      "http_451": 2,
+      "timeout": 4,
+      "authentication": 46
+    },
+    "authentication_reasons": {
+      "http_404": 41,
+      "extension_message": 4,
+      "http_401": 1
+    }
+  },
+  "backup": {
+    "create_failure_ms": 6188,
+    "payload_failure_ms": 5644,
+    "unresolved_frozen_legacy": 15,
+    "restore_failure_ms": 29557,
+    "favorites_attempted": 1813,
+    "favorites_restored": 1805,
+    "errors_total": 142,
+    "library_chapters_state": 142
+  },
+  "sync": {
+    "failure_ms": [
+      2736,
+      2770
+    ],
+    "stage": "local_snapshot",
+    "reason": "duplicate_chapter"
+  },
+  "library_read_probe": {
+    "titles": 1805,
+    "chapters": 255032,
+    "elapsed_ms": 859
+  },
+  "diagnostic_storage": {
+    "writes": 2821,
+    "main_writes": 0,
+    "dropped_samples": 0
+  },
+  "observations": [
+    "Truncated backup header screenshot",
+    "Google Drive generic authorization failure",
+    "Two notification icon treatments",
+    "Diagnostic JSON exported"
+  ],
+  "limitations": [
+    "No actual backup bytes",
+    "Scope kind unknown",
+    "Specific restore chapter conflict not identified in 179",
+    "OAuth failure phase unknown"
+  ]
+}
