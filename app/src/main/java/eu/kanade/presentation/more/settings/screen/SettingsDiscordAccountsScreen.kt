@@ -235,7 +235,7 @@ class DiscordAccountsScreenModel : StateScreenModel<DiscordAccountsScreenState>(
         // KMK -->
         runCatching {
             val accounts = discord.getAccounts()
-            val token = discord.getToken().takeIf { it.isNotBlank() }
+            val token = connectionsPreferences.connectionsToken(discord).get().takeIf { it.isNotBlank() }
             val current = accounts.firstOrNull { it.token == token && it.isActive }
                 ?: accounts.firstOrNull { it.token == token }
             val displayedAccounts = accounts.map { it.copy(isActive = it.id == current?.id) }

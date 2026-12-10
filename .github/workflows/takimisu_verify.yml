@@ -102,3 +102,4 @@ jobs:
 # Verify task-oriented UI, adaptive-worker recovery, terminal update counts and portable adaptive preference; no APK.
 # Verify complete selected-update payloads, source/tracker scope, retained nested dialogs and truthful CSV completion; no APK.
 # Verify partial sync and interrupted-source reporting, cover integrity, nested account controls and login/socket lifecycle; no APK.
+# Verify the Discord account-state visibility correction after compile preflight; no APK.
