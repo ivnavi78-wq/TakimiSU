@@ -1,5 +1,15 @@
 # TakimiSU — открытые задачи аудита
 
+## 2026-12-10 — UI and library-update follow-through
+
+467c6d7 + d7cb6f3 implement adaptive-worker recovery, no-op error cleanup, terminal outcome counts, observable final update results, portable adaptive setting round trip and the individually reviewed UI block. Local ktlint 33 files and SQLite 38/38 passed. Verification Only #36 [48593734292](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48593734292) SUCCESS at d7cb6f3: SQLite 38/38, benchmark, Spotless, app compilation/executed JVM tests and cached domain/core tests. All six new methods and the extended portable test passed; no APK and no score increase.
+
+- Grouped compile/Spotless/JVM verification is complete. Do not rerun because of documentation alone.
+- Device acceptance: settings/More, data/backup, themes, all stats tabs and selectable periods, library filters/selection/Smart Shelves, source/category/extension controls, reader mode/orientation and dialog tabs. Check long labels, 200% font, landscape, TalkBack, low-brightness AMOLED and saveable category draft after rotation.
+- Library update: full and explicitly scoped runs; transient failure followed by recovery in adaptive mode; fixed 1–4 unchanged; cancellation after a result and during pending work; empty queue; final counts versus errors/summary; reopening final result. Inspect new per-phase data and actual elapsed time before claiming the 15-minute tail resolved.
+- Portable backup: unset/adaptive 0 and explicit 1–4 retain their settings after export/restore. No migration of previously stored fixed counts.
+- Preserve existing open OAuth/provider, startup-cover evidence and two-device sync/history-only acceptance tasks. Full interface acceptance remains OPEN despite the wider implementation/review coverage.
+
 ## 2026-12-10 — Cloud sync release identity (verification GREEN; device acceptance OPEN)
 
 SYNC-02 / SYNC-03 / DB-06: 6a4f653 carries release identity through merge, restore and no-op, preserving separate states and sessions for distinct shared-URL chapters. Existing protobuf reused; no row deletion. Verification Only #35 [48586920690](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48586920690), d3298f3, is SUCCESS: 37 SQLite tests, synthetic benchmark, Spotless and configured JVM suites. All 16 added JVM methods passed. Earlier formatter correction 0b99928 and benchmark fixture correction d3298f3 are included; no Kotlin change between #34 and #35.

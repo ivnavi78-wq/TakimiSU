@@ -1,5 +1,11 @@
 # TakimiSU targeted fix queue
 
+## 2026-12-10 — UI and update queue fixes (verification GREEN; device acceptance OPEN)
+
+467c6d7: resume optional adaptive tail worker after recovery; skip absent-error DELETE/invalidation using atomic indexed lookup; count terminal outcomes independently of notification cancellation; expose one observable frozen final result; preserve adaptive 0 through portable export/restore. Six new JVM methods plus expanded portable range coverage and one SQL regression; SQLite 38/38 local PASS.
+
+d7cb6f3: individually refined settings/More, storage and themes, statistics, library/filter/Smart Shelves dialogs, source/extension controls, reader selection dialogs, shared tab/tri-state/navigation components and actionable final update results. Base-only new strings; no callbacks or functions intentionally removed. ktlint (33 files) local PASS. Verification Only #36 [48593734292](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48593734292) SUCCESS: SQLite 38/38, benchmark, Spotless, app compilation/executed JVM tests and cached domain/core results. All six added methods and expanded portable range check passed; no APK. Physical UX acceptance and actual tail performance remain OPEN, with no audit-score change. See current handoff/TODO and UX_ACCEPTANCE for exact limits.
+
 ## 2026-12-10 — Cloud sync release identity (verification GREEN; device acceptance OPEN)
 
 SYNC-02 / SYNC-03 / DB-06 implementation 6a4f653: distinguishable shared-URL releases now preserve separate states/history. Source-bound history, release-aware no-op, canonical local release persistence and actual local-row mapping replace URL-only matching. Existing indistinguishable-release and session-conflict rejection retained. Manual native restore unchanged; no deletion/new wire fields.
