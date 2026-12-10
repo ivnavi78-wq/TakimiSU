@@ -441,7 +441,11 @@ data object LibraryTab : Tab {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             screenModel.toggleRangeSelection(category, manga)
                         },
-                        onRefresh = { onClickRefresh(state.activeCategory) },
+                        onRefresh = {
+                            // Ordinary pull-to-refresh is a whole-library update.
+                            // Virtual shelves retain their explicit specialized action.
+                            onClickRefresh(state.activeCategory?.takeIf { isVirtualLibraryCategory(it.id) })
+                        },
                         onGlobalSearchClicked = {
                             navigator.push(GlobalSearchScreen(screenModel.state.value.searchQuery ?: ""))
                         },
