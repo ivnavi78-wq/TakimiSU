@@ -401,7 +401,6 @@ private fun DetailsHeader(
                 }
             },
         )
-
     }
 }
 
