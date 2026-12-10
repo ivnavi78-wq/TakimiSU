@@ -2,6 +2,9 @@ package eu.kanade.presentation.browse.components
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,6 +43,7 @@ fun RemoveMangaDialog(
                     onDismissRequest()
                     onConfirm()
                 },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) {
                 Text(text = stringResource(MR.strings.action_remove))
             }
@@ -62,18 +66,19 @@ fun SavedSearchDeleteDialog(
     AlertDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = {
-            TextButton(onClick = onDismissRequest) {
-                Text(text = stringResource(MR.strings.action_cancel))
-            }
-        },
-        dismissButton = {
             TextButton(
                 onClick = {
                     deleteSavedSearch()
                     onDismissRequest()
                 },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) {
-                Text(text = stringResource(MR.strings.action_ok))
+                Text(text = stringResource(MR.strings.action_remove))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismissRequest) {
+                Text(text = stringResource(MR.strings.action_cancel))
             }
         },
         title = {
@@ -113,7 +118,7 @@ fun SavedSearchCreateDialog(
             usePlatformDefaultWidth = true,
         ),
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = {
                     val searchName = textFieldValue.text.trim()
                     if (searchName.isNotBlank() && searchName !in currentSavedSearches) {

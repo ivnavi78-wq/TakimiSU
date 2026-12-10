@@ -1,6 +1,5 @@
 package eu.kanade.presentation.manga.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -10,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.DisabledByDefault
@@ -26,6 +26,7 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.collections.immutable.ImmutableSet
@@ -67,13 +68,17 @@ fun ScanlatorFilterDialog(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
-                                .clickable {
-                                    if (isExcluded) {
-                                        mutableExcludedScanlators.remove(scanlator)
-                                    } else {
-                                        mutableExcludedScanlators.add(scanlator)
-                                    }
-                                }
+                                .toggleable(
+                                    value = isExcluded,
+                                    role = Role.Checkbox,
+                                    onValueChange = { exclude ->
+                                        if (exclude) {
+                                            mutableExcludedScanlators.add(scanlator)
+                                        } else {
+                                            mutableExcludedScanlators.remove(scanlator)
+                                        }
+                                    },
+                                )
                                 .minimumInteractiveComponentSize()
                                 .clip(MaterialTheme.shapes.small)
                                 .fillMaxWidth()
