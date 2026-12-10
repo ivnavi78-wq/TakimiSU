@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -46,7 +49,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
@@ -54,6 +65,7 @@ import dev.icerock.moko.resources.StringResource
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.preference.toggle
+import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.DISABLED_ALPHA
 import tachiyomi.presentation.core.components.material.Slider
 import tachiyomi.presentation.core.components.material.padding
@@ -341,19 +353,47 @@ fun TriStateItem(
     enabled: Boolean = true,
     onClick: ((TriState) -> Unit)?,
 ) {
+    // KMK -->
+    val toggleState = when (state) {
+        TriState.DISABLED -> ToggleableState.Off
+        TriState.ENABLED_IS -> ToggleableState.On
+        TriState.ENABLED_NOT -> ToggleableState.Indeterminate
+    }
+    val stateLabel = when (state) {
+        TriState.DISABLED -> stringResource(MR.strings.not_selected)
+        TriState.ENABLED_IS -> stringResource(MR.strings.include, label)
+        TriState.ENABLED_NOT -> stringResource(MR.strings.exclude, label)
+    }
+    val interaction = if (onClick != null) {
+        Modifier.triStateToggleable(
+            state = toggleState,
+            enabled = enabled,
+            role = Role.Checkbox,
+            onClick = {
+                val next = when (state) {
+                    TriState.DISABLED -> TriState.ENABLED_IS
+                    TriState.ENABLED_IS -> TriState.ENABLED_NOT
+                    TriState.ENABLED_NOT -> TriState.DISABLED
+                }
+                onClick(next)
+            },
+        )
+    } else {
+        Modifier.semantics {
+            toggleableState = toggleState
+            role = Role.Checkbox
+            if (!enabled) disabled()
+        }
+    }
+    // KMK <--
     Row(
         modifier = Modifier
-            .clickable(
-                enabled = enabled && onClick != null,
-                onClick = {
-                    when (state) {
-                        TriState.DISABLED -> onClick?.invoke(TriState.ENABLED_IS)
-                        TriState.ENABLED_IS -> onClick?.invoke(TriState.ENABLED_NOT)
-                        TriState.ENABLED_NOT -> onClick?.invoke(TriState.DISABLED)
-                    }
-                },
-            )
+            // KMK -->
+            .then(interaction)
+            .semantics { stateDescription = stateLabel }
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            // KMK <--
             .padding(
                 horizontal = SettingsItemsPaddings.Horizontal,
                 vertical = SettingsItemsPaddings.Vertical,
@@ -381,6 +421,9 @@ fun TriStateItem(
         )
         Text(
             text = label,
+            // KMK -->
+            modifier = Modifier.weight(1f),
+            // KMK <--
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = stateAlpha),
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -443,23 +486,33 @@ fun SettingsChipRow(labelRes: StringResource, content: @Composable FlowRowScope.
     }
 }
 
+// KMK -->
 @Composable
-fun SettingsIconGrid(labelRes: StringResource, content: LazyGridScope.() -> Unit) {
-    Column {
+fun SettingsIconGrid(
+    labelRes: StringResource,
+    modifier: Modifier = Modifier,
+    content: LazyGridScope.() -> Unit,
+) {
+    val cellWidth = 128.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    Column(modifier = modifier) {
         HeadingItem(labelRes)
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(128.dp),
-            modifier = Modifier.padding(
-                start = SettingsItemsPaddings.Horizontal,
-                end = SettingsItemsPaddings.Horizontal,
-                bottom = SettingsItemsPaddings.Vertical,
-            ),
+            columns = GridCells.Adaptive(cellWidth),
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .selectableGroup()
+                .padding(
+                    start = SettingsItemsPaddings.Horizontal,
+                    end = SettingsItemsPaddings.Horizontal,
+                    bottom = SettingsItemsPaddings.Vertical,
+                ),
             verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
             horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
             content = content,
         )
     }
 }
+// KMK <--
 
 @Composable
 private fun BaseSettingsItem(

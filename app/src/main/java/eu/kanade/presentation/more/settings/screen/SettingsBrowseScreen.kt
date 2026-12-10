@@ -1,43 +1,47 @@
 package eu.kanade.presentation.more.settings.screen
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.core.preference.asState
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.ui.UiPreferences
+import eu.kanade.presentation.more.settings.LocalPreferenceHighlighted
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoresScreen
+import eu.kanade.presentation.more.settings.widget.highlightBackground
 import eu.kanade.tachiyomi.ui.category.sources.SourceCategoryScreen
-import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.util.system.AuthenticatorUtil.authenticate
 import kotlinx.collections.immutable.persistentListOf
-import kotlinx.collections.immutable.persistentMapOf
 import mihon.domain.extension.interactor.GetExtensionStoreCountAsFlow
 import tachiyomi.core.common.i18n.stringResource
-import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
@@ -46,7 +50,6 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import androidx.compose.runtime.collectAsState as collectFlowAsState
 
 object SettingsBrowseScreen : SearchableSettings {
     @Suppress("unused")
@@ -64,7 +67,10 @@ object SettingsBrowseScreen : SearchableSettings {
         val sourcePreferences = remember { Injekt.get<SourcePreferences>() }
         val getExtensionStoreCountAsFlow = remember { Injekt.get<GetExtensionStoreCountAsFlow>() }
 
-        val reposCount by getExtensionStoreCountAsFlow().collectAsState(0)
+        // KMK -->
+        val reposCount by getExtensionStoreCountAsFlow().collectAsState(initial = null)
+        val categories by sourcePreferences.sourcesTabCategories().collectAsState()
+        // KMK <--
 
         // SY -->
         val scope = rememberCoroutineScope()
@@ -80,12 +86,19 @@ object SettingsBrowseScreen : SearchableSettings {
             Preference.PreferenceGroup(
                 title = "Расширения и каталог",
                 preferenceItems = persistentListOf(
-                    Preference.PreferenceItem.TextPreference(
+                    // KMK -->
+                    Preference.PreferenceItem.CustomPreference(
                         title = stringResource(MR.strings.extensionStores),
-                        subtitle = pluralStringResource(MR.plurals.num_repos, reposCount.toInt(), reposCount),
-                        onClick = { navigator.push(ExtensionStoresScreen()) },
-                        widget = { BrowseNavigationArrow() },
-                    ),
+                        searchAliases = listOf(stringResource(MR.strings.action_edit_categories)),
+                    ) {
+                        BrowseManagementActions(
+                            repositoryCount = reposCount,
+                            categoryCount = categories.size,
+                            onRepositories = { navigator.push(ExtensionStoresScreen()) },
+                            onCategories = { navigator.push(SourceCategoryScreen()) },
+                        )
+                    },
+                    // KMK <--
                     Preference.PreferenceItem.SwitchPreference(
                         preference = sourcePreferences.hideInLibraryItems(),
                         title = stringResource(MR.strings.pref_hide_in_library_items),
@@ -97,15 +110,6 @@ object SettingsBrowseScreen : SearchableSettings {
                 title = "Организация источников",
                 preferenceItems = persistentListOf(
                     // KMK <--
-                    run {
-                        val count by sourcePreferences.sourcesTabCategories().collectAsState()
-                        Preference.PreferenceItem.TextPreference(
-                            title = stringResource(MR.strings.action_edit_categories),
-                            subtitle = pluralStringResource(MR.plurals.num_categories, count.size, count.size),
-                            onClick = { navigator.push(SourceCategoryScreen()) },
-                            widget = { BrowseNavigationArrow() },
-                        )
-                    },
                     Preference.PreferenceItem.SwitchPreference(
                         preference = sourcePreferences.sourcesTabCategoriesFilter(),
                         title = stringResource(SYMR.strings.pref_source_source_filtering),
@@ -199,10 +203,109 @@ object SettingsBrowseScreen : SearchableSettings {
     }
 }
 
+// KMK -->
 @Composable
-private fun BrowseNavigationArrow() {
-    Icon(
-        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-        contentDescription = null,
-    )
+private fun BrowseManagementActions(
+    repositoryCount: Long?,
+    categoryCount: Int,
+    onRepositories: () -> Unit,
+    onCategories: () -> Unit,
+) {
+    val repositorySummary = repositoryCount?.let {
+        pluralStringResource(MR.plurals.num_repos, it.toInt(), it)
+    } ?: stringResource(MR.strings.loading)
+    val categorySummary = pluralStringResource(MR.plurals.num_categories, categoryCount, categoryCount)
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth()
+            .highlightBackground(LocalPreferenceHighlighted.current)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        if (maxWidth.value >= 320f * LocalDensity.current.fontScale) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BrowseManagementTile(
+                    title = stringResource(MR.strings.extensionStores),
+                    summary = repositorySummary,
+                    icon = Icons.Outlined.Extension,
+                    compact = false,
+                    primary = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = onRepositories,
+                )
+                BrowseManagementTile(
+                    title = stringResource(MR.strings.action_edit_categories),
+                    summary = categorySummary,
+                    icon = Icons.AutoMirrored.Outlined.Label,
+                    compact = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = onCategories,
+                )
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BrowseManagementTile(
+                    title = stringResource(MR.strings.extensionStores),
+                    summary = repositorySummary,
+                    icon = Icons.Outlined.Extension,
+                    compact = true,
+                    primary = true,
+                    onClick = onRepositories,
+                )
+                BrowseManagementTile(
+                    title = stringResource(MR.strings.action_edit_categories),
+                    summary = categorySummary,
+                    icon = Icons.AutoMirrored.Outlined.Label,
+                    compact = true,
+                    onClick = onCategories,
+                )
+            }
+        }
+    }
 }
+
+@Composable
+private fun BrowseManagementTile(
+    title: String,
+    summary: String,
+    icon: ImageVector,
+    compact: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = if (primary) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = if (primary) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+    ) {
+        val labels: @Composable () -> Unit = {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (primary) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (compact) {
+            Row(
+                modifier = Modifier.heightIn(min = 72.dp).padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, contentDescription = null)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) { labels() }
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
+            }
+        } else {
+            Column(
+                modifier = Modifier.heightIn(min = 112.dp).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(icon, contentDescription = null)
+                labels()
+            }
+        }
+    }
+}
+// KMK <--

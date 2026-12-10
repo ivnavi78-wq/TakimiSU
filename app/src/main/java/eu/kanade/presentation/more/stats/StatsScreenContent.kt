@@ -1,29 +1,41 @@
 package eu.kanade.presentation.more.stats
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -37,7 +49,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -50,6 +65,7 @@ import eu.kanade.presentation.util.toDurationString
 import eu.kanade.tachiyomi.ui.library.TakimiReleaseCalendarScreen
 import eu.kanade.tachiyomi.ui.manga.RadarSourceHealth
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.i18n.stringResource
 import java.text.NumberFormat
 import java.util.Locale
@@ -169,10 +185,11 @@ fun StatsScreenContent(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    val maximum = analytics.topGenres.maxOf { it.second }.coerceAtLeast(1)
-                                    analytics.topGenres.forEach { (genre, count) ->
-                                        BarRow(genre, number(count), count.toFloat() / maximum)
+                                    // KMK -->
+                                    analytics.topGenres.forEachIndexed { index, (genre, count) ->
+                                        RankedStatRow(genre, number(count), rank = index + 1)
                                     }
+                                    // KMK <--
                                 }
                             }
                         }
@@ -196,9 +213,11 @@ fun StatsScreenContent(
                         if (analytics.topRatedGenres.isNotEmpty()) {
                             item(key = "rated_genres") {
                                 StatsPanel("Жанры по личным оценкам") {
-                                    analytics.topRatedGenres.forEach { genre ->
-                                        BarRow(genre.genre, "%.1f ★ · %d".format(Locale.ENGLISH, genre.avgRating, genre.ratedCount), (genre.avgRating / 10.0).toFloat())
+                                    // KMK -->
+                                    analytics.topRatedGenres.forEachIndexed { index, genre ->
+                                        RankedStatRow(genre.genre, "%.1f ★ · %d".format(Locale.getDefault(), genre.avgRating, genre.ratedCount), rank = index + 1)
                                     }
+                                    // KMK <--
                                 }
                             }
                         }
@@ -246,7 +265,9 @@ fun StatsScreenContent(
                                     else -> "Нет зарегистрированных проблем"
                                 }
                                 StatsPanel(source.sourceName) {
-                                    BarRow("${number(source.mangaCount)} тайтлов", "${source.healthScore}/100", source.healthScore / 100f)
+                                    // KMK -->
+                                    RankedStatRow("${number(source.mangaCount)} тайтлов", "${source.healthScore}/100")
+                                    // KMK <--
                                     Text("${number(source.readChapters)} прочитанных глав • $status", style = MaterialTheme.typography.bodyMedium, color = if (source.inCooldown) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (source.lastReason.isNotBlank() && (source.inCooldown || source.consecutiveFailures > 0)) {
                                         Text(source.lastReason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -261,6 +282,7 @@ fun StatsScreenContent(
     }
 }
 
+// KMK -->
 @Composable
 private fun ReadingDashboard(
     period: StatsData.ReadingPeriod,
@@ -270,16 +292,37 @@ private fun ReadingDashboard(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val periods = listOf(7 to "Неделя", 30 to "Месяц", 365 to "Год")
-            if (maxWidth.value >= 260f * LocalDensity.current.fontScale) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    periods.forEach { (days, label) ->
-                        ReadingPeriodChip(days, label, period.days, onSelectPeriod, Modifier.weight(1f))
+            val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            if (maxWidth.value >= 270f * fontScale) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    periods.forEachIndexed { index, (days, label) ->
+                        SegmentedButton(
+                            selected = period.days == days,
+                            onClick = { onSelectPeriod(days) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            shape = SegmentedButtonDefaults.itemShape(index, periods.size),
+                            icon = {},
+                        ) {
+                            Text(label)
+                        }
                     }
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     periods.forEach { (days, label) ->
-                        ReadingPeriodChip(days, label, period.days, onSelectPeriod, Modifier.fillMaxWidth())
+                        FilterChip(
+                            selected = period.days == days,
+                            onClick = { onSelectPeriod(days) },
+                            label = { Text(label) },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .widthIn(min = 80.dp * fontScale)
+                                .semantics { role = Role.RadioButton },
+                        )
                     }
                 }
             }
@@ -290,21 +333,23 @@ private fun ReadingDashboard(
             colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(18.dp),
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Время за чтением", color = colors.primary, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    compactDuration(period.durationMs),
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    if (period.days == 365) "Последние 12 календарных месяцев" else "Последние ${period.days} дней",
-                    color = colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                ReadingActivityChart(period.activity)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Время за чтением", color = colors.primary, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        compactDuration(period.durationMs),
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        if (period.days == 365) "Последние 12 календарных месяцев" else "Последние ${period.days} дней",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                ReadingActivityChart(period)
             }
         }
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -324,90 +369,95 @@ private fun ReadingDashboard(
 }
 
 @Composable
-private fun ReadingPeriodChip(
-    days: Int,
-    label: String,
-    selectedDays: Int,
-    onSelectPeriod: (Int) -> Unit,
-    modifier: Modifier,
-) {
-    FilterChip(
-        selected = selectedDays == days,
-        onClick = { onSelectPeriod(days) },
-        label = { Text(label, textAlign = TextAlign.Center) },
-        modifier = modifier,
-    )
-}
-
-@Composable
-private fun ReadingActivityChart(buckets: List<StatsData.ReadingActivityBucket>) {
+private fun ReadingActivityChart(period: StatsData.ReadingPeriod) {
+    val buckets = period.activity
     if (buckets.isEmpty()) return
     val colors = MaterialTheme.colorScheme
-    val maximum = buckets.maxOf { it.durationMs }.coerceAtLeast(1L)
+    val maximum = buckets.maxOf { it.durationMs }
+    if (maximum <= 0L) {
+        Text("Нет записанных сессий за этот период", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        return
+    }
+    var selectedIndex by remember(buckets) { mutableIntStateOf(buckets.indexOfLast { it.durationMs > 0L }) }
+    val context = LocalContext.current
+    val durations = remember(buckets, context) {
+        buckets.map { it.durationMs.toDuration(DurationUnit.MILLISECONDS).toDurationString(context, fallback = compactDuration(0L)) }
+    }
+    val selected = buckets[selectedIndex]
+    val intervalLabel = stringResource(
+        when (period.days) {
+            30 -> KMR.strings.takimi_stats_chart_five_days
+            365 -> KMR.strings.takimi_stats_chart_monthly
+            else -> KMR.strings.takimi_stats_chart_daily
+        },
+    )
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (buckets.all { it.durationMs == 0L }) {
-            Text("Нет записанных сессий за этот период", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(selected.label, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+            Text(durations[selectedIndex], style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         }
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            if (maxWidth.value < buckets.size.coerceAtMost(7) * 38f * LocalDensity.current.fontScale) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    buckets.forEach { bucket ->
-                        BarRow(
-                            label = bucket.label,
-                            value = compactDuration(bucket.durationMs),
-                            fraction = (bucket.durationMs.toDouble() / maximum).toFloat(),
+            val density = LocalDensity.current
+            val spacing = 4.dp
+            val columnWidth = ((maxWidth - spacing * (buckets.size - 1)) / buckets.size)
+                .coerceAtLeast(48.dp * density.fontScale.coerceAtLeast(1f))
+            val scrollState = rememberScrollState()
+            // Keep the most recent interval visible when switching periods, without resetting manual scrolling.
+            LaunchedEffect(buckets, maxWidth, columnWidth, scrollState.maxValue) {
+                scrollState.scrollTo(with(density) { ((columnWidth + spacing) * selectedIndex).roundToPx() })
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(scrollState).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                buckets.forEachIndexed { index, bucket ->
+                    val isSelected = index == selectedIndex
+                    val fraction = (bucket.durationMs.toDouble() / maximum).toFloat().coerceIn(0f, 1f)
+                    val description = "${bucket.label}: ${durations[index]}"
+                    Column(
+                        modifier = Modifier
+                            .width(columnWidth)
+                            .clip(MaterialTheme.shapes.small)
+                            .background(if (isSelected) colors.surfaceContainerHigh else Color.Transparent)
+                            .selectable(selected = isSelected, role = Role.RadioButton, onClick = { selectedIndex = index })
+                            .semantics { contentDescription = description }
+                            .padding(horizontal = 5.dp, vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.BottomCenter) {
+                            if (fraction > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .fillMaxHeight(fraction)
+                                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                        .background(if (isSelected) colors.primary else colors.primary.copy(alpha = 0.55f)),
+                                )
+                            }
+                        }
+                        Text(
+                            text = bucket.label,
+                            modifier = Modifier.clearAndSetSemantics {},
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isSelected) colors.onSurface else colors.onSurfaceVariant,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
                         )
                     }
                 }
-            } else {
-                ReadingActivityColumns(buckets, maximum)
             }
         }
+        Text(intervalLabel, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
     }
 }
-
-@Composable
-private fun ReadingActivityColumns(buckets: List<StatsData.ReadingActivityBucket>, maximum: Long) {
-    val colors = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(108.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            buckets.forEach { bucket ->
-                val fraction = (bucket.durationMs.toDouble() / maximum).toFloat().coerceIn(0f, 1f)
-                val description = "${bucket.label}: ${compactDuration(bucket.durationMs)}"
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = description },
-                    contentAlignment = Alignment.BottomCenter,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(fraction)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (bucket.durationMs == maximum) colors.primary else colors.primary.copy(alpha = 0.65f)),
-                    )
-                }
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            buckets.forEachIndexed { index, bucket ->
-                Text(
-                    text = if (buckets.size <= 7 || index % 3 == 0 || index == buckets.lastIndex) bucket.label else "",
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
-    }
-}
+// KMK <--
 
 @Composable
 private fun ReadingCountTile(label: String, count: Int, background: Color, foreground: Color, modifier: Modifier) {
@@ -483,18 +533,43 @@ private fun StatMetric(value: String, label: String, modifier: Modifier) {
     }
 }
 
+// KMK -->
 @Composable
-private fun BarRow(label: String, value: String, fraction: Float) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Text(value, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun RankedStatRow(label: String, value: String, rank: Int? = null) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (rank != null) {
+            Text(
+                text = rank.toString(),
+                modifier = Modifier.widthIn(min = 20.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        StatsValueBar(fraction)
+        BoxWithConstraints(modifier = Modifier.weight(1f)) {
+            if (maxWidth.value >= 220f * LocalDensity.current.fontScale) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(label, style = MaterialTheme.typography.bodyMedium)
+                    Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
     }
 }
+// KMK <--
 
-// A ranking is a static data bar, not an ongoing operation.
 @Composable
 private fun StatsValueBar(fraction: Float, height: Dp = 6.dp) {
     Box(
@@ -516,12 +591,15 @@ private fun StatsValueBar(fraction: Float, height: Dp = 6.dp) {
     }
 }
 
+// KMK -->
 @Composable
 private fun RankedPanel(title: String, subtitle: String, entries: List<Pair<String, Int>>) {
-    val max = (entries.maxOfOrNull { it.second } ?: 1).coerceAtLeast(1)
     StatsPanel(title) {
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        entries.forEach { (name, count) -> BarRow(name, NumberFormat.getIntegerInstance().format(count), count.toFloat() / max) }
+        val numberFormat = remember { NumberFormat.getIntegerInstance() }
+        entries.forEachIndexed { index, (name, count) ->
+            RankedStatRow(name, numberFormat.format(count), rank = index + 1)
+        }
     }
 }
 
@@ -531,27 +609,36 @@ private fun ReadingHeatmap(days: List<Int>) {
         Text("${days.count { it > 0 }} активных дней", style = MaterialTheme.typography.bodyMedium)
         val primary = MaterialTheme.colorScheme.primary
         val empty = MaterialTheme.colorScheme.surfaceVariant
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                listOf("Пн", "", "Ср", "", "Пт", "", "Вс").forEach {
-                    Box(Modifier.height(16.dp), contentAlignment = Alignment.CenterStart) {
-                        Text(it, style = MaterialTheme.typography.labelSmall)
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val density = LocalDensity.current
+            val cellHeight = with(density) { MaterialTheme.typography.labelSmall.lineHeight.toDp() }.coerceAtLeast(16.dp)
+            val labelsWidth = 24.dp * density.fontScale.coerceAtLeast(1f)
+            val cellWidth = ((maxWidth - labelsWidth - 4.dp * 12) / 12).coerceAtLeast(12.dp)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            ) {
+                Column(modifier = Modifier.width(labelsWidth), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf("Пн", "", "Ср", "", "Пт", "", "Вс").forEach {
+                        Box(Modifier.height(cellHeight), contentAlignment = Alignment.CenterStart) {
+                            Text(it, style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
-            }
-            for (week in 0 until 12) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    for (day in 0 until 7) {
-                        val count = days[week * 7 + day]
-                        val color = when {
-                            count < 0 -> Color.Transparent
-                            count == 0 -> empty
-                            count <= 2 -> primary.copy(alpha = 0.30f)
-                            count <= 6 -> primary.copy(alpha = 0.58f)
-                            count <= 14 -> primary.copy(alpha = 0.82f)
-                            else -> primary
+                for (week in 0 until 12) {
+                    Column(Modifier.width(cellWidth), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        for (day in 0 until 7) {
+                            val count = days[week * 7 + day]
+                            val color = when {
+                                count < 0 -> Color.Transparent
+                                count == 0 -> empty
+                                count <= 2 -> primary.copy(alpha = 0.30f)
+                                count <= 6 -> primary.copy(alpha = 0.58f)
+                                count <= 14 -> primary.copy(alpha = 0.82f)
+                                else -> primary
+                            }
+                            Box(Modifier.fillMaxWidth().height(cellHeight).clip(RoundedCornerShape(3.dp)).background(color))
                         }
-                        Box(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(3.dp)).background(color))
                     }
                 }
             }
@@ -559,6 +646,7 @@ private fun ReadingHeatmap(days: List<Int>) {
         Text("Слева более ранние недели • насыщенность цвета = число глав с сессиями", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+// KMK <--
 
 private fun compactDuration(ms: Long): String {
     val minutes = ms / 60_000L

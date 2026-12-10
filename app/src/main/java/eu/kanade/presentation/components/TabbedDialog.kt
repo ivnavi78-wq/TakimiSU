@@ -2,6 +2,7 @@ package eu.kanade.presentation.components
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -15,6 +16,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.runtime.Composable
@@ -25,6 +27,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEachIndexed
 import kotlinx.collections.immutable.ImmutableList
@@ -54,22 +58,44 @@ fun TabbedDialog(
         val scope = rememberCoroutineScope()
 
         Column {
-            Row {
-                PrimaryTabRow(
-                    modifier = Modifier.weight(1f),
-                    selectedTabIndex = pagerState.currentPage,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    divider = {},
-                ) {
-                    tabTitles.fastForEachIndexed { index, tab ->
-                        Tab(
-                            selected = pagerState.currentPage == index,
-                            onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                            text = { TabText(text = tab) },
-                            unselectedContentColor = MaterialTheme.colorScheme.onSurface,
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // KMK -->
+                BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                    val density = LocalDensity.current
+                    val textMeasurer = rememberTextMeasurer()
+                    val labelStyle = MaterialTheme.typography.titleSmall
+                    val widestLabel = tabTitles.maxOfOrNull { title ->
+                        textMeasurer.measure(title, style = labelStyle, maxLines = 1).size.width
+                    } ?: 0
+                    val fixedTabWidth = with(density) { widestLabel.toDp() } + 32.dp
+                    val tabs: @Composable () -> Unit = {
+                        tabTitles.fastForEachIndexed { index, tab ->
+                            Tab(
+                                selected = pagerState.currentPage == index,
+                                onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+                                text = { TabText(text = tab) },
+                                unselectedContentColor = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    if (fixedTabWidth * tabTitles.size > maxWidth) {
+                        PrimaryScrollableTabRow(
+                            selectedTabIndex = pagerState.currentPage,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            edgePadding = 0.dp,
+                            divider = {},
+                            tabs = tabs,
+                        )
+                    } else {
+                        PrimaryTabRow(
+                            selectedTabIndex = pagerState.currentPage,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            divider = {},
+                            tabs = tabs,
                         )
                     }
                 }
+                // KMK <--
 
                 tabOverflowMenuContent?.let { MoreMenu(it) }
             }

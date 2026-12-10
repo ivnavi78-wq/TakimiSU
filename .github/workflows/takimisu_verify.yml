@@ -99,3 +99,4 @@ jobs:
 # Build 186 follow-up: verify no-op writes, phase aggregates, cover keys, sync conflict reporting and preference controls.
 # Checkpoint: shared-URL release identity across sync merge, restore, no-op and history-only export.
 # Verify the corrected synthetic comparison projection after release identity compilation passed.
+# Verify task-oriented UI, adaptive-worker recovery, terminal update counts and portable adaptive preference; no APK.

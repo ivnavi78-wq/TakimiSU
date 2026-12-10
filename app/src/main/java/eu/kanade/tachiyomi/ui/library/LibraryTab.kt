@@ -131,6 +131,9 @@ data object LibraryTab : Tab {
         }
         var showMarathonDialog by remember { mutableStateOf(false) }
         val liveUpdateRunning by liveLibraryUpdate.running.collectAsState()
+        // KMK --> A short/empty run can finish between Boolean running emissions.
+        val lastUpdateResult by liveLibraryUpdate.result.collectAsState()
+        // KMK <--
         var showUpdateDetails by remember { mutableStateOf(false) }
         if (showUpdateDetails) {
             LibraryUpdateDetailsDialog(onDismissRequest = { showUpdateDetails = false })
@@ -247,7 +250,9 @@ data object LibraryTab : Tab {
                     },
                     // TakimiSU v2.6a -->
                     onClickOpenMarathon = { showMarathonDialog = true },
-                    onClickUpdateDetails = if (liveUpdateRunning) ({ showUpdateDetails = true }) else null,
+                    // KMK --> Keep the final aggregate result reachable until the next run/process exit.
+                    onClickUpdateDetails = if (liveUpdateRunning || lastUpdateResult != null) ({ showUpdateDetails = true }) else null,
+                    // KMK <--
                     onClickAddCategoryToMarathon = {
                         val activeCat = state.activeCategory
                         val unreadIds = if (activeCat != null) {

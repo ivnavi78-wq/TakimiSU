@@ -16,7 +16,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,30 +50,44 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.library.LibraryUpdateLiveProgress
 import eu.kanade.tachiyomi.data.library.libraryUpdateDeferredReasonLabel
 import eu.kanade.tachiyomi.data.library.liveLibraryUpdate
+import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorScreen
 import kotlinx.coroutines.delay
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.text.NumberFormat
 
+// KMK -->
 @Composable
 internal fun LibraryUpdateDetailsDialog(onDismissRequest: () -> Unit) {
     val running by liveLibraryUpdate.running.collectAsState()
-    var snapshot by remember { mutableStateOf(liveLibraryUpdate.snapshot()) }
+    val result by liveLibraryUpdate.result.collectAsState()
+    var snapshot by remember { mutableStateOf(liveLibraryUpdate.snapshot() ?: liveLibraryUpdate.lastResult()?.snapshot) }
+    var completion by remember { mutableStateOf(liveLibraryUpdate.lastResult()?.completion) }
     var confirmStop by remember { mutableStateOf(false) }
+    var showFinished by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val navigator = LocalNavigator.currentOrThrow
     val sourceManager = remember { Injekt.get<SourceManager>() }
-    LaunchedEffect(running) {
-        snapshot = liveLibraryUpdate.snapshot()
+    LaunchedEffect(running, result) {
+        snapshot = liveLibraryUpdate.snapshot() ?: result?.snapshot
+        completion = result?.completion
+        confirmStop = false
         while (running) {
             delay(500L)
-            snapshot = liveLibraryUpdate.snapshot()
+            // The worker may finish between UI samples. Its frozen result includes the last title.
+            val latestResult = liveLibraryUpdate.lastResult()
+            snapshot = liveLibraryUpdate.snapshot() ?: latestResult?.snapshot
+            completion = latestResult?.completion
         }
     }
 
@@ -98,7 +117,7 @@ internal fun LibraryUpdateDetailsDialog(onDismissRequest: () -> Unit) {
                 val current = snapshot
                 if (current == null) {
                     Text(
-                        text = "Активного обновления глав нет. Итоги и причины ошибок доступны в диагностике, если сбор отчётов включён.",
+                        text = stringResource(KMR.strings.takimi_update_no_result),
                         modifier = Modifier.padding(24.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -120,16 +139,47 @@ internal fun LibraryUpdateDetailsDialog(onDismissRequest: () -> Unit) {
                         item(key = "overview") {
                             UpdateOverview(
                                 current = current,
+                                completion = completion,
                                 canStop = running && current.phase == LibraryUpdateLiveProgress.Phase.CHAPTERS,
                                 onStop = { confirmStop = true },
+                                onViewErrors = {
+                                    onDismissRequest()
+                                    navigator.push(LibraryUpdateErrorScreen())
+                                },
                             )
                         }
-                        item(key = "sources_heading") {
-                            Text("Активность источников", style = MaterialTheme.typography.titleLarge)
+                        val unfinished = ordered.filter { it.phase != LibraryUpdateLiveProgress.SourcePhase.FINISHED }
+                        val finished = ordered.filter { it.phase == LibraryUpdateLiveProgress.SourcePhase.FINISHED }
+                        if (unfinished.isNotEmpty()) {
+                            item(key = "sources_heading") {
+                                Text(
+                                    stringResource(if (running) KMR.strings.takimi_update_sources_active else KMR.strings.takimi_update_sources_unfinished),
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                            }
                         }
-                        items(ordered, key = { it.id }) { source ->
+                        items(unfinished, key = { it.id }) { source ->
                             val name = remember(source.id) { sourceManager.getOrStub(source.id).name }
-                            UpdateSourceRow(name, source)
+                            UpdateSourceRow(name, source, running)
+                        }
+                        if (finished.isNotEmpty()) {
+                            item(key = "finished_sources_heading") {
+                                TextButton(onClick = { showFinished = !showFinished }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        stringResource(KMR.strings.takimi_update_sources_finished, finished.size),
+                                        modifier = Modifier.weight(1f),
+                                        textAlign = TextAlign.Start,
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    Icon(if (showFinished) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null)
+                                }
+                            }
+                            if (showFinished) {
+                                items(finished, key = { it.id }) { source ->
+                                    val name = remember(source.id) { sourceManager.getOrStub(source.id).name }
+                                    UpdateSourceRow(name, source, running)
+                                }
+                            }
                         }
                     }
                 }
@@ -162,8 +212,10 @@ internal fun LibraryUpdateDetailsDialog(onDismissRequest: () -> Unit) {
 @Composable
 private fun UpdateOverview(
     current: LibraryUpdateLiveProgress.Snapshot,
+    completion: LibraryUpdateLiveProgress.Completion?,
     canStop: Boolean,
     onStop: () -> Unit,
+    onViewErrors: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val progress = updateFraction(current.processed, current.total)
@@ -181,12 +233,23 @@ private fun UpdateOverview(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Outlined.Refresh, contentDescription = null, tint = colors.primary)
+                val statusIcon = when (completion) {
+                    LibraryUpdateLiveProgress.Completion.COMPLETED -> Icons.Outlined.CheckCircle
+                    LibraryUpdateLiveProgress.Completion.CANCELLED -> Icons.Outlined.StopCircle
+                    LibraryUpdateLiveProgress.Completion.FAILED -> Icons.Outlined.ErrorOutline
+                    null -> Icons.Outlined.Refresh
+                }
+                Icon(statusIcon, contentDescription = null, tint = if (completion == LibraryUpdateLiveProgress.Completion.FAILED) colors.error else colors.primary)
                 Text(
-                    text = if (current.phase == LibraryUpdateLiveProgress.Phase.FINALIZING) {
-                        "Завершение фоновой задачи"
-                    } else {
-                        "Обновление выполняется"
+                    text = when (completion) {
+                        LibraryUpdateLiveProgress.Completion.COMPLETED -> stringResource(KMR.strings.takimi_update_completed)
+                        LibraryUpdateLiveProgress.Completion.CANCELLED -> stringResource(KMR.strings.takimi_update_cancelled)
+                        LibraryUpdateLiveProgress.Completion.FAILED -> stringResource(KMR.strings.takimi_update_failed)
+                        null -> if (current.phase == LibraryUpdateLiveProgress.Phase.FINALIZING) {
+                            "Завершение фоновой задачи"
+                        } else {
+                            "Обновление выполняется"
+                        }
                     },
                     color = colors.primary,
                     style = MaterialTheme.typography.titleMedium,
@@ -233,6 +296,11 @@ private fun UpdateOverview(
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
             )
+            if (current.failed > 0) {
+                TextButton(onClick = onViewErrors, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(KMR.strings.takimi_update_view_errors), color = colors.error)
+                }
+            }
             if (canStop) {
                 FilledTonalButton(
                     modifier = Modifier.fillMaxWidth(),
@@ -324,7 +392,7 @@ private fun UpdateMetric(label: String, value: Int, color: Color, modifier: Modi
 }
 
 @Composable
-private fun UpdateSourceRow(name: String, source: LibraryUpdateLiveProgress.SourceSnapshot) {
+private fun UpdateSourceRow(name: String, source: LibraryUpdateLiveProgress.SourceSnapshot, running: Boolean) {
     val colors = MaterialTheme.colorScheme
     val progress = updateFraction(source.processed, source.total)
     val indicatorColor = if (source.phase == LibraryUpdateLiveProgress.SourcePhase.FINISHED && source.failed == 0 && source.deferred == 0) {
@@ -332,54 +400,64 @@ private fun UpdateSourceRow(name: String, source: LibraryUpdateLiveProgress.Sour
     } else {
         colors.primary
     }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = NumberFormat.getPercentInstance().format(progress.toDouble()),
-                color = indicatorColor,
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier.fillMaxWidth().height(6.dp),
-            color = indicatorColor,
-            trackColor = colors.surfaceContainerHighest,
-        )
-        val state = when (source.phase) {
-            LibraryUpdateLiveProgress.SourcePhase.WAITING -> "Ожидает очереди"
-            LibraryUpdateLiveProgress.SourcePhase.ACTIVE -> "В работе: ${source.active}"
-            LibraryUpdateLiveProgress.SourcePhase.FINISHED -> "Обработка завершена"
-        }
-        Text(
-            text = "${source.processed} из ${source.total} · $state",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant,
-        )
-        Text(
-            text = if (source.phase == LibraryUpdateLiveProgress.SourcePhase.WAITING) {
-                "В очереди: ${elapsedText(source.queueWaitMillis)}"
-            } else {
-                "Обработка: ${elapsedText(source.elapsedMillis)} · Ожидание: ${elapsedText(source.queueWaitMillis)}"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant,
-        )
-        if (source.skipped > 0) {
-            Text("Пропущено: ${source.skipped}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        }
-        if (source.failed > 0) {
-            Text("Ошибки: ${source.failed}", color = colors.error, style = MaterialTheme.typography.bodySmall)
-        }
-        if (source.deferred > 0) {
-            Text("Отложено: ${source.deferred}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            source.deferredReasons.entries.sortedByDescending { it.value }.forEach { (reason, count) ->
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = colors.surfaceContainer,
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = "${libraryUpdateDeferredReasonLabel(reason)}: $count",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
+                    text = NumberFormat.getPercentInstance().format(progress.toDouble()),
+                    color = indicatorColor,
+                    style = MaterialTheme.typography.labelLarge,
                 )
+            }
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().height(6.dp),
+                color = indicatorColor,
+                trackColor = colors.surfaceContainerHighest,
+            )
+            val state = if (!running && source.phase != LibraryUpdateLiveProgress.SourcePhase.FINISHED) {
+                stringResource(KMR.strings.takimi_update_source_unfinished)
+            } else {
+                when (source.phase) {
+                    LibraryUpdateLiveProgress.SourcePhase.WAITING -> "Ожидает очереди"
+                    LibraryUpdateLiveProgress.SourcePhase.ACTIVE -> "В работе: ${source.active}"
+                    LibraryUpdateLiveProgress.SourcePhase.FINISHED -> "Обработка завершена"
+                }
+            }
+            Text(
+                text = "${source.processed} из ${source.total} · $state",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+            Text(
+                text = if (source.phase == LibraryUpdateLiveProgress.SourcePhase.WAITING) {
+                    "В очереди: ${elapsedText(source.queueWaitMillis)}"
+                } else {
+                    "Обработка: ${elapsedText(source.elapsedMillis)} · Ожидание: ${elapsedText(source.queueWaitMillis)}"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+            if (source.skipped > 0) {
+                Text("Пропущено: ${source.skipped}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+            if (source.failed > 0) {
+                Text("Ошибки: ${source.failed}", color = colors.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (source.deferred > 0) {
+                Text("Отложено: ${source.deferred}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                source.deferredReasons.entries.sortedByDescending { it.value }.forEach { (reason, count) ->
+                    Text(
+                        text = "${libraryUpdateDeferredReasonLabel(reason)}: $count",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -395,3 +473,4 @@ private fun elapsedText(millis: Long): String {
     val seconds = millis / 1_000L
     return "${seconds / 60} мин ${seconds % 60} с"
 }
+// KMK <--

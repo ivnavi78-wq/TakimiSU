@@ -1,14 +1,16 @@
 package eu.kanade.presentation.library
 
 import android.content.res.Configuration
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
@@ -27,7 +29,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
 import dev.icerock.moko.resources.StringResource
@@ -510,30 +514,49 @@ private fun CategoriesFilter(
         )
     }
 
-    Row(
+    BoxWithConstraints(
         modifier = Modifier
-            .clickable(onClick = { libraryPreferences.filterCategories().toggle() })
             .fillMaxWidth()
             .padding(horizontal = SettingsItemsPaddings.Horizontal),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        Checkbox(
-            checked = filterCategories,
-            onCheckedChange = null,
-        )
-        Text(
-            text = stringResource(MR.strings.categories),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = "+${included.size} / −${excluded.size}",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        TextButton(onClick = { showCategoriesDialog = true }) {
-            Text(stringResource(MR.strings.action_edit))
+        val toggleContent: @Composable (Modifier) -> Unit = { modifier ->
+            Row(
+                modifier = modifier
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = filterCategories,
+                        role = Role.Checkbox,
+                        onValueChange = { libraryPreferences.filterCategories().set(it) },
+                    )
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Checkbox(checked = filterCategories, onCheckedChange = null)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(text = stringResource(MR.strings.categories), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = "+${included.size} / −${excluded.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        if (maxWidth.value >= 280f * LocalDensity.current.fontScale) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                toggleContent(Modifier.weight(1f))
+                TextButton(onClick = { showCategoriesDialog = true }) {
+                    Text(stringResource(MR.strings.action_edit))
+                }
+            }
+        } else {
+            Column {
+                toggleContent(Modifier.fillMaxWidth())
+                TextButton(onClick = { showCategoriesDialog = true }, modifier = Modifier.align(Alignment.End)) {
+                    Text(stringResource(MR.strings.action_edit))
+                }
+            }
         }
     }
 }

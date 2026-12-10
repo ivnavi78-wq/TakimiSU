@@ -62,7 +62,12 @@ private fun DialogContent(
         }.takeIf { orientation != ReaderOrientation.DEFAULT },
         onApply = { onChangeOrientation(selected) },
     ) {
-        SettingsIconGrid(MR.strings.rotation_type) {
+        // KMK -->
+        SettingsIconGrid(
+            labelRes = MR.strings.rotation_type,
+            modifier = Modifier.weight(1f, fill = false),
+        ) {
+            // KMK <--
             items(ReaderOrientationsWithoutDefault) { mode ->
                 IconToggleButton(
                     checked = mode == selected,

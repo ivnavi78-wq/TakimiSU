@@ -7,6 +7,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FlipToBack
 import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -16,6 +20,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.components.AppBar
@@ -23,6 +29,7 @@ import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.SearchToolbar
 import kotlinx.collections.immutable.persistentListOf
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.Pill
 import tachiyomi.presentation.core.i18n.stringResource
@@ -126,14 +133,29 @@ private fun LibraryRegularToolbar(
         onChangeSearchQuery = onSearchQueryChange,
         actions = {
             val filterTint = if (hasFilters) MaterialTheme.colorScheme.active else LocalContentColor.current
+            // KMK -->
+            val filterLabel = stringResource(MR.strings.action_filter)
+            val activeFiltersLabel = stringResource(KMR.strings.takimi_library_filters_active)
+            // KMK <--
             AppBarActions(
                 persistentListOf(
-                    AppBar.Action(
-                        title = stringResource(MR.strings.action_filter),
-                        icon = Icons.Outlined.FilterList,
-                        iconTint = filterTint,
-                        onClick = onClickFilter,
+                    // KMK -->
+                    AppBar.ActionCompose(
+                        title = filterLabel,
+                        content = {
+                            IconButton(
+                                onClick = onClickFilter,
+                                modifier = Modifier.semantics {
+                                    if (hasFilters) stateDescription = activeFiltersLabel
+                                },
+                            ) {
+                                BadgedBox(badge = { if (hasFilters) Badge(containerColor = MaterialTheme.colorScheme.primary) }) {
+                                    Icon(imageVector = Icons.Outlined.FilterList, contentDescription = filterLabel, tint = filterTint)
+                                }
+                            }
+                        },
                     ),
+                    // KMK <--
                     AppBar.OverflowAction(
                         title = "Обновить всю библиотеку",
                         onClick = onClickGlobalUpdate,

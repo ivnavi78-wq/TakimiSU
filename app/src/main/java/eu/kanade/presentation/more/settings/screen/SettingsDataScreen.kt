@@ -307,16 +307,8 @@ object SettingsDataScreen : SearchableSettings {
                             )
                         }
                     },
-                    Preference.PreferenceItem.TextPreference(
-                        title = TakimiSettingsGroup.BACKUP_SCREEN_TITLE,
-                        subtitle = "Дополнительные данные TakimiSU отдельно от библиотеки (.json)",
-                        onClick = { navigator.push(SettingsTakimiBackupScreen) },
-                    ),
-                ),
-            ),
-            Preference.PreferenceGroup(
-                title = "Автоматические копии",
-                preferenceItems = persistentListOf(
+                    // KMK -->
+                    // Keep scheduled and manual copies together; other file formats have a separate transfer group.
                     // Automatic backups
                     Preference.PreferenceItem.ListPreference(
                         preference = backupPreferences.backupInterval(),
@@ -340,12 +332,11 @@ object SettingsDataScreen : SearchableSettings {
                         title = "Последняя автоматическая копия",
                         subtitle = if (lastAutoBackup > 0L) relativeTimeSpanString(lastAutoBackup) else "Ещё не создана",
                     ),
-                    Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.backup_info)),
-                    // KMK -->
                     Preference.PreferenceItem.SwitchPreference(
                         preference = backupPreferences.showRestoringProgressBanner(),
                         title = stringResource(KMR.strings.pref_show_restoring_progress_banner),
                     ),
+                    Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.backup_info)),
                     // KMK <--
                 ),
             ),
@@ -486,6 +477,7 @@ object SettingsDataScreen : SearchableSettings {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         val getFavorites = remember { Injekt.get<GetFavorites>() }
+        val navigator = LocalNavigator.currentOrThrow
 
         val saveFileLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("text/csv"),
@@ -526,8 +518,15 @@ object SettingsDataScreen : SearchableSettings {
         }
 
         return Preference.PreferenceGroup(
-            title = stringResource(MR.strings.export),
+            // KMK -->
+            title = stringResource(KMR.strings.takimi_data_transfer_title),
             preferenceItems = persistentListOf(
+                Preference.PreferenceItem.TextPreference(
+                    title = TakimiSettingsGroup.BACKUP_SCREEN_TITLE,
+                    subtitle = "Дополнительные данные TakimiSU отдельно от библиотеки (.json)",
+                    onClick = { navigator.push(SettingsTakimiBackupScreen) },
+                ),
+                // KMK <--
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.library_list),
                     subtitle = "Таблица CSV · названия, авторы и художники",
@@ -1152,9 +1151,12 @@ object SettingsDataScreen : SearchableSettings {
                         true
                     },
                 ),
-                Preference.PreferenceItem.InfoPreference(
-                    stringResource(SYMR.strings.last_synchronization, relativeTimeSpanString(lastSync)),
+                // KMK -->
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(KMR.strings.takimi_last_sync_title),
+                    subtitle = if (lastSync > 0L) relativeTimeSpanString(lastSync) else stringResource(KMR.strings.takimi_sync_not_completed),
                 ),
+                // KMK <--
                 Preference.PreferenceItem.SwitchPreference(
                     preference = syncPreferences.showSyncingProgressBanner(),
                     title = stringResource(KMR.strings.pref_show_syncing_progress_banner),

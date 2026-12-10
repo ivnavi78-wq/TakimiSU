@@ -13,11 +13,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.DataSaverOff
+import androidx.compose.material.icons.outlined.DataSaverOn
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,12 +34,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -55,7 +64,6 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
-import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.Scroller.STICKY_HEADER_KEY_PREFIX
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -295,9 +303,14 @@ fun SourceOptionsDialog(
                 ) {
                     Column {
                         val textId = if (Pin.Pinned in source.pin) MR.strings.action_unpin else MR.strings.action_pin
-                        SourceOptionRow(stringResource(textId), onClickPin)
+                        // KMK -->
+                        SourceOptionRow(
+                            title = stringResource(textId),
+                            onClick = onClickPin,
+                            icon = if (Pin.Pinned in source.pin) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                        )
                         if (onClickSetCategories != null) {
-                            SourceOptionRow(stringResource(MR.strings.categories), onClickSetCategories)
+                            SourceOptionRow(stringResource(MR.strings.categories), onClickSetCategories, Icons.AutoMirrored.Outlined.Label)
                         }
                         if (onClickToggleDataSaver != null) {
                             SourceOptionRow(
@@ -307,19 +320,21 @@ fun SourceOptionsDialog(
                                     stringResource(SYMR.strings.data_saver_exclude)
                                 },
                                 onClick = onClickToggleDataSaver,
+                                icon = if (source.isExcludedFromDataSaver) Icons.Outlined.DataSaverOff else Icons.Outlined.DataSaverOn,
                             )
                         }
                         if (onClickSettings != null &&
                             source.installedExtension !== null &&
                             source.id !in listOf(LocalSource.ID, EH_SOURCE_ID, EXH_SOURCE_ID)
                         ) {
-                            SourceOptionRow(stringResource(MR.strings.label_extension_info), onClickSettings)
+                            SourceOptionRow(stringResource(MR.strings.label_extension_info), onClickSettings, Icons.Outlined.Info)
                         }
                     }
                 }
                 if (!source.isLocal()) {
-                    SourceOptionRow(stringResource(MR.strings.action_disable), onClickDisable, destructive = true)
+                    SourceOptionRow(stringResource(MR.strings.action_disable), onClickDisable, Icons.Outlined.Block, destructive = true)
                 }
+                // KMK <--
             }
         },
         onDismissRequest = onDismiss,
@@ -330,14 +345,19 @@ fun SourceOptionsDialog(
 }
 
 @Composable
-private fun SourceOptionRow(title: String, onClick: () -> Unit, destructive: Boolean = false) {
-    Text(
-        text = title,
-        color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-        style = MaterialTheme.typography.bodyLarge,
+private fun SourceOptionRow(title: String, onClick: () -> Unit, icon: ImageVector, destructive: Boolean = false) {
+    // KMK -->
+    val foreground = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    Row(
         modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 14.dp),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = foreground)
+        Text(text = title, color = foreground, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+    }
+    // KMK <--
 }
 
 sealed interface SourceUiModel {
@@ -353,36 +373,67 @@ fun SourceCategoriesDialog(
     onClickCategories: (List<String>) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
-    val newCategories = remember(source) {
-        mutableStateListOf<String>().also { it += source.categories }
+    // KMK -->
+    var newCategories by rememberSaveable(source.id) {
+        mutableStateOf(source.categories.toList())
     }
     AlertDialog(
         title = {
-            Text(text = source.visualName)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(text = stringResource(MR.strings.categories))
+                Text(text = source.visualName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                categories.forEach { category ->
-                    LabeledCheckbox(
-                        label = category,
-                        checked = category in newCategories,
-                        onCheckedChange = {
-                            if (it) {
-                                newCategories += category
-                            } else {
-                                newCategories -= category
-                            }
-                        },
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (categories.isEmpty()) {
+                    Text(stringResource(MR.strings.information_empty_category_dialog))
+                } else {
+                    Text(
+                        text = stringResource(KMR.strings.takimi_source_categories_selected, categories.count { it in newCategories }, categories.size),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Column(
+                        modifier = Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        categories.forEach { category ->
+                            val checked = category in newCategories
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.small)
+                                    .background(if (checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .toggleable(value = checked, role = Role.Checkbox) { selected ->
+                                        newCategories = if (selected) newCategories + category else newCategories - category
+                                    }
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    category,
+                                    modifier = Modifier.weight(1f),
+                                    color = if (checked) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                                )
+                                Checkbox(checked = checked, onCheckedChange = null)
+                            }
+                        }
+                    }
                 }
             }
         },
         onDismissRequest = onDismissRequest,
+        dismissButton = {
+            TextButton(onClick = onDismissRequest) { Text(stringResource(MR.strings.action_cancel)) }
+        },
         confirmButton = {
-            TextButton(onClick = { onClickCategories(newCategories.toList()) }) {
+            TextButton(onClick = { onClickCategories(newCategories) }) {
                 Text(text = stringResource(MR.strings.action_ok))
             }
         },
     )
+    // KMK <--
 }
 // SY <--

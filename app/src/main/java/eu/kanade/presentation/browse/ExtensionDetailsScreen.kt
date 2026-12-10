@@ -9,17 +9,23 @@ import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Launch
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
@@ -41,7 +47,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -52,8 +60,7 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.WarningBanner
 import eu.kanade.presentation.more.settings.widget.SettingsSectionTitle
-import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
-import eu.kanade.presentation.more.settings.widget.TrailingWidgetBuffer
+import eu.kanade.presentation.more.settings.widget.SwitchPreferenceWidget
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.source.ConfigurableSource
@@ -63,6 +70,7 @@ import eu.kanade.tachiyomi.util.system.copyToClipboard
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.ScrollbarLazyColumn
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -164,6 +172,10 @@ fun ExtensionDetailsScreen(
             incognitoMode = state.isIncognito,
             onClickSourcePreferences = onClickSourcePreferences,
             onClickUninstall = onClickUninstall,
+            // KMK -->
+            onClickEnableAll = onClickEnableAll,
+            onClickDisableAll = onClickDisableAll,
+            // KMK <--
             onClickSource = onClickSource,
             onClickIncognito = onClickIncognito,
         )
@@ -178,6 +190,8 @@ private fun ExtensionDetails(
     incognitoMode: Boolean,
     onClickSourcePreferences: (sourceId: Long) -> Unit,
     onClickUninstall: () -> Unit,
+    onClickEnableAll: () -> Unit,
+    onClickDisableAll: () -> Unit,
     onClickSource: (sourceId: Long) -> Unit,
     onClickIncognito: (Boolean) -> Unit,
 ) {
@@ -204,14 +218,6 @@ private fun ExtensionDetails(
             DetailsHeader(
                 extension = extension,
                 extIncognitoMode = incognitoMode,
-                onClickUninstall = onClickUninstall,
-                onClickAppInfo = {
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.fromParts("package", extension.pkgName, null)
-                        context.startActivity(this)
-                    }
-                    Unit
-                }.takeIf { extension.isShared },
                 onClickAgeRating = {
                     showNsfwWarning = true
                 },
@@ -229,23 +235,69 @@ private fun ExtensionDetails(
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Включено источников", style = MaterialTheme.typography.titleMedium)
                         Text("${sources.count { it.enabled }} из ${sources.size}", style = MaterialTheme.typography.headlineMedium)
-                        Text("Нажмите на источник для переключения. Шестерёнка открывает его настройки.", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "Нажмите на источник для переключения. Шестерёнка открывает его настройки.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        // KMK -->
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = onClickEnableAll, enabled = sources.any { !it.enabled }) {
+                                Text(stringResource(MR.strings.action_enable_all))
+                            }
+                            TextButton(onClick = onClickDisableAll, enabled = sources.any { it.enabled }) {
+                                Text(stringResource(MR.strings.action_disable_all))
+                            }
+                        }
+                        // KMK <--
                     }
                 }
             }
             item { SettingsSectionTitle("Источники (${sources.size})") }
         }
-        items(
+        itemsIndexed(
             items = sources,
-            key = { "extension-details-${it.source.id}" },
-        ) { source ->
+            key = { _, source -> "extension-details-${source.source.id}" },
+        ) { index, source ->
             SourceSwitchPreference(
                 modifier = Modifier.animateItem(),
                 source = source,
                 onClickSourcePreferences = onClickSourcePreferences,
                 onClickSource = onClickSource,
+                first = index == 0,
+                last = index == sources.lastIndex,
             )
         }
+        // KMK -->
+        item(key = "extension_management") {
+            SettingsSectionTitle(stringResource(KMR.strings.takimi_extension_management_title))
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (extension.isShared) {
+                    FilledTonalButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.fromParts("package", extension.pkgName, null)
+                                context.startActivity(this)
+                            }
+                        },
+                    ) {
+                        Text(stringResource(MR.strings.ext_app_info))
+                    }
+                }
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    onClick = onClickUninstall,
+                ) {
+                    Text(stringResource(MR.strings.ext_uninstall))
+                }
+            }
+        }
+        // KMK <--
     }
     if (showNsfwWarning) {
         NsfwWarningDialog(
@@ -261,14 +313,13 @@ private fun DetailsHeader(
     extension: Extension,
     extIncognitoMode: Boolean,
     onClickAgeRating: () -> Unit,
-    onClickUninstall: () -> Unit,
-    onClickAppInfo: (() -> Unit)?,
     onExtIncognitoChange: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
 
+    // KMK -->
     Column {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = MaterialTheme.padding.medium)
@@ -303,29 +354,30 @@ private fun DetailsHeader(
                     }
                     context.copyToClipboard("Extension Debug information", extDebugInfo)
                 },
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             ExtensionIcon(
                 modifier = Modifier
-                    .size(80.dp),
+                    .size(56.dp),
                 extension = extension,
                 density = DisplayMetrics.DENSITY_XXXHIGH,
             )
 
-            Text(
-                text = extension.name,
-                style = MaterialTheme.typography.headlineSmall,
-                textAlign = TextAlign.Center,
-            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = extension.name,
+                    style = MaterialTheme.typography.headlineSmall,
+                )
 
-            val strippedPkgName = extension.pkgName.substringAfter("eu.kanade.tachiyomi.extension.")
+                val strippedPkgName = extension.pkgName.substringAfter("eu.kanade.tachiyomi.extension.")
 
-            Text(
-                text = strippedPkgName,
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+                Text(
+                    text = strippedPkgName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
 
         FlowRow(
@@ -361,47 +413,24 @@ private fun DetailsHeader(
             }
         }
 
-        Column(
+        Surface(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = MaterialTheme.shapes.large,
         ) {
-            if (onClickAppInfo != null) {
-                FilledTonalButton(modifier = Modifier.fillMaxWidth(), onClick = onClickAppInfo) {
-                    Text(stringResource(MR.strings.ext_app_info))
-                }
-            }
-            OutlinedButton(
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                onClick = onClickUninstall,
-            ) {
-                Text(stringResource(MR.strings.ext_uninstall))
-            }
+            SwitchPreferenceWidget(
+                title = stringResource(MR.strings.pref_incognito_mode),
+                subtitle = stringResource(MR.strings.pref_incognito_mode_extension_summary),
+                icon = rememberAnimatedVectorPainter(
+                    AnimatedImageVector.animatedVectorResource(R.drawable.anim_incognito),
+                    extIncognitoMode,
+                ),
+                checked = extIncognitoMode,
+                onCheckedChanged = onExtIncognitoChange,
+            )
         }
-
-        TextPreferenceWidget(
-            modifier = Modifier.padding(horizontal = MaterialTheme.padding.small),
-            title = stringResource(MR.strings.pref_incognito_mode),
-            subtitle = stringResource(MR.strings.pref_incognito_mode_extension_summary),
-            // KMK -->
-            icon = rememberAnimatedVectorPainter(
-                AnimatedImageVector.animatedVectorResource(R.drawable.anim_incognito),
-                extIncognitoMode,
-            ),
-            // KMK <--
-            widget = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Switch(
-                        checked = extIncognitoMode,
-                        onCheckedChange = onExtIncognitoChange,
-                        modifier = Modifier.padding(start = TrailingWidgetBuffer),
-                    )
-                }
-            },
-        )
     }
+    // KMK <--
 }
 
 @Composable
@@ -413,7 +442,7 @@ private fun InfoText(
     onClick: (() -> Unit)? = null,
 ) {
     val clickableModifier = if (onClick != null) {
-        Modifier.heightIn(min = 48.dp).clickable(onClick = onClick)
+        Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick)
     } else {
         Modifier
     }
@@ -429,55 +458,103 @@ private fun InfoText(
             style = primaryTextStyle,
         )
 
-        Text(
-            text = secondaryText + if (onClick != null) " ⓘ" else "",
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        // KMK -->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = secondaryText,
+                modifier = Modifier.weight(1f, fill = false),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (onClick != null) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        // KMK <--
     }
 }
 
+// KMK -->
 @Composable
 private fun SourceSwitchPreference(
     source: ExtensionSourceItem,
     onClickSourcePreferences: (sourceId: Long) -> Unit,
     onClickSource: (sourceId: Long) -> Unit,
+    first: Boolean,
+    last: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-
-    TextPreferenceWidget(
-        modifier = modifier,
-        title = if (source.labelAsName) {
-            source.source.toString()
-        } else {
-            LocaleHelper.getSourceDisplayName(source.source.lang, context)
-        },
-        widget = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (source.source is ConfigurableSource) {
-                    IconButton(onClick = { onClickSourcePreferences(source.source.id) }) {
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = stringResource(MR.strings.label_settings),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
+    val label = if (source.labelAsName) {
+        source.source.toString()
+    } else {
+        LocaleHelper.getSourceDisplayName(source.source.lang, context)
+    }
+    val configurable = source.source is ConfigurableSource
+    Surface(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = if (last) 0.dp else 2.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(
+            topStart = if (first) 20.dp else 4.dp,
+            topEnd = if (first) 20.dp else 4.dp,
+            bottomStart = if (last) 20.dp else 4.dp,
+            bottomEnd = if (last) 20.dp else 4.dp,
+        ),
+    ) {
+        BoxWithConstraints {
+            val settingsBelow = maxWidth.value < 360f * LocalDensity.current.fontScale
+            val toggle: @Composable (Modifier) -> Unit = { toggleModifier ->
+                Row(
+                    modifier = toggleModifier
+                        .toggleable(value = source.enabled, role = Role.Switch) { onClickSource(source.source.id) }
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(text = label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Switch(checked = source.enabled, onCheckedChange = null)
+                }
+            }
+            if (configurable && settingsBelow) {
+                Column {
+                    toggle(Modifier.fillMaxWidth())
+                    TextButton(
+                        onClick = { onClickSourcePreferences(source.source.id) },
+                        modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp).padding(end = 8.dp),
+                    ) {
+                        Icon(Icons.Outlined.Settings, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(MR.strings.label_settings))
                     }
                 }
-
-                Switch(
-                    checked = source.enabled,
-                    onCheckedChange = null,
-                    modifier = Modifier.padding(start = TrailingWidgetBuffer),
-                )
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    toggle(Modifier.weight(1f))
+                    if (configurable) {
+                        IconButton(
+                            onClick = { onClickSourcePreferences(source.source.id) },
+                            modifier = Modifier.padding(end = 8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Settings,
+                                contentDescription = stringResource(MR.strings.label_settings) + ": " + label,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
             }
-        },
-        onPreferenceClick = { onClickSource(source.source.id) },
-    )
+        }
+    }
 }
+// KMK <--
 
 @Composable
 private fun NsfwWarningDialog(

@@ -1,6 +1,7 @@
 package eu.kanade.presentation.library
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,6 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -41,6 +44,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,7 +99,10 @@ fun SmartShelvesDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    // KMK -->
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .toggleable(value = enabled, role = Role.Switch, onValueChange = { enabled = it }),
+                    // KMK <--
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -102,7 +113,9 @@ fun SmartShelvesDialog(
                     )
                     Switch(
                         checked = enabled,
-                        onCheckedChange = { enabled = it },
+                        // KMK -->
+                        onCheckedChange = null,
+                        // KMK <--
                     )
                 }
 
@@ -115,7 +128,18 @@ fun SmartShelvesDialog(
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                // KMK -->
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .toggleable(
+                                        value = rule.enabled,
+                                        role = Role.Switch,
+                                        onValueChange = { checked ->
+                                            shelves = shelves.map {
+                                                if (it.id == rule.id) it.copy(enabled = checked) else it
+                                            }
+                                        },
+                                    ),
+                                // KMK <--
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
@@ -135,11 +159,9 @@ fun SmartShelvesDialog(
                                 }
                                 Switch(
                                     checked = rule.enabled,
-                                    onCheckedChange = { checked ->
-                                        shelves = shelves.map {
-                                            if (it.id == rule.id) it.copy(enabled = checked) else it
-                                        }
-                                    },
+                                    // KMK -->
+                                    onCheckedChange = null,
+                                    // KMK <--
                                 )
                             }
                             FlowRow(
@@ -187,12 +209,14 @@ fun SmartShelvesDialog(
                     }
                 }
 
-                Row(
+                // KMK -->
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    // KMK <--
                     FilledTonalButton(
-                        modifier = Modifier.weight(1f),
                         onClick = {
                             val nextId = (shelves.minOfOrNull { it.id } ?: SMART_SHELF_ID_START)
                                 .coerceAtMost(SMART_SHELF_ID_START) - 1L
@@ -267,13 +291,14 @@ private fun SmartShelfEditorDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedTextField(
+                // KMK -->
+                SmartShelfTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Название полки") },
-                    singleLine = true,
+                    label = "Название полки",
                     modifier = Modifier.fillMaxWidth(),
                 )
+                // KMK <--
 
                 NumberPairRow(
                     leftLabel = "Непрочит. от",
@@ -304,11 +329,17 @@ private fun SmartShelfEditorDialog(
 
                 Text("Статус тайтла", style = MaterialTheme.typography.labelLarge)
                 FlowRow(
+                    // KMK -->
+                    modifier = Modifier.selectableGroup(),
+                    // KMK <--
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     SmartShelfStatus.entries.forEach { status ->
                         FilterChip(
+                            // KMK -->
+                            modifier = Modifier.heightIn(min = 48.dp).semantics { role = Role.RadioButton },
+                            // KMK <--
                             selected = statusFilter == status,
                             onClick = { statusFilter = status },
                             label = { Text(status.label) },
@@ -322,79 +353,97 @@ private fun SmartShelfEditorDialog(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     FilterChip(
+                        // KMK -->
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        // KMK <--
                         selected = onlyStarted,
                         onClick = { onlyStarted = !onlyStarted },
                         label = { Text("Только начатые") },
                     )
                     FilterChip(
+                        // KMK -->
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        // KMK <--
                         selected = onlyDownloaded,
                         onClick = { onlyDownloaded = !onlyDownloaded },
                         label = { Text("Скачанные") },
                     )
                     FilterChip(
+                        // KMK -->
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        // KMK <--
                         selected = onlyBookmarked,
                         onClick = { onlyBookmarked = !onlyBookmarked },
                         label = { Text("С закладками") },
                     )
                     FilterChip(
+                        // KMK -->
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        // KMK <--
                         selected = onlyRadarAhead,
                         onClick = { onlyRadarAhead = !onlyRadarAhead },
                         label = { Text("⚡ Опережение Радара") },
                     )
                     FilterChip(
+                        // KMK -->
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        // KMK <--
                         selected = hideWhenEmpty,
                         onClick = { hideWhenEmpty = !hideWhenEmpty },
                         label = { Text("Скрывать пустую") },
                     )
                 }
 
-                OutlinedTextField(
+                // KMK -->
+                SmartShelfTextField(
                     value = includeGenres,
                     onValueChange = { includeGenres = it },
-                    label = { Text("Включить теги (через запятую)") },
-                    singleLine = true,
+                    label = "Включить теги (через запятую)",
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                OutlinedTextField(
+                SmartShelfTextField(
                     value = excludeGenres,
                     onValueChange = { excludeGenres = it },
-                    label = { Text("Исключить теги (через запятую)") },
-                    singleLine = true,
+                    label = "Исключить теги (через запятую)",
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                SmartShelfTextField(
                     modifier = Modifier.fillMaxWidth(),
                     value = maxDaysUpdated,
                     onValueChange = { maxDaysUpdated = it.filter(Char::isDigit) },
-                    label = { Text("Обновлялось не позже (дней)") },
-                    singleLine = true,
+                    label = "Обновлялось не позже (дней)",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
-                OutlinedTextField(
+                SmartShelfTextField(
                     modifier = Modifier.fillMaxWidth(),
                     value = sourceLanguages,
                     onValueChange = { sourceLanguages = it },
-                    label = { Text("Языки источника (через запятую, напр. ru, en)") },
-                    singleLine = true,
+                    label = "Языки источника (через запятую, напр. ru, en)",
                 )
-                OutlinedTextField(
+                SmartShelfTextField(
                     value = minRating,
                     onValueChange = { value -> minRating = value.filter { it.isDigit() }.take(2) },
-                    label = { Text("Мин. оценка ★ (1–10)") },
-                    singleLine = true,
+                    label = "Мин. оценка ★ (1–10)",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                // KMK <--
 
                 Spacer(modifier = Modifier.height(2.dp))
                 Text("Сортировка внутри полки", style = MaterialTheme.typography.labelLarge)
                 FlowRow(
+                    // KMK -->
+                    modifier = Modifier.selectableGroup(),
+                    // KMK <--
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     SmartShelfSort.entries.forEach { sort ->
                         FilterChip(
+                            // KMK -->
+                            modifier = Modifier.heightIn(min = 48.dp).semantics { role = Role.RadioButton },
+                            // KMK <--
                             selected = sortMode == sort,
                             onClick = { sortMode = sort },
                             label = { Text(sort.label) },
@@ -443,6 +492,7 @@ private fun SmartShelfEditorDialog(
     )
 }
 
+// KMK -->
 @Composable
 private fun NumberPairRow(
     leftLabel: String,
@@ -452,28 +502,42 @@ private fun NumberPairRow(
     rightValue: String,
     onRightChange: (String) -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val numberKeyboard = KeyboardOptions(keyboardType = KeyboardType.Number)
+        if (maxWidth.value >= 260f * LocalDensity.current.fontScale) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmartShelfTextField(leftLabel, leftValue, onLeftChange, Modifier.weight(1f), numberKeyboard)
+                SmartShelfTextField(rightLabel, rightValue, onRightChange, Modifier.weight(1f), numberKeyboard)
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmartShelfTextField(leftLabel, leftValue, onLeftChange, Modifier.fillMaxWidth(), numberKeyboard)
+                SmartShelfTextField(rightLabel, rightValue, onRightChange, Modifier.fillMaxWidth(), numberKeyboard)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartShelfTextField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(
-            value = leftValue,
-            onValueChange = onLeftChange,
-            label = { Text(leftLabel) },
+            value = value,
+            onValueChange = onValueChange,
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.weight(1f),
-        )
-        OutlinedTextField(
-            value = rightValue,
-            onValueChange = onRightChange,
-            label = { Text(rightLabel) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.weight(1f),
+            keyboardOptions = keyboardOptions,
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
         )
     }
 }
+// KMK <--
 
 private fun summarizeRule(rule: SmartShelfRule): String {
     val parts = mutableListOf<String>()

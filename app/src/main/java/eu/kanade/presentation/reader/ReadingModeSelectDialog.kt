@@ -60,7 +60,12 @@ private fun DialogContent(
         onUseDefault = { onChangeReadingMode(ReadingMode.DEFAULT) }.takeIf { readingMode != ReadingMode.DEFAULT },
         onApply = { onChangeReadingMode(selected) },
     ) {
-        SettingsIconGrid(MR.strings.pref_category_reading_mode) {
+        // KMK -->
+        SettingsIconGrid(
+            labelRes = MR.strings.pref_category_reading_mode,
+            modifier = Modifier.weight(1f, fill = false),
+        ) {
+            // KMK <--
             items(ReadingModesWithoutDefault) { mode ->
                 IconToggleButton(
                     checked = mode == selected,

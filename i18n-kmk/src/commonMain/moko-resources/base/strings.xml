@@ -243,4 +243,23 @@
     <string name="pref_discord_show_discord_button">Show Discord Button</string>
     <string name="pref_discord_show_discord_button_summary">Displays a button to join the Discord server</string>
     <string name="takimi_fetch_interval_save_failed">Could not save the update interval. Reopen the setting and try again.</string>
+    <!-- KMK: task-oriented screens and actual library update results -->
+    <string name="takimi_stats_chart_daily">По дням</string>
+    <string name="takimi_stats_chart_five_days">По 5 дней · подпись — начало интервала</string>
+    <string name="takimi_stats_chart_monthly">По месяцам</string>
+    <string name="takimi_data_transfer_title">Перенос и экспорт</string>
+    <string name="takimi_last_sync_title">Последняя успешная синхронизация</string>
+    <string name="takimi_sync_not_completed">Ещё не выполнялась</string>
+    <string name="takimi_update_sources_active">Активность источников</string>
+    <string name="takimi_update_sources_unfinished">Незавершённые источники</string>
+    <string name="takimi_update_sources_finished">Завершено источников: %1$d</string>
+    <string name="takimi_update_source_unfinished">Обработка не завершена</string>
+    <string name="takimi_update_completed">Обработка завершена</string>
+    <string name="takimi_update_cancelled">Обновление остановлено</string>
+    <string name="takimi_update_failed">Обновление прервано ошибкой</string>
+    <string name="takimi_update_view_errors">Открыть ошибки обновления</string>
+    <string name="takimi_library_filters_active">Фильтры включены</string>
+    <string name="takimi_update_no_result">Пока нет данных об обновлении глав. При запуске здесь появятся очередь и активность источников.</string>
+    <string name="takimi_source_categories_selected">Выбрано категорий: %1$d из %2$d</string>
+    <string name="takimi_extension_management_title">Управление расширением</string>
 </resources>

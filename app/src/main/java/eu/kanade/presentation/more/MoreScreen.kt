@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.GetApp
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
@@ -87,6 +88,8 @@ fun MoreScreen(
     val exhPreferences = remember { Injekt.get<ExhPreferences>() }
     val delegateSourcePreferences = remember { Injekt.get<DelegateSourcePreferences>() }
     // SY <--
+    // KMK -->
+    val showBatchAdd = exhPreferences.isHentaiEnabled().get() || delegateSourcePreferences.delegateSources().get()
 
     Scaffold { contentPadding ->
         ScrollbarLazyColumn(
@@ -99,8 +102,34 @@ fun MoreScreen(
                     title = stringResource(MR.strings.label_settings),
                     subtitle = "Внешний вид, читалка, библиотека и TakimiSU",
                     icon = Icons.Outlined.Settings,
-                    featured = true,
+                    last = false,
                     onClick = onClickSettings,
+                )
+            }
+            item(key = "downloads") {
+                val downloadQueueState = downloadQueueStateProvider()
+                val subtitle = when (downloadQueueState) {
+                    DownloadQueueState.Stopped -> "Управление загрузками глав"
+                    is DownloadQueueState.Paused -> {
+                        val pending = downloadQueueState.pending
+                        if (pending == 0) {
+                            stringResource(MR.strings.paused)
+                        } else {
+                            "${stringResource(MR.strings.paused)} • ${pluralStringResource(MR.plurals.download_queue_summary, count = pending, pending)}"
+                        }
+                    }
+                    is DownloadQueueState.Downloading -> {
+                        val pending = downloadQueueState.pending
+                        pluralStringResource(MR.plurals.download_queue_summary, count = pending, pending)
+                    }
+                }
+                SettingsNavigationTile(
+                    title = stringResource(MR.strings.label_download_queue),
+                    subtitle = subtitle,
+                    icon = Icons.Outlined.GetApp,
+                    first = false,
+                    featured = downloadQueueState != DownloadQueueState.Stopped,
+                    onClick = onClickDownloadQueue,
                 )
             }
             item(key = "modes_heading") { SettingsSectionTitle("Режимы работы") }
@@ -132,36 +161,13 @@ fun MoreScreen(
                 }
             }
             item(key = "activity_heading") { SettingsSectionTitle("Библиотека и активность") }
-            item(key = "downloads") {
-                val downloadQueueState = downloadQueueStateProvider()
-                val subtitle = when (downloadQueueState) {
-                    DownloadQueueState.Stopped -> "Управление загрузками глав"
-                    is DownloadQueueState.Paused -> {
-                        val pending = downloadQueueState.pending
-                        if (pending == 0) {
-                            stringResource(MR.strings.paused)
-                        } else {
-                            "${stringResource(MR.strings.paused)} • ${pluralStringResource(MR.plurals.download_queue_summary, count = pending, pending)}"
-                        }
-                    }
-                    is DownloadQueueState.Downloading -> {
-                        val pending = downloadQueueState.pending
-                        pluralStringResource(MR.plurals.download_queue_summary, count = pending, pending)
-                    }
-                }
-                SettingsNavigationTile(
-                    title = stringResource(MR.strings.label_download_queue),
-                    subtitle = subtitle,
-                    icon = Icons.Outlined.GetApp,
-                    onClick = onClickDownloadQueue,
-                )
-            }
             if (!showNavUpdates) {
                 item(key = "updates") {
                     SettingsNavigationTile(
                         title = stringResource(MR.strings.label_recent_updates),
                         subtitle = "Новые главы в библиотеке",
                         icon = Icons.Outlined.NewReleases,
+                        last = false,
                         onClick = onClickUpdates,
                     )
                 }
@@ -172,6 +178,8 @@ fun MoreScreen(
                         title = stringResource(MR.strings.label_recent_manga),
                         subtitle = "Продолжить недавнее чтение",
                         icon = Icons.Outlined.History,
+                        first = showNavUpdates,
+                        last = false,
                         onClick = onClickHistory,
                     )
                 }
@@ -181,6 +189,8 @@ fun MoreScreen(
                     title = stringResource(MR.strings.categories),
                     subtitle = "Полки, порядок и автоматические правила",
                     icon = Icons.AutoMirrored.Outlined.Label,
+                    first = showNavUpdates && showNavHistory,
+                    last = false,
                     onClick = onClickCategories,
                 )
             }
@@ -189,15 +199,18 @@ fun MoreScreen(
                     title = stringResource(MR.strings.label_stats),
                     subtitle = "Время чтения, активность и предпочтения",
                     icon = Icons.Outlined.QueryStats,
+                    first = false,
+                    last = !showBatchAdd,
                     onClick = onClickStats,
                 )
             }
-            if (exhPreferences.isHentaiEnabled().get() || delegateSourcePreferences.delegateSources().get()) {
+            if (showBatchAdd) {
                 item(key = "batch_add") {
                     SettingsNavigationTile(
                         title = stringResource(SYMR.strings.eh_batch_add),
                         subtitle = "Добавление нескольких тайтлов",
                         icon = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                        first = false,
                         onClick = onClickBatchAdd,
                     )
                 }
@@ -208,6 +221,7 @@ fun MoreScreen(
                     title = stringResource(MR.strings.label_data_storage),
                     subtitle = "Резервные копии, синхронизация и память",
                     icon = Icons.Outlined.Storage,
+                    last = false,
                     onClick = onClickDataAndStorage,
                 )
             }
@@ -215,7 +229,9 @@ fun MoreScreen(
                 SettingsNavigationTile(
                     title = stringResource(KMR.strings.option_label_library_update_errors),
                     subtitle = "Проблемы последнего обновления",
-                    icon = Icons.Outlined.NewReleases,
+                    icon = Icons.Outlined.ErrorOutline,
+                    first = false,
+                    last = false,
                     onClick = onClickLibraryUpdateErrors,
                 )
             }
@@ -224,6 +240,8 @@ fun MoreScreen(
                     title = stringResource(MR.strings.pref_category_about),
                     subtitle = "Версия приложения и сведения",
                     icon = Icons.Outlined.Info,
+                    first = false,
+                    last = false,
                     onClick = onClickAbout,
                 )
             }
@@ -232,11 +250,13 @@ fun MoreScreen(
                     title = stringResource(MR.strings.label_help),
                     subtitle = "Справка и ответы на вопросы",
                     icon = Icons.AutoMirrored.Outlined.HelpOutline,
+                    first = false,
                     onClick = { uriHandler.openUri(Constants.URL_HELP) },
                 )
             }
         }
     }
+    // KMK <--
 }
 
 // KMK -->

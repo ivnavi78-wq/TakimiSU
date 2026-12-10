@@ -3,8 +3,11 @@ package eu.kanade.presentation.reader.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
@@ -25,31 +28,31 @@ import tachiyomi.presentation.core.components.SettingsItemsPaddings
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 
+// KMK -->
 @Composable
 fun ModeSelectionDialog(
     onApply: () -> Unit,
     onUseDefault: (() -> Unit)? = null,
-    content: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     Box(modifier = Modifier.padding(vertical = 16.dp)) {
         Column {
             content()
 
-            Row(
-                modifier = Modifier.padding(
-                    horizontal = SettingsItemsPaddings.Horizontal,
-                ),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsItemsPaddings.Horizontal),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 onUseDefault?.let {
-                    OutlinedButton(onClick = it) {
+                    OutlinedButton(onClick = it, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(text = stringResource(MR.strings.action_revert_to_default))
                     }
                 }
 
-                Spacer(modifier = Modifier.weight(1f))
-
                 FilledTonalButton(
                     onClick = onApply,
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
@@ -66,6 +69,7 @@ fun ModeSelectionDialog(
         }
     }
 }
+// KMK <--
 
 @PreviewLightDark
 @Composable

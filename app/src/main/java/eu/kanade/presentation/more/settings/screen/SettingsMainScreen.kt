@@ -24,7 +24,6 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -143,13 +142,9 @@ object SettingsMainScreen : Screen() {
                     ) { index, item ->
                         Column {
                             if (item.section != Section.TAKIMI && (index == 0 || items[index - 1].section != item.section)) {
-                                if (index > 0 && items[index - 1].section != Section.TAKIMI) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant,
-                                    )
-                                }
+                                // KMK --> Related routes share a tonal connected list; the section title separates groups.
                                 SettingsSectionTitle(item.section.title)
+                                // KMK <--
                             }
                             SettingsNavigationTile(
                                 title = item.titleText ?: stringResource(item.titleRes),

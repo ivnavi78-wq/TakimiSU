@@ -9,20 +9,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -59,50 +59,57 @@ internal fun SettingsNavigationTile(
         selected || featured -> colors.onSecondaryContainer
         else -> colors.onSurface
     }
-    Row(
+    // KMK -->
+    Surface(
+        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .padding(bottom = if (last) 0.dp else 2.dp)
-            .clip(shape)
-            .background(if (selected || featured) colors.secondaryContainer else Color.Transparent)
-            .selectable(selected = selected, role = Role.Button, onClick = onClick)
-            .heightIn(min = if (featured) 84.dp else 56.dp)
-            .padding(horizontal = 12.dp, vertical = if (featured) 12.dp else 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+            .semantics { this.selected = selected },
+        shape = shape,
+        color = if (selected || featured) colors.secondaryContainer else colors.surfaceContainer,
+        contentColor = foreground,
     ) {
-        Box(
-            modifier = Modifier.size(if (featured) 52.dp else 40.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (featured) colors.primaryContainer else colors.surfaceContainer),
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier = Modifier.heightIn(min = if (featured) 84.dp else 56.dp)
+                .padding(horizontal = 12.dp, vertical = if (featured) 12.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            Box(
+                modifier = Modifier.size(if (featured) 52.dp else 40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (featured) colors.primaryContainer else colors.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (featured) colors.onPrimaryContainer else colors.primary,
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = if (featured) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+                    color = foreground,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (selected || featured) foreground else colors.onSurfaceVariant,
+                )
+            }
             Icon(
-                imageVector = icon,
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 contentDescription = null,
-                tint = if (featured) colors.onPrimaryContainer else colors.primary,
+                tint = if (featured || selected) foreground else colors.onSurfaceVariant,
             )
         }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = title,
-                style = if (featured) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
-                color = foreground,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (selected || featured) foreground else colors.onSurfaceVariant,
-            )
-        }
-        Icon(
-            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-            contentDescription = null,
-            tint = if (featured || selected) foreground else colors.onSurfaceVariant,
-        )
     }
+    // KMK <--
 }
