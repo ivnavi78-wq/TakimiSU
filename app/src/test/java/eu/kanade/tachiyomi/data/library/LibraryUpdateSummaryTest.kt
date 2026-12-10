@@ -35,7 +35,7 @@ class LibraryUpdateSummaryTest {
             queueExclusions = mapOf("unread" to 400, "completed" to 100),
         )
         assertEquals(10, summary.unfinished)
-        assertTrue(summary.queueSelectionText().orEmpty().contains("Вне выбранной области: 1213"))
+        assertTrue(summary.queueSelectionText().orEmpty().contains("Не входят в выборку: 1213"))
         assertTrue(summary.queueSelectionText().orEmpty().contains("Исключено до очереди: 500"))
         assertTrue(summary.queueSelectionText().orEmpty().contains("Есть непрочитанные главы: 400"))
         assertNull(sample().queueSelectionText())

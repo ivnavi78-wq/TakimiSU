@@ -302,6 +302,12 @@ class BackupRestorer(
                 try {
                     mangaRestorer.restore(it, backupCategories)
                     if (it.favorite) restoredFavorites++
+                    val conflicts = mangaRestorer.manualChapterConflicts
+                    if (conflicts > 0) {
+                        val reason = "library_chapter_identity_conflict"
+                        failuresByReason[reason] = (failuresByReason[reason] ?: 0) + conflicts
+                        errors.add(Date() to "Library entry: $reason ($conflicts)")
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

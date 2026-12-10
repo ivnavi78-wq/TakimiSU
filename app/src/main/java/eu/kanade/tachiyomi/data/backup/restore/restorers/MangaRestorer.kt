@@ -57,6 +57,8 @@ class MangaRestorer(
 ) {
     internal var restoreStage = "identity"
         private set
+    internal var manualChapterConflicts = 0
+        private set
     private var now = ZonedDateTime.now()
     private var currentFetchWindow = fetchInterval.getWindow(now)
 
@@ -99,6 +101,7 @@ class MangaRestorer(
         backupCategories: List<BackupCategory>,
     ) {
         restoreStage = "identity"
+        manualChapterConflicts = 0
         handler.await(inTransaction = true) {
             val manga = EXHMigrations.migrateBackupEntry(backupManga.getMangaImpl())
             check(mangasQueries.countMangaByUrlAndSource(manga.url, manga.source).executeAsOne() <= 1L) {
@@ -244,15 +247,41 @@ class MangaRestorer(
     private suspend fun restoreChapters(manga: Manga, backupChapters: List<BackupChapter>) {
         if (backupChapters.isEmpty()) return
         val localChapters = getChaptersByMangaId.awaitStrict(manga.id, applyFilter = false)
-        val dbChaptersByUrl = localChapters.associateBy { it.url }
-        check(dbChaptersByUrl.size == localChapters.size) { "Ambiguous local chapter identity" }
-        check(backupChapters.map { it.url }.toSet().size == backupChapters.size) { "Duplicate backup chapter identity" }
+        val localByUrl = localChapters.groupBy { it.url }
+        val incoming = backupChapters.map { it.toChapterImpl().copy(mangaId = manga.id) }
+        val incomingByUrl = incoming.groupBy { it.url }
+        if (isSync) {
+            check(localByUrl.values.all { it.size == 1 }) { "Ambiguous local chapter identity" }
+            check(incomingByUrl.values.all { it.size == 1 }) { "Duplicate backup chapter identity" }
+        }
 
-        val (existingChapters, newChapters) = backupChapters
-            .mapNotNull { backupChapter ->
-                val chapter = backupChapter.toChapterImpl().copy(mangaId = manga.id)
-                val dbChapter = dbChaptersByUrl[chapter.url]
+        // A native backup can contain duplicate URLs in legacy databases.
+        // Do not roll back unrelated chapters or the favorite because of one URL.
+        val matches = buildList {
+            for ((url, chapters) in incomingByUrl) {
+                currentCoroutineContext().ensureActive()
+                val local = localByUrl[url].orEmpty()
+                if (chapters.size == 1 && local.size <= 1) {
+                    add(chapters.single() to local.singleOrNull())
+                    continue
+                }
+                // Only use additional identity fields when the URL alone is ambiguous.
+                // Never delete or arbitrarily choose a local duplicate.
+                val incomingKeys = chapters.groupBy { Triple(it.name, it.scanlator, it.chapterNumber.toFloat()) }
+                val localKeys = local.groupBy { Triple(it.name, it.scanlator, it.chapterNumber.toFloat()) }
+                for ((key, copies) in incomingKeys) {
+                    val candidates = localKeys[key].orEmpty()
+                    if (copies.size == 1 && candidates.size <= 1) {
+                        add(copies.single() to candidates.singleOrNull())
+                    } else {
+                        manualChapterConflicts += copies.size
+                    }
+                }
+            }
+        }
 
+        val (existingChapters, newChapters) = matches
+            .mapNotNull { (chapter, dbChapter) ->
                 when {
                     dbChapter == null -> chapter // New chapter
                     chapter.forComparison() == dbChapter.forComparison() -> {
@@ -478,14 +507,21 @@ class MangaRestorer(
         handler.await(inTransaction = true) {
             // KMK -->
             val historyByUrl = backupHistory.groupBy { it.url }
+            val ambiguousHistoryUrls = mutableSetOf<String>()
             val chapterIds = buildMap {
                 for (urls in historyByUrl.keys.chunked(400)) {
                     currentCoroutineContext().ensureActive()
                     for (row in chaptersQueries.getHistoryChapterIdsByMangaAndUrls(manga.id, urls).executeAsList()) {
-                        check(put(row.url, row._id) == null) { "Ambiguous history chapter identity" }
+                        if (row.url in ambiguousHistoryUrls) continue
+                        if (put(row.url, row._id) != null) {
+                            check(!isSync) { "Ambiguous history chapter identity" }
+                            remove(row.url)
+                            ambiguousHistoryUrls += row.url
+                        }
                     }
                 }
             }
+            manualChapterConflicts += ambiguousHistoryUrls.size
             for ((chapterUrl, copies) in historyByUrl) {
                 currentCoroutineContext().ensureActive()
                 // History-only imports may intentionally omit the referenced chapter.
