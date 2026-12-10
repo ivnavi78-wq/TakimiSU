@@ -44,6 +44,10 @@ object TakimiUpdateAccelerator {
         return preferenceStore.getInt(CIRCUIT_BREAKER_THRESHOLD_KEY, 3).get().coerceIn(2, 10)
     }
 
+    /** Manual chapter refresh honors the requested scope, not automatic scheduling filters. */
+    internal fun activeSmartRestrictions(automaticChapterUpdate: Boolean, configured: Set<String>): Set<String> =
+        if (automaticChapterUpdate) configured else emptySet()
+
     fun isSmartWindowEnabled(preferenceStore: PreferenceStore = Injekt.get()): Boolean {
         return preferenceStore.getBoolean(SMART_WINDOW_ENABLED_KEY, false).get()
     }

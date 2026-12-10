@@ -439,7 +439,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             // SY <--
         }
 
-        val restrictions = libraryPreferences.autoUpdateMangaRestrictions().get()
+        val restrictions = TakimiUpdateAccelerator.activeSmartRestrictions(automaticChapterUpdate, libraryPreferences.autoUpdateMangaRestrictions().get())
         val skippedUpdates = mutableListOf<Pair<Manga, String?>>()
         val (_, fetchWindowUpperBound) = fetchInterval.getWindow(ZonedDateTime.now())
         val smartWindowActive = automaticChapterUpdate && categoryId == -1L &&

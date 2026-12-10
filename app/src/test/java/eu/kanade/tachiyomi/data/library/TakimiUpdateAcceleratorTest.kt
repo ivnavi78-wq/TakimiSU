@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.library
 
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -7,6 +8,13 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 
 class TakimiUpdateAcceleratorTest {
+    @Test
+    fun `manual refresh does not inherit automatic reading and release restrictions`() {
+        val configured = setOf("manga_fully_read", "manga_ongoing", "manga_started", "manga_outside_release_period")
+        assertEquals(emptySet<String>(), TakimiUpdateAccelerator.activeSmartRestrictions(false, configured))
+        assertEquals(configured, TakimiUpdateAccelerator.activeSmartRestrictions(true, configured))
+    }
+
     @Test
     fun `numeric title identifiers are not source failures`() {
         for (message in listOf("Failed to parse item 429", "Invalid title 502", "Missing manga 500")) {
