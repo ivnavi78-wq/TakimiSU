@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
@@ -46,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -312,129 +315,127 @@ object SettingsTakimiScreen : Screen() {
             },
         ) { contentPadding ->
             LazyColumn(contentPadding = contentPadding) {
-                item {
+                item(key = "version") {
+                    Text(
+                        text = "TakimiSU ${BuildConfig.VERSION_NAME} · ${BuildConfig.VERSION_CODE}",
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                item(key = "radar") {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        shape = MaterialTheme.shapes.extraLarge,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     ) {
                         Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            Text("Радар и источники", style = MaterialTheme.typography.titleLarge)
+                            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                if (maxWidth.value >= 240f * LocalDensity.current.fontScale) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                        TakimiHubMetric("$cachedAhead", "С опережением", Modifier.weight(1f))
+                                        TakimiHubMetric("$cachedTotal", "Записей кэша", Modifier.weight(1f))
+                                    }
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TakimiHubMetric("$cachedAhead", "С опережением", Modifier.fillMaxWidth())
+                                        TakimiHubMetric("$cachedTotal", "Записей кэша", Modifier.fillMaxWidth())
+                                    }
+                                }
+                            }
                             Text(
-                                text = "TakimiSU ${BuildConfig.VERSION_NAME} · ${BuildConfig.VERSION_CODE}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = "Радар: $cachedAhead тайтлов с опережением из $cachedTotal записей кэша",
+                                text = "Локальная пауза Радара: $activeCooldowns источников",
                                 style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Text(
-                                text = "Источников на локальной паузе: $activeCooldowns",
-                                style = MaterialTheme.typography.bodySmall,
                                 color = if (activeCooldowns > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            FilledTonalButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { navigator.push(SettingsTakimiRadarScreen) },
+                            ) { Text("Открыть Радар и его настройки") }
                         }
                     }
                 }
-                item { SettingsSectionTitle("Чтение и релизы") }
-                item {
+                item(key = "reading_heading") { SettingsSectionTitle("Чтение и релизы") }
+                item(key = "marathon") {
                     SettingsNavigationTile(
-                        title = "Очередь чтения «Марафон» (${marathonQueue.size})",
-                        subtitle = "Плейлист тайтлов, автопереход в читалке и подборщик «На вечер»",
+                        title = "Марафон",
+                        subtitle = "В очереди: ${marathonQueue.size} · автопереход и подборка «На вечер»",
                         icon = Icons.Outlined.PlayArrow,
-                        first = true,
-                        last = false,
                         onClick = { showMarathonDialog = true },
                     )
                 }
-                item {
+                item(key = "calendar") {
                     SettingsNavigationTile(
                         title = "Календарь релизов",
-                        subtitle = "Медианный график онгоингов, пропавшие тайтлы и умное окно обновлений",
+                        subtitle = "График онгоингов, пропавшие тайтлы и умное окно обновлений",
                         icon = Icons.Outlined.DateRange,
-                        first = false,
-                        last = true,
                         onClick = { navigator.push(TakimiReleaseCalendarScreen) },
                     )
                 }
-                item { SettingsSectionTitle("Настройки TakimiSU") }
-                item {
+                item(key = "reader") {
                     SettingsNavigationTile(
-                        title = "Библиотека, автоправила и аудит",
-                        subtitle = "Автоправила полок, авто-заморозка, поиск дублей, бейджи обложек",
-                        icon = Icons.Outlined.CollectionsBookmark,
-                        first = true,
-                        last = false,
-                        onClick = { navigator.push(SettingsTakimiLibraryScreen) },
-                    )
-                }
-                item {
-                    SettingsNavigationTile(
-                        title = "Читалка, плавность и сканы",
-                        subtitle = "Герцовка, пресет сканов по умолчанию, автоскролл, переходы между главами",
+                        title = "Читалка и обработка сканов",
+                        subtitle = "Частота кадров, пресеты, автоскролл и переходы между главами",
                         icon = Icons.AutoMirrored.Outlined.ChromeReaderMode,
-                        first = false,
-                        last = false,
                         onClick = { navigator.push(SettingsTakimiReaderScreen) },
                     )
                 }
-                item {
+                item(key = "automation_heading") { SettingsSectionTitle("Автоматизация библиотеки") }
+                item(key = "library") {
                     SettingsNavigationTile(
-                        title = "Радар и источники",
-                        subtitle = "Автоскан, фильтр категорий, приоритетные источники, cooldown",
-                        icon = Icons.Outlined.Explore,
-                        first = false,
-                        last = false,
-                        onClick = { navigator.push(SettingsTakimiRadarScreen) },
+                        title = "Библиотека и автоправила",
+                        subtitle = "Полки, заморозка, дубли, аудит и бейджи обложек",
+                        icon = Icons.Outlined.CollectionsBookmark,
+                        onClick = { navigator.push(SettingsTakimiLibraryScreen) },
                     )
                 }
-                item {
+                item(key = "network") {
                     SettingsNavigationTile(
                         title = "Сеть, предзагрузка и очистка",
-                        subtitle = "Тихий автоповтор, троттлинг, предзагрузка следующей главы, автоочистка",
+                        subtitle = "Повтор запросов, ограничения скорости и автоматическая очистка",
                         icon = Icons.Outlined.Sync,
-                        first = false,
-                        last = true,
                         onClick = { navigator.push(SettingsTakimiNetworkScreen) },
                     )
                 }
-                item { SettingsSectionTitle("Данные и обслуживание") }
-                item {
+                item(key = "maintenance_heading") { SettingsSectionTitle("Данные и обслуживание") }
+                item(key = "diagnostics") {
+                    SettingsNavigationTile(
+                        title = "Диагностика и замеры",
+                        subtitle = "Скорость обновления, память, проверки и экспорт отчёта",
+                        icon = Icons.Outlined.QueryStats,
+                        onClick = { navigator.push(SettingsTakimiDiagnosticsScreen) },
+                    )
+                }
+                item(key = "backup") {
                     SettingsNavigationTile(
                         title = TakimiSettingsGroup.BACKUP_SCREEN_TITLE,
                         subtitle = "Дополнительные настройки и данные (.json), без библиотеки",
                         icon = Icons.Outlined.Storage,
-                        first = true,
-                        last = false,
                         onClick = { navigator.push(SettingsTakimiBackupScreen) },
                     )
                 }
-                item {
-                    SettingsNavigationTile(
-                        title = "Диагностика и замеры",
-                        subtitle = "Скорость обновления, память, проверки на устройстве и экспорт отчёта",
-                        icon = Icons.Outlined.Storage,
-                        first = false,
-                        last = false,
-                        onClick = { navigator.push(SettingsTakimiDiagnosticsScreen) },
-                    )
-                }
-                item {
+                item(key = "recovery") {
                     SettingsNavigationTile(
                         title = "Восстановление миграций и мостов",
                         subtitle = "Проверка локального журнала и безопасный повтор восстановления",
-                        icon = Icons.Outlined.Storage,
-                        first = false,
-                        last = true,
+                        icon = Icons.Outlined.Sync,
                         onClick = { showRecoveryDialog = true },
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TakimiHubMetric(value: String, label: String, modifier: Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(value, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
