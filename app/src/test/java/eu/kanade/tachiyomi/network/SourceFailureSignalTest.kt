@@ -28,6 +28,16 @@ class SourceFailureSignalTest {
     }
 
     @Test
+    fun `auth diagnostics distinguish actual status from extension messages and parser failures`() {
+        assertEquals("http_401", SourceFailureSignal.from(IllegalStateException("HTTP 401")).authenticationReason)
+        assertEquals("http_403", SourceFailureSignal.from(IllegalStateException("HTTP 403: Login required")).authenticationReason)
+        assertEquals("http_404", SourceFailureSignal.from(IllegalStateException("HTTP 404. Необходима авторизация через WebView")).authenticationReason)
+        assertEquals("extension_message", SourceFailureSignal.from(IllegalStateException("Please log in")).authenticationReason)
+        assertNull(SourceFailureSignal.from(IllegalStateException("Failed to parse authentication settings")).authenticationReason)
+        assertNull(SourceFailureSignal.from(IllegalStateException("HTTP 503: authentication service unavailable")).authenticationReason)
+    }
+
+    @Test
     fun `generic forbidden is title local but an actual challenge keeps protection`() {
         val forbidden = SourceFailureSignal.from(IllegalStateException("HTTP error 403"))
         assertFalse(forbidden.sourceWideAccessDenied)

@@ -606,6 +606,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val deferredCount = AtomicInteger(0)
         val deferredReasons = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
         val failureReasons = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
+        val authenticationReasons = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
         fun recordFailure(reason: String) {
             failureReasons.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
         }
@@ -837,6 +838,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                 )
                                                                 logcat { "Library update deferred by source restriction" }
                                                             } else {
+                                                                signal.authenticationReason?.let { reason ->
+                                                                    authenticationReasons.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
+                                                                }
                                                                 recordFailure(
                                                                     when {
                                                                         e is NoChaptersException -> "empty_chapters"
@@ -940,6 +944,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             titleTimeoutMillis = mangaTimeoutMillis.toLong(),
                             deferredReasons = deferredReasons.mapValues { it.value.get() },
                             failureReasons = failureReasons.mapValues { it.value.get() },
+                            authenticationReasons = authenticationReasons.mapValues { it.value.get() },
                             versionCode = eu.kanade.tachiyomi.BuildConfig.VERSION_CODE,
                             circuitBreakerEnabled = cbEnabled,
                             circuitBreakerThreshold = cbThreshold,

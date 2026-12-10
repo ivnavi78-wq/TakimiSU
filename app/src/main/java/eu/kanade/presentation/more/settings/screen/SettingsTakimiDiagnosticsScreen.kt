@@ -174,6 +174,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                     .put("circuit_breaker_threshold", it.circuitBreakerThreshold ?: JSONObject.NULL)
                     .put("deferred_reasons", JSONObject(it.deferredReasons))
                     .put("failure_reasons", JSONObject(it.failureReasons))
+                    .put("authentication_reasons", JSONObject(it.authenticationReasons))
                     .put("measured_version_code", it.versionCode ?: JSONObject.NULL)
                     .put("source_deferrals", JSONArray().apply {
                         it.sourceDeferrals.forEach { source ->
@@ -412,6 +413,18 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 if (it.failed > 0) {
                                     Text("Причины ошибок", style = MaterialTheme.typography.titleSmall)
                                     Text(it.failureReasons.entries.sortedByDescending { entry -> entry.value }.joinToString("\n") { entry -> "${entry.key}: ${entry.value}" }.ifBlank { "Причины не записаны в этой версии отчёта" })
+                                }
+                                if (it.authenticationReasons.isNotEmpty()) {
+                                    Text("Ошибки входа", style = MaterialTheme.typography.titleSmall)
+                                    it.authenticationReasons.entries.sortedByDescending { entry -> entry.value }.forEach { (reason, count) ->
+                                        val label = when (reason) {
+                                            "http_401" -> "HTTP 401: требуется вход"
+                                            "http_403" -> "HTTP 403 с требованием входа"
+                                            "http_404" -> "HTTP 404 с требованием входа"
+                                            else -> "Сообщение расширения о входе"
+                                        }
+                                        Text("$label: $count")
+                                    }
                                 }
                                 if (it.deferred > 0) {
                                     Text("Почему отложено", style = MaterialTheme.typography.titleSmall)

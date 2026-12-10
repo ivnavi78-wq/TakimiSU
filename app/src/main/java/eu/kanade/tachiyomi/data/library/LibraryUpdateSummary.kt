@@ -31,6 +31,7 @@ internal data class LibraryUpdateSummary(
     val librarySize: Int? = null,
     val selectedScopeSize: Int? = null,
     val queueExclusions: Map<String, Int> = emptyMap(),
+    val authenticationReasons: Map<String, Int> = emptyMap(),
 ) {
     @Serializable
     data class SourceDeferral(val queued: Int, val reasons: Map<String, Int>)

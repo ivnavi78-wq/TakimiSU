@@ -22,12 +22,22 @@ internal data class SourceFailureSignal(
             else -> null
         }
 
+    val authenticationReason: String?
+        get() = if (!authentication) null else when (httpCode) {
+            401 -> "http_401"
+            403 -> "http_403"
+            404 -> "http_404"
+            else -> "extension_message"
+        }
+
     val sourceWideAccessDenied: Boolean
         get() = challenge
 
     companion object {
         private val explicitStatus = Regex("""\bhttp(?:\s+error|\s+status(?:\s+code)?)?\s*[:=]?\s*(\d{3})\b""")
         private val bareStatus = Regex("""^[1-5]\d{2}$""")
+        private val authRequirement = Regex("""\b(?:authentication (?:required|failed|needed)|authorization (?:required|failed|needed)|unauthorized|login (?:required|failed|needed)|(?:please|must|need to) (?:log in|sign in|login)|not (?:logged|signed) in)\b""")
+        private val russianAuthRequirement = Regex("""(?:необходим[ао]?|требуется|нужна|пройдите|выполните|ошибка)\s+(?:повторная\s+)?авторизац|авторизац\w*\s+(?:необходима|требуется|не выполнена|не удалась)|(?:войдите|авторизуйтесь)""")
         private val urlText = Regex("""https?://\S+""")
         private val explicitChallenge = Regex("""\b(?:cloudflare\s+(?:challenge|protection|blocked|bypass|error)|captcha\s+(?:required|failed|challenge)|(?:solve|complete|verify|blocked by)\s+(?:a\s+)?captcha|ddos\s+protection|just a moment)\b""")
         private val explicitRateLimit = Regex("""\b(?:too many requests|rate limit(?:ed| exceeded| reached)|rate-limit(?:ed| exceeded| reached))\b""")
@@ -40,11 +50,10 @@ internal data class SourceFailureSignal(
                     (explicitStatus.find(msg)?.groupValues?.get(1) ?: bareStatus.matchEntire(msg)?.value)
                         ?.toIntOrNull()
                 }
-            val auth = code == 401 || messages.any {
-                "авториз" in it || "authentication" in it || "unauthorized" in it ||
-                    "login required" in it || "log in" in it || "sign in" in it ||
-                    ("webview" in it && ("login" in it || "auth" in it || "авториз" in it))
-            }
+            val auth = code == 401 || ((code == null || code in setOf(403, 404)) && messages.any {
+                authRequirement.containsMatchIn(it) || russianAuthRequirement.containsMatchIn(it) ||
+                    it.trim() in setOf("authentication", "authorization", "login required", "авторизация")
+            })
             val challenge = causes.any { it.javaClass.simpleName == "CloudflareBypassException" } ||
                 messages.any {
                     it.trim() in setOf("cloudflare", "captcha", "ddos", "just a moment") ||
