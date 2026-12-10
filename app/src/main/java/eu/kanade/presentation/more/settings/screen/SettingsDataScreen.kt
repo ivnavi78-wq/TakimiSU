@@ -6,23 +6,32 @@ import android.net.Uri
 import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,7 +46,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -111,6 +122,8 @@ object SettingsDataScreen : SearchableSettings {
     @ReadOnlyComposable
     @Composable
     override fun getTitleRes() = MR.strings.label_data_storage
+
+    override fun useGroupedCards(): Boolean = false
 
     @Composable
     override fun RowScope.AppBarAction() {
@@ -259,41 +272,43 @@ object SettingsDataScreen : SearchableSettings {
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.label_backup),
                 preferenceItems = persistentListOf(
-                    Preference.PreferenceItem.CustomPreference(title = createTitle) {
+                    Preference.PreferenceItem.CustomPreference(title = "$createTitle · $restoreTitle") {
+                        val create: () -> Unit = { navigator.push(CreateBackupScreen()) }
+                        val restore: () -> Unit = {
+                            if (!BackupRestoreJob.isRunning(context)) {
+                                if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
+                                    context.toast(MR.strings.restore_miui_warning)
+                                }
+                                chooseBackup.launch("*/*")
+                            } else {
+                                context.toast(MR.strings.restore_in_progress)
+                            }
+                        }
                         Column(
                             modifier = Modifier
                                 .highlightBackground(LocalPreferenceHighlighted.current)
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Button(
-                                onClick = { navigator.push(CreateBackupScreen()) },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) { Text(createTitle) }
+                            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                if (maxWidth.value >= 240f * LocalDensity.current.fontScale) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        BackupActionTile(createTitle, Icons.Outlined.Archive, true, Modifier.weight(1f), create)
+                                        BackupActionTile(restoreTitle, Icons.Outlined.FolderOpen, false, Modifier.weight(1f), restore)
+                                    }
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        BackupActionTile(createTitle, Icons.Outlined.Archive, true, Modifier.fillMaxWidth(), create)
+                                        BackupActionTile(restoreTitle, Icons.Outlined.FolderOpen, false, Modifier.fillMaxWidth(), restore)
+                                    }
+                                }
+                            }
                             Text(
                                 text = "Библиотека, история, категории и выбранные настройки · .tachibk",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 4.dp),
                             )
                         }
-                    },
-                    Preference.PreferenceItem.CustomPreference(title = restoreTitle) {
-                        FilledTonalButton(
-                            modifier = Modifier
-                                .highlightBackground(LocalPreferenceHighlighted.current)
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                            onClick = {
-                                if (!BackupRestoreJob.isRunning(context)) {
-                                    if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
-                                        context.toast(MR.strings.restore_miui_warning)
-                                    }
-                                    chooseBackup.launch("*/*")
-                                } else {
-                                    context.toast(MR.strings.restore_in_progress)
-                                }
-                            },
-                        ) { Text(restoreTitle) }
                     },
                     Preference.PreferenceItem.TextPreference(
                         title = TakimiSettingsGroup.BACKUP_SCREEN_TITLE,
@@ -324,9 +339,9 @@ object SettingsDataScreen : SearchableSettings {
                             true
                         },
                     ),
-                    Preference.PreferenceItem.TextPreference(
-                        title = "Последняя автоматическая копия",
-                        subtitle = if (lastAutoBackup > 0L) relativeTimeSpanString(lastAutoBackup) else "Ещё не создана",
+                    Preference.PreferenceItem.InfoPreference(
+                        "Последняя автоматическая копия: " +
+                            if (lastAutoBackup > 0L) relativeTimeSpanString(lastAutoBackup) else "Ещё не создана",
                     ),
                     Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.backup_info)),
                     // KMK -->
@@ -338,6 +353,32 @@ object SettingsDataScreen : SearchableSettings {
                 ),
             ),
         )
+    }
+
+    @Composable
+    private fun BackupActionTile(
+        title: String,
+        icon: ImageVector,
+        primary: Boolean,
+        modifier: Modifier,
+        onClick: () -> Unit,
+    ) {
+        val colors = MaterialTheme.colorScheme
+        Surface(
+            onClick = onClick,
+            modifier = modifier,
+            shape = MaterialTheme.shapes.large,
+            color = if (primary) colors.primary else colors.secondaryContainer,
+            contentColor = if (primary) colors.onPrimary else colors.onSecondaryContainer,
+        ) {
+            Column(
+                modifier = Modifier.heightIn(min = 100.dp).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(icon, contentDescription = null)
+                Text(title, style = MaterialTheme.typography.titleSmall)
+            }
+        }
     }
 
     @Composable
@@ -373,6 +414,11 @@ object SettingsDataScreen : SearchableSettings {
                                 .padding(horizontal = 12.dp, vertical = 4.dp),
                         )
                     },
+                ),
+            ),
+            Preference.PreferenceGroup(
+                title = "Папка хранения",
+                preferenceItems = persistentListOf(
                     getStorageLocationPref(storagePreferences),
                     Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.pref_storage_location_info)),
                 ),
@@ -675,21 +721,61 @@ object SettingsDataScreen : SearchableSettings {
         val hasOAuthConfiguration = remember(context) {
             runCatching { context.assets.open("client_secrets.json").use { true } }.getOrDefault(false)
         }
+        val syncPreferences = remember { Injekt.get<SyncPreferences>() }
+        val refreshToken by syncPreferences.googleDriveRefreshToken().collectAsState()
+        val hasCredentials = refreshToken.isNotBlank()
+        val signInTitle = stringResource(SYMR.strings.pref_google_drive_sign_in)
+        val signIn: () -> Unit = {
+            try {
+                googleDriveSync.launchSignIn { context.startActivity(it) }
+            } catch (e: Exception) {
+                val detail = (e as? DriveSignInLaunchFailure)?.stage
+                    ?: "Не удалось запустить вход в браузере"
+                logcat(LogPriority.WARN) { "Unable to launch Google Drive authorization: $detail" }
+                context.toast(context.stringResource(SYMR.strings.google_drive_login_failed, detail))
+            }
+        }
         return listOf(
-            Preference.PreferenceItem.TextPreference(
-                title = stringResource(SYMR.strings.pref_google_drive_sign_in),
-                subtitle = if (hasOAuthConfiguration) null else "В этой сборке отсутствует конфигурация Google OAuth",
-                onClick = {
-                    try {
-                        googleDriveSync.launchSignIn { context.startActivity(it) }
-                    } catch (e: Exception) {
-                        val detail = (e as? DriveSignInLaunchFailure)?.stage
-                            ?: "Не удалось запустить вход в браузере"
-                        logcat(LogPriority.WARN) { "Unable to launch Google Drive authorization: $detail" }
-                        context.toast(context.stringResource(SYMR.strings.google_drive_login_failed, detail))
+            Preference.PreferenceItem.CustomPreference(title = signInTitle) {
+                Card(
+                    modifier = Modifier
+                        .highlightBackground(LocalPreferenceHighlighted.current)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .fillMaxWidth(),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(Icons.Outlined.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(stringResource(SYMR.strings.google_drive), style = MaterialTheme.typography.titleLarge)
+                                Text(
+                                    text = if (hasCredentials) "Учётные данные сохранены" else "Аккаунт не подключён",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                        if (!hasOAuthConfiguration) {
+                            Text(
+                                "В этой сборке отсутствует конфигурация Google OAuth",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        FilledTonalButton(onClick = signIn, modifier = Modifier.fillMaxWidth()) {
+                            Text(signInTitle)
+                        }
                     }
-                },
-            ),
+                }
+            },
             getGoogleDriveDisconnect(googleDriveSync),
             Preference.PreferenceItem.TextPreference(
                 title = stringResource(SYMR.strings.pref_google_drive_manage_access),
