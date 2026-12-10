@@ -57,6 +57,21 @@ class LibraryUpdateSummaryConsentTest {
     }
 
     @Test
+    fun `source names can only be resolved for the current consent and exact report in memory`() {
+        LibraryUpdateSummary.setEnabled(store, true)
+        val token = requireNotNull(LibraryUpdateSummary.begin(store))
+        val ids = listOf(987654321L)
+        LibraryUpdateSummary.save(store, token, report, ids)
+        val raw = LibraryUpdateSummary.preference(store).get()
+        assertEquals(false, raw.contains(ids.single().toString()))
+        assertEquals(ids, LibraryUpdateSummary.localSourceIds(token, raw))
+        assertEquals(emptyList<Long>(), LibraryUpdateSummary.localSourceIds(token, "other report"))
+        assertEquals(emptyList<Long>(), LibraryUpdateSummary.localSourceIds("other token", raw))
+        LibraryUpdateSummary.clear(store)
+        assertEquals(emptyList<Long>(), LibraryUpdateSummary.localSourceIds(token, raw))
+    }
+
+    @Test
     fun `automatic history is bounded and old consent cannot recreate erased samples`() {
         val metric = TakimiTimings.Metric.STATISTICS
         LibraryUpdateSummary.setEnabled(store, true)

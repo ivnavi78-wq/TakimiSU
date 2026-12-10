@@ -341,6 +341,8 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         val consent by consentPreference.collectPreference()
         val summaryPreference = remember { LibraryUpdateSummary.preference(store) }
         val summaryRaw by summaryPreference.collectPreference()
+        val localSourceIds = remember(consent, summaryRaw) { LibraryUpdateSummary.localSourceIds(consent, summaryRaw) }
+        val sourceManager = remember { Injekt.get<tachiyomi.domain.source.service.SourceManager>() }
         val enabled = consent.isNotEmpty()
         val sameSession = sessionConsent == consent
         val summary = remember(summaryRaw, enabled) {
@@ -526,9 +528,12 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                     Text("Время по источникам (от медленных к быстрым)", style = MaterialTheme.typography.titleSmall)
                                     val longest = it.sourceTimings.maxOf { source -> source.elapsedMillis }.coerceAtLeast(1L)
                                     it.sourceTimings.forEachIndexed { index, source ->
+                                        val name = localSourceIds.getOrNull(index)?.let { id ->
+                                            remember(id) { sourceManager.getOrStub(id).name }
+                                        } ?: "Источник ${index + 1}"
                                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text(
-                                                "Источник ${index + 1} · ${source.elapsedMillis / 1000} с",
+                                                "$name · ${source.elapsedMillis / 1000} с",
                                                 style = MaterialTheme.typography.titleSmall,
                                             )
                                             // KMK --> Partial timings remain useful without looking like full runs.

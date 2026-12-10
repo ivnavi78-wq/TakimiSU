@@ -161,11 +161,21 @@ internal data class LibraryUpdateSummary(
         private val consentKey = Preference.appStateKey("takimisu_update_diagnostics_consent_v1")
         private val lock = Any()
 
+        // KMK --> Source identities only label this process's current report on the device.
+        private data class LocalSources(val consent: String, val encodedReport: String, val ids: List<Long>)
+        private var localSources: LocalSources? = null
+
+        fun localSourceIds(consent: String, encodedReport: String): List<Long> = synchronized(lock) {
+            localSources?.takeIf { it.consent == consent && it.encodedReport == encodedReport }?.ids.orEmpty()
+        }
+        // KMK <--
+
         // A new token on each enable or clear prevents an in-flight update from
         // recreating a report after consent was withdrawn or data was deleted.
         fun consentPreference(store: PreferenceStore) = store.getString(consentKey, "")
 
         fun setEnabled(store: PreferenceStore, enabled: Boolean) = synchronized(lock) {
+            localSources = null
             preference(store).delete()
             historyPreference(store).delete()
             TakimiTimings.clear(store)
@@ -178,6 +188,7 @@ internal data class LibraryUpdateSummary(
         }
 
         fun clear(store: PreferenceStore) = synchronized(lock) {
+            localSources = null
             preference(store).delete()
             historyPreference(store).delete()
             TakimiTimings.clear(store)
@@ -197,7 +208,12 @@ internal data class LibraryUpdateSummary(
             if (token.isNotEmpty() && consentPreference(store).get() == token) action()
         }
 
-        fun save(store: PreferenceStore, token: String, summary: LibraryUpdateSummary) = synchronized(lock) {
+        fun save(
+            store: PreferenceStore,
+            token: String,
+            summary: LibraryUpdateSummary,
+            localSourceIds: List<Long> = emptyList(),
+        ) = synchronized(lock) {
             if (token.isNotEmpty() && consentPreference(store).get() == token) {
                 val previous = decode(preference(store).get())
                 if (previous != null && previous.versionCode != summary.versionCode) {
@@ -206,7 +222,9 @@ internal data class LibraryUpdateSummary(
                         .distinctBy { it.versionCode }.take(2)
                     historyPreference(store).set(Json.encodeToString(historySerializer, archive))
                 }
-                preference(store).set(Json.encodeToString(serializer(), summary))
+                val encoded = Json.encodeToString(serializer(), summary)
+                localSources = LocalSources(token, encoded, localSourceIds.toList())
+                preference(store).set(encoded)
             }
         }
     }

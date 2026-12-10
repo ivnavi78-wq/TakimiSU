@@ -1100,6 +1100,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             // Keep only the last aggregate, never title IDs, URLs or raw errors.
             runCatching {
                 if (diagnosticConsent != null) {
+                    val orderedTimings = sourceTimings.entries.sortedWith(
+                        compareByDescending<Map.Entry<Long, LibraryUpdateSummary.SourceTiming>> { it.value.elapsedMillis }.thenBy { it.key },
+                    )
                     LibraryUpdateSummary.save(
                         prefStore,
                         diagnosticConsent,
@@ -1132,7 +1135,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             versionCode = eu.kanade.tachiyomi.BuildConfig.VERSION_CODE,
                             circuitBreakerEnabled = cbEnabled,
                             circuitBreakerThreshold = cbThreshold,
-                            sourceTimings = sourceTimings.values.sortedByDescending { it.elapsedMillis },
+                            sourceTimings = orderedTimings.map { it.value },
                             sourceDeferrals = mangaToUpdate.groupingBy { it.manga.source }.eachCount()
                                 .mapNotNull { (sourceId, queued) ->
                                     sourceDeferrals[sourceId]?.let { reasons ->
@@ -1140,6 +1143,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                     }
                                 }.sortedWith(compareByDescending<LibraryUpdateSummary.SourceDeferral> { it.reasons.values.sum() }.thenByDescending { it.queued }),
                         ),
+                        localSourceIds = orderedTimings.map { it.key },
                     )
                 }
             }.onFailure {

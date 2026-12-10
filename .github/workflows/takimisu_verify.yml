@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: merged library donor results and source backoff
+# Control checkpoint: merged donor results, per-source phases and diagnostic consent
 
 on:
   push:
