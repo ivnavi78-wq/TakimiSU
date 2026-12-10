@@ -89,7 +89,7 @@ class CreateBackupScreen : Screen() {
 
                 item {
                     SectionCard(MR.strings.label_library) {
-                        Text("Выберите данные библиотеки для сохранения в файл .tachibk.", modifier = Modifier.padding(horizontal = 16.dp))
+                        Text("Выберите данные библиотеки для сохранения в файл .tachibk.")
                         Options(BackupOptions.libraryOptions, state, model)
                     }
                 }

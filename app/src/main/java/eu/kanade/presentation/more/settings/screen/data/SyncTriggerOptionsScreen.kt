@@ -52,7 +52,7 @@ class SyncTriggerOptionsScreen : Screen() {
             ) {
                 item {
                     SectionCard(SYMR.strings.label_triggers) {
-                        Text("Выберите события, после которых запускается синхронизация. Ручной запуск остаётся доступен отдельно.")
+                        Text("Выберите события, после которых запускается синхронизация. Ручная синхронизация доступна отдельно в разделе данных.")
                         Options(SyncTriggerOptions.mainOptions, state, model)
                     }
                 }

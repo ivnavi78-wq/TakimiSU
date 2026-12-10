@@ -54,7 +54,7 @@ class SyncSettingsSelector : Screen() {
             ) {
                 item {
                     SectionCard(MR.strings.label_library) {
-                        Text("Выберите данные, которые должны совпадать на подключённых устройствах.")
+                        Text("Выберите данные, которые должны совпадать на подключённых устройствах. Резервные копии хранятся отдельно.")
                         Options(BackupOptions.libraryOptions, state, model)
                     }
                 }

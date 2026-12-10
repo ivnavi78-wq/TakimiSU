@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -52,6 +53,7 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.more.rememberRadarHealthNow
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.PreferenceScreen
+import eu.kanade.presentation.more.settings.SettingsSectionNavigation
 import eu.kanade.presentation.more.settings.widget.SettingsNavigationTile
 import eu.kanade.presentation.more.settings.widget.SettingsSectionTitle
 import eu.kanade.presentation.util.Screen
@@ -244,17 +246,20 @@ private fun TakimiPrefScaffold(
     items: List<Preference>,
     groupedCards: Boolean = true,
 ) {
+    val state = rememberLazyListState()
     Scaffold(
         topBar = { scrollBehavior ->
             AppBar(
                 title = title,
                 navigateUp = onBack,
+                actions = { SettingsSectionNavigation(items, state) },
                 scrollBehavior = scrollBehavior,
             )
         },
     ) { contentPadding ->
         PreferenceScreen(
             items = items,
+            state = state,
             contentPadding = contentPadding,
             groupedCards = groupedCards,
         )

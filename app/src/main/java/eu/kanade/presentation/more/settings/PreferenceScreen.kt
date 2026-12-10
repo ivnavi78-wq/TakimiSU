@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,8 +44,8 @@ fun PreferenceScreen(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     groupedCards: Boolean = true,
+    state: LazyListState = rememberLazyListState(),
 ) {
-    val state = rememberLazyListState()
     // Consume the navigation request once, then keep the highlight local to this screen.
     var highlightKey by remember { mutableStateOf(SearchableSettings.highlightKey) }
     LaunchedEffect(Unit) {

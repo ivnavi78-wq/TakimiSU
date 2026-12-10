@@ -81,7 +81,8 @@ class RestoreBackupScreen(
 
                 if (state.canRestore) {
                     item {
-                        SectionCard {
+                        SectionCard(MR.strings.label_backup) {
+                            Text("Выберите, какие данные восстановить из копии.")
                             RestoreOptions.options.forEach { option ->
                                 LabeledCheckbox(
                                     label = stringResource(option.label),

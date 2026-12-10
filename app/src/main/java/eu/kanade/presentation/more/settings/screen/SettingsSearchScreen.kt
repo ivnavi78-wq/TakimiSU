@@ -342,7 +342,7 @@ private val settingScreens = listOf(
 private val takimiSearchSections = listOf(
     SearchResultItem(
         route = SettingsTakimiRadarScreen,
-        title = "Радар и здоровье источников",
+        title = "Радар и источники",
         breadcrumbs = "TakimiSU",
         highlightKey = null,
         searchDescription = "Автоскан, пакетный скан, лимит источников, фильтр категорий, приоритетные источники, cooldown, кэш, игнор-лист",
@@ -356,10 +356,10 @@ private val takimiSearchSections = listOf(
     ),
     SearchResultItem(
         route = SettingsTakimiReaderScreen,
-        title = "Читалка, 144 Гц и сканы",
+        title = "Читалка, плавность и сканы",
         breadcrumbs = "TakimiSU",
         highlightKey = null,
-        searchDescription = "Круиз-контроль, автоскролл, герцовка, FPS, GPU-пресет, AMOLED, резкость, разделитель глав, ETA, переводчик, баннеры",
+        searchDescription = "Круиз-контроль, автоскролл, герцовка, 144 Гц, FPS, GPU-пресет, AMOLED, резкость, разделитель глав, ETA, переводчик, баннеры",
     ),
     SearchResultItem(
         route = SettingsTakimiNetworkScreen,
