@@ -55,6 +55,14 @@
 
 All these candidates require compilation and real rendered acceptance, not a claim of completed UI. Other screens/dialogs remain subject to the same acceptance rules.
 
+### Additional nested-screen candidates (2026-12-10, not individually approved)
+
+- Reader: four settings pages organize per-title mode/orientation, viewer navigation, general display/E-Ink, scan preview/reload and night settings, and remote with real autoscroll state, timer, bookmarks, banner filtering and recovery. Check preview, actual pause/resume, timer changes, settings persistence, orientation and no added frame cost.
+- Native backup and sync: visible effective selection, private-data warning, restore validation loading/error/warning/success states and asynchronous validation, existing operation actions. Sync selection changes are immediate; trigger selection is not live connection status. Check large/invalid/missing-component backups, cancellation, no restore until validated, actual selected options and no lost data.
+- Chapter selection: labeled wrapping actions, scroll on constrained height, destructive action color; verify all original callbacks and library bulk actions. Scanlator filter: searchable names and actual excluded count; verify reset/select-all semantics including unseen names.
+
+These changes are not evidence that all other nested menus have been individually redesigned or accepted. No APK release until user-directed coverage review is complete.
+
 ## Условие закрытия каждого экрана
 
 1. Зафиксировать эталон и реализовать всю композицию.
