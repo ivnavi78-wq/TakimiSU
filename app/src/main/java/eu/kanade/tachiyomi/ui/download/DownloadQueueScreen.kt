@@ -2,7 +2,9 @@ package eu.kanade.tachiyomi.ui.download
 
 import android.view.LayoutInflater
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,8 +30,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.ViewCompat
@@ -73,6 +77,9 @@ object DownloadQueueScreen : Screen() {
         val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
         val isRunning by screenModel.isDownloaderRunning.collectAsState()
         var confirmClear by remember { mutableStateOf(false) }
+        LaunchedEffect(downloadList.isEmpty()) {
+            if (downloadList.isEmpty()) confirmClear = false
+        }
         if (confirmClear && downloadList.isNotEmpty()) {
             AlertDialog(
                 onDismissRequest = { confirmClear = false },
@@ -194,31 +201,21 @@ object DownloadQueueScreen : Screen() {
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     shape = MaterialTheme.shapes.extraLarge,
                 ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text("В очереди", style = MaterialTheme.typography.titleMedium)
-                        Text("$downloadCount", style = MaterialTheme.typography.displaySmall)
-                        Text(
-                            "Глав в очереди · Источников: ${downloadList.size}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            if (isRunning) "Загрузчик запущен" else "Загрузчик остановлен",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Button(
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { if (isRunning) screenModel.pauseDownloads() else screenModel.startDownloads() },
-                        ) {
-                            Icon(if (isRunning) Icons.Outlined.Pause else Icons.Filled.PlayArrow, contentDescription = null)
-                            Text(
-                                text = stringResource(if (isRunning) MR.strings.action_pause else MR.strings.action_resume),
-                                modifier = Modifier.padding(start = 8.dp),
-                            )
+                    BoxWithConstraints(modifier = Modifier.padding(12.dp)) {
+                        val onToggle = { if (isRunning) screenModel.pauseDownloads() else screenModel.startDownloads() }
+                        if (maxWidth.value >= 320f * LocalDensity.current.fontScale) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                QueueSummary(downloadCount, downloadList.size, isRunning, Modifier.weight(1f))
+                                QueueRunButton(isRunning, onToggle, Modifier)
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                QueueSummary(downloadCount, downloadList.size, isRunning, Modifier.fillMaxWidth())
+                                QueueRunButton(isRunning, onToggle, Modifier.fillMaxWidth())
+                            }
                         }
                     }
                 }
@@ -255,5 +252,33 @@ object DownloadQueueScreen : Screen() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun QueueSummary(count: Int, sources: Int, isRunning: Boolean, modifier: Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("$count глав в очереди", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "Источников: $sources",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            if (isRunning) "Загрузчик запущен" else "Загрузчик остановлен",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun QueueRunButton(isRunning: Boolean, onToggle: () -> Unit, modifier: Modifier) {
+    Button(modifier = modifier, onClick = onToggle) {
+        Icon(if (isRunning) Icons.Outlined.Pause else Icons.Filled.PlayArrow, contentDescription = null)
+        Text(
+            text = stringResource(if (isRunning) MR.strings.action_pause else MR.strings.action_resume),
+            modifier = Modifier.padding(start = 8.dp),
+        )
     }
 }
