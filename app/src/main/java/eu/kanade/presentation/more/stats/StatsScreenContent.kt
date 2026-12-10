@@ -273,17 +273,20 @@ private fun ReadingDashboard(
 ) {
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf(7 to "Неделя", 30 to "Месяц", 365 to "Год").forEach { (days, label) ->
-                FilterChip(
-                    selected = period.days == days,
-                    onClick = { onSelectPeriod(days) },
-                    label = { Text(label, textAlign = TextAlign.Center) },
-                    modifier = Modifier.weight(1f),
-                )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val periods = listOf(7 to "Неделя", 30 to "Месяц", 365 to "Год")
+            if (maxWidth.value >= 260f * LocalDensity.current.fontScale) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    periods.forEach { (days, label) ->
+                        ReadingPeriodChip(days, label, period.days, onSelectPeriod, Modifier.weight(1f))
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    periods.forEach { (days, label) ->
+                        ReadingPeriodChip(days, label, period.days, onSelectPeriod, Modifier.fillMaxWidth())
+                    }
+                }
             }
         }
         Card(
@@ -326,6 +329,22 @@ private fun ReadingDashboard(
 }
 
 @Composable
+private fun ReadingPeriodChip(
+    days: Int,
+    label: String,
+    selectedDays: Int,
+    onSelectPeriod: (Int) -> Unit,
+    modifier: Modifier,
+) {
+    FilterChip(
+        selected = selectedDays == days,
+        onClick = { onSelectPeriod(days) },
+        label = { Text(label, textAlign = TextAlign.Center) },
+        modifier = modifier,
+    )
+}
+
+@Composable
 private fun ReadingActivityChart(buckets: List<StatsData.ReadingActivityBucket>) {
     if (buckets.isEmpty()) return
     val colors = MaterialTheme.colorScheme
@@ -334,6 +353,28 @@ private fun ReadingActivityChart(buckets: List<StatsData.ReadingActivityBucket>)
         if (buckets.all { it.durationMs == 0L }) {
             Text("Нет записанных сессий за этот период", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            if (maxWidth.value < buckets.size.coerceAtMost(7) * 38f * LocalDensity.current.fontScale) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    buckets.forEach { bucket ->
+                        BarRow(
+                            label = bucket.label,
+                            value = compactDuration(bucket.durationMs),
+                            fraction = (bucket.durationMs.toDouble() / maximum).toFloat(),
+                        )
+                    }
+                }
+            } else {
+                ReadingActivityColumns(buckets, maximum)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadingActivityColumns(buckets: List<StatsData.ReadingActivityBucket>, maximum: Long) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().height(108.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -491,5 +532,9 @@ private fun ReadingHeatmap(days: List<Int>) {
 
 private fun compactDuration(ms: Long): String {
     val minutes = ms / 60_000L
-    return if (minutes < 60) "$minutes мин" else "%.1f ч".format(Locale.ENGLISH, minutes / 60.0)
+    return when {
+        ms in 1L..59_999L -> "< 1 мин"
+        minutes < 60 -> "$minutes мин"
+        else -> "%.1f ч".format(Locale.getDefault(), ms / 3_600_000.0)
+    }
 }
