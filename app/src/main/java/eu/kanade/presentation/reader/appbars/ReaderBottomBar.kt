@@ -9,8 +9,10 @@ import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -52,7 +54,7 @@ fun ReaderBottomBar(
     modifier: Modifier = Modifier,
 ) {
     // KMK -->
-    val iconColor = MaterialTheme.colorScheme.primary
+    val iconColor = MaterialTheme.colorScheme.onSurface
     // KMK <--
     // Preserve the touch target of every enabled action on narrow screens.
     FlowRow(
@@ -139,15 +141,16 @@ fun ReaderBottomBar(
             else -> ReaderBottomButton.CropBordersPager
         }
         if (cropBorders.isIn(enabledButtons)) {
-            IconButton(onClick = onClickCropBorder) {
+            IconToggleButton(
+                checked = cropEnabled,
+                onCheckedChange = { onClickCropBorder() },
+            ) {
                 Icon(
                     painter = painterResource(
                         if (cropEnabled) R.drawable.ic_crop_24dp else R.drawable.ic_crop_off_24dp,
                     ),
                     contentDescription = stringResource(MR.strings.pref_crop_borders),
-                    // KMK -->
-                    tint = iconColor,
-                    // KMK <--
+                    tint = if (cropEnabled) MaterialTheme.colorScheme.primary else iconColor,
                 )
             }
         }
@@ -180,13 +183,10 @@ fun ReaderBottomBar(
             }
         }
 
-        IconButton(onClick = onClickSettings) {
+        FilledTonalIconButton(onClick = onClickSettings) {
             Icon(
                 imageVector = Icons.Outlined.Settings,
                 contentDescription = stringResource(MR.strings.action_settings),
-                // KMK -->
-                tint = iconColor,
-                // KMK <--
             )
         }
         // SY <--

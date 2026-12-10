@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.PushPin
@@ -140,9 +142,9 @@ private fun TakimiMetaBadge(
 ) {
     Row(
         modifier = Modifier
-            .height(18.dp)
-            .background(color)
-            .padding(horizontal = 4.dp),
+            .heightIn(min = 18.dp)
+            .background(color, RoundedCornerShape(6.dp))
+            .padding(horizontal = 5.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         content = content,
@@ -155,7 +157,7 @@ private fun TakimiBadgeIcon(icon: ImageVector, description: String, tint: Color)
         imageVector = icon,
         contentDescription = description,
         tint = tint,
-        modifier = Modifier.size(12.dp),
+        modifier = Modifier.size(13.dp),
     )
 }
 
@@ -173,15 +175,15 @@ private fun TakimiBadgeRating(rating: Int, tint: Color) {
 @Composable
 internal fun RadarAheadBadge(aheadBy: Int) {
     if (aheadBy > 0) {
-        TakimiMetaBadge(color = MaterialTheme.colorScheme.secondary) {
+        TakimiMetaBadge(color = MaterialTheme.colorScheme.secondaryContainer) {
             TakimiBadgeIcon(
                 Icons.Filled.Bolt,
                 stringResource(MR.strings.takimi_badge_radar_ahead),
-                MaterialTheme.colorScheme.onSecondary,
+                MaterialTheme.colorScheme.onSecondaryContainer,
             )
             Text(
                 text = "+$aheadBy",
-                color = MaterialTheme.colorScheme.onSecondary,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
             )
@@ -216,7 +218,7 @@ internal fun TakimiCoverMetaBadges(
     if (uiState.compactMetaBadges) {
         if (showPin || rating > 0 || showNote) {
             val tint = MaterialTheme.colorScheme.onSurfaceVariant
-            TakimiMetaBadge(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f)) {
+            TakimiMetaBadge(color = MaterialTheme.colorScheme.surfaceVariant) {
                 if (showPin) TakimiBadgeIcon(Icons.Filled.PushPin, stringResource(MR.strings.takimi_badge_pinned), tint)
                 if (rating > 0) TakimiBadgeRating(rating, tint)
                 if (showNote) TakimiBadgeIcon(Icons.Outlined.EditNote, stringResource(MR.strings.action_notes), tint)

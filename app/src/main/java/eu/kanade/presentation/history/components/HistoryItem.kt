@@ -3,8 +3,8 @@ package eu.kanade.presentation.history.components
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Circle
@@ -12,7 +12,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,7 +29,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
-import eu.kanade.presentation.manga.components.DotSeparatorText
 import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.presentation.manga.components.MangaCoverHide
 import eu.kanade.presentation.manga.components.RatioSwitchToPanorama
@@ -41,7 +39,6 @@ import exh.debug.DebugToggles
 import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
-import tachiyomi.presentation.core.components.material.DISABLED_ALPHA
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.selectedBackground
@@ -69,7 +66,7 @@ fun HistoryItem(
 ) {
     // KMK -->
     val haptic = LocalHapticFeedback.current
-    val textAlpha = if (history.read) DISABLED_ALPHA else 1f
+    val coverHeight = HistoryItemHeight - MaterialTheme.padding.small * 2
     // KMK <--
     Row(
         modifier = modifier
@@ -83,7 +80,7 @@ fun HistoryItem(
                 },
             )
             // KMK <--
-            .height(HistoryItemHeight)
+            .heightIn(min = HistoryItemHeight)
             .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -94,7 +91,7 @@ fun HistoryItem(
         val onBgColor = mangaCover.dominantCoverColors?.second
         if (DebugToggles.HIDE_COVER_IMAGE_ONLY_SHOW_COLOR.enabled) {
             MangaCoverHide.Book(
-                modifier = Modifier.fillMaxHeight(),
+                modifier = Modifier.height(coverHeight),
                 bgColor = bgColor ?: MaterialTheme.colorScheme.surface.takeIf { selected },
                 tint = onBgColor,
                 size = MangaCover.Size.Medium,
@@ -102,7 +99,7 @@ fun HistoryItem(
         } else {
             if (usePanoramaCover && coverIsWide) {
                 MangaCover.Panorama(
-                    modifier = Modifier.fillMaxHeight()
+                    modifier = Modifier.height(coverHeight)
                         // KMK -->
                         .combinedClickable(
                             onClick = onClickCover,
@@ -126,7 +123,7 @@ fun HistoryItem(
             } else {
                 // KMK <--
                 MangaCover.Book(
-                    modifier = Modifier.fillMaxHeight()
+                    modifier = Modifier.height(coverHeight)
                         // KMK -->
                         .combinedClickable(
                             onClick = onClickCover,
@@ -157,14 +154,14 @@ fun HistoryItem(
             Text(
                 text = history.title,
                 // KMK -->
-                color = LocalContentColor.current.copy(alpha = textAlpha),
+                color = MaterialTheme.colorScheme.onSurface,
                 // KMK <--
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge,
             )
-            val readAt = remember { history.readAt?.toTimestampString() ?: "" }
+            val readAt = remember(history.readAt) { history.readAt?.toTimestampString() ?: "" }
             // KMK -->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -191,23 +188,18 @@ fun HistoryItem(
                     } else {
                         readAt
                     },
-                    // KMK -->
-                    color = LocalContentColor.current.copy(alpha = textAlpha),
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,
-                    // KMK <--
                 )
-                // KMK -->
-                if (readProgress != null) {
-                    DotSeparatorText()
-                    Text(
-                        text = readProgress,
-                        maxLines = 1,
-                        color = LocalContentColor.current.copy(alpha = textAlpha),
-                        style = MaterialTheme.typography.bodySmall,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                // KMK <--
+            }
+            if (readProgress != null) {
+                Text(
+                    text = readProgress,
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
             }
         }
 
