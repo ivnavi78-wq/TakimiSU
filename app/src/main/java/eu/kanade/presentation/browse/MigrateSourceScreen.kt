@@ -2,12 +2,13 @@ package eu.kanade.presentation.browse
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
@@ -15,15 +16,17 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.NewReleases
-import androidx.compose.material.icons.outlined.Numbers
-import androidx.compose.material.icons.outlined.SortByAlpha
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,7 +39,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.domain.source.interactor.SetMigrateSorting
-import eu.kanade.domain.source.model.installedExtension
+import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.presentation.browse.components.BaseSourceItem
 import eu.kanade.presentation.browse.components.SourceIcon
 import eu.kanade.presentation.components.AnimatedFloatingSearchBox
@@ -44,8 +47,6 @@ import eu.kanade.presentation.components.SOURCE_SEARCH_BOX_HEIGHT
 import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.tachiyomi.ui.browse.migration.sources.MigrateSourceScreenModel
 import eu.kanade.tachiyomi.util.system.copyToClipboard
-import exh.source.ExhPreferences
-import exh.source.eHentaiSourceIds
 import kotlinx.collections.immutable.ImmutableList
 import tachiyomi.domain.source.model.Source
 import tachiyomi.i18n.MR
@@ -58,7 +59,6 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.icons.FlagEmoji
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
-import tachiyomi.presentation.core.theme.header
 import tachiyomi.presentation.core.util.secondaryItemAlpha
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -122,8 +122,16 @@ private fun MigrateSourceList(
 ) {
     // KMK -->
     val lazyListState = rememberLazyListState()
-    var filterObsoleteSource by rememberSaveable { mutableStateOf(false) }
-    val isHentaiEnabled = remember { Injekt.get<ExhPreferences>().isHentaiEnabled().get() }
+    var collapsed by rememberSaveable { mutableStateOf(false) }
+    val manager = remember { Injekt.get<ExtensionManager>() }
+    val extensions by manager.installedExtensionsFlow.collectAsState()
+    val obsoleteIds = remember(extensions) {
+        extensions.filter { it.isObsolete }.flatMap { it.sources }.mapTo(mutableSetOf()) { it.id }
+    }
+    val (attention, remaining) = remember(list, obsoleteIds) {
+        list.partition { (source, _) -> source.isStub || source.id in obsoleteIds }
+    }
+    val searching = !state.searchQuery.isNullOrBlank()
 
     BackHandler(enabled = !state.searchQuery.isNullOrBlank()) {
         onChangeSearchQuery("")
@@ -132,61 +140,46 @@ private fun MigrateSourceList(
     Column(
         modifier = Modifier.padding(contentPadding),
     ) {
-        val visibleSources = remember(list, filterObsoleteSource, isHentaiEnabled) {
-            list.filter {
-                !filterObsoleteSource ||
-                    (it.first.installedExtension?.isObsolete != false && (!isHentaiEnabled || it.first.id !in eHentaiSourceIds))
-            }
-        }
-        Surface(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.extraLarge,
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    stringResource(MR.strings.migration_selection_prompt),
-                    style = MaterialTheme.typography.titleMedium,
+            Text(
+                stringResource(KMR.strings.migration_from_source),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(KMR.strings.migration_source_totals, list.size, list.sumOf { it.second }),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Box {
+                var menuOpen by remember { mutableStateOf(false) }
+                val byCount = sortingMode == SetMigrateSorting.Mode.TOTAL
+                val descending = sortingDirection == SetMigrateSorting.Direction.DESCENDING
+                AssistChip(
+                    onClick = { menuOpen = true },
+                    label = { Text(stringResource(if (byCount) MR.strings.action_sort_count else MR.strings.action_sort_alpha)) },
+                    trailingIcon = {
+                        Icon(
+                            if (descending) Icons.Outlined.ArrowDownward else Icons.Outlined.ArrowUpward,
+                            contentDescription = stringResource(if (descending) MR.strings.action_desc else MR.strings.action_asc),
+                        )
+                    },
                 )
-                Text(
-                    "Источников: ${visibleSources.size} · Тайтлов: ${visibleSources.sumOf { it.second }}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(
-                        selected = filterObsoleteSource,
-                        onClick = { filterObsoleteSource = !filterObsoleteSource },
-                        label = { Text(stringResource(MR.strings.ext_obsolete)) },
-                        leadingIcon = { Icon(Icons.Outlined.NewReleases, contentDescription = null) },
-                    )
-                    FilterChip(
-                        selected = sortingMode == SetMigrateSorting.Mode.TOTAL,
-                        onClick = onToggleSortingMode,
-                        label = {
-                            Text(stringResource(if (sortingMode == SetMigrateSorting.Mode.TOTAL) MR.strings.action_sort_count else MR.strings.action_sort_alpha))
-                        },
-                        leadingIcon = {
-                            Icon(
-                                if (sortingMode == SetMigrateSorting.Mode.TOTAL) Icons.Outlined.Numbers else Icons.Outlined.SortByAlpha,
-                                contentDescription = null,
-                            )
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(if (byCount) MR.strings.action_sort_alpha else MR.strings.action_sort_count)) },
+                        onClick = {
+                            menuOpen = false
+                            onToggleSortingMode()
                         },
                     )
-                    FilterChip(
-                        selected = sortingDirection == SetMigrateSorting.Direction.DESCENDING,
-                        onClick = onToggleSortingDirection,
-                        label = {
-                            Text(stringResource(if (sortingDirection == SetMigrateSorting.Direction.DESCENDING) MR.strings.action_desc else MR.strings.action_asc))
-                        },
-                        leadingIcon = {
-                            Icon(
-                                if (sortingDirection == SetMigrateSorting.Direction.DESCENDING) Icons.Outlined.ArrowDownward else Icons.Outlined.ArrowUpward,
-                                contentDescription = null,
-                            )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(if (descending) MR.strings.action_asc else MR.strings.action_desc)) },
+                        onClick = {
+                            menuOpen = false
+                            onToggleSortingDirection()
                         },
                     )
                 }
@@ -203,21 +196,45 @@ private fun MigrateSourceList(
                 contentPadding = PaddingValues(top = searchBoxHeight),
                 // KMK <--
             ) {
-                items(
-                    items = visibleSources,
-                    key = { (source, _) -> "migrate-${source.id}" },
-                ) { (source, count) ->
-                    MigrateSourceItem(
-                        // KMK -->
-                        // modifier = Modifier.animateItem(),
-                        modifier = Modifier.animateItemFastScroll()
-                            .padding(end = MaterialTheme.padding.small),
-                        // KMK <--
-                        source = source,
-                        count = count,
-                        onClickItem = { onClickItem(source) },
-                        onLongClickItem = { onLongClickItem(source) },
-                    )
+                if (list.isEmpty() && searching) {
+                    item { Text(stringResource(MR.strings.no_results_found), modifier = Modifier.padding(16.dp)) }
+                }
+                for ((index, group) in listOf(attention, remaining).withIndex()) {
+                    if (group.isEmpty()) continue
+                    val firstGroup = index == 0
+                    if (firstGroup || attention.isNotEmpty()) {
+                        item(key = "migration-group-$index") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.medium)
+                                    .clickable(enabled = firstGroup && !searching) { collapsed = !collapsed }
+                                    .heightIn(min = 48.dp).padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val label = if (firstGroup) KMR.strings.migration_attention else KMR.strings.migration_other_sources
+                                Text(
+                                    "${stringResource(label)} · ${group.size}",
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                if (firstGroup && !searching) {
+                                    Icon(if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess, null)
+                                }
+                            }
+                        }
+                    }
+                    if (firstGroup && collapsed && !searching) continue
+                    items(group, key = { (source, _) -> source.id }) { (source, count) ->
+                        MigrateSourceItem(
+                            modifier = Modifier.animateItemFastScroll().padding(horizontal = 12.dp, vertical = 1.dp)
+                                .background(MaterialTheme.colorScheme.surfaceContainer),
+                            source = source,
+                            obsolete = source.id in obsoleteIds,
+                            count = count,
+                            onClickItem = { onClickItem(source) },
+                            onLongClickItem = { onLongClickItem(source) },
+                        )
+                    }
                 }
             }
 
@@ -246,6 +263,7 @@ private fun MigrateSourceList(
 private fun MigrateSourceItem(
     source: Source,
     count: Long,
+    obsolete: Boolean,
     onClickItem: () -> Unit,
     onLongClickItem: () -> Unit,
     modifier: Modifier = Modifier,
@@ -261,6 +279,7 @@ private fun MigrateSourceItem(
             BadgeGroup {
                 Badge(text = "$count")
             }
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
         },
         content = { _, sourceLangString, /* KMK --> */ lang /* KMK <-- */ ->
             Column(
@@ -288,27 +307,16 @@ private fun MigrateSourceItem(
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    if (source.isStub) {
-                        Text(
-                            modifier = Modifier.secondaryItemAlpha(),
-                            text = stringResource(MR.strings.not_installed),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        // KMK -->
-                    } else if (source.installedExtension?.isObsolete == true) {
-                        Text(
-                            modifier = Modifier.secondaryItemAlpha(),
-                            text = stringResource(MR.strings.ext_obsolete),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        // KMK <--
-                    }
+                }
+                if (source.isStub || obsolete) {
+                    Text(
+                        modifier = Modifier.secondaryItemAlpha(),
+                        text = stringResource(if (obsolete) KMR.strings.migration_obsolete_extension else KMR.strings.migration_unavailable_source),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
         },

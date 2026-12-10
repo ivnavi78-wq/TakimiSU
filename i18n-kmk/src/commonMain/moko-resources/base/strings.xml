@@ -313,4 +313,10 @@
     <string name="extension_segment_mine">Мои</string>
     <string name="extension_segment_catalog">Каталог</string>
     <string name="extension_mine_empty">Нет установленных расширений</string>
+    <string name="migration_from_source">Откуда переносим?</string>
+    <string name="migration_source_totals">Источников: %1$d · Тайтлов: %2$d</string>
+    <string name="migration_attention">Требуют внимания</string>
+    <string name="migration_other_sources">Остальные</string>
+    <string name="migration_obsolete_extension">Расширение устарело</string>
+    <string name="migration_unavailable_source">Источник недоступен</string>
 </resources>
