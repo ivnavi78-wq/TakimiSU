@@ -325,25 +325,42 @@ class UpdateMangaFromRemote(
 
         val thumbnailUrl = remoteManga.thumbnail_url?.takeIf { it.isNotEmpty() }
 
-        val success = mangaRepository.update(
-            MangaUpdate(
-                id = localManga.id,
-                title = title,
-                coverLastModified = coverLastModified,
-                author = remoteManga.author,
-                artist = remoteManga.artist,
-                description = remoteManga.description,
-                genre = remoteManga.getGenres(),
-                thumbnailUrl = thumbnailUrl,
-                status = remoteManga.status.toLong(),
-                updateStrategy = remoteManga.update_strategy,
-                initialized = true,
-                memo = remoteManga.memo,
-            ),
+        val update = MangaUpdate(
+            id = localManga.id,
+            title = title,
+            coverLastModified = coverLastModified,
+            author = remoteManga.author,
+            artist = remoteManga.artist,
+            description = remoteManga.description,
+            genre = remoteManga.getGenres(),
+            thumbnailUrl = thumbnailUrl,
+            status = remoteManga.status.toLong(),
+            updateStrategy = remoteManga.update_strategy,
+            initialized = true,
+            memo = remoteManga.memo,
         )
-        if (success && title != null) {
+        // A remote snapshot with no new metadata does not need another SQL write.
+        // Manual detail refresh keeps its existing explicit refresh behavior.
+        if (!manualFetch && !hasRemoteMetadataChange(localManga, update)) return true
+
+        val success = mangaRepository.update(update)
+        if (success && title != null && title != localManga.ogTitle) {
             downloadManager.renameManga(localManga, title)
         }
         return success
     }
 }
+
+/** Mirror nullable partial-update semantics and compare original, not user-overridden metadata. */
+internal fun hasRemoteMetadataChange(manga: Manga, update: MangaUpdate): Boolean =
+    (update.title != null && update.title != manga.ogTitle) ||
+        (update.coverLastModified != null && update.coverLastModified != manga.coverLastModified) ||
+        (update.author != null && update.author != manga.ogAuthor) ||
+        (update.artist != null && update.artist != manga.ogArtist) ||
+        (update.description != null && update.description != manga.ogDescription) ||
+        (update.genre != null && update.genre != manga.ogGenre) ||
+        (update.thumbnailUrl != null && update.thumbnailUrl != manga.ogThumbnailUrl) ||
+        (update.status != null && update.status != manga.ogStatus) ||
+        (update.updateStrategy != null && update.updateStrategy != manga.updateStrategy) ||
+        (update.initialized != null && update.initialized != manga.initialized) ||
+        (update.memo != null && update.memo != manga.memo)
