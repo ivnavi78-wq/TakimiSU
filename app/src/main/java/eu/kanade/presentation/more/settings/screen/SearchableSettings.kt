@@ -22,7 +22,7 @@ interface SearchableSettings : Screen {
     fun RowScope.AppBarAction() {
     }
 
-    fun useGroupedCards(): Boolean = false
+    fun useGroupedCards(): Boolean = true
 
     @Composable
     override fun Content() {

@@ -238,7 +238,7 @@ private fun TakimiPrefScaffold(
     title: String,
     onBack: () -> Unit,
     items: List<Preference>,
-    groupedCards: Boolean = false,
+    groupedCards: Boolean = true,
 ) {
     Scaffold(
         topBar = { scrollBehavior ->

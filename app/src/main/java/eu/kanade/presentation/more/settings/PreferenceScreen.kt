@@ -90,28 +90,12 @@ fun PreferenceScreen(
                         if (groupedCards) {
                             val first = index == firstEnabled
                             val last = index == lastEnabled
-                            val shape = RoundedCornerShape(
-                                topStart = if (first) 20.dp else 5.dp,
-                                topEnd = if (first) 20.dp else 5.dp,
-                                bottomStart = if (last) 20.dp else 5.dp,
-                                bottomEnd = if (last) 20.dp else 5.dp,
+                            GroupedPreferenceRow(
+                                item = item,
+                                highlightKey = highlightKey,
+                                first = first,
+                                last = last,
                             )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
-                                    .padding(bottom = if (item.enabled && !last) 2.dp else 0.dp)
-                                    .clip(shape)
-                                    .background(
-                                        if (item.title == highlightKey) {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainer
-                                        },
-                                    ),
-                            ) {
-                                PreferenceItem(item = item, highlightKey = null)
-                            }
                         } else {
                             PreferenceItem(item = item, highlightKey = highlightKey)
                         }
@@ -125,13 +109,50 @@ fun PreferenceScreen(
 
                 // Create Preference Item
                 is Preference.PreferenceItem<*, *> -> item {
-                    PreferenceItem(
-                        item = preference,
-                        highlightKey = highlightKey,
-                    )
+                    if (groupedCards && preference !is Preference.PreferenceItem.InfoPreference) {
+                        GroupedPreferenceRow(
+                            item = preference,
+                            highlightKey = highlightKey,
+                            first = i == 0 || items[i - 1] is Preference.PreferenceGroup,
+                            last = i == items.lastIndex || items[i + 1] is Preference.PreferenceGroup,
+                        )
+                    } else {
+                        PreferenceItem(item = preference, highlightKey = highlightKey)
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun GroupedPreferenceRow(
+    item: Preference.PreferenceItem<*, *>,
+    highlightKey: String?,
+    first: Boolean,
+    last: Boolean,
+) {
+    val shape = RoundedCornerShape(
+        topStart = if (first) 20.dp else 5.dp,
+        topEnd = if (first) 20.dp else 5.dp,
+        bottomStart = if (last) 20.dp else 5.dp,
+        bottomEnd = if (last) 20.dp else 5.dp,
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .padding(bottom = if (item.enabled && !last) 2.dp else 0.dp)
+            .clip(shape)
+            .background(
+                if (item.title == highlightKey) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
+                },
+            ),
+    ) {
+        PreferenceItem(item = item, highlightKey = null)
     }
 }
 
