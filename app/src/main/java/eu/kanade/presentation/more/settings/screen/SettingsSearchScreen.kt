@@ -1,6 +1,5 @@
 package eu.kanade.presentation.more.settings.screen
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Column
@@ -31,7 +30,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -220,44 +222,51 @@ private fun SearchResult(
             .toList()
     }
 
-    Crossfade(targetState = result) {
-        when {
-            it.isEmpty() -> {
-                EmptyScreen(stringResource(MR.strings.no_results_found))
-            }
-            else -> {
-                LazyColumn(
-                    modifier = modifier.fillMaxSize(),
-                    state = listState,
-                    contentPadding = contentPadding,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    items(
-                        items = it,
-                        key = { item -> item.stableKey },
-                    ) { item ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onItemClick(item) }
-                                .padding(horizontal = 24.dp, vertical = 14.dp),
-                        ) {
-                            Text(
-                                text = item.title,
-                                overflow = TextOverflow.Ellipsis,
-                                maxLines = 2,
-                                fontWeight = FontWeight.Normal,
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Text(
-                                text = item.breadcrumbs,
-                                modifier = Modifier.paddingFromBaseline(top = 16.dp),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
+    // One list owns the scroll state; do not animate two competing lists on each keystroke.
+    var previousQuery by rememberSaveable { mutableStateOf(searchKey) }
+    LaunchedEffect(searchKey) {
+        if (previousQuery != searchKey) {
+            previousQuery = searchKey
+            if (result.isNotEmpty()) listState.scrollToItem(0)
+        }
+    }
+
+    when {
+        result.isEmpty() -> {
+            EmptyScreen(stringResource(MR.strings.no_results_found))
+        }
+        else -> {
+            LazyColumn(
+                modifier = modifier.fillMaxSize(),
+                state = listState,
+                contentPadding = contentPadding,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                items(
+                    items = result,
+                    key = { item -> item.stableKey },
+                ) { item ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onItemClick(item) }
+                            .padding(horizontal = 24.dp, vertical = 14.dp),
+                    ) {
+                        Text(
+                            text = item.title,
+                            overflow = TextOverflow.Ellipsis,
+                            maxLines = 2,
+                            fontWeight = FontWeight.Normal,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = item.breadcrumbs,
+                            modifier = Modifier.paddingFromBaseline(top = 16.dp),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
             }
