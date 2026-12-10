@@ -1,0 +1,72 @@
+name: Publish verified test build 187
+# Recovery of successful build 105, whose publication flag was omitted.
+on:
+  push:
+    branches: [fix/full-audit]
+    paths:
+      - '.github/workflows/takimisu_publish_187.yml'
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: takimi-test-publish-187
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'ivnavi78-wq/TakimiSU' && github.ref == 'refs/heads/fix/full-audit'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_SHA: ae3c7c2b574efc3895ebae9dbec855deaec28f11
+      BUILD_RUN: '48606578951'
+      ARTIFACT_ID: '16435172926'
+      ARTIFACT_DIGEST: '73986f2d52707efbdb18b5a975c283818b6c26d6fb5f11a1047fd764fdbfa4fa'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ae3c7c2b574efc3895ebae9dbec855deaec28f11
+          fetch-depth: 0
+      - name: Validate successful source run and exact artifact
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BUILD_SHA"
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" | jq -e --arg sha "$BUILD_SHA" '.head_sha == $sha and .head_branch == "fix/full-audit" and .workflow_id == 437480909 and .run_number == 105 and .status == "completed" and .conclusion == "success"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" | jq -e --arg sha "$BUILD_SHA" --arg digest "sha256:$ARTIFACT_DIGEST" --arg run "$BUILD_RUN" '.name == "TakimiSU-devRelease-apk" and .expired == false and .digest == $digest and .workflow_run.head_sha == $sha and (.workflow_run.id | tostring) == $run'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/verified-apks.zip"
+          printf '%s  %s\n' "$ARTIFACT_DIGEST" "$RUNNER_TEMP/verified-apks.zip" | sha256sum -c -
+          mkdir -p verified-apks
+          unzip -q "$RUNNER_TEMP/verified-apks.zip" -d verified-apks
+      - name: Recheck signatures and prepare exact release asset set
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          AAPT=$(find "$SDK/build-tools" -type f -name aapt | sort -V | tail -n 1)
+          APKSIGNER=$(find "$SDK/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          test -x "$AAPT"
+          test -x "$APKSIGNER"
+          mkdir -p release-apks
+          mapfile -d '' apks < <(find verified-apks -type f -name '*.apk' -print0)
+          test "${#apks[@]}" -eq 5
+          for apk in "${apks[@]}"; do
+            "$APKSIGNER" verify --print-certs "$apk"
+            metadata=$("$AAPT" dump badging "$apk" | sed -n '1p')
+            [[ "$metadata" == *"name='app.takimisu.dev'"* && "$metadata" == *"versionCode='187'"* ]]
+            case "$(basename "$apk")" in
+              *arm64-v8a*) abi=arm64-v8a ;;
+              *armeabi-v7a*) abi=armeabi-v7a ;;
+              *x86_64*) abi=x86_64 ;;
+              *x86*) abi=x86 ;;
+              *universal*) abi=universal ;;
+              *) echo "::error::Unknown APK ABI"; exit 1 ;;
+            esac
+            test ! -e "release-apks/TakimiSU-dev-$abi.apk"
+            cp "$apk" "release-apks/TakimiSU-dev-$abi.apk"
+          done
+      - name: Publish original verified APKs as test prerelease
+        run: |
+          set -euo pipefail
+          GITHUB_SHA="$BUILD_SHA" python3 scripts/publish_verified_test_update.py takimi-dev-187
