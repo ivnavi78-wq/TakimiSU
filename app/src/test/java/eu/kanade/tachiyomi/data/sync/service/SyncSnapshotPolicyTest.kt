@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
+import eu.kanade.tachiyomi.data.backup.models.BackupHistoryChapterIdentity
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -112,5 +113,21 @@ class SyncSnapshotPolicyTest {
         val second = BackupManga(source = 1, url = "/second", chapters = listOf(BackupChapter("/chapter", "Second")))
         SyncSnapshotPolicy.validate(Backup(listOf(first, second)))
         SyncSnapshotPolicy.validate(Backup(emptyList()))
+    }
+
+    @Test
+    fun `unsupported history release identities report anonymous aggregate conflicts`() {
+        val history = BackupHistory(
+            url = "/chapter",
+            lastRead = 100,
+            chapterIdentity = BackupHistoryChapterIdentity("Release", null, 1f, 10L, 20L, 0L),
+        )
+        val first = BackupManga(source = 1, url = "/first", history = listOf(history, history.copy()))
+        val second = BackupManga(source = 1, url = "/second", history = listOf(history.copy()))
+        val error = assertThrows(SyncSnapshotPolicy.InvalidSnapshot::class.java) {
+            SyncSnapshotPolicy.validate(Backup(listOf(first, second)))
+        }
+        assertEquals("ambiguous_history_chapter", error.reason)
+        assertEquals(mapOf("ambiguous_history_titles" to 2, "ambiguous_history_rows" to 3), error.counts)
     }
 }
