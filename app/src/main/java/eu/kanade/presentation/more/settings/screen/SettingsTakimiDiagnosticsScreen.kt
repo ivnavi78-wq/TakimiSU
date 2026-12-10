@@ -166,6 +166,8 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         fun updateJson(it: LibraryUpdateSummary): JSONObject = JSONObject()
             .put("scope", "chapter_update_phase")
             .put("elapsed_ms", it.elapsedMillis)
+            .put("prediction_preflight_ms", it.predictionMillis ?: JSONObject.NULL)
+            .put("queue_selection_ms", it.selectionMillis ?: JSONObject.NULL)
             .put("queued", it.queued)
             .put("library_size", it.librarySize ?: JSONObject.NULL)
             .put("selected_scope_size", it.selectedScopeSize ?: JSONObject.NULL)

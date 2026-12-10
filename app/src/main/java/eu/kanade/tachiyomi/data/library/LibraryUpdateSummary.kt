@@ -36,6 +36,10 @@ internal data class LibraryUpdateSummary(
     val scopeExclusions: Map<String, Int> = emptyMap(),
     val sourceTimings: List<SourceTiming> = emptyList(),
     val adaptiveSourceConcurrency: Boolean? = null,
+    // KMK -->
+    val predictionMillis: Long? = null,
+    val selectionMillis: Long? = null,
+    // KMK <--
 ) {
     @Serializable
     data class SourceDeferral(val queued: Int, val reasons: Map<String, Int>)
@@ -104,6 +108,9 @@ internal data class LibraryUpdateSummary(
                 else -> "Область не записана"
             }
             append("Обновление: $scopeLabel")
+            if (predictionMillis != null && selectionMillis != null) {
+                append("\nПроверка прогноза: $predictionMillis мс · Подбор тайтлов: $selectionMillis мс")
+            }
             append("\nВ библиотеке: $library · выбрано: $scope")
             append("\nНе входят в выборку: ${(library - scope).coerceAtLeast(0)}")
             scopeExclusions.forEach { (reason, count) ->

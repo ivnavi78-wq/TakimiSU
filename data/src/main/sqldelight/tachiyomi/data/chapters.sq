@@ -78,6 +78,13 @@ AND (
     -- KMK <--
 );
 
+-- KMK -->
+getReleaseDatesByMangaIds:
+SELECT DISTINCT manga_id, date_upload
+FROM chapters
+WHERE manga_id IN :mangaIds AND date_upload > 0;
+-- KMK <--
+
 -- Backup exports all chapters, including filtered scanlators and bookmarks.
 getBackupChaptersByMangaIds:
 SELECT C.*

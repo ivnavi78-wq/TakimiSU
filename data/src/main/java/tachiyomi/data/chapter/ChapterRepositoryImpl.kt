@@ -198,6 +198,15 @@ class ChapterRepositoryImpl(
         }
     }
 
+    // KMK -->
+    override suspend fun getReleaseDatesByMangaIds(mangaIds: List<Long>): Map<Long, List<Long>> {
+        if (mangaIds.isEmpty()) return emptyMap()
+        return handler.awaitList {
+            chaptersQueries.getReleaseDatesByMangaIds(mangaIds) { mangaId, date -> mangaId to date }
+        }.groupBy({ it.first }, { it.second })
+    }
+    // KMK <--
+
     override suspend fun getScanlatorsByMangaId(mangaId: Long): List<String> {
         return handler.awaitList {
             chaptersQueries.getScanlatorsByMangaId(mangaId) { it.orEmpty() }

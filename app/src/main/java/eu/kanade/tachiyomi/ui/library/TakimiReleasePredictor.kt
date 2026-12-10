@@ -5,17 +5,13 @@ import android.util.AtomicFile
 import android.util.Log
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import tachiyomi.core.common.util.lang.withIOContext
-import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
-import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
@@ -81,7 +77,7 @@ private data class ReleasePredictorCacheFile(
 internal fun releasePredictionIdentity(sourceId: Long, url: String): String? {
     if (url.isBlank()) return null
     val bytes = "$sourceId:$url".toByteArray(Charsets.UTF_8)
-    return MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    return MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
 }
 
 object TakimiReleasePredictor {
@@ -137,22 +133,21 @@ object TakimiReleasePredictor {
         null -> ""
     }
 
-    fun computeForChapters(
+    internal fun computeForReleaseDates(
         mangaId: Long,
         title: String,
         sourceId: Long,
         sourceName: String,
         unreadCount: Int,
-        chapters: List<Chapter>,
+        releaseDates: List<Long>,
         nowMs: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): MangaReleasePrediction? {
-        if (chapters.size < 3) return null
+        if (releaseDates.size < 3) return null
 
         // Берём реальные даты публикации (не из будущего), дедуплицируем пачки в один релизный день
         val latestByDay = mutableMapOf<LocalDate, Long>()
-        for (chapter in chapters) {
-            val rawTs = chapter.dateUpload
+        for (rawTs in releaseDates) {
             val ts = if (rawTs in 1L..9_999_999_999L) rawTs * 1000L else rawTs
             if (ts !in 1L..nowMs) continue
             val date = Instant.ofEpochMilli(ts).atZone(zoneId).toLocalDate()
@@ -242,7 +237,7 @@ object TakimiReleasePredictor {
     private suspend fun computePredictionsLocked(): List<MangaReleasePrediction> = withIOContext {
         val generation = synchronized(lock) { ++cacheGeneration }
         val library = Injekt.get<GetLibraryManga>().await()
-        val getChapters = Injekt.get<GetChaptersByMangaId>()
+        val chapters = Injekt.get<ChapterRepository>()
         val sourceManager = Injekt.get<SourceManager>()
         val nowMs = System.currentTimeMillis()
         val zoneId = ZoneId.systemDefault()
@@ -257,29 +252,24 @@ object TakimiReleasePredictor {
                     lm.totalChapters >= 3L
             }
 
-        // Bound the number of live coroutines as well as concurrent database reads.
-        // A failed read must not publish an apparently complete prediction cache.
-        val results = ongoing.chunked(6).flatMap { batch ->
-            coroutineScope {
-                batch.map { lm ->
-                    async {
-                        val manga = lm.manga
-                        val chapters = getChapters.awaitStrict(manga.id, applyFilter = false)
-                        val sourceName = sourceManager.getOrStub(manga.source).name.ifBlank { "#${manga.source}" }
-                        computeForChapters(
-                            mangaId = manga.id,
-                            title = manga.title,
-                            sourceId = manga.source,
-                            sourceName = sourceName,
-                            unreadCount = lm.unreadCount.toInt(),
-                            chapters = chapters,
-                            nowMs = nowMs,
-                            zoneId = zoneId,
-                        )
-                    }
-                }.awaitAll().filterNotNull()
+        // KMK --> Bound SQL parameters and release each batch before reading the next.
+        val results = ongoing.chunked(64).flatMap { batch ->
+            val releaseDates = chapters.getReleaseDatesByMangaIds(batch.map { it.manga.id })
+            batch.mapNotNull { lm ->
+                val manga = lm.manga
+                computeForReleaseDates(
+                    mangaId = manga.id,
+                    title = manga.title,
+                    sourceId = manga.source,
+                    sourceName = sourceManager.getOrStub(manga.source).name.ifBlank { "#${manga.source}" },
+                    unreadCount = lm.unreadCount.toInt(),
+                    releaseDates = releaseDates[manga.id].orEmpty(),
+                    nowMs = nowMs,
+                    zoneId = zoneId,
+                )
             }
         }
+        // KMK <--
 
         val owners = ongoing.associateBy { it.manga.id }
         val cacheEntries = results.mapNotNull { pred ->

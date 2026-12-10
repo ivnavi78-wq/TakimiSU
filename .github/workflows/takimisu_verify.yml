@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: build 190 device feedback on selection, bottom bars, reader and statistics
+# Control checkpoint: release-date projection and queue preflight diagnostics
 
 on:
   push:

@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
-import tachiyomi.domain.chapter.model.Chapter
 import java.time.Instant
 import java.time.ZoneOffset
 
@@ -13,15 +12,13 @@ class TakimiReleasePredictorTest {
     private val day = 86_400_000L
 
     private fun predict(vararg dates: Long): MangaReleasePrediction? =
-        TakimiReleasePredictor.computeForChapters(
+        TakimiReleasePredictor.computeForReleaseDates(
             mangaId = 1L,
             title = "Fixture",
             sourceId = 2L,
             sourceName = "Fixture source",
             unreadCount = 0,
-            chapters = dates.mapIndexed { i, date ->
-                Chapter.create().copy(id = i.toLong() + 1, dateUpload = date)
-            },
+            releaseDates = dates.toList(),
             nowMs = now,
             zoneId = ZoneOffset.UTC,
         )

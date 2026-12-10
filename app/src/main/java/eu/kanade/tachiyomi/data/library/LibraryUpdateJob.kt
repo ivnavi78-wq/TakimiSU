@@ -279,19 +279,23 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             val group = inputData.getInt(KEY_GROUP, LibraryGroup.BY_DEFAULT)
             val groupExtra = inputData.getString(KEY_GROUP_EXTRA)
             // SY <--
+            val diagnosticConsent = if (target == Target.CHAPTERS) LibraryUpdateSummary.begin(Injekt.get()) else null
+            val planningStart = SystemClock.elapsedRealtime()
             if (tags.contains(WORK_NAME_AUTO) && target == Target.CHAPTERS && categoryId == -1L &&
                 group == LibraryGroup.BY_DEFAULT && targetMangaIds == null &&
                 TakimiUpdateAccelerator.isSmartWindowEnabled(Injekt.get<PreferenceStore>())
             ) {
                 eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.refreshCacheIfStale(force = false)
             }
+            val selectionStart = SystemClock.elapsedRealtime()
             addMangaToQueue(categoryId, group, groupExtra, targetMangaIds)
 
+            val selectionMillis = SystemClock.elapsedRealtime() - selectionStart
             // KMK <--
             withIOContext {
                 try {
                     when (target) {
-                        Target.CHAPTERS -> updateChapterList()
+                        Target.CHAPTERS -> updateChapterList(diagnosticConsent, selectionStart - planningStart, selectionMillis)
                         // SY -->
                         Target.SYNC_FOLLOWS -> syncFollows()
                         Target.PUSH_FAVORITES -> pushFavorites()
@@ -371,7 +375,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     private suspend fun addMangaToQueue(categoryId: Long, group: Int, groupExtra: String?, targetMangaIds: Set<Long>?) {
         // KMK <--
         val libraryManga = getLibraryManga.await()
-        librarySize = libraryManga.distinctBy { it.manga.id }.size
+        librarySize = libraryManga.mapTo(HashSet()) { it.manga.id }.size
         selectedScopeSize = 0
         selectionScope = null
         scopeExclusions.clear()
@@ -489,7 +493,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         }
 
         val restrictions = TakimiUpdateAccelerator.activeSmartRestrictions(automaticChapterUpdate, libraryPreferences.autoUpdateMangaRestrictions().get())
-        val skippedUpdates = mutableListOf<Pair<Manga, String?>>()
         val (_, fetchWindowUpperBound) = fetchInterval.getWindow(ZonedDateTime.now())
         val smartWindowActive = automaticChapterUpdate && categoryId == -1L &&
             group == LibraryGroup.BY_DEFAULT &&
@@ -525,43 +528,31 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 when {
                     it.manga.updateStrategy == UpdateStrategy.ONLY_FETCH_ONCE && it.totalChapters > 0L -> {
                         excludeFromQueue("fetch_once")
-                        skippedUpdates.add(
-                            it.manga to
-                                context.stringResource(MR.strings.skipped_reason_not_always_update),
-                        )
                         false
                     }
 
                     MANGA_NON_COMPLETED in restrictions && it.manga.status.toInt() == SManga.COMPLETED -> {
                         excludeFromQueue("completed")
-                        skippedUpdates.add(it.manga to context.stringResource(MR.strings.skipped_reason_completed))
                         false
                     }
 
                     MANGA_HAS_UNREAD in restrictions && it.unreadCount != 0L -> {
                         excludeFromQueue("unread")
-                        skippedUpdates.add(it.manga to context.stringResource(MR.strings.skipped_reason_not_caught_up))
                         false
                     }
 
                     MANGA_NON_READ in restrictions && it.totalChapters > 0L && !it.hasStarted -> {
                         excludeFromQueue("not_started")
-                        skippedUpdates.add(it.manga to context.stringResource(MR.strings.skipped_reason_not_started))
                         false
                     }
 
                     automaticChapterUpdate && it.manga.fetchInterval == -FetchInterval.MANUAL_DISABLE -> {
                         excludeFromQueue("manual_only")
-                        skippedUpdates.add(it.manga to context.stringResource(MR.strings.skipped_reason_not_in_release_period))
                         false
                     }
 
                     MANGA_OUTSIDE_RELEASE_PERIOD in restrictions && it.manga.nextUpdate > fetchWindowUpperBound -> {
                         excludeFromQueue("release_period")
-                        skippedUpdates.add(
-                            it.manga to
-                                context.stringResource(MR.strings.skipped_reason_not_in_release_period),
-                        )
                         false
                     }
 
@@ -576,7 +567,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             url = it.manga.url,
                         ) -> {
                         excludeFromQueue("smart_window")
-                        skippedUpdates.add(it.manga to "Вне умного окна релиза (TakimiSU)")
                         false
                     }
 
@@ -605,16 +595,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
         notifier.showQueueSizeWarningNotificationIfNeeded(mangaToUpdate.asSequence().map { it.manga.source })
 
-        if (skippedUpdates.isNotEmpty()) {
-            // TODO: surface skipped reasons to user?
-            logcat {
-                skippedUpdates
-                    .groupBy { it.second }
-                    .map { (reason, entries) ->
-                        "$reason: ${entries.size}"
-                    }
-                    .joinToString()
-            }
+        if (queueExclusions.isNotEmpty()) {
+            logcat { "Library update exclusions: $queueExclusions" }
         }
     }
 
@@ -626,12 +608,11 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
      *
      * @return an observable delivering the progress of each update.
      */
-    private suspend fun updateChapterList() {
+    private suspend fun updateChapterList(diagnosticConsent: String?, predictionMillis: Long, selectionMillis: Long) {
         val automatic = WORK_NAME_AUTO in tags
         val fetchDetails = !inputData.getBoolean(KEY_CHAPTERS_ONLY, false) && libraryPreferences.autoUpdateMetadata().get()
         val startedElapsed = SystemClock.elapsedRealtime()
         val prefStore = Injekt.get<PreferenceStore>()
-        val diagnosticConsent = LibraryUpdateSummary.begin(prefStore)
         val maxConcurrentSources = TakimiUpdateAccelerator.getConcurrentSources(prefStore)
         val concurrencySetting = TakimiUpdateAccelerator.getSourceConcurrencySetting(prefStore)
         val perSourceConcurrency = TakimiUpdateAccelerator.baseSourceConcurrency(concurrencySetting)
@@ -1110,6 +1091,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         diagnosticConsent,
                         LibraryUpdateSummary(
                             elapsedMillis = (SystemClock.elapsedRealtime() - startedElapsed).coerceAtLeast(0L),
+                            predictionMillis = predictionMillis,
+                            selectionMillis = selectionMillis,
                             queued = mangaToUpdate.size,
                             librarySize = librarySize,
                             selectedScopeSize = selectedScopeSize,
