@@ -78,7 +78,8 @@ class LibraryUpdateNotifier(
     val progressNotificationBuilder by lazy {
         context.notificationBuilder(Notifications.CHANNEL_LIBRARY_PROGRESS) {
             setContentTitle(context.stringResource(MR.strings.app_name))
-            setSmallIcon(R.drawable.ic_takimisu_notification)
+            setSmallIcon(R.drawable.ic_takimisu_status)
+            setLargeIcon(notificationBitmap)
             automatic?.let { setContentText(if (it) "Автоматически · по расписанию" else "Вручную") }
             setOngoing(true)
             setOnlyAlertOnce(true)
@@ -163,7 +164,7 @@ class LibraryUpdateNotifier(
         ) {
             setContentTitle(context.pluralStringResource(MR.plurals.notification_update_error, failed, failed))
             setContentText(context.stringResource(MR.strings.action_show_errors))
-            setSmallIcon(R.drawable.ic_takimisu_notification)
+            setSmallIcon(R.drawable.ic_takimisu_status)
 
 
             setContentIntent(NotificationReceiver.openErrorLogPendingActivity(context))
@@ -204,7 +205,7 @@ class LibraryUpdateNotifier(
                 }
             }
 
-            setSmallIcon(R.drawable.ic_takimisu_notification)
+            setSmallIcon(R.drawable.ic_takimisu_status)
 
             setLargeIcon(notificationBitmap)
 
@@ -240,7 +241,7 @@ class LibraryUpdateNotifier(
             val description = getNewChaptersDescription(chapters)
             setContentText(description)
 
-            setSmallIcon(R.drawable.ic_takimisu_notification)
+            setSmallIcon(R.drawable.ic_takimisu_status)
 
 
             if (icon != null) {
