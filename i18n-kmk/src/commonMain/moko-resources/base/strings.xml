@@ -376,4 +376,6 @@
     <string name="restore_sections">What to restore</string>
     <string name="restore_count">%1$d of %2$d</string>
     <string name="restore_available">Restore is available</string>
+    <string name="csv_export_title">Export library to CSV</string>
+    <string name="csv_export_columns">Table columns</string>
 </resources>

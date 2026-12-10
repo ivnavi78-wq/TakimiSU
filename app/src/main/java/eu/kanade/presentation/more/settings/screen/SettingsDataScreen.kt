@@ -25,14 +25,18 @@ import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -536,7 +540,7 @@ object SettingsDataScreen : SearchableSettings {
         }
 
         if (showDialog) {
-            ColumnSelectionDialog(
+            CsvColumnSheet(
                 options = exportOptions,
                 onConfirm = { options ->
                     exportOptions = options
@@ -565,8 +569,9 @@ object SettingsDataScreen : SearchableSettings {
         )
     }
 
+    @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun ColumnSelectionDialog(
+    private fun CsvColumnSheet(
         options: ExportOptions,
         onConfirm: (ExportOptions) -> Unit,
         onDismissRequest: () -> Unit,
@@ -576,23 +581,33 @@ object SettingsDataScreen : SearchableSettings {
         var authorSelected by rememberSaveable(options.includeAuthor) { mutableStateOf(options.includeAuthor) }
         var artistSelected by rememberSaveable(options.includeArtist) { mutableStateOf(options.includeArtist) }
 
-        AlertDialog(
-            onDismissRequest = onDismissRequest,
-            title = {
-                Text(text = stringResource(MR.strings.migration_dialog_what_to_include))
-            },
-            text = {
+        ModalBottomSheet(onDismissRequest = onDismissRequest) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Column(
-                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    ExportColumnRow(stringResource(MR.strings.title), titleSelected) { titleSelected = it }
-                    ExportColumnRow(stringResource(MR.strings.author), authorSelected) { authorSelected = it }
-                    ExportColumnRow(stringResource(MR.strings.artist), artistSelected) { artistSelected = it }
+                    Text(stringResource(KMR.strings.csv_export_title), style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        stringResource(KMR.strings.csv_export_columns),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                        Column {
+                            ExportColumnRow(stringResource(MR.strings.title), titleSelected) { titleSelected = it }
+                            HorizontalDivider(Modifier.padding(horizontal = 12.dp))
+                            ExportColumnRow(stringResource(MR.strings.author), authorSelected) { authorSelected = it }
+                            HorizontalDivider(Modifier.padding(horizontal = 12.dp))
+                            ExportColumnRow(stringResource(MR.strings.artist), artistSelected) { artistSelected = it }
+                        }
+                    }
                 }
-            },
-            confirmButton = {
-                TextButton(
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
                     enabled = titleSelected || authorSelected || artistSelected,
                     onClick = {
                         onConfirm(
@@ -605,15 +620,10 @@ object SettingsDataScreen : SearchableSettings {
                         onDismissRequest()
                     },
                 ) {
-                    Text(text = stringResource(MR.strings.action_save))
+                    Text(stringResource(KMR.strings.backup_choose_destination))
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissRequest) {
-                    Text(text = stringResource(MR.strings.action_cancel))
-                }
-            },
-        )
+            }
+        }
         // KMK <--
     }
 
