@@ -133,8 +133,9 @@ class UpdateMangaFromRemote(
         fetchWindow: Pair<Long, Long>,
         timeoutMillis: Long,
         onSourceFailure: (Exception) -> Unit,
+        onSourceSuccess: () -> Unit = {},
     ): Result<RemoteMangaUpdate> = updateWithSource(
-        source, manga, fetchDetails, true, false, fetchWindow, {}, onSourceFailure, timeoutMillis,
+        source, manga, fetchDetails, true, false, fetchWindow, {}, onSourceFailure, timeoutMillis, onSourceSuccess,
     )
 
     private suspend fun updateWithSource(
@@ -147,6 +148,7 @@ class UpdateMangaFromRemote(
         throttleFunc: suspend () -> Unit,
         onSourceFailure: ((Exception) -> Unit)? = null,
         remoteTimeoutMillis: Long = 0L,
+        onSourceSuccess: (() -> Unit)? = null,
     ): Result<RemoteMangaUpdate> {
         return try {
             val chapters = readChapterSnapshot(manga.id)
@@ -164,6 +166,8 @@ class UpdateMangaFromRemote(
                 onSourceFailure?.invoke(e)
                 throw e
             }
+            currentCoroutineContext().ensureActive()
+            onSourceSuccess?.invoke()
             Result.success(applyRemote(source, manga, update, fetchChapters, manualFetch, fetchWindow))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
