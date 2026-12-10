@@ -1,6 +1,6 @@
 package mihon.feature.migration.config
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.util.fastForEach
 import eu.kanade.core.util.fastFilterNot
 import eu.kanade.domain.source.service.SourcePreferences
@@ -43,7 +44,6 @@ import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.material.Button
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
-import tachiyomi.presentation.core.theme.active
 import tachiyomi.presentation.core.theme.header
 import tachiyomi.presentation.core.util.collectAsState
 
@@ -114,8 +114,9 @@ fun MigrationConfigScreenSheet(
                 val removeDownloads = MigrationFlag.REMOVE_DOWNLOAD in migrationFlags
                 MigrationSheetSwitchItem(
                     title = stringResource(MR.strings.migrationConfigScreen_removeDownloadsTitle),
-                    subtitle = null,
+                    subtitle = "При переносе будут удалены загрузки исходного тайтла, если это разрешено условиями миграции.",
                     checked = removeDownloads,
+                    destructive = true,
                     onClick = {
                         preferences.migrationFlags().getAndSet {
                             // KMK -->
@@ -236,10 +237,16 @@ private fun MigrationSheetSwitchItem(
     title: String,
     subtitle: String?,
     checked: Boolean,
+    destructive: Boolean = false,
     onClick: () -> Unit,
 ) {
     ListItem(
-        headlineContent = { Text(text = title) },
+        headlineContent = {
+            Text(
+                text = title,
+                color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            )
+        },
         supportingContent = subtitle?.let { { Text(text = subtitle) } },
         trailingContent = {
             Switch(
@@ -248,7 +255,11 @@ private fun MigrationSheetSwitchItem(
             )
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.toggleable(
+            value = checked,
+            role = Role.Switch,
+            onValueChange = { onClick() },
+        ),
     )
 }
 
@@ -266,7 +277,7 @@ private fun MigrationSheetWarningItem(
             Icon(
                 imageVector = Icons.Outlined.Warning,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.active,
+                tint = MaterialTheme.colorScheme.error,
             )
         },
         headlineContent = {

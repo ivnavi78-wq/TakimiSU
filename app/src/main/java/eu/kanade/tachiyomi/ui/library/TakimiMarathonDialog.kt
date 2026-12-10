@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.library
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -15,13 +16,15 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,6 +36,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,8 +72,8 @@ fun TakimiMarathonDialog(
     val autoNextEnabled by autoNextPref.changes().collectAsState(initial = autoNextPref.get())
 
     val queueIds by TakimiMarathonStore.queue.collectAsState()
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Очередь, 1 = На вечер
-    var eveningSlotMinutes by remember { mutableIntStateOf(30) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Очередь, 1 = На вечер
+    var eveningSlotMinutes by rememberSaveable { mutableIntStateOf(30) }
     var metaCache by remember { mutableStateOf(emptyMap<Long, MarathonQueueRow>()) }
     var avgMinPerCh by remember { mutableStateOf(3.5) }
     var eveningSuggestions by remember { mutableStateOf<List<TakimiV21Coordinator.EveningMarathonSuggestion>>(emptyList()) }
@@ -128,7 +132,7 @@ fun TakimiMarathonDialog(
 
     AlertDialog(
         onDismissRequest = onDismissRequest,
-        title = { Text("▶ Марафон (${queueIds.size})") },
+        title = { Text("Марафон (${queueIds.size})") },
         text = {
             Column(
                 modifier = Modifier
@@ -137,7 +141,7 @@ fun TakimiMarathonDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -185,19 +189,21 @@ fun TakimiMarathonDialog(
                         )
                     } else {
                         queueRows.forEachIndexed { idx, row ->
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Row(
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                            ) {
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
                                         Text(
                                             text = "${idx + 1}. ${row.title}",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
@@ -206,22 +212,27 @@ fun TakimiMarathonDialog(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    IconButton(
-                                        enabled = idx > 0,
-                                        onClick = { TakimiMarathonStore.moveUp(row.mangaId) },
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
                                     ) {
-                                        Icon(Icons.Outlined.ArrowUpward, contentDescription = "Вверх")
-                                    }
-                                    IconButton(
-                                        enabled = idx < queueRows.lastIndex,
-                                        onClick = { TakimiMarathonStore.moveDown(row.mangaId) },
-                                    ) {
-                                        Icon(Icons.Outlined.ArrowDownward, contentDescription = "Вниз")
-                                    }
-                                    IconButton(
-                                        onClick = { TakimiMarathonStore.remove(row.mangaId) },
-                                    ) {
-                                        Icon(Icons.Outlined.Close, contentDescription = "Убрать")
+                                        IconButton(
+                                            enabled = idx > 0,
+                                            onClick = { TakimiMarathonStore.moveUp(row.mangaId) },
+                                        ) {
+                                            Icon(Icons.Outlined.ArrowUpward, contentDescription = "Вверх")
+                                        }
+                                        IconButton(
+                                            enabled = idx < queueRows.lastIndex,
+                                            onClick = { TakimiMarathonStore.moveDown(row.mangaId) },
+                                        ) {
+                                            Icon(Icons.Outlined.ArrowDownward, contentDescription = "Вниз")
+                                        }
+                                        IconButton(
+                                            onClick = { TakimiMarathonStore.remove(row.mangaId) },
+                                        ) {
+                                            Icon(Icons.Outlined.Close, contentDescription = "Убрать")
+                                        }
                                     }
                                 }
                             }
@@ -233,7 +244,7 @@ fun TakimiMarathonDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -252,7 +263,7 @@ fun TakimiMarathonDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
-                        OutlinedButton(
+                        FilledTonalButton(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 val added = TakimiMarathonStore.enqueueAll(eveningSuggestions.take(5).map { it.mangaId })
@@ -265,7 +276,10 @@ fun TakimiMarathonDialog(
                         }
                         eveningSuggestions.forEach { sug ->
                             val alreadyIn = sug.mangaId in queueIds
-                            Card(modifier = Modifier.fillMaxWidth()) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                            ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -277,7 +291,7 @@ fun TakimiMarathonDialog(
                                             text = sug.title,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
@@ -305,6 +319,7 @@ fun TakimiMarathonDialog(
             Row {
                 if (queueIds.isNotEmpty() && selectedTab == 0) {
                     TextButton(
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                         onClick = {
                             TakimiMarathonStore.clear()
                             context.toast("Очередь очищена")

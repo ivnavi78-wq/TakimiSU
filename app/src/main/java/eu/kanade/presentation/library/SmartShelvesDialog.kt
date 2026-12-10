@@ -22,6 +22,8 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -79,7 +81,7 @@ fun SmartShelvesDialog(
 
     AlertDialog(
         onDismissRequest = onDismissRequest,
-        title = { Text("✦ Живые полки") },
+        title = { Text("Живые полки") },
         text = {
             Column(
                 modifier = Modifier
@@ -95,7 +97,8 @@ fun SmartShelvesDialog(
                 ) {
                     Text(
                         text = "Показывать умные вкладки",
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
                     )
                     Switch(
                         checked = enabled,
@@ -106,7 +109,10 @@ fun SmartShelvesDialog(
                 HorizontalDivider()
 
                 shelves.forEachIndexed { index, rule ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                    ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -116,7 +122,7 @@ fun SmartShelvesDialog(
                                     Text(
                                         text = rule.name,
                                         style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
@@ -136,7 +142,7 @@ fun SmartShelvesDialog(
                                     },
                                 )
                             }
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End,
                             ) {
@@ -170,7 +176,11 @@ fun SmartShelvesDialog(
                                         shelves = shelves.filterNot { it.id == rule.id }
                                     },
                                 ) {
-                                    Icon(Icons.Outlined.Delete, contentDescription = "Удалить")
+                                    Icon(
+                                        Icons.Outlined.Delete,
+                                        contentDescription = "Удалить",
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
                                 }
                             }
                         }
@@ -181,7 +191,7 @@ fun SmartShelvesDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedButton(
+                    FilledTonalButton(
                         modifier = Modifier.weight(1f),
                         onClick = {
                             val nextId = (shelves.minOfOrNull { it.id } ?: SMART_SHELF_ID_START)
