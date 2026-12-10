@@ -1129,6 +1129,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         remoteFailure = error
                         SourceRateLimiter.onRequestFailure(manga.source, SourceFailureSignal.from(error))
                     },
+                    onSourceSuccess = { SourceRateLimiter.onRequestSuccess(manga.source) },
                 )
                 val error = result.exceptionOrNull()
                 if (error != null) {
