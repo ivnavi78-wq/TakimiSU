@@ -319,4 +319,8 @@
     <string name="migration_other_sources">Остальные</string>
     <string name="migration_obsolete_extension">Расширение устарело</string>
     <string name="migration_unavailable_source">Источник недоступен</string>
+    <string name="migrate_titles_selected">Выбрано: %1$d из %2$d</string>
+    <string name="migrate_titles_count">Тайтлы для переноса · %1$d</string>
+    <string name="migrate_config_count">Настроить перенос · %1$d</string>
+    <string name="migrate_select_multiple">Выбрать несколько</string>
 </resources>

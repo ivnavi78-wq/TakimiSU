@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import logcat.LogPriority
-import mihon.core.common.utils.mutate
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.interactor.GetFavorites
 import tachiyomi.domain.manga.model.Manga
@@ -33,11 +32,6 @@ class MigrateMangaScreenModel(
     private val _events: Channel<MigrationMangaEvent> = Channel()
     val events: Flow<MigrationMangaEvent> = _events.receiveAsFlow()
 
-    // KMK -->
-    // First and last selected index in list
-    private val selectedPositions: Array<Int> = arrayOf(-1, -1)
-    // KMK <--
-
     init {
         screenModelScope.launch {
             mutableState.update { state ->
@@ -53,6 +47,7 @@ class MigrateMangaScreenModel(
                             titleList = persistentListOf(),
                             // KMK -->
                             selection = emptySet(),
+                            selectionMode = false,
                             // KMK <--
                         )
                     }
@@ -66,11 +61,11 @@ class MigrateMangaScreenModel(
                     // KMK -->
                     mutableState.update { state ->
                         val titleIds = list.map { it.id }.toSet()
-                        val selection = state.selection.intersect(titleIds).toMutableSet()
-                        updateSelectedPositions(list, selection)
+                        val selection = state.selection.intersect(titleIds)
                         state.copy(
                             titleList = list,
                             selection = selection,
+                            selectionMode = state.selectionMode && list.isNotEmpty(),
                         )
                     }
                     // KMK <--
@@ -78,117 +73,43 @@ class MigrateMangaScreenModel(
         }
     }
 
-    fun toggleSelection(
-        item: Manga,
-        // KMK -->
-        selected: Boolean,
-        fromLongPress: Boolean = false,
-    ) {
-        mutableState.update { state ->
-            if (item.id in state.selection == selected) return@update state
-            val selectedIndex = state.titles.indexOfFirst { it.id == item.id }
-            if (selectedIndex < 0) return@update state
-
-            val selection = state.selection.mutate { list ->
-                state.titles.run {
-                    val firstSelection = list.isEmpty()
-                    if (selected) list.add(item.id) else list.remove(item.id)
-
-                    if (selected && fromLongPress) {
-                        if (firstSelection) {
-                            selectedPositions[0] = selectedIndex
-                            selectedPositions[1] = selectedIndex
-                        } else {
-                            // Try to select the items in-between when possible
-                            val range: IntRange
-                            if (selectedIndex < selectedPositions[0]) {
-                                range = selectedIndex + 1 until selectedPositions[0]
-                                selectedPositions[0] = selectedIndex
-                            } else if (selectedIndex > selectedPositions[1]) {
-                                range = (selectedPositions[1] + 1) until selectedIndex
-                                selectedPositions[1] = selectedIndex
-                            } else {
-                                // Just select itself
-                                range = IntRange.EMPTY
-                            }
-
-                            range.forEach {
-                                val inBetweenItem = get(it)
-                                if (inBetweenItem.id !in list) {
-                                    list.add(inBetweenItem.id)
-                                }
-                            }
-                        }
-                    } else if (!fromLongPress) {
-                        if (!selected) {
-                            if (selectedIndex == selectedPositions[0]) {
-                                selectedPositions[0] = indexOfFirst { it.id in list }
-                            } else if (selectedIndex == selectedPositions[1]) {
-                                selectedPositions[1] = indexOfLast { it.id in list }
-                            }
-                        } else {
-                            if (selectedIndex < selectedPositions[0]) {
-                                selectedPositions[0] = selectedIndex
-                            } else if (selectedIndex > selectedPositions[1]) {
-                                selectedPositions[1] = selectedIndex
-                            }
-                        }
-                    }
-                }
-            }
-            // KMK <--
-            state.copy(selection = selection)
-        }
-    }
-
     // KMK -->
-    private fun updateSelectedPositions(titles: List<Manga>, selection: Set<Long>) {
-        if (selection.isEmpty()) {
-            selectedPositions[0] = -1
-            selectedPositions[1] = -1
-            return
-        }
+    fun enterSelection() = mutableState.update { it.copy(selectionMode = it.titles.isNotEmpty()) }
 
-        selectedPositions[0] = titles.indexOfFirst { it.id in selection }
-        selectedPositions[1] = titles.indexOfLast { it.id in selection }
-    }
-
-    fun toggleAllSelection(selected: Boolean = true) {
+    fun toggleSelection(item: Manga, fromLongPress: Boolean = false) {
         mutableState.update { state ->
-            val selection = if (selected) {
-                state.titles.mapTo(mutableSetOf()) { it.id }
-            } else {
-                emptySet()
-            }
-            selectedPositions[0] = -1
-            selectedPositions[1] = -1
-            state.copy(selection = selection)
-        }
-    }
-
-    fun invertSelection() {
-        mutableState.update { state ->
-            val selection = state.selection.mutate { list ->
-                state.titles.forEach { item ->
-                    if (!list.remove(item.id)) list.add(item.id)
+            val index = state.titles.indexOfFirst { it.id == item.id }
+            if (index < 0) return@update state
+            val selected = state.selection
+            val next = when {
+                item.id in selected -> selected - item.id
+                fromLongPress && selected.isNotEmpty() -> {
+                    val first = state.titles.indexOfFirst { it.id in selected }
+                    val last = state.titles.indexOfLast { it.id in selected }
+                    val anchor = index.coerceIn(first, last)
+                    selected + (minOf(index, anchor)..maxOf(index, anchor)).map { state.titles[it].id }
                 }
+                else -> selected + item.id
             }
-            selectedPositions[0] = -1
-            selectedPositions[1] = -1
-            state.copy(selection = selection)
+            state.copy(selection = next, selectionMode = true)
         }
     }
-    // KMK <--
 
-    fun clearSelection() {
-        // KMK -->
-        toggleAllSelection(false)
-        // KMK <--
+    fun selectAll() = mutableState.update { state ->
+        state.copy(selection = state.titles.mapTo(mutableSetOf()) { it.id }, selectionMode = state.titles.isNotEmpty())
     }
+
+    fun invertSelection() = mutableState.update { state ->
+        state.copy(selection = state.titles.mapTo(mutableSetOf()) { it.id } - state.selection)
+    }
+
+    fun clearSelection() = mutableState.update { it.copy(selectionMode = false, selection = emptySet()) }
+    // KMK <--
 
     @Immutable
     data class State(
         val source: Source? = null,
+        val selectionMode: Boolean = false,
         val selection: Set<Long> = emptySet(),
         private val titleList: ImmutableList<Manga>? = null,
     ) {
@@ -202,7 +123,6 @@ class MigrateMangaScreenModel(
         val isEmpty: Boolean
             get() = titles.isEmpty()
 
-        val selectionMode = selection.isNotEmpty()
     }
 }
 
