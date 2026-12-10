@@ -54,6 +54,7 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.UpIcon
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.ui.library.TakimiReleaseCalendarScreen
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
@@ -71,6 +72,10 @@ class SettingsSearchScreen : Screen() {
         val focusRequester = remember { FocusRequester() }
         val listState = rememberLazyListState()
         val textFieldState = rememberTextFieldState()
+        // KMK -->
+        var activeDialog by rememberSaveable { mutableStateOf<TakimiHubDialog?>(null) }
+        activeDialog?.Content { activeDialog = null }
+        // KMK <--
         val isDragged by listState.interactionSource.collectIsDraggedAsState()
 
         // Hide keyboard on change screen
@@ -151,6 +156,12 @@ class SettingsSearchScreen : Screen() {
             ) { result ->
                 focusManager.clearFocus()
                 softKeyboardController?.hide()
+                // KMK -->
+                if (result.dialog != null) {
+                    activeDialog = result.dialog
+                    return@SearchResult
+                }
+                // KMK <--
                 SearchableSettings.highlightKey = result.highlightKey
                 SearchableSettings.highlightGroup = result.highlightGroup
                 if (navigator.canPop) {
@@ -389,10 +400,19 @@ private val takimiSearchSections = listOf(
     ),
     SearchResultItem(
         route = SettingsTakimiScreen,
-        title = "Марафон и восстановление миграций",
+        title = TakimiHubDialog.MARATHON.label,
         breadcrumbs = "TakimiSU",
         highlightKey = null,
-        searchDescription = "Очередь чтения, плейлист, на вечер, мосты, журнал миграций, безопасный повтор",
+        searchDescription = "Очередь чтения, плейлист, на вечер",
+        dialog = TakimiHubDialog.MARATHON,
+    ),
+    SearchResultItem(
+        route = SettingsTakimiScreen,
+        title = TakimiHubDialog.RECOVERY.label,
+        breadcrumbs = "TakimiSU",
+        highlightKey = null,
+        searchDescription = "Журнал миграций, мосты, безопасный повтор восстановления",
+        dialog = TakimiHubDialog.RECOVERY,
     ),
 )
 
@@ -441,13 +461,14 @@ private fun takimiSearchResults(isLtr: Boolean): Sequence<SearchResultItem> = se
             )
             val groupPath = getLocalizedBreadcrumb(sectionPath, group, isLtr)
             for (setting in takimiSettingsByGroup[group].orEmpty()) {
+                val opensCalendar = setting == TakimiSetting.NETWORK_RELEASE_CALENDAR
                 yield(
                     SearchResultItem(
-                        route = section.route,
+                        route = if (opensCalendar) TakimiReleaseCalendarScreen else section.route,
                         title = setting.title,
                         breadcrumbs = groupPath,
-                        highlightKey = setting.title,
-                        highlightGroup = group,
+                        highlightKey = setting.title.takeUnless { opensCalendar },
+                        highlightGroup = group.takeUnless { opensCalendar },
                         searchDescription = setting.aliases,
                     ),
                 )
@@ -469,6 +490,7 @@ private data class SearchResultItem(
     val highlightKey: String?,
     val searchDescription: String,
     val highlightGroup: String? = null,
+    val dialog: TakimiHubDialog? = null,
 ) {
     val stableKey: String
         get() = listOf(route.key, title, breadcrumbs).joinToString("|") { "${it.length}:$it" }

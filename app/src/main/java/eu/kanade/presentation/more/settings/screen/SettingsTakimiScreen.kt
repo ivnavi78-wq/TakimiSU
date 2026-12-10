@@ -299,6 +299,22 @@ private fun activeRadarCooldowns(entries: Map<Long, SourceHealthEntry>): List<So
     }
 }
 
+// KMK -->
+internal enum class TakimiHubDialog(val label: String) {
+    MARATHON("Марафон"),
+    RECOVERY("Восстановление миграций и мостов"),
+    ;
+
+    @Composable
+    fun Content(onDismiss: () -> Unit) {
+        when (this) {
+            MARATHON -> TakimiMarathonDialog(onDismissRequest = onDismiss)
+            RECOVERY -> MigrationRecoveryDialog(onDismiss = onDismiss)
+        }
+    }
+}
+// KMK <--
+
 object SettingsTakimiScreen : Screen() {
     @Suppress("unused")
     private fun readResolve(): Any = SettingsTakimiScreen
@@ -312,16 +328,10 @@ object SettingsTakimiScreen : Screen() {
         val (cachedTotal, cachedAhead) = remember(cacheRev) { SourceRadar.getCacheStats(prefStore) }
         val activeCooldowns = activeRadarCooldowns(healthEntries).size
         val marathonQueue by TakimiMarathonStore.queue.collectAsState()
-        var showMarathonDialog by remember { mutableStateOf(false) }
-        var showRecoveryDialog by remember { mutableStateOf(false) }
-
-        if (showRecoveryDialog) {
-            MigrationRecoveryDialog(onDismiss = { showRecoveryDialog = false })
-        }
-
-        if (showMarathonDialog) {
-            TakimiMarathonDialog(onDismissRequest = { showMarathonDialog = false })
-        }
+        // KMK -->
+        var activeDialog by rememberSaveable { mutableStateOf<TakimiHubDialog?>(null) }
+        activeDialog?.Content { activeDialog = null }
+        // KMK <--
 
         Scaffold(
             topBar = { scrollBehavior ->
@@ -381,10 +391,10 @@ object SettingsTakimiScreen : Screen() {
                 item(key = "marathon") {
                     SettingsNavigationTile(
                         last = false,
-                        title = "Марафон",
+                        title = TakimiHubDialog.MARATHON.label,
                         subtitle = "В очереди: ${marathonQueue.size} · автопереход и подборка «На вечер»",
                         icon = Icons.Outlined.PlayArrow,
-                        onClick = { showMarathonDialog = true },
+                        onClick = { activeDialog = TakimiHubDialog.MARATHON },
                     )
                 }
                 item(key = "calendar") {
@@ -448,10 +458,10 @@ object SettingsTakimiScreen : Screen() {
                 item(key = "recovery") {
                     SettingsNavigationTile(
                         first = false,
-                        title = "Восстановление миграций и мостов",
+                        title = TakimiHubDialog.RECOVERY.label,
                         subtitle = "Проверка локального журнала и безопасный повтор восстановления",
                         icon = Icons.Outlined.Sync,
-                        onClick = { showRecoveryDialog = true },
+                        onClick = { activeDialog = TakimiHubDialog.RECOVERY },
                     )
                 }
             }
