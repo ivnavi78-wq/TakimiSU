@@ -94,3 +94,4 @@ jobs:
             app/build/reports/tests/testDebugUnitTest/
           if-no-files-found: warn
 # Control checkpoint: actual approved screen layouts and real reading-period metrics.
+# Control checkpoint: nested reader controls, native backup/sync screens and chapter actions, including Build 184 formatting fix.
