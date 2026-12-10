@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -42,6 +41,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import eu.kanade.presentation.more.rememberRadarHealthNow
@@ -117,12 +117,7 @@ fun StatsScreenContent(
                             )
                             val total = state.chapters.totalChapterCount
                             val fraction = if (total > 0) (state.chapters.readChapterCount.toFloat() / total).coerceIn(0f, 1f) else 0f
-                            LinearProgressIndicator(
-                                progress = { fraction },
-                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp)),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f),
-                            )
+                            StatsValueBar(fraction, height = 8.dp)
                             Text("Из ${number(total)} глав • ${(fraction * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
                             Text(duration, style = MaterialTheme.typography.titleLarge)
                             Text("Общее время чтения", style = MaterialTheme.typography.bodySmall)
@@ -315,13 +310,13 @@ private fun ReadingDashboard(
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             if (maxWidth.value >= 240f * LocalDensity.current.fontScale) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ReadingCountTile("Главы с сессиями", period.chapterCount, colors.secondaryContainer, colors.onSecondaryContainer, Modifier.weight(1f))
-                    ReadingCountTile("Тайтлы с сессиями", period.titleCount, colors.tertiaryContainer, colors.onTertiaryContainer, Modifier.weight(1f))
+                    ReadingCountTile("Главы с сессиями", period.chapterCount, colors.surfaceContainerHigh, colors.onSurface, Modifier.weight(1f))
+                    ReadingCountTile("Тайтлы с сессиями", period.titleCount, colors.surfaceContainerHigh, colors.onSurface, Modifier.weight(1f))
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReadingCountTile("Главы с сессиями", period.chapterCount, colors.secondaryContainer, colors.onSecondaryContainer, Modifier.fillMaxWidth())
-                    ReadingCountTile("Тайтлы с сессиями", period.titleCount, colors.tertiaryContainer, colors.onTertiaryContainer, Modifier.fillMaxWidth())
+                    ReadingCountTile("Главы с сессиями", period.chapterCount, colors.surfaceContainerHigh, colors.onSurface, Modifier.fillMaxWidth())
+                    ReadingCountTile("Тайтлы с сессиями", period.titleCount, colors.surfaceContainerHigh, colors.onSurface, Modifier.fillMaxWidth())
                 }
             }
         }
@@ -442,15 +437,20 @@ private fun StatsPanel(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (featured) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = if (featured) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            containerColor = if (featured) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (featured) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            )
             content()
         }
     }
@@ -490,10 +490,29 @@ private fun BarRow(label: String, value: String, fraction: Float) {
             Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Text(value, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        LinearProgressIndicator(
-            progress = { fraction.coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(6.dp)),
-        )
+        StatsValueBar(fraction)
+    }
+}
+
+// A ranking is a static data bar, not an ongoing operation.
+@Composable
+private fun StatsValueBar(fraction: Float, height: Dp = 6.dp) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        if (fraction > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
     }
 }
 
@@ -502,7 +521,7 @@ private fun RankedPanel(title: String, subtitle: String, entries: List<Pair<Stri
     val max = (entries.maxOfOrNull { it.second } ?: 1).coerceAtLeast(1)
     StatsPanel(title) {
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        entries.forEach { (name, count) -> BarRow(name, count.toString(), count.toFloat() / max) }
+        entries.forEach { (name, count) -> BarRow(name, NumberFormat.getIntegerInstance().format(count), count.toFloat() / max) }
     }
 }
 
