@@ -15,9 +15,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -79,7 +83,7 @@ class WorkerInfoScreen : Screen() {
                                     title = stringResource(MR.strings.action_copy_to_clipboard),
                                     icon = Icons.Default.ContentCopy,
                                     onClick = {
-                                        context.copyToClipboard(TITLE, enqueued + finished + running)
+                                        context.copyToClipboard(TITLE, "Running:\n$running\n\nEnqueued:\n$enqueued\n\nFinished:\n$finished")
                                     },
                                 ),
                             ),
@@ -94,13 +98,14 @@ class WorkerInfoScreen : Screen() {
             ) {
                 item { WorkerSection(title = "Running", text = running) }
                 item { WorkerSection(title = "Enqueued", text = enqueued) }
-                item { WorkerSection(title = "Finished", text = finished) }
+                item { WorkerSection(title = "Finished", text = finished, initiallyExpanded = false) }
             }
         }
     }
 
     @Composable
-    private fun WorkerSection(title: String, text: String) {
+    private fun WorkerSection(title: String, text: String, initiallyExpanded: Boolean = true) {
+        var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
         OutlinedCard(
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -108,12 +113,17 @@ class WorkerInfoScreen : Screen() {
         ) {
             Column(Modifier.padding(12.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = text,
-                    modifier = Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp),
-                    softWrap = false,
-                    fontFamily = FontFamily.Monospace,
-                )
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "Свернуть" else "Показать задачи")
+                }
+                if (expanded) {
+                    Text(
+                        text = text,
+                        modifier = Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp),
+                        softWrap = false,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
             }
         }
     }

@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -51,10 +51,6 @@ class AppCustomThemeColorPickerScreen : Screen() {
             mutableIntStateOf(customColor)
         }
 
-        LaunchedEffect(customColorPref) {
-            customColorPref.set(currentColor)
-        }
-
         Scaffold(
             topBar = { scrollBehavior ->
                 AppBar(
@@ -69,6 +65,7 @@ class AppCustomThemeColorPickerScreen : Screen() {
                 colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
+                Text("Выберите цвет, сравните его с текущим и примените внизу палитры.", modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
                 ThemeColorPickerWidget(
                     controller = controller,
                     initialColor = Color(currentColor),

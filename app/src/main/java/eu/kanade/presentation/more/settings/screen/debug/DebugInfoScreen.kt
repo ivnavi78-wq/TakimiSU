@@ -44,16 +44,23 @@ class DebugInfoScreen : Screen() {
             onBackPressed = navigator::pop,
             itemsProvider = {
                 listOf(
-                    Preference.PreferenceItem.TextPreference(
-                        title = WorkerInfoScreen.TITLE,
-                        onClick = { navigator.push(WorkerInfoScreen()) },
-                    ),
-                    Preference.PreferenceItem.TextPreference(
-                        title = BackupSchemaScreen.TITLE,
-                        onClick = { navigator.push(BackupSchemaScreen()) },
-                    ),
                     getAppInfoGroup(),
                     getDeviceInfoGroup(),
+                    Preference.PreferenceGroup(
+                        title = "Диагностика и схемы",
+                        preferenceItems = persistentListOf(
+                            Preference.PreferenceItem.TextPreference(
+                                title = WorkerInfoScreen.TITLE,
+                                subtitle = "Выполняемые, запланированные и завершённые задачи",
+                                onClick = { navigator.push(WorkerInfoScreen()) },
+                            ),
+                            Preference.PreferenceItem.TextPreference(
+                                title = BackupSchemaScreen.TITLE,
+                                subtitle = "Структура формата резервного копирования",
+                                onClick = { navigator.push(BackupSchemaScreen()) },
+                            ),
+                        ),
+                    ),
                 )
             },
         )

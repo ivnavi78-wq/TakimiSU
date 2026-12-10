@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -27,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -98,7 +100,7 @@ class SettingsDebugScreen : Screen() {
         Scaffold(
             topBar = { scrollBehavior ->
                 AppBar(
-                    title = "DEBUG MENU",
+                    title = "Инструменты разработчика EXH",
                     scrollBehavior = scrollBehavior,
                 )
             },
@@ -120,6 +122,7 @@ class SettingsDebugScreen : Screen() {
         scope: CoroutineScope,
     ) {
         Box(Modifier.fillMaxSize()) {
+            var query by remember { mutableStateOf("") }
             var running by remember { mutableStateOf(false) }
             var result by remember { mutableStateOf<Pair<String, String>?>(null) }
             ScrollbarLazyColumn(
@@ -129,43 +132,23 @@ class SettingsDebugScreen : Screen() {
                     topSmallPaddingValues,
             ) {
                 item {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = { Text("Поиск функций и переключателей") },
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        singleLine = true,
+                    )
+                }
+                item {
                     Text(
-                        text = "Functions",
+                        text = "Переключатели разработчика",
                         color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(16.dp),
                     )
                 }
-                items(functions) { (func, name) ->
-                    TextPreferenceWidget(
-                        title = name,
-                        onPreferenceClick = {
-                            scope.launch(Dispatchers.Default) {
-                                val text = try {
-                                    running = true
-                                    "Function returned result:\n\n${func.call(DebugFunctions)}"
-                                } catch (e: Exception) {
-                                    "Function threw exception:\n\n${Log.getStackTraceString(e)}"
-                                } finally {
-                                    running = false
-                                }
-                                result = name to text
-                            }
-                        },
-                    )
-                }
-                item {
-                    HorizontalDivider()
-                }
-                item {
-                    Text(
-                        text = "Toggles",
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
-                items(toggles) { (name, pref, default) ->
+                items(toggles.filter { it.name.replace('_', ' ').contains(query.trim(), ignoreCase = true) }) { (name, pref, default) ->
                     var state by pref
                     TextPreferenceWidget(
                         title = name.replace('_', ' ')
@@ -184,6 +167,33 @@ class SettingsDebugScreen : Screen() {
                             )
                         },
                         onPreferenceClick = { state = !state },
+                    )
+                }
+                item { HorizontalDivider() }
+                item {
+                    Text(
+                        text = "Выполнение функций",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+                items(functions.filter { it.second.contains(query.trim(), ignoreCase = true) }) { (func, name) ->
+                    TextPreferenceWidget(
+                        title = name,
+                        onPreferenceClick = {
+                            scope.launch(Dispatchers.Default) {
+                                val text = try {
+                                    running = true
+                                    "Function returned result:\n\n${func.call(DebugFunctions)}"
+                                } catch (e: Exception) {
+                                    "Function threw exception:\n\n${Log.getStackTraceString(e)}"
+                                } finally {
+                                    running = false
+                                }
+                                result = name to text
+                            }
+                        },
                     )
                 }
                 item {

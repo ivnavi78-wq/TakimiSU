@@ -20,14 +20,14 @@ fun WhatsNewDialog(
         onDismissRequest = onDismissRequest,
         title = { Text(text = stringResource(MR.strings.updated_version, BuildConfig.VERSION_NAME)) },
         confirmButton = {
-            TextButton(onClick = onDismissRequest) {
-                Text(text = stringResource(MR.strings.action_ok))
+            TextButton(onClick = onOpenWhatsNew) {
+                Text(text = stringResource(MR.strings.whats_new))
             }
         },
         // KMK -->
         dismissButton = {
-            TextButton(onClick = onOpenWhatsNew) {
-                Text(text = stringResource(MR.strings.whats_new))
+            TextButton(onClick = onDismissRequest) {
+                Text(text = stringResource(MR.strings.action_ok))
             }
         },
         text = { Text(text = AboutScreen.getVersionName(withBuildDate = true)) },

@@ -72,8 +72,11 @@ fun ExtensionStoresContent(
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
         modifier = modifier,
     ) {
+        item {
+            Text("Репозиториев: ${repos.size} · включено: ${repos.count { it.indexUrl !in disabledRepos }}", style = MaterialTheme.typography.titleSmall)
+        }
         repos.forEach {
-            item {
+            item(key = it.indexUrl) {
                 ExtensionStoresListItem(
                     modifier = Modifier.animateItem(),
                     store = it,
@@ -147,6 +150,12 @@ private fun ExtensionStoresListItem(
                     )
                 }
 
+                Text(
+                    text = if (isDisabled) "Отключён" else "Включён",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium),
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -178,7 +187,7 @@ private fun ExtensionStoresListItem(
                     IconButton(onClick = if (isDisabled) onEnable else onDisable) {
                         Icon(
                             imageVector = if (isDisabled) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                            contentDescription = stringResource(MR.strings.action_disable),
+                            contentDescription = if (isDisabled) "Включить репозиторий" else stringResource(MR.strings.action_disable),
                         )
                     }
                     // KMK <--

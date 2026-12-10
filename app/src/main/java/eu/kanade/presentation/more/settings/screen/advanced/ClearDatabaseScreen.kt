@@ -172,7 +172,13 @@ class ClearDatabaseScreen : Screen() {
                             actionEnabled = s.selection.isNotEmpty(),
                             onClickAction = model::showConfirmation,
                         ) {
-                            items(s.items) { sourceWithCount ->
+                            item {
+                                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                    Text(stringResource(MR.strings.clear_database_text), style = MaterialTheme.typography.bodyMedium)
+                                    Text("Выбрано источников: ${s.selection.size} из ${s.items.size}", style = MaterialTheme.typography.titleSmall)
+                                }
+                            }
+                            items(s.items.sortedByDescending { it.count }, key = { it.id }) { sourceWithCount ->
                                 ClearDatabaseItem(
                                     source = sourceWithCount.source,
                                     count = sourceWithCount.count,

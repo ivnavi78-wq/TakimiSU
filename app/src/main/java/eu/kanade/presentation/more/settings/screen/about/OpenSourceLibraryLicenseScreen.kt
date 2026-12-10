@@ -6,8 +6,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -69,11 +71,13 @@ class OpenSourceLibraryLicenseScreen(
 
     @Composable
     private fun HtmlLicenseText(html: String) {
+        val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
         AndroidView(
             factory = {
-                MaterialTextView(it)
+                MaterialTextView(it).apply { setTextIsSelectable(true) }
             },
             update = {
+                it.setTextColor(textColor)
                 it.text = HtmlCompat.fromHtml(html, HtmlCompat.FROM_HTML_MODE_COMPACT)
             },
         )
