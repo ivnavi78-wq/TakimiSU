@@ -119,6 +119,9 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
                 val signal = eu.kanade.tachiyomi.network.SourceFailureSignal.from(e)
                 val reasons = buildMap {
                     put("exception_$category", 1)
+                    if (e is eu.kanade.tachiyomi.data.sync.service.SyncSnapshotPolicy.InvalidSnapshot) {
+                        put("snapshot_${e.reason}", 1)
+                    }
                     signal.httpCode?.takeIf { it in 100..599 }?.let { put("http_$it", 1) }
                     if (signal.authentication) put("authentication", 1)
                 }

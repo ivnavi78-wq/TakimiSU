@@ -305,7 +305,7 @@ class BackupRestorer(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    val reason = "library_entry_${crashCategory(e)}"
+                    val reason = "library_${mangaRestorer.restoreStage}_${crashCategory(e)}"
                     failuresByReason[reason] = (failuresByReason[reason] ?: 0) + 1
                     errors.add(Date() to "Library entry: ${crashCategory(e)}")
                 }

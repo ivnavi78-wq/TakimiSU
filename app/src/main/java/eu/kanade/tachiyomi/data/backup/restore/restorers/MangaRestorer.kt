@@ -55,6 +55,8 @@ class MangaRestorer(
     private val beforeRestore: suspend (BackupManga, Manga?) -> Unit = { _, _ -> },
     private val expectedCustomInfo: ((Long) -> CustomMangaInfo?)? = null,
 ) {
+    internal var restoreStage = "identity"
+        private set
     private var now = ZonedDateTime.now()
     private var currentFetchWindow = fetchInterval.getWindow(now)
 
@@ -96,6 +98,7 @@ class MangaRestorer(
         backupManga: BackupManga,
         backupCategories: List<BackupCategory>,
     ) {
+        restoreStage = "identity"
         handler.await(inTransaction = true) {
             val manga = EXHMigrations.migrateBackupEntry(backupManga.getMangaImpl())
             check(mangasQueries.countMangaByUrlAndSource(manga.url, manga.source).executeAsOne() <= 1L) {
@@ -113,6 +116,7 @@ class MangaRestorer(
                     ),
                 ) { "Incoming favorite conflicts with local removal" }
             }
+            restoreStage = "manga_row"
             val restoredManga = if (dbManga == null) {
                 restoreNewManga(manga)
             } else {
@@ -146,6 +150,7 @@ class MangaRestorer(
             // Both manual restore and sync write with is_syncing = 1.
             // Clear the flag before committing the manga transaction, otherwise future
             // user edits may never increment its version.
+            restoreStage = "commit"
             mangasQueries.resetIsSyncingForManga(restoredManga.id)
             chaptersQueries.resetIsSyncingForManga(restoredManga.id)
         }
@@ -410,15 +415,24 @@ class MangaRestorer(
         customManga: CustomMangaInfo?,
         // SY <--
     ): Manga {
+        restoreStage = "categories"
         restoreCategories(manga, categories, backupCategories)
+        restoreStage = "chapters"
         restoreChapters(manga, chapters)
+        restoreStage = "tracking"
         restoreTracking(manga, tracks)
+        restoreStage = "history"
         restoreHistory(manga, history)
+        restoreStage = "scanlators"
         restoreExcludedScanlators(manga, excludedScanlators)
+        restoreStage = "fetch_interval"
         updateManga.awaitUpdateFetchInterval(manga, now, currentFetchWindow)
         // SY -->
+        restoreStage = "merged"
         restoreMergedMangaReferencesForManga(manga.id, mergedMangaReferences)
+        restoreStage = "flat_metadata"
         flatMetadata?.let { restoreFlatMetadata(manga.id, it) }
+        restoreStage = "custom_metadata"
         restoreEditedInfo(customManga)
         // SY <--
 
