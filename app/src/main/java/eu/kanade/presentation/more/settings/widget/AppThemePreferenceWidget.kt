@@ -3,7 +3,6 @@ package eu.kanade.presentation.more.settings.widget
 import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,7 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
@@ -92,7 +94,7 @@ private fun AppThemesList(
         ) { appTheme ->
             Column(
                 modifier = Modifier
-                    .width(114.dp)
+                    .width(138.dp)
                     .padding(top = 8.dp),
             ) {
                 TachiyomiTheme(
@@ -118,6 +120,7 @@ private fun AppThemesList(
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     minLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -133,9 +136,9 @@ fun AppThemePreviewItem(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(9f / 16f)
+            .aspectRatio(3f / 4f)
             .border(
-                width = 4.dp,
+                width = if (selected) 2.dp else 1.dp,
                 color = if (selected) {
                     MaterialTheme.colorScheme.primary
                 } else {
@@ -146,7 +149,7 @@ fun AppThemePreviewItem(
             .padding(4.dp)
             .clip(RoundedCornerShape(13.dp))
             .background(MaterialTheme.colorScheme.background)
-            .clickable(onClick = onClick),
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
     ) {
         // App Bar
         Row(
