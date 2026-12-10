@@ -45,8 +45,9 @@ fun ReaderSettingsDialog(
         ) { page ->
             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
 
-            LaunchedEffect(pagerState.currentPage) {
-                if (pagerState.currentPage == 2) {
+            LaunchedEffect(window, page, pagerState.settledPage) {
+                if (page != pagerState.settledPage) return@LaunchedEffect
+                if (page == 2) {
                     window?.setDimAmount(0f)
                     onHideMenus()
                 } else {
