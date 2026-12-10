@@ -1,10 +1,18 @@
 package eu.kanade.presentation.more.settings.screen.data
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -44,12 +52,37 @@ class SyncTriggerOptionsScreen : Screen() {
         ) { contentPadding ->
             LazyColumnWithAction(
                 contentPadding = contentPadding,
-                actionLabel = stringResource(MR.strings.action_save),
+                actionLabel = stringResource(MR.strings.action_ok),
                 actionEnabled = true,
                 onClickAction = {
                     navigator.pop()
                 },
             ) {
+                item(key = "trigger_summary") {
+                    val active = SyncTriggerOptions.mainOptions.count { it.enabled(state.options) && it.getter(state.options) }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("Автоматические события", style = MaterialTheme.typography.titleLarge)
+                            Text("$active", style = MaterialTheme.typography.displaySmall)
+                            Text(
+                                if (active == 0) "Ни одно событие здесь не выбрано" else "Выбранных событий синхронизации",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                "Настройки сохраняются сразу. Это выбор событий, а не состояние подключения.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
                 item {
                     SectionCard(SYMR.strings.label_triggers) {
                         Text("Выберите события, после которых запускается синхронизация. Ручная синхронизация доступна отдельно в разделе данных.")
