@@ -29,7 +29,6 @@ class SyncNotifier(private val context: Context) {
         Notifications.CHANNEL_SYNC_LIBRARY,
     ) {
         setSmallIcon(R.drawable.ic_takimisu_status)
-        setLargeIcon(notificationBitmap)
 
         setAutoCancel(false)
         setOngoing(true)
@@ -57,9 +56,7 @@ class SyncNotifier(private val context: Context) {
         val builder = with(progressNotificationBuilder) {
             setContentTitle(context.getString(R.string.syncing_library))
 
-            if (!preferences.hideNotificationContent().get()) {
-                setContentText(content)
-            }
+            setContentText(content.takeUnless { preferences.hideNotificationContent().get() })
 
             setProgress(maxAmount, progress, true)
             setOnlyAlertOnce(true)
@@ -89,7 +86,9 @@ class SyncNotifier(private val context: Context) {
 
         with(completeNotificationBuilder) {
             setContentTitle(context.getString(R.string.sync_error))
-            setContentText(error)
+            val visibleError = error.takeUnless { preferences.hideNotificationContent().get() }
+            setContentText(visibleError)
+            setStyle(visibleError?.let { NotificationCompat.BigTextStyle().bigText(it) })
 
             show(Notifications.ID_SYNC_COMPLETE)
         }
@@ -100,7 +99,8 @@ class SyncNotifier(private val context: Context) {
 
         with(completeNotificationBuilder) {
             setContentTitle(context.getString(R.string.sync_complete))
-            setContentText(message)
+            setContentText(message.takeUnless { preferences.hideNotificationContent().get() })
+            setStyle(null)
 
             show(Notifications.ID_SYNC_COMPLETE)
         }
