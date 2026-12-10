@@ -144,9 +144,10 @@ class BackupCreator(
                 }
             }
 
-            val byteArray = eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
+            val prepared = eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
                 eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.BACKUP_PAYLOAD,
             ) { preparePayload(options) }
+            val byteArray = prepared.bytes
             if (autoDirectory != null) {
                 // A unique filename avoids overwriting a good backup on a same-minute retry.
                 file = autoDirectory.createFile(getAutomaticFilename())
@@ -176,7 +177,11 @@ class BackupCreator(
             // Never prune previous good backups until the new file decodes to the exact prepared payload.
             eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
                 eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.BACKUP_VERIFY,
-            ) { BackupDecoder(context, parser).decodeWritten(fileUri, byteArray) { caller.ensureActive() } }
+            ) {
+                val decoded = BackupDecoder(context, parser).decodeWritten(fileUri, byteArray) { caller.ensureActive() }
+                check(decoded.backupManga.size == prepared.entryCount) { "Backup entry count mismatch" }
+                check(decoded.backupManga.count { it.favorite } == prepared.favoriteCount) { "Backup favorite count mismatch" }
+            }
             return fileUri
         } catch (e: Exception) {
             if (isAutoBackup && outputStarted) {
@@ -186,8 +191,10 @@ class BackupCreator(
         }
     }
 
+    private data class PreparedPayload(val bytes: ByteArray, val entryCount: Int, val favoriteCount: Int)
+
     /** Keep the export object graph outside the output/verification scope. */
-    private suspend fun preparePayload(options: BackupOptions): ByteArray {
+    private suspend fun preparePayload(options: BackupOptions): PreparedPayload {
         // Portable app settings can reference manga/category IDs even when the
         // library section is disabled. Otherwise avoid loading unused manga.
         val allMangasForBackup = if (options.libraryEntries || options.appSettings) {
@@ -202,6 +209,8 @@ class BackupCreator(
         val payload = Buffer()
         val sourceIds = linkedSetOf<Long>()
         var lastBatch = emptyList<BackupManga>()
+        var entryCount = 0
+        var favoriteCount = 0
         if (options.libraryEntries) {
             val sessions = ReadingSessionRestorePolicy.SnapshotValidator()
             val categoryLinks = if (options.categories) BackupCategorySnapshotPolicy.LinkValidator(initialCategories) else null
@@ -209,6 +218,8 @@ class BackupCreator(
                 sessions.validate(batch) { caller.ensureActive() }
                 categoryLinks?.validate(batch) { caller.ensureActive() }
                 batch.forEach { sourceIds.add(it.source) }
+                entryCount += batch.size
+                favoriteCount += batch.count { it.favorite }
                 // Repeated protobuf message fields can be concatenated. Keep the final
                 // batch with the metadata, including the empty-library case.
                 if (lastBatch.isNotEmpty()) {
@@ -219,6 +230,13 @@ class BackupCreator(
                 }
                 lastBatch = batch
                 caller.ensureActive()
+            }
+        }
+
+        if (options.libraryEntries) {
+            check(entryCount == allMangasForBackup.distinctBy { it.id }.size) { "Backup selection count mismatch" }
+            check(favoriteCount == allMangasForBackup.distinctBy { it.id }.count { it.favorite }) {
+                "Backup favorite selection changed"
             }
         }
 
@@ -265,7 +283,7 @@ class BackupCreator(
         }
 
         currentCoroutineContext().ensureActive()
-        return payload.readByteArray()
+        return PreparedPayload(payload.readByteArray(), entryCount, favoriteCount)
     }
 
     suspend fun backupCategories(options: BackupOptions): List<BackupCategory> {
