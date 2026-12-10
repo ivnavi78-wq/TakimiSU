@@ -291,6 +291,9 @@ class MangaRestorer(
                         copies.forEach { add(it to null) }
                     } else if (copies.size == 1 && candidates.size == 1) {
                         add(copies.single() to candidates.single())
+                    } else if (ManualChapterRestorePolicy.sameRows(copies, candidates)) {
+                        // Repeated import of identical duplicate rows: nothing to write or guess.
+                        continue
                     } else {
                         val matchedIds = mutableSetOf<Long>()
                         val exactMatches = copies.map { chapter ->

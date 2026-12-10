@@ -285,8 +285,8 @@ class MangaCoverFetcher(
         if (cacheFile == null || !options.diskCachePolicy.writeEnabled) return null
         return try {
             // Large images go through Coil's streaming disk cache, not an unbounded RAM copy.
-            val input = peekCoverForMetadata(response) ?: return null
-            input.use { input ->
+            val copy = peekCoverForMetadata(response) ?: return null
+            copy.use { input ->
                 writeSourceToCoverCache(input, cacheFile)
             }
             cacheFile.takeIf { it.isFile && it.length() > 0L }
@@ -334,7 +334,7 @@ class MangaCoverFetcher(
             diskCache.fileSystem.write(editor.data) {
                 response.body.source().readAll(this)
             }
-            return editor.commitAndOpenSnapshot()
+            return editor.commitAndOpenSnapshot() ?: throw IOException("Cover disk cache commit failed")
         } catch (e: Exception) {
             try {
                 editor.abort()
@@ -355,7 +355,11 @@ class MangaCoverFetcher(
         if (response.body.contentLength() > MAX_COVER_PEEK_BYTES) return null
         // Peek one more byte than the cap to detect a body of unknown length which exceeds it
         val peeked = response.peekBody(MAX_COVER_PEEK_BYTES + 1)
-        return peeked.source().takeIf { peeked.contentLength() <= MAX_COVER_PEEK_BYTES }
+        if (peeked.contentLength() > MAX_COVER_PEEK_BYTES) {
+            peeked.close()
+            return null
+        }
+        return peeked.source()
     }
     // KMK <--
 
