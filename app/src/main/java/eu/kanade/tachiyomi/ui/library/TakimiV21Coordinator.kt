@@ -350,6 +350,10 @@ object TakimiV21Coordinator {
         if (repairs.isNotEmpty()) TakimiLibraryAudit.repairFrozenIdentities(repairs)
     }
 
+    internal suspend fun repairLegacyFrozenRecordsBeforeUpdate() = withIOContext {
+        freezeMutex.withLock { repairLegacyFrozenIdentities() }
+    }
+
     suspend fun runAutoFreezeAudit(
         force: Boolean = false,
         preferenceStore: PreferenceStore = Injekt.get(),
@@ -456,6 +460,23 @@ object TakimiV21Coordinator {
         val getChapters = Injekt.get<GetChaptersByMangaId>()
         val chapters = getChapters.await(manga.id, applyFilter = false)
 
+        restoreFrozenAfterUpdate(manga, addedChaptersCount, chapters)
+        return reconcileBridgeReturningMarkedIds(manga.id, chapters)
+    }
+
+    /** Retry a previously interrupted thaw even if this fetch did not insert another chapter. */
+    internal suspend fun retryFrozenRestoreAfterUpdate(manga: Manga) {
+        if (!TakimiLibraryAudit.isFrozen(manga.id)) return
+        val chapters = Injekt.get<GetChaptersByMangaId>().await(manga.id, applyFilter = false)
+        restoreFrozenAfterUpdate(manga, 0, chapters)
+    }
+
+    private suspend fun restoreFrozenAfterUpdate(
+        manga: Manga,
+        addedChaptersCount: Int,
+        chapters: List<tachiyomi.domain.chapter.model.Chapter>,
+    ) {
+        if (!TakimiLibraryAudit.isFrozen(manga.id)) return
         freezeMutex.withLock {
             val previous = TakimiLibraryAudit.frozenByMangaId.value[manga.id]
             if (previous?.needsIdentityRepair == true) {
@@ -507,8 +528,6 @@ object TakimiV21Coordinator {
                 }
             }
         }
-
-        return reconcileBridgeReturningMarkedIds(manga.id, chapters)
     }
 
     suspend fun reconcileBridgeForPrimary(

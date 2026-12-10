@@ -714,9 +714,9 @@ object TakimiBackupManager {
         for (ids in legacyFrozenIds.chunked(400)) {
             currentCoroutineContext().ensureActive()
             handler.awaitList {
-                categoriesQueries.getSyncCategoryIdsByMangaIds(ids) { mangaId, categoryId -> mangaId to categoryId }
-            }.forEach { (mangaId, categoryId) ->
-                if (categoryId > 0L) legacyCategories.getOrPut(mangaId) { mutableSetOf() }.add(categoryId)
+                categoriesQueries.getSyncCategoryIdsByMangaIds(ids)
+            }.forEach { row ->
+                if (row.category_id > 0L) legacyCategories.getOrPut(row.manga_id) { mutableSetOf() }.add(row.category_id)
             }
         }
         val portableFrozen = allFrozen.mapNotNull { rec ->

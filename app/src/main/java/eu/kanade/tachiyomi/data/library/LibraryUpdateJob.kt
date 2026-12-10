@@ -627,6 +627,17 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val fetchWindow = fetchInterval.getWindow(ZonedDateTime.now())
 
         try {
+            // Upgrade corroborated old frozen identities once per run rather
+            // than rewriting the entire state file for each updated title.
+            if (mangaToUpdate.isNotEmpty()) {
+                try {
+                    eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.repairLegacyFrozenRecordsBeforeUpdate()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    logcat(LogPriority.WARN) { "Legacy frozen identity repair deferred" }
+                }
+            }
             coroutineScope {
                 mangaToUpdate.groupBy { it.manga.source }
                     // SY -->
@@ -775,6 +786,14 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
                                                                 if (unreadNewChapters.isNotEmpty()) {
                                                                     newUpdates.add(manga to unreadNewChapters.toTypedArray())
+                                                                }
+                                                            } else if (eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.isFrozen(manga.id)) {
+                                                                try {
+                                                                    eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.retryFrozenRestoreAfterUpdate(manga)
+                                                                } catch (e: CancellationException) {
+                                                                    throw e
+                                                                } catch (_: Exception) {
+                                                                    logcat(LogPriority.WARN) { "Frozen shelf restoration deferred" }
                                                                 }
                                                             }
                                                             clearErrorFromDB(mangaId = manga.id)
