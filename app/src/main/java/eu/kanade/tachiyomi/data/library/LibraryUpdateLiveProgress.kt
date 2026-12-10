@@ -35,6 +35,8 @@ internal class LibraryUpdateLiveProgress(
         val phase: SourcePhase,
         val elapsedMillis: Long,
         val queueWaitMillis: Long,
+        val notFound: Int,
+        val timedOut: Int,
     )
 
     data class Snapshot(
@@ -60,6 +62,8 @@ internal class LibraryUpdateLiveProgress(
         var deferred = 0
         var successful = 0
         var failed = 0
+        var notFound = 0
+        var timedOut = 0
         var skipped = 0
         // KMK --> An outcome is terminal even if cancellation interrupts the following notification.
         val processed: Int get() = successful + failed + deferred + skipped
@@ -138,8 +142,12 @@ internal class LibraryUpdateLiveProgress(
     }
 
     @Synchronized
-    fun recordFailure(id: Long) {
-        sources[id]?.let { it.failed++ }
+    fun recordFailure(id: Long, httpCode: Int? = null, timedOut: Boolean = false) {
+        sources[id]?.let { source ->
+            source.failed++
+            if (httpCode == 404) source.notFound++
+            if (timedOut) source.timedOut++
+        }
     }
 
     @Synchronized
@@ -177,6 +185,8 @@ internal class LibraryUpdateLiveProgress(
                     deferred = source.deferred,
                     successful = source.successful,
                     failed = source.failed,
+                    notFound = source.notFound,
+                    timedOut = source.timedOut,
                     skipped = source.skipped,
                     deferredReasons = source.deferredReasons.toMap(),
                     phase = when {

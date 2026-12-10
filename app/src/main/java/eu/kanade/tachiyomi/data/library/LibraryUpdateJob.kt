@@ -660,14 +660,14 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val deferredReasons = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
         val failureReasons = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
         val authenticationReasons = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
-        fun recordFailure(reason: String) {
+        fun recordFailure(manga: Manga, reason: String, httpCode: Int? = null) {
+            liveLibraryUpdate.recordFailure(manga.source, httpCode, timedOut = reason == "timeout")
             failureReasons.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
         }
         suspend fun recordLocalFailure(manga: Manga) {
             val message = "Ошибка локальной обработки глав"
-            recordFailure("local_update")
+            recordFailure(manga, "local_update")
             failedUpdates.add(manga to message)
-            liveLibraryUpdate.recordFailure(manga.source)
             try {
                 writeErrorToDB(manga to message, markRadarBroken = false)
             } catch (e: CancellationException) {
@@ -916,11 +916,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             recordLocalFailure(manga)
                                                             return@withUpdateNotification
                                                         }
-                                                        recordFailure("timeout")
+                                                        recordFailure(manga, "timeout")
                                                         val errorMessage = "Таймаут запроса источника"
                                                         writeErrorToDB(manga to errorMessage)
                                                         failedUpdates.add(manga to errorMessage)
-                                                        liveLibraryUpdate.recordFailure(sourceId)
                                                         if (sourceId != MERGED_SOURCE_ID) {
                                                             eu.kanade.tachiyomi.ui.manga.RadarSourceHealth.recordFailure(
                                                                 sourceId = sourceId,
@@ -980,6 +979,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                 authenticationReasons.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
                                                             }
                                                             recordFailure(
+                                                                manga,
                                                                 when {
                                                                     e is NoChaptersException -> "empty_chapters"
                                                                     e is SourceNotInstalledException -> "missing_source"
@@ -989,10 +989,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                     e is java.io.IOException -> "io"
                                                                     else -> "other"
                                                                 },
+                                                                httpCode = signal.httpCode,
                                                             )
                                                             writeErrorToDB(manga to errorMessage)
                                                             failedUpdates.add(manga to errorMessage)
-                                                            liveLibraryUpdate.recordFailure(sourceId)
                                                         }
                                                         val isCbTrippable = TakimiUpdateAccelerator.isCircuitBreakerTrippableError(e, errorMessage)
                                                         recoveredSuccesses.set(0)

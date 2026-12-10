@@ -447,7 +447,12 @@ private fun UpdateSourceRow(name: String, source: LibraryUpdateLiveProgress.Sour
                 Text("Пропущено: ${source.skipped}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             if (source.failed > 0) {
-                Text("Ошибки: ${source.failed}", color = colors.error, style = MaterialTheme.typography.bodySmall)
+                val failures = buildString {
+                    append("Ошибки: ${source.failed}")
+                    if (source.notFound > 0) append(" · HTTP 404: ${source.notFound}")
+                    if (source.timedOut > 0) append(" · Таймауты: ${source.timedOut}")
+                }
+                Text(failures, color = colors.error, style = MaterialTheme.typography.bodySmall)
             }
             if (source.deferred > 0) {
                 Text("Отложено: ${source.deferred}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
