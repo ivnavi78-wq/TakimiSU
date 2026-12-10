@@ -102,7 +102,7 @@ fun MoreScreen(
                     title = stringResource(MR.strings.label_settings),
                     subtitle = "Внешний вид, читалка, библиотека и TakimiSU",
                     icon = Icons.Outlined.Settings,
-                    last = false,
+                    featured = true,
                     onClick = onClickSettings,
                 )
             }
@@ -127,7 +127,7 @@ fun MoreScreen(
                     title = stringResource(MR.strings.label_download_queue),
                     subtitle = subtitle,
                     icon = Icons.Outlined.GetApp,
-                    first = false,
+                    tonalBackground = false,
                     featured = downloadQueueState != DownloadQueueState.Stopped,
                     onClick = onClickDownloadQueue,
                 )
@@ -164,6 +164,7 @@ fun MoreScreen(
             if (!showNavUpdates) {
                 item(key = "updates") {
                     SettingsNavigationTile(
+                        tonalBackground = false,
                         title = stringResource(MR.strings.label_recent_updates),
                         subtitle = "Новые главы в библиотеке",
                         icon = Icons.Outlined.NewReleases,
@@ -175,6 +176,7 @@ fun MoreScreen(
             if (!showNavHistory) {
                 item(key = "history") {
                     SettingsNavigationTile(
+                        tonalBackground = false,
                         title = stringResource(MR.strings.label_recent_manga),
                         subtitle = "Продолжить недавнее чтение",
                         icon = Icons.Outlined.History,
@@ -186,6 +188,7 @@ fun MoreScreen(
             }
             item(key = "categories") {
                 SettingsNavigationTile(
+                    tonalBackground = false,
                     title = stringResource(MR.strings.categories),
                     subtitle = "Полки, порядок и автоматические правила",
                     icon = Icons.AutoMirrored.Outlined.Label,
@@ -196,6 +199,7 @@ fun MoreScreen(
             }
             item(key = "stats") {
                 SettingsNavigationTile(
+                    tonalBackground = false,
                     title = stringResource(MR.strings.label_stats),
                     subtitle = "Время чтения, активность и предпочтения",
                     icon = Icons.Outlined.QueryStats,
@@ -207,6 +211,7 @@ fun MoreScreen(
             if (showBatchAdd) {
                 item(key = "batch_add") {
                     SettingsNavigationTile(
+                        tonalBackground = false,
                         title = stringResource(SYMR.strings.eh_batch_add),
                         subtitle = "Добавление нескольких тайтлов",
                         icon = Icons.AutoMirrored.Outlined.PlaylistAdd,
@@ -218,6 +223,7 @@ fun MoreScreen(
             item(key = "maintenance_heading") { SettingsSectionTitle("Данные и обслуживание") }
             item(key = "storage") {
                 SettingsNavigationTile(
+                    tonalBackground = false,
                     title = stringResource(MR.strings.label_data_storage),
                     subtitle = "Резервные копии, синхронизация и память",
                     icon = Icons.Outlined.Storage,
@@ -227,6 +233,7 @@ fun MoreScreen(
             }
             item(key = "errors") {
                 SettingsNavigationTile(
+                    tonalBackground = false,
                     title = stringResource(KMR.strings.option_label_library_update_errors),
                     subtitle = "Проблемы последнего обновления",
                     icon = Icons.Outlined.ErrorOutline,
@@ -237,6 +244,7 @@ fun MoreScreen(
             }
             item(key = "about") {
                 SettingsNavigationTile(
+                    tonalBackground = false,
                     title = stringResource(MR.strings.pref_category_about),
                     subtitle = "Версия приложения и сведения",
                     icon = Icons.Outlined.Info,
@@ -247,6 +255,7 @@ fun MoreScreen(
             }
             item(key = "help") {
                 SettingsNavigationTile(
+                    tonalBackground = false,
                     title = stringResource(MR.strings.label_help),
                     subtitle = "Справка и ответы на вопросы",
                     icon = Icons.AutoMirrored.Outlined.HelpOutline,

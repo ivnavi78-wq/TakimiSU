@@ -114,6 +114,9 @@ class MergedSource : HttpSource() {
         var exception: Exception? = null
         return supervisorScope {
             mangaReferences
+                // KMK --> Disabled chapter references must not initiate metadata or source requests.
+                .filter { it.getChapterUpdates }
+                // KMK <--
                 .groupBy(MergedMangaReference::mangaSourceId)
                 .minus(MERGED_SOURCE_ID)
                 .map { (_, values) ->
@@ -122,7 +125,7 @@ class MergedSource : HttpSource() {
                             values.flatMap {
                                 try {
                                     val (source, loadedManga, reference) = it.load()
-                                    if (loadedManga != null && reference.getChapterUpdates) {
+                                    if (loadedManga != null) {
                                         val results = updateMangaFromRemote(
                                             source = source,
                                             manga = loadedManga,

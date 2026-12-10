@@ -163,6 +163,16 @@ object SettingsLibraryScreen : SearchableSettings {
 
         return listOf(
             Preference.PreferenceGroup(
+                title = stringResource(KMR.strings.takimi_library_update_content),
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = libraryPreferences.autoUpdateMetadata(),
+                        title = stringResource(MR.strings.pref_library_update_refresh_metadata),
+                        subtitle = stringResource(KMR.strings.takimi_library_metadata_cost),
+                    ),
+                ),
+            ),
+            Preference.PreferenceGroup(
                 title = stringResource(MR.strings.pref_category_library_update),
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.ListPreference(
@@ -219,11 +229,6 @@ object SettingsLibraryScreen : SearchableSettings {
                         subtitle = "Только автоматическое обновление: %s",
                     ),
                     // SY <--
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = libraryPreferences.autoUpdateMetadata(),
-                        title = stringResource(MR.strings.pref_library_update_refresh_metadata),
-                        subtitle = stringResource(MR.strings.pref_library_update_refresh_metadata_summary),
-                    ),
                 ),
             ),
             Preference.PreferenceGroup(

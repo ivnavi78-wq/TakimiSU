@@ -628,6 +628,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
      */
     private suspend fun updateChapterList() {
         val automatic = WORK_NAME_AUTO in tags
+        val fetchDetails = !inputData.getBoolean(KEY_CHAPTERS_ONLY, false) && libraryPreferences.autoUpdateMetadata().get()
         val startedElapsed = SystemClock.elapsedRealtime()
         val prefStore = Injekt.get<PreferenceStore>()
         val diagnosticConsent = LibraryUpdateSummary.begin(prefStore)
@@ -836,7 +837,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     var chaptersUpdated = false
                                                     try {
                                                         val fetched = phaseTimings.measurePhase(LibrarySourcePhaseTimings.Phase.TITLE_REFRESH) {
-                                                            updateManga(liveManga, fetchWindow, mangaTimeoutMillis, phaseTimings)
+                                                            updateManga(liveManga, fetchWindow, mangaTimeoutMillis, phaseTimings, fetchDetails)
                                                         }
                                                         chaptersUpdated = true
                                                         val newChapters = fetched.sortedByDescending { it.sourceOrder }
@@ -1183,6 +1184,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         fetchWindow: Pair<Long, Long>,
         mangaTimeoutMillis: Long,
         phaseTimings: LibrarySourcePhaseTimings?,
+        fetchDetails: Boolean,
     ): List<Chapter> {
         val source = sourceManager.getOrStub(manga.source)
 
@@ -1194,7 +1196,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 val result = updateMangaFromRemote.refreshLibraryChapters(
                     source = source,
                     manga = manga,
-                    fetchDetails = libraryPreferences.autoUpdateMetadata().get(),
+                    fetchDetails = fetchDetails,
                     fetchWindow = fetchWindow,
                     timeoutMillis = mangaTimeoutMillis,
                     onSourceFailure = { error ->
@@ -1223,7 +1225,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                     updateMangaFromRemote(
                         source = source,
                         manga = manga,
-                        fetchDetails = libraryPreferences.autoUpdateMetadata().get(),
+                        fetchDetails = fetchDetails,
                         fetchChapters = true,
                         fetchWindow = fetchWindow,
                     ).getOrThrow()
@@ -1521,6 +1523,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
          * Key that defines what should be updated.
          */
         private const val KEY_TARGET = "target"
+        private const val KEY_CHAPTERS_ONLY = "chapters_only"
 
         // SY -->
         /**
@@ -1609,6 +1612,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             // SY <--
             // KMK -->
             mangaIds: List<Long>? = null,
+            chaptersOnly: Boolean = false,
             // KMK <--
         ): Boolean = withIOContext {
             admissionMutex.withLock {
@@ -1638,6 +1642,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 val input = workDataOf(
                     KEY_CATEGORY to category?.id,
                     KEY_TARGET to target.name,
+                    KEY_CHAPTERS_ONLY to chaptersOnly,
                     // SY -->
                     KEY_GROUP to group,
                     KEY_GROUP_EXTRA to groupExtra,

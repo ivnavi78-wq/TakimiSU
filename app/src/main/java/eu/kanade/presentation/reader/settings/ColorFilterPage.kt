@@ -1,13 +1,19 @@
 package eu.kanade.presentation.reader.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -34,6 +40,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.CheckboxItem
 import tachiyomi.presentation.core.components.SettingsChipRow
 import tachiyomi.presentation.core.components.SliderItem
@@ -85,31 +92,43 @@ internal fun ColorFilterPage(screenModel: ReaderSettingsScreenModel) {
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (mangaId > 0L) {
-                    FilterChip(
-                        selected = !hasOverride,
-                        onClick = {
-                            TakimiScanEnhancer.clearPresetOverrideForManga(mangaId, prefStore)
-                            hasOverride = false
-                        },
-                        label = { Text("По умолч. (${defaultPreset.label})") },
-                    )
+            // KMK --> Keep the selected preset visible without covering the page with a grid.
+            var choosingPreset by remember(mangaId) { mutableStateOf(false) }
+            val inheritPreset = mangaId > 0L && !hasOverride
+            val defaultLabel = stringResource(KMR.strings.takimi_reader_inherit_preset, defaultPreset.label)
+            Box {
+                FilledTonalButton(onClick = { choosingPreset = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (inheritPreset) defaultLabel else activePreset.label, modifier = Modifier.weight(1f))
+                    Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
                 }
-                ScanGpuPreset.entries.forEach { preset ->
-                    FilterChip(
-                        selected = (hasOverride && activePreset == preset) || (mangaId <= 0L && activePreset == preset),
-                        onClick = {
-                            TakimiScanEnhancer.setPresetForManga(mangaId, preset, prefStore)
-                            hasOverride = TakimiScanEnhancer.hasExplicitPresetForManga(mangaId)
-                        },
-                        label = { Text(preset.label) },
-                    )
+                DropdownMenu(expanded = choosingPreset, onDismissRequest = { choosingPreset = false }) {
+                    if (mangaId > 0L) {
+                        DropdownMenuItem(
+                            text = { Text(defaultLabel) },
+                            trailingIcon = { if (inheritPreset) Icon(Icons.Outlined.Check, contentDescription = null) },
+                            onClick = {
+                                TakimiScanEnhancer.clearPresetOverrideForManga(mangaId, prefStore)
+                                hasOverride = false
+                                choosingPreset = false
+                            },
+                        )
+                    }
+                    ScanGpuPreset.entries.forEach { preset ->
+                        DropdownMenuItem(
+                            text = { Text(preset.label) },
+                            trailingIcon = {
+                                if (!inheritPreset && activePreset == preset) Icon(Icons.Outlined.Check, contentDescription = null)
+                            },
+                            onClick = {
+                                TakimiScanEnhancer.setPresetForManga(mangaId, preset, prefStore)
+                                hasOverride = TakimiScanEnhancer.hasExplicitPresetForManga(mangaId)
+                                choosingPreset = false
+                            },
+                        )
+                    }
                 }
             }
+            // KMK <--
 
             Row(
                 modifier = Modifier

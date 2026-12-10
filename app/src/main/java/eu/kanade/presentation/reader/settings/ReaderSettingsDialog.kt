@@ -36,8 +36,12 @@ fun ReaderSettingsDialog(
     val pagerState = rememberPagerState { tabTitles.size }
 
     BoxWithConstraints {
+        val showPagePreview = pagerState.currentPage == 2 && maxHeight > maxWidth
+        val sheetMaxHeight = maxHeight * if (showPagePreview) 0.62f else 0.90f
         TabbedDialog(
-            modifier = Modifier.heightIn(max = maxHeight * 0.90f),
+            // KMK --> Keep the current page visible while adjusting scan processing.
+            modifier = Modifier.heightIn(max = sheetMaxHeight),
+            // KMK <--
             onDismissRequest = {
                 onDismissRequest()
                 onShowMenus()

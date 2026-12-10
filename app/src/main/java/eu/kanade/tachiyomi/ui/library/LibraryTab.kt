@@ -142,8 +142,8 @@ data object LibraryTab : Tab {
         // TakimiSU <--
 
         // KMK -->
-        val onClickRefresh: suspend (Category?) -> Boolean = { category ->
-            try {
+        suspend fun refreshLibrary(category: Category?, chaptersOnly: Boolean = false): Boolean {
+            return try {
                 // TakimiSU -->
                 if (category != null && category.id == -9901L) {
                     val startedBatch = SourceRadar.startBatchScan()
@@ -182,6 +182,7 @@ data object LibraryTab : Tab {
                     // SY -->
                     val started = LibraryUpdateJob.startNow(
                         context = context,
+                        chaptersOnly = chaptersOnly,
                         category = if (state.groupType == LibraryGroup.BY_DEFAULT) category else null,
                         group = if (category == null) LibraryGroup.BY_DEFAULT else state.groupType,
                         groupExtra = when (state.groupType) {
@@ -228,8 +229,9 @@ data object LibraryTab : Tab {
                     onClickInvertSelection = screenModel::invertSelection,
                     onClickFilter = screenModel::showSettingsDialog,
                     // KMK -->
-                    onClickRefresh = { scope.launch { onClickRefresh(state.activeCategory) } },
-                    onClickGlobalUpdate = { scope.launch { onClickRefresh(null) } },
+                    onClickRefresh = { scope.launch { refreshLibrary(state.activeCategory) } },
+                    onClickGlobalUpdate = { scope.launch { refreshLibrary(null) } },
+                    onClickChaptersOnly = { scope.launch { refreshLibrary(null, chaptersOnly = true) } },
                     // KMK <--
                     onClickOpenRandomManga = {
                         scope.launch {
@@ -462,9 +464,8 @@ data object LibraryTab : Tab {
                             screenModel.toggleRangeSelection(category, manga)
                         },
                         onRefresh = {
-                            // Ordinary pull-to-refresh is a whole-library update.
-                            // Virtual shelves retain their explicit specialized action.
-                            onClickRefresh(state.activeCategory?.takeIf { isVirtualLibraryCategory(it.id) })
+                            // Shelf-specific refresh and Radar remain available through the toolbar.
+                            refreshLibrary(null)
                         },
                         onGlobalSearchClicked = {
                             navigator.push(GlobalSearchScreen(screenModel.state.value.searchQuery ?: ""))

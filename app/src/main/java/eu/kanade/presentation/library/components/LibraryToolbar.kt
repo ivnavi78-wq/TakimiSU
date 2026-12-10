@@ -49,6 +49,7 @@ fun LibraryToolbar(
     onClickFilter: () -> Unit,
     onClickRefresh: () -> Unit,
     onClickGlobalUpdate: () -> Unit,
+    onClickChaptersOnly: () -> Unit,
     onClickOpenRandomManga: () -> Unit,
     onClickSyncNow: () -> Unit,
     // SY -->
@@ -74,6 +75,7 @@ fun LibraryToolbar(
         onClickFilter = onClickFilter,
         onClickRefresh = onClickRefresh,
         onClickGlobalUpdate = onClickGlobalUpdate,
+        onClickChaptersOnly = onClickChaptersOnly,
         onClickOpenRandomManga = onClickOpenRandomManga,
         onClickOpenMarathon = onClickOpenMarathon,
         onClickAddCategoryToMarathon = onClickAddCategoryToMarathon,
@@ -100,6 +102,7 @@ private fun LibraryRegularToolbar(
     onClickFilter: () -> Unit,
     onClickRefresh: () -> Unit,
     onClickGlobalUpdate: () -> Unit,
+    onClickChaptersOnly: () -> Unit,
     onClickOpenRandomManga: () -> Unit,
     onClickSyncNow: () -> Unit,
     // SY -->
@@ -159,6 +162,10 @@ private fun LibraryRegularToolbar(
                     AppBar.OverflowAction(
                         title = "Обновить всю библиотеку",
                         onClick = onClickGlobalUpdate,
+                    ),
+                    AppBar.OverflowAction(
+                        title = stringResource(KMR.strings.takimi_library_chapters_only),
+                        onClick = onClickChaptersOnly,
                     ),
                     AppBar.OverflowAction(
                         title = "Обновить текущую полку",

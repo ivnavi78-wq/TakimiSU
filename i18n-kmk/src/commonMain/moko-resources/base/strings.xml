@@ -274,4 +274,8 @@
     <string name="discord_accounts_summary">Аккаунтов: %1$d. Выберите аккаунт для Rich Presence.</string>
     <string name="discord_remove_account_title">Удалить аккаунт %1$s?</string>
     <string name="discord_remove_account_message">Аккаунт будет удалён с этого устройства. Если он используется для Rich Presence, подключение будет остановлено.</string>
+    <string name="takimi_library_chapters_only">Проверить только главы во всей библиотеке</string>
+    <string name="takimi_library_update_content">Что проверять при обновлении</string>
+    <string name="takimi_library_metadata_cost">Вместе с главами проверять обложку и описание. Некоторые источники делают для этого дополнительный запрос.</string>
+    <string name="takimi_reader_inherit_preset">По умолчанию (%1$s)</string>
 </resources>
