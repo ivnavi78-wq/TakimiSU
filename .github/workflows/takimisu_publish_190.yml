@@ -1,0 +1,74 @@
+name: Publish verified test build 190
+# Promote the signed feedback APKs from run 108 to the in-app test channel.
+on:
+  push:
+    branches: [fix/build187-feedback]
+    paths:
+      - '.github/workflows/takimisu_publish_190.yml'
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: takimi-test-publish-190
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'ivnavi78-wq/TakimiSU' && github.ref == 'refs/heads/fix/build187-feedback'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_SHA: 77b50e3c6b578b1920914e7348e7ac4456e14598
+      BUILD_RUN: '48647428907'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 77b50e3c6b578b1920914e7348e7ac4456e14598
+          fetch-depth: 0
+      - name: Validate successful source run and exact artifact
+        run: |
+          set -euo pipefail
+          gh run watch "$BUILD_RUN" --interval 45 --exit-status
+          test "$(git rev-parse HEAD)" = "$BUILD_SHA"
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" | jq -e --arg sha "$BUILD_SHA" '.head_sha == $sha and .head_branch == "fix/build187-feedback" and .workflow_id == 437480909 and .run_number == 108 and .status == "completed" and .conclusion == "success"'
+          artifact=$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN/artifacts" | jq -ce '[.artifacts[] | select(.name == "TakimiSU-devRelease-apk" and .expired == false)] | select(length == 1) | .[0]')
+          ARTIFACT_ID=$(jq -er .id <<< "$artifact")
+          ARTIFACT_DIGEST=$(jq -er '.digest | capture("^sha256:(?<hash>[a-f0-9]{64})$").hash' <<< "$artifact")
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" | jq -e --arg sha "$BUILD_SHA" --arg digest "sha256:$ARTIFACT_DIGEST" --arg run "$BUILD_RUN" '.name == "TakimiSU-devRelease-apk" and .expired == false and .digest == $digest and .workflow_run.head_sha == $sha and (.workflow_run.id | tostring) == $run'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/verified-apks.zip"
+          printf '%s  %s\n' "$ARTIFACT_DIGEST" "$RUNNER_TEMP/verified-apks.zip" | sha256sum -c -
+          mkdir -p verified-apks
+          unzip -q "$RUNNER_TEMP/verified-apks.zip" -d verified-apks
+      - name: Recheck signatures and prepare exact release asset set
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          AAPT=$(find "$SDK/build-tools" -type f -name aapt | sort -V | tail -n 1)
+          APKSIGNER=$(find "$SDK/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          test -x "$AAPT"
+          test -x "$APKSIGNER"
+          mkdir -p release-apks
+          mapfile -d '' apks < <(find verified-apks -type f -name '*.apk' -print0)
+          test "${#apks[@]}" -eq 5
+          for apk in "${apks[@]}"; do
+            "$APKSIGNER" verify --print-certs "$apk"
+            metadata=$("$AAPT" dump badging "$apk" | sed -n '1p')
+            [[ "$metadata" == *"name='app.takimisu.dev'"* && "$metadata" == *"versionCode='190'"* ]]
+            case "$(basename "$apk")" in
+              *arm64-v8a*) abi=arm64-v8a ;;
+              *armeabi-v7a*) abi=armeabi-v7a ;;
+              *x86_64*) abi=x86_64 ;;
+              *x86*) abi=x86 ;;
+              *universal*) abi=universal ;;
+              *) echo "::error::Unknown APK ABI"; exit 1 ;;
+            esac
+            test ! -e "release-apks/TakimiSU-dev-$abi.apk"
+            cp "$apk" "release-apks/TakimiSU-dev-$abi.apk"
+          done
+      - name: Publish original verified APKs as test prerelease
+        run: |
+          set -euo pipefail
+          GITHUB_SHA="$BUILD_SHA" python3 scripts/publish_verified_test_update.py takimi-dev-190
