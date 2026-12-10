@@ -128,7 +128,13 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
                 }
                 report(stage.failureCode, reasons)
                 logcat(LogPriority.ERROR) { "Sync failed at ${stage.failureCode}: $category" }
-                notifier.showSyncError("Синхронизация не завершена: ${stage.label} ($category)")
+                val snapshot = e as? eu.kanade.tachiyomi.data.sync.service.SyncSnapshotPolicy.InvalidSnapshot
+                val details = when (snapshot?.reason) {
+                    "ambiguous_history_chapter" -> "Неоднозначная история глав: ${snapshot.counts["ambiguous_history_titles"] ?: 0} тайтлов, ${snapshot.counts["ambiguous_history_rows"] ?: 0} записей"
+                    "duplicate_chapter" -> "Повторяющиеся URL глав: ${snapshot.counts["duplicate_chapter_titles"] ?: 0} тайтлов, ${snapshot.counts["duplicate_chapter_rows"] ?: 0} повторов"
+                    else -> "${stage.label} ($category)"
+                }
+                notifier.showSyncError("Синхронизация не завершена: $details")
                 // A local snapshot failure has not applied remote data. Do not cancel an explicit chapter refresh.
                 if (SyncWorkPolicy.canContinueLibraryUpdate(TAG_BEFORE_LIBRARY_UPDATE in tags, stage)) {
                     Result.success()
