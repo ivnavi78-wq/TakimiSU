@@ -262,7 +262,7 @@ class MangaRestorer(
             val duplicates = incomingByUrl.filterValues { it.size > 1 }
             duplicates.keys.toCollection(manualAmbiguousHistoryUrls)
             duplicates.forEach { (url, rows) ->
-                manualIncomingIdentities[url] = rows.map(BackupHistoryChapterIdentity::from)
+                manualIncomingIdentities[url] = rows.map { BackupHistoryChapterIdentity.from(it) }
             }
         }
         if (isSync) {

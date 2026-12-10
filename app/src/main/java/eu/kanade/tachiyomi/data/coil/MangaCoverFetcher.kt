@@ -213,6 +213,7 @@ class MangaCoverFetcher(
 
     private suspend fun executeNetworkRequest(): Response {
         val token = if (isLibraryManga) TakimiTimings.begin(TakimiTimings.Metric.LIBRARY_COVER_NETWORK) else null
+        var outcome = "failed"
         try {
             val client = sourceLazy.value?.client ?: callFactoryLazy.value
             val response = client.newCall(newRequest()).await()
@@ -220,9 +221,13 @@ class MangaCoverFetcher(
                 response.close()
                 throw IOException(response.message)
             }
+            outcome = "returned"
             return response
+        } catch (e: CancellationException) {
+            outcome = "cancelled"
+            throw e
         } finally {
-            TakimiTimings.finish(token)
+            TakimiTimings.finish(token, outcome = outcome)
         }
     }
 
