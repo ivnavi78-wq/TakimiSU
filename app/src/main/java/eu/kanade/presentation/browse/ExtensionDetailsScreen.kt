@@ -25,11 +25,11 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -220,6 +220,19 @@ private fun ExtensionDetails(
         }
 
         if (sources.isNotEmpty()) {
+            item(key = "source_summary") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Включено источников", style = MaterialTheme.typography.titleMedium)
+                        Text("${sources.count { it.enabled }} из ${sources.size}", style = MaterialTheme.typography.headlineMedium)
+                        Text("Нажмите на источник для переключения. Шестерёнка открывает его настройки.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             item { SettingsSectionTitle("Источники (${sources.size})") }
         }
         items(
@@ -348,29 +361,21 @@ private fun DetailsHeader(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .padding(horizontal = MaterialTheme.padding.medium)
-                .padding(top = MaterialTheme.padding.small),
-            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.medium),
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (onClickAppInfo != null) {
+                FilledTonalButton(modifier = Modifier.fillMaxWidth(), onClick = onClickAppInfo) {
+                    Text(stringResource(MR.strings.ext_app_info))
+                }
+            }
             OutlinedButton(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 onClick = onClickUninstall,
             ) {
                 Text(stringResource(MR.strings.ext_uninstall))
-            }
-
-            if (onClickAppInfo != null) {
-                FilledTonalButton(
-                    modifier = Modifier.weight(1f),
-                    onClick = onClickAppInfo,
-                ) {
-                    Text(
-                        text = stringResource(MR.strings.ext_app_info),
-                    )
-                }
             }
         }
 
@@ -397,7 +402,6 @@ private fun DetailsHeader(
             },
         )
 
-        HorizontalDivider()
     }
 }
 
