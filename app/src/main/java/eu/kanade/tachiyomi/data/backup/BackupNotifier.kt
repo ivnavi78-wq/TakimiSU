@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.data.backup
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import androidx.core.app.NotificationCompat
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.R
@@ -12,6 +11,7 @@ import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.cancelNotification
+import eu.kanade.tachiyomi.util.system.notificationBrandBitmap
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notify
 import tachiyomi.core.common.i18n.pluralStringResource
@@ -34,17 +34,17 @@ class BackupNotifier(private val context: Context) {
     // KMK <--
 
     private val notificationBitmap by lazy {
-        BitmapFactory.decodeResource(context.resources, R.drawable.takimisu_brand)
+        context.notificationBrandBitmap()
     }
 
-    private val progressNotificationBuilder = context.notificationBuilder(
-        Notifications.CHANNEL_BACKUP_RESTORE_PROGRESS,
-    ) {
-        setSmallIcon(R.drawable.ic_takimisu_status)
-        setLargeIcon(notificationBitmap)
-        setAutoCancel(false)
-        setOngoing(true)
-        setOnlyAlertOnce(true)
+    private val progressNotificationBuilder by lazy {
+        context.notificationBuilder(Notifications.CHANNEL_BACKUP_RESTORE_PROGRESS) {
+            setSmallIcon(R.drawable.ic_takimisu_status)
+            setLargeIcon(notificationBitmap)
+            setAutoCancel(false)
+            setOngoing(true)
+            setOnlyAlertOnce(true)
+        }
     }
 
     private val completeNotificationBuilder = context.notificationBuilder(

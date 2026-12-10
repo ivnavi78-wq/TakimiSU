@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationChannelGroupCompat
 import androidx.core.app.NotificationCompat
@@ -12,6 +14,23 @@ import androidx.core.app.NotificationManagerCompat.NotificationWithIdAndTag
 import androidx.core.content.PermissionChecker
 import androidx.core.content.getSystemService
 import eu.kanade.tachiyomi.R
+
+/** Decode the existing approved artwork at notification scale, not launcher/source resolution. */
+internal fun Context.notificationBrandBitmap(): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeResource(resources, R.drawable.takimisu_brand, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 256) sample *= 2
+    return BitmapFactory.decodeResource(
+        resources,
+        R.drawable.takimisu_brand,
+        BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inScaled = false
+        },
+    )
+}
 
 val Context.notificationManager: NotificationManager
     get() = getSystemService()!!

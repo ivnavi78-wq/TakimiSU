@@ -5,7 +5,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import coil3.asDrawable
@@ -24,6 +23,7 @@ import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.lang.chop
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.getBitmapOrNull
+import eu.kanade.tachiyomi.util.system.notificationBrandBitmap
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notify
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -69,7 +69,7 @@ class LibraryUpdateNotifier(
      * Bitmap of the app for notifications.
      */
     private val notificationBitmap by lazy {
-        BitmapFactory.decodeResource(context.resources, R.drawable.takimisu_brand)
+        context.notificationBrandBitmap()
     }
 
     /**
@@ -95,21 +95,33 @@ class LibraryUpdateNotifier(
      * @param total the total progress.
      */
     suspend fun showProgressNotification(manga: List<Manga>, current: Int, total: Int) {
+        val fraction = if (total > 0) (current.toFloat() / total).coerceIn(0f, 1f) else 0f
+        val mode = when (automatic) {
+            true -> "Автоматически"
+            false -> "Вручную"
+            null -> "Обновление"
+        }
+        val progressText = "$mode · $current / $total"
         progressNotificationBuilder
+            .setContentText(progressText)
             .setContentTitle(
                 context.stringResource(
                     MR.strings.notification_updating_progress,
-                    percentFormatter.format(current.toFloat() / total),
+                    percentFormatter.format(fraction),
                 ),
             )
 
         // KMK -->
-        libraryUpdateStatus.updateProgress(current.toFloat() / total)
+        libraryUpdateStatus.updateProgress(fraction)
         // KMK <--
 
         if (!securityPreferences.hideNotificationContent().get()) {
             val updatingText = manga.joinToString("\n") { it.title.chop(40) }
-            progressNotificationBuilder.setStyle(NotificationCompat.BigTextStyle().bigText(updatingText))
+            progressNotificationBuilder.setStyle(
+                NotificationCompat.BigTextStyle().bigText(listOf(progressText, updatingText).filter { it.isNotBlank() }.joinToString("\n")),
+            )
+        } else {
+            progressNotificationBuilder.setStyle(null)
         }
 
         context.notify(
