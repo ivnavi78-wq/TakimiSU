@@ -1,5 +1,6 @@
 package mihon.feature.migration.config
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -12,6 +13,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -28,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.util.fastForEach
@@ -36,7 +42,6 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.presentation.components.AdaptiveSheet
 import mihon.domain.migration.models.MigrationFlag
 import mihon.feature.common.utils.getLabel
-import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.core.common.preference.toggle
 import tachiyomi.i18n.MR
@@ -58,6 +63,7 @@ fun MigrationConfigScreenSheet(
     // KMK <--
 ) {
     var extraSearchQuery by rememberSaveable { mutableStateOf("") }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val migrationFlags by preferences.migrationFlags().collectAsState()
     AdaptiveSheet(onDismissRequest = onDismissRequest) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -68,6 +74,11 @@ fun MigrationConfigScreenSheet(
                     .verticalScroll(rememberScrollState())
                     .padding(top = MaterialTheme.padding.medium),
             ) {
+                Text(
+                    text = stringResource(KMR.strings.migration_sheet_heading),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium),
+                )
                 Text(
                     text = stringResource(MR.strings.migrationConfigScreen_dataToMigrateHeader),
                     style = MaterialTheme.typography.header,
@@ -130,62 +141,89 @@ fun MigrationConfigScreenSheet(
                     },
                 )
                 MigrationSheetDividerItem()
-                // KMK -->
-                if (fullSettings) {
-                    // KMK <--
-                    OutlinedTextField(
-                        value = extraSearchQuery,
-                        onValueChange = { extraSearchQuery = it },
-                        label = { Text(stringResource(MR.strings.migrationConfigScreen_additionalSearchQueryLabel)) },
-                        supportingText = {
-                            Text(stringResource(MR.strings.migrationConfigScreen_additionalSearchQuerySupportingText))
-                        },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                horizontal = MaterialTheme.padding.medium,
-                                vertical = MaterialTheme.padding.extraSmall,
-                            ),
-                    )
-                }
-                MigrationSheetSwitchItem(
-                    title = stringResource(MR.strings.migrationConfigScreen_hideUnmatchedTitle),
-                    subtitle = null,
-                    preference = preferences.migrationHideUnmatched(),
+                val migrationSmartSearchSingleEntryPref = preferences.migrationSmartSearchSingleEntry()
+                val isSmartSearchSingleEntry by migrationSmartSearchSingleEntryPref.collectAsState()
+                val enhanced = fullSettings && (!isSingleEntry || isSmartSearchSingleEntry)
+                val hideUnmatched by preferences.migrationHideUnmatched().collectAsState()
+                val hideNoUpdates by preferences.migrationHideWithoutUpdates().collectAsState()
+                val deep by preferences.migrationDeepSearchMode().collectAsState()
+                val prioritize by preferences.migrationPrioritizeByChapters().collectAsState()
+                val activeOptions = listOfNotNull(
+                    if (fullSettings && isSingleEntry && isSmartSearchSingleEntry) stringResource(KMR.strings.migration_summary_smart) else null,
+                    if (enhanced && deep) stringResource(MR.strings.migrationConfigScreen_deepSearchModeTitle) else null,
+                    if (enhanced && prioritize) stringResource(MR.strings.migrationConfigScreen_prioritizeByChaptersTitle) else null,
+                    if (hideUnmatched) stringResource(MR.strings.migrationConfigScreen_hideUnmatchedTitle) else null,
+                    if (hideNoUpdates) stringResource(MR.strings.migrationConfigScreen_hideWithoutUpdatesTitle) else null,
+                    extraSearchQuery.trim().takeIf { fullSettings && it.isNotEmpty() }?.let { "«$it»" },
                 )
-                MigrationSheetSwitchItem(
-                    title = stringResource(MR.strings.migrationConfigScreen_hideWithoutUpdatesTitle),
-                    subtitle = stringResource(MR.strings.migrationConfigScreen_hideWithoutUpdatesSubtitle),
-                    preference = preferences.migrationHideWithoutUpdates(),
+                ListItem(
+                    modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium)
+                        .clip(MaterialTheme.shapes.large).clickable { searchExpanded = !searchExpanded },
+                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                    leadingContent = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    headlineContent = { Text(stringResource(KMR.strings.migration_search_options)) },
+                    supportingContent = {
+                        Text(activeOptions.joinToString(" · ").ifEmpty { stringResource(KMR.strings.migration_search_standard) })
+                    },
+                    trailingContent = {
+                        Icon(if (searchExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null)
+                    },
                 )
-                // KMK -->
-                if (fullSettings) {
-                    // KMK <--
-                    MigrationSheetDividerItem()
-                    // KMK -->
-                    val migrationSmartSearchSingleEntryPref = preferences.migrationSmartSearchSingleEntry()
-                    val isSmartSearchSingleEntry by migrationSmartSearchSingleEntryPref.collectAsState()
-                    if (isSingleEntry) {
-                        MigrationSheetSwitchItem(
-                            title = stringResource(KMR.strings.migrationConfigScreen_smartSearchSingleEntryTitle),
-                            subtitle = stringResource(KMR.strings.migrationConfigScreen_smartSearchSingleEntrySubtitle),
-                            preference = migrationSmartSearchSingleEntryPref,
+                if (searchExpanded) {
+                    if (fullSettings) {
+                        OutlinedTextField(
+                            value = extraSearchQuery,
+                            onValueChange = { extraSearchQuery = it },
+                            label = { Text(stringResource(MR.strings.migrationConfigScreen_additionalSearchQueryLabel)) },
+                            supportingText = {
+                                Text(stringResource(MR.strings.migrationConfigScreen_additionalSearchQuerySupportingText))
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    horizontal = MaterialTheme.padding.medium,
+                                    vertical = MaterialTheme.padding.extraSmall,
+                                ),
                         )
                     }
-                    if (!isSingleEntry || isSmartSearchSingleEntry) {
-                        // KMK <--
-                        MigrationSheetWarningItem(stringResource(MR.strings.migrationConfigScreen_enhancedOptionsWarning))
-                        MigrationSheetSwitchItem(
-                            title = stringResource(MR.strings.migrationConfigScreen_deepSearchModeTitle),
-                            subtitle = stringResource(MR.strings.migrationConfigScreen_deepSearchModeSubtitle),
-                            preference = preferences.migrationDeepSearchMode(),
-                        )
-                        MigrationSheetSwitchItem(
-                            title = stringResource(MR.strings.migrationConfigScreen_prioritizeByChaptersTitle),
-                            subtitle = stringResource(MR.strings.migrationConfigScreen_prioritizeByChaptersSubtitle),
-                            preference = preferences.migrationPrioritizeByChapters(),
-                        )
+                    MigrationSheetSwitchItem(
+                        title = stringResource(MR.strings.migrationConfigScreen_hideUnmatchedTitle),
+                        subtitle = null,
+                        checked = hideUnmatched,
+                        onClick = { preferences.migrationHideUnmatched().toggle() },
+                    )
+                    MigrationSheetSwitchItem(
+                        title = stringResource(MR.strings.migrationConfigScreen_hideWithoutUpdatesTitle),
+                        subtitle = stringResource(MR.strings.migrationConfigScreen_hideWithoutUpdatesSubtitle),
+                        checked = hideNoUpdates,
+                        onClick = { preferences.migrationHideWithoutUpdates().toggle() },
+                    )
+                    if (fullSettings) {
+                        MigrationSheetDividerItem()
+                        if (isSingleEntry) {
+                            MigrationSheetSwitchItem(
+                                title = stringResource(KMR.strings.migrationConfigScreen_smartSearchSingleEntryTitle),
+                                subtitle = stringResource(KMR.strings.migrationConfigScreen_smartSearchSingleEntrySubtitle),
+                                checked = isSmartSearchSingleEntry,
+                                onClick = { migrationSmartSearchSingleEntryPref.toggle() },
+                            )
+                        }
+                        if (enhanced) {
+                            MigrationSheetWarningItem(stringResource(MR.strings.migrationConfigScreen_enhancedOptionsWarning))
+                            MigrationSheetSwitchItem(
+                                title = stringResource(MR.strings.migrationConfigScreen_deepSearchModeTitle),
+                                subtitle = stringResource(MR.strings.migrationConfigScreen_deepSearchModeSubtitle),
+                                checked = deep,
+                                onClick = { preferences.migrationDeepSearchMode().toggle() },
+                            )
+                            MigrationSheetSwitchItem(
+                                title = stringResource(MR.strings.migrationConfigScreen_prioritizeByChaptersTitle),
+                                subtitle = stringResource(MR.strings.migrationConfigScreen_prioritizeByChaptersSubtitle),
+                                checked = prioritize,
+                                onClick = { preferences.migrationPrioritizeByChapters().toggle() },
+                            )
+                        }
                     }
                 }
             }
@@ -209,27 +247,13 @@ fun MigrationConfigScreenSheet(
                             MR.strings.action_save
                         } else {
                             // KMK <--
-                            MR.strings.migrationConfigScreen_continueButtonText
+                            KMR.strings.migration_start_search
                         },
                     ),
                 )
             }
         }
     }
-}
-
-@Composable
-private fun MigrationSheetSwitchItem(
-    title: String,
-    subtitle: String?,
-    preference: Preference<Boolean>,
-) {
-    MigrationSheetSwitchItem(
-        title = title,
-        subtitle = subtitle,
-        checked = preference.collectAsState().value,
-        onClick = { preference.toggle() },
-    )
 }
 
 @Composable
@@ -247,6 +271,11 @@ private fun MigrationSheetSwitchItem(
                 color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
             )
         },
+        leadingContent = if (destructive) {
+            { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) }
+        } else {
+            null
+        },
         supportingContent = subtitle?.let { { Text(text = subtitle) } },
         trailingContent = {
             Switch(
@@ -254,12 +283,11 @@ private fun MigrationSheetSwitchItem(
                 onCheckedChange = null,
             )
         },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.toggleable(
-            value = checked,
-            role = Role.Switch,
-            onValueChange = { onClick() },
+        colors = ListItemDefaults.colors(
+            containerColor = if (destructive) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
         ),
+        modifier = (if (destructive) Modifier.padding(horizontal = MaterialTheme.padding.medium).clip(MaterialTheme.shapes.large) else Modifier)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = { onClick() }),
     )
 }
 

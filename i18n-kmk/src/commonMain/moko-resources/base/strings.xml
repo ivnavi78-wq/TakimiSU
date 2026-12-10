@@ -326,4 +326,9 @@
     <string name="migrate_where_to_search">Где искать замену?</string>
     <string name="migrate_clear_sources">Снять выбор</string>
     <string name="migrate_source_order">Изменить порядок источника</string>
+    <string name="migration_sheet_heading">Настройки переноса</string>
+    <string name="migration_search_options">Параметры поиска</string>
+    <string name="migration_search_standard">Обычный поиск</string>
+    <string name="migration_summary_smart">Умный поиск</string>
+    <string name="migration_start_search">Начать поиск</string>
 </resources>
