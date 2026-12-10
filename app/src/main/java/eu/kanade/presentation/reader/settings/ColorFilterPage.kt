@@ -199,6 +199,11 @@ internal fun ColorFilterPage(screenModel: ReaderSettingsScreenModel) {
             checked = sharpen,
             onCheckedChange = { sharpenPref.set(it) },
         )
+        Text(
+            text = "Для применения обработки к уже открытой главе используйте кнопку ниже.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         FilledTonalButton(
             onClick = { TakimiScanEnhancer.requestChapterReload() },
             modifier = Modifier.fillMaxWidth(),

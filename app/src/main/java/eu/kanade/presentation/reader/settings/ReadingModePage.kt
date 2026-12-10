@@ -32,7 +32,7 @@ internal fun ReadingModePage(screenModel: ReaderSettingsScreenModel) {
 
     val readingMode = remember(manga) { ReadingMode.fromPreference(manga?.readingMode?.toInt()) }
     SettingsChipRow(MR.strings.pref_category_reading_mode) {
-        ReadingMode.entries.map {
+        ReadingMode.entries.forEach {
             FilterChip(
                 selected = it == readingMode,
                 onClick = { screenModel.onChangeReadingMode(it) },
@@ -43,7 +43,7 @@ internal fun ReadingModePage(screenModel: ReaderSettingsScreenModel) {
 
     val orientation = remember(manga) { ReaderOrientation.fromPreference(manga?.readerOrientation?.toInt()) }
     SettingsChipRow(MR.strings.rotation_type) {
-        ReaderOrientation.entries.map {
+        ReaderOrientation.entries.forEach {
             FilterChip(
                 selected = it == orientation,
                 onClick = { screenModel.onChangeOrientation(it) },
@@ -81,9 +81,10 @@ private fun PagerViewerSettings(screenModel: ReaderSettingsScreenModel) {
         onSelectInvertMode = screenModel.preferences.pagerNavInverted()::set,
     )
 
+    HeadingItem("Масштаб и отображение страниц")
     val imageScaleType by screenModel.preferences.imageScaleType().collectAsState()
     SettingsChipRow(MR.strings.pref_image_scale_type) {
-        ReaderPreferences.ImageScaleType.mapIndexed { index, it ->
+        ReaderPreferences.ImageScaleType.forEachIndexed { index, it ->
             FilterChip(
                 selected = imageScaleType == index + 1,
                 onClick = { screenModel.preferences.imageScaleType().set(index + 1) },
@@ -94,7 +95,7 @@ private fun PagerViewerSettings(screenModel: ReaderSettingsScreenModel) {
 
     val zoomStart by screenModel.preferences.zoomStart().collectAsState()
     SettingsChipRow(MR.strings.pref_zoom_start) {
-        ReaderPreferences.ZoomStart.mapIndexed { index, it ->
+        ReaderPreferences.ZoomStart.forEachIndexed { index, it ->
             FilterChip(
                 selected = zoomStart == index + 1,
                 onClick = { screenModel.preferences.zoomStart().set(index + 1) },
@@ -106,7 +107,7 @@ private fun PagerViewerSettings(screenModel: ReaderSettingsScreenModel) {
     // SY -->
     val pageLayout by screenModel.preferences.pageLayout().collectAsState()
     SettingsChipRow(SYMR.strings.page_layout) {
-        ReaderPreferences.PageLayouts.mapIndexed { index, it ->
+        ReaderPreferences.PageLayouts.forEachIndexed { index, it ->
             FilterChip(
                 selected = pageLayout == index,
                 onClick = { screenModel.preferences.pageLayout().set(index) },
@@ -142,6 +143,7 @@ private fun PagerViewerSettings(screenModel: ReaderSettingsScreenModel) {
         pref = screenModel.preferences.navigateToPan(),
     )
 
+    HeadingItem("Развороты и широкие страницы")
     val dualPageSplitPaged by screenModel.preferences.dualPageSplitPaged().collectAsState()
     CheckboxItem(
         label = stringResource(MR.strings.pref_dual_page_split),
@@ -180,6 +182,7 @@ private fun PagerViewerSettings(screenModel: ReaderSettingsScreenModel) {
     )
 
     // KMK -->
+    HeadingItem("Управление масштабом")
     CheckboxItem(
         label = stringResource(KMR.strings.pref_paged_disable_zoom_in),
         pref = screenModel.preferences.pagedDisableZoomIn(),
@@ -195,7 +198,7 @@ private fun PagerViewerSettings(screenModel: ReaderSettingsScreenModel) {
 
     val centerMarginType by screenModel.preferences.centerMarginType().collectAsState()
     SettingsChipRow(SYMR.strings.pref_center_margin) {
-        ReaderPreferences.CenterMarginTypes.mapIndexed { index, it ->
+        ReaderPreferences.CenterMarginTypes.forEachIndexed { index, it ->
             FilterChip(
                 selected = centerMarginType == index,
                 onClick = { screenModel.preferences.centerMarginType().set(index) },
@@ -341,7 +344,7 @@ private fun TapZonesItems(
     onSelectInvertMode: (ReaderPreferences.TappingInvertMode) -> Unit,
 ) {
     SettingsChipRow(MR.strings.pref_viewer_nav) {
-        ReaderPreferences.TapZones.mapIndexed { index, it ->
+        ReaderPreferences.TapZones.forEachIndexed { index, it ->
             FilterChip(
                 selected = selected == index,
                 onClick = { onSelect(index) },
@@ -352,7 +355,7 @@ private fun TapZonesItems(
 
     if (selected != 5) {
         SettingsChipRow(MR.strings.pref_read_with_tapping_inverted) {
-            ReaderPreferences.TappingInvertMode.entries.map {
+            ReaderPreferences.TappingInvertMode.entries.forEach {
                 FilterChip(
                     selected = it == invertMode,
                     onClick = { onSelectInvertMode(it) },

@@ -11,20 +11,21 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -68,6 +70,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -1103,7 +1106,7 @@ fun TakimiControlsPage(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            text = "Автоскролл (120/144 Гц)",
+            text = "Автоскролл",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
         )
@@ -1113,7 +1116,7 @@ fun TakimiControlsPage(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (autoScrollActive) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = { TakimiReaderSession.stopAutoScroll() },
                     modifier = Modifier.weight(1f),
                 ) {
@@ -1133,10 +1136,8 @@ fun TakimiControlsPage(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             slots.forEach { (label, spd) ->
@@ -1185,10 +1186,8 @@ fun TakimiControlsPage(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             FilterChip(
@@ -1264,7 +1263,7 @@ fun TakimiControlsPage(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
         )
-        OutlinedButton(
+        FilledTonalButton(
             onClick = { showAddBookmarkDialog = true },
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -1312,9 +1311,12 @@ fun TakimiControlsPage(
                             context.toast("Не удалось удалить закладку. Проверьте хранилище закладок в настройках TakimiSU.")
                         }
                     },
-                    modifier = Modifier.size(30.dp),
                 ) {
-                    Icon(Icons.Outlined.Delete, contentDescription = "Удалить", modifier = Modifier.size(16.dp))
+                    Icon(
+                        Icons.Outlined.Delete,
+                        contentDescription = "Удалить закладку",
+                        tint = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
         }
@@ -1507,7 +1509,8 @@ internal fun TakimiSheetSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .heightIn(min = 48.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1517,7 +1520,7 @@ internal fun TakimiSheetSwitchRow(
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f).padding(end = 8.dp),
         )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

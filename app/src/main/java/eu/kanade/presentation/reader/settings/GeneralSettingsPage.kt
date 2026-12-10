@@ -52,7 +52,7 @@ internal fun GeneralPage(screenModel: ReaderSettingsScreenModel) {
 
     ReaderGeneralSection("Экран и фон", first = true)
     SettingsChipRow(MR.strings.pref_reader_theme) {
-        themes.map { (labelRes, value) ->
+        themes.forEach { (labelRes, value) ->
             FilterChip(
                 selected = readerTheme == value,
                 onClick = { screenModel.preferences.readerTheme().set(value) },
@@ -153,7 +153,7 @@ internal fun GeneralPage(screenModel: ReaderSettingsScreenModel) {
             pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
         )
         SettingsChipRow(MR.strings.pref_flash_with) {
-            flashColors.map { (labelRes, value) ->
+            flashColors.forEach { (labelRes, value) ->
                 FilterChip(
                     selected = flashColor == value,
                     onClick = { flashColorPref.set(value) },
@@ -162,7 +162,6 @@ internal fun GeneralPage(screenModel: ReaderSettingsScreenModel) {
             }
         }
     }
-
 }
 
 @Composable
