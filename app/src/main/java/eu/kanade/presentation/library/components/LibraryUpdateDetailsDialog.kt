@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.data.library.LibraryUpdateLiveProgress
+import eu.kanade.tachiyomi.data.library.libraryUpdateDeferredReasonLabel
 import eu.kanade.tachiyomi.data.library.liveLibraryUpdate
 import kotlinx.coroutines.delay
 import tachiyomi.domain.source.service.SourceManager
@@ -100,6 +101,29 @@ internal fun LibraryUpdateDetailsDialog(onDismissRequest: () -> Unit) {
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Text(
+                                    text = "Успешно: ${current.successful} · Ошибки: ${current.failed} · Пропущено: ${current.skipped}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (current.failed > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                )
+                                val scopeLabel = when (current.selectionScope) {
+                                    "all_library" -> "Вся библиотека"
+                                    "selected_titles" -> "Выбранные тайтлы / умная полка"
+                                    "category" -> "Категория"
+                                    "library_categories" -> "Категории по настройкам"
+                                    "group" -> "Группа"
+                                    else -> null
+                                }
+                                if (scopeLabel != null) {
+                                    Text("Область: $scopeLabel", style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (current.librarySize != null && current.selectedScopeSize != null) {
+                                    Text(
+                                        text = "В библиотеке: ${current.librarySize} · Выбрано: ${current.selectedScopeSize} · В очереди: ${current.total}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
                                     text = "Прошло с формирования очереди: ${elapsedText(current.elapsedMillis)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -134,12 +158,26 @@ internal fun LibraryUpdateDetailsDialog(onDismissRequest: () -> Unit) {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            if (source.failed > 0) {
+                                Text(
+                                    text = "Ошибки: ${source.failed}",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
                             if (source.deferred > 0) {
                                 Text(
                                     text = "Отложено: ${source.deferred}",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodySmall,
                                 )
+                                source.deferredReasons.entries.sortedByDescending { it.value }.forEach { (reason, count) ->
+                                    Text(
+                                        text = "${libraryUpdateDeferredReasonLabel(reason)}: $count",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }

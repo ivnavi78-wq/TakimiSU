@@ -17,7 +17,7 @@ class LibraryUpdateLiveProgressTest {
 
         tracker.startSource(1L)
         tracker.startTitle(1L)
-        tracker.recordDeferred(1L)
+        tracker.recordDeferred(1L, "rate_limit_cooldown")
         tracker.endTitle(1L, processed = true)
         tracker.startTitle(1L)
         now = 600L
@@ -26,13 +26,38 @@ class LibraryUpdateLiveProgressTest {
         assertEquals(1, active.processed)
         assertEquals(1, active.active)
         assertEquals(1, active.deferred)
+        assertEquals(mapOf("rate_limit_cooldown" to 1), active.sources.first().deferredReasons)
         assertEquals(500L, active.sources.first().elapsedMillis)
 
+        tracker.recordSuccess(1L)
         tracker.endTitle(1L, processed = true)
         tracker.finishSource(1L)
         now = 900L
         assertEquals(500L, tracker.snapshot()!!.sources.first().elapsedMillis)
         assertEquals(LibraryUpdateLiveProgress.SourcePhase.FINISHED, tracker.snapshot()!!.sources.first().phase)
+        assertEquals(1, tracker.snapshot()!!.successful)
+    }
+
+    @Test
+    fun `scope counts and aggregate reasons do not leak raw values`() {
+        val tracker = LibraryUpdateLiveProgress { 10L }
+        tracker.begin(
+            queue = mapOf(1L to 2),
+            automatic = false,
+            librarySize = 20,
+            selectedScopeSize = 10,
+            selectionScope = "category",
+        )
+        tracker.recordDeferred(1L, "unrecognized private message")
+        tracker.recordFailure(1L)
+        tracker.recordSkipped(1L)
+        val snapshot = tracker.snapshot()!!
+        assertEquals(20, snapshot.librarySize)
+        assertEquals(10, snapshot.selectedScopeSize)
+        assertEquals(2, snapshot.total)
+        assertEquals(1, snapshot.failed)
+        assertEquals(1, snapshot.skipped)
+        assertEquals(mapOf("other" to 1), snapshot.sources.single().deferredReasons)
     }
 
     @Test

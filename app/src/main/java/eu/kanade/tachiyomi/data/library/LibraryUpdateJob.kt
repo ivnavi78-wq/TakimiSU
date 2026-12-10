@@ -638,6 +638,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             val message = "Ошибка локальной обработки глав"
             recordFailure("local_update")
             failedUpdates.add(manga to message)
+            liveLibraryUpdate.recordFailure(manga.source)
             try {
                 writeErrorToDB(manga to message, markRadarBroken = false)
             } catch (e: CancellationException) {
@@ -651,7 +652,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         fun recordDeferred(manga: Manga, reason: String) {
             markDeferred(manga.id)
             deferredCount.incrementAndGet()
-            liveLibraryUpdate.recordDeferred(manga.source)
+            liveLibraryUpdate.recordDeferred(manga.source, reason)
             deferredReasons.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
             sourceDeferrals.computeIfAbsent(manga.source) { java.util.concurrent.ConcurrentHashMap() }
                 .computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
@@ -660,6 +661,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         liveLibraryUpdate.begin(
             queue = mangaToUpdate.groupingBy { it.manga.source }.eachCount(),
             automatic = automatic,
+            librarySize = librarySize,
+            selectedScopeSize = selectedScopeSize,
+            selectionScope = selectionScope,
         )
         var summaryStatus = "failed"
         // SY -->
@@ -774,6 +778,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     ) {
                                                         clearDeferred(manga.id)
                                                         skippedCount.incrementAndGet()
+                                                        liveLibraryUpdate.recordSkipped(sourceId)
                                                         val done = progressCount.incrementAndFetch()
                                                         maybeShowProgressNotification(
                                                             updatingManga = currentlyUpdatingManga,
@@ -854,6 +859,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                 eu.kanade.tachiyomi.ui.manga.RadarSourceHealth.recordSuccess(sourceId)
                                                             }
                                                             successfulCount.incrementAndGet()
+                                                            liveLibraryUpdate.recordSuccess(sourceId)
                                                         } catch (e: SourceRateLimiter.SourceCooldownException) {
                                                             recordDeferred(manga, e.reason)
                                                             logcat { "Library update deferred by cooldown" }
@@ -868,6 +874,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             val errorMessage = "Таймаут запроса источника"
                                                             writeErrorToDB(manga to errorMessage)
                                                             failedUpdates.add(manga to errorMessage)
+                                                            liveLibraryUpdate.recordFailure(sourceId)
                                                             if (sourceId != MERGED_SOURCE_ID) {
                                                                 eu.kanade.tachiyomi.ui.manga.RadarSourceHealth.recordFailure(
                                                                     sourceId = sourceId,
@@ -938,6 +945,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                 )
                                                                 writeErrorToDB(manga to errorMessage)
                                                                 failedUpdates.add(manga to errorMessage)
+                                                                liveLibraryUpdate.recordFailure(sourceId)
                                                             }
                                                             val isCbTrippable = TakimiUpdateAccelerator.isCircuitBreakerTrippableError(e, errorMessage)
                                                             recoveredSuccesses.set(0)
