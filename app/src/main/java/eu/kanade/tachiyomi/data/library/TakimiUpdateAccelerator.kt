@@ -27,9 +27,21 @@ object TakimiUpdateAccelerator {
         return preferenceStore.getInt(CONCURRENT_SOURCES_KEY, 8).get().coerceIn(3, 16)
     }
 
-    fun getPerSourceConcurrency(preferenceStore: PreferenceStore = Injekt.get()): Int {
-        return preferenceStore.getInt(PER_SOURCE_CONCURRENCY_KEY, 2).get().coerceIn(1, 4)
+    // 0 is adaptive; existing explicitly chosen fixed counts are not migrated.
+    const val ADAPTIVE_SOURCE_CONCURRENCY = 0
+
+    fun getSourceConcurrencySetting(preferenceStore: PreferenceStore = Injekt.get()): Int {
+        return preferenceStore.getInt(PER_SOURCE_CONCURRENCY_KEY, ADAPTIVE_SOURCE_CONCURRENCY).get().coerceIn(0, 4)
     }
+
+    fun getPerSourceConcurrency(preferenceStore: PreferenceStore = Injekt.get()): Int =
+        baseSourceConcurrency(getSourceConcurrencySetting(preferenceStore))
+
+    internal fun baseSourceConcurrency(setting: Int): Int =
+        if (setting == ADAPTIVE_SOURCE_CONCURRENCY) 2 else setting.coerceIn(1, 4)
+
+    internal fun canAddTailWorker(remainingSources: Int, healthyStreak: Int, backoffActive: Boolean): Boolean =
+        remainingSources in 1..2 && healthyStreak >= 8 && !backoffActive
 
     fun getMangaTimeoutMillis(preferenceStore: PreferenceStore = Injekt.get()): Long {
         val sec = preferenceStore.getInt(MANGA_TIMEOUT_SEC_KEY, 20).get()
