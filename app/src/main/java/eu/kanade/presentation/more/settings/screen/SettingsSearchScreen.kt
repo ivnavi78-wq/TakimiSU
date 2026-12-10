@@ -2,6 +2,7 @@ package eu.kanade.presentation.more.settings.screen
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.NonRestartableComposable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +66,8 @@ class SettingsSearchScreen : Screen() {
         val focusManager = LocalFocusManager.current
         val focusRequester = remember { FocusRequester() }
         val listState = rememberLazyListState()
+        val textFieldState = rememberTextFieldState()
+        val isDragged by listState.interactionSource.collectIsDraggedAsState()
 
         // Hide keyboard on change screen
         DisposableEffect(Unit) {
@@ -72,19 +76,17 @@ class SettingsSearchScreen : Screen() {
             }
         }
 
-        // Hide keyboard on outside text field is touched
-        LaunchedEffect(listState.isScrollInProgress) {
-            if (listState.isScrollInProgress) {
+        // Only a user drag should dismiss the keyboard, not a programmatic scroll.
+        LaunchedEffect(isDragged) {
+            if (isDragged) {
                 focusManager.clearFocus()
             }
         }
 
-        // Request text field focus on launch
+        // Returning from a result should preserve the query without reopening the keyboard.
         LaunchedEffect(focusRequester) {
-            focusRequester.requestFocus()
+            if (textFieldState.text.isEmpty()) focusRequester.requestFocus()
         }
-
-        val textFieldState = rememberTextFieldState()
         Scaffold(
             topBar = {
                 Column {
@@ -143,8 +145,15 @@ class SettingsSearchScreen : Screen() {
                 listState = listState,
                 contentPadding = contentPadding,
             ) { result ->
+                focusManager.clearFocus()
+                softKeyboardController?.hide()
                 SearchableSettings.highlightKey = result.highlightKey
-                navigator.replace(result.route)
+                if (navigator.canPop) {
+                    navigator.push(result.route)
+                } else {
+                    // Keep the existing two-pane root navigation behavior.
+                    navigator.replace(result.route)
+                }
             }
         }
     }
@@ -210,6 +219,7 @@ private fun SearchResult(
                 ) {
                     items(
                         items = it,
+                        key = { item -> item.stableKey },
                     ) { item ->
                         Column(
                             modifier = Modifier
@@ -220,14 +230,15 @@ private fun SearchResult(
                             Text(
                                 text = item.title,
                                 overflow = TextOverflow.Ellipsis,
-                                maxLines = 1,
+                                maxLines = 2,
                                 fontWeight = FontWeight.Normal,
                                 style = MaterialTheme.typography.titleMedium,
                             )
                             Text(
                                 text = item.breadcrumbs,
                                 modifier = Modifier.paddingFromBaseline(top = 16.dp),
-                                maxLines = 1,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -411,4 +422,7 @@ private data class SearchResultItem(
     val breadcrumbs: String,
     val highlightKey: String?,
     val searchDescription: String,
-)
+) {
+    val stableKey: String
+        get() = listOf(route.key, title, breadcrumbs).joinToString("|") { "${it.length}:$it" }
+}
