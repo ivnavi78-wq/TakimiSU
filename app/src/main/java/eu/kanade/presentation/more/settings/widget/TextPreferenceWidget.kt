@@ -19,7 +19,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
-import tachiyomi.presentation.core.util.secondaryItemAlpha
 
 @Composable
 fun TextPreferenceWidget(
@@ -44,8 +43,8 @@ fun TextPreferenceWidget(
                     Text(
                         text = subtitle,
                         modifier = Modifier
-                            .padding(horizontal = PrefsHorizontalPadding)
-                            .secondaryItemAlpha(),
+                            .padding(horizontal = PrefsHorizontalPadding),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 10,
                     )
@@ -54,8 +53,8 @@ fun TextPreferenceWidget(
                     Text(
                         text = subtitle.toString(),
                         modifier = Modifier
-                            .padding(horizontal = PrefsHorizontalPadding)
-                            .secondaryItemAlpha(),
+                            .padding(horizontal = PrefsHorizontalPadding),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 10,
                     )
@@ -64,22 +63,23 @@ fun TextPreferenceWidget(
         } else {
             null
         },
-        icon = {
-            if (icon != null && icon is ImageVector) {
-                Icon(
-                    imageVector = icon,
-                    tint = iconTint,
-                    contentDescription = null,
-                )
-                // KMK -->
-            } else if (icon != null && icon is Painter) {
-                Icon(
-                    painter = icon,
-                    tint = iconTint,
-                    contentDescription = null,
-                )
-                // KMK <--
+        icon = if (icon is ImageVector || icon is Painter) {
+            {
+                when (icon) {
+                    is ImageVector -> Icon(
+                        imageVector = icon,
+                        tint = iconTint,
+                        contentDescription = null,
+                    )
+                    is Painter -> Icon(
+                        painter = icon,
+                        tint = iconTint,
+                        contentDescription = null,
+                    )
+                }
             }
+        } else {
+            null
         },
         onClick = onPreferenceClick,
         widget = widget,
