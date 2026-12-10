@@ -743,9 +743,11 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                         progressCount,
                                                         manga,
                                                     ) {
+                                                        var chaptersUpdated = false
                                                         try {
-                                                            val newChapters = updateManga(liveManga, fetchWindow, mangaTimeoutMillis)
-                                                                .sortedByDescending { it.sourceOrder }
+                                                            val fetched = updateManga(liveManga, fetchWindow, mangaTimeoutMillis)
+                                                            chaptersUpdated = true
+                                                            val newChapters = fetched.sortedByDescending { it.sourceOrder }
 
                                                             consecutiveFailures.set(0)
 
@@ -808,6 +810,12 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             logcat { "Library update deferred by cooldown" }
                                                         } catch (e: TimeoutCancellationException) {
                                                             ensureActive()
+                                                            if (chaptersUpdated) {
+                                                                recordFailure("local_update")
+                                                                consecutiveFailures.set(0)
+                                                                failedUpdates.add(manga to "Ошибка локальной обработки глав")
+                                                                return@withUpdateNotification
+                                                            }
                                                             recordFailure("timeout")
                                                             val errorMessage = "Таймаут запроса источника"
                                                             writeErrorToDB(manga to errorMessage)
@@ -826,6 +834,15 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             throw e
                                                         } catch (e: Exception) {
                                                             ensureActive()
+                                                            if (chaptersUpdated || e is LocalChapterUpdateException) {
+                                                                consecutiveFailures.set(0)
+                                                                recordFailure("local_update")
+                                                                failedUpdates.add(manga to "Ошибка локальной обработки глав")
+                                                                // A local database or post-processing error is not evidence
+                                                                // of a broken source or an invalid title URL.
+                                                                logcat(LogPriority.WARN) { "Local chapter processing failed" }
+                                                                return@withUpdateNotification
+                                                            }
                                                             val errorMessage = when (e) {
                                                                 is NoChaptersException ->
                                                                     context.stringResource(MR.strings.no_chapters_error)
@@ -866,6 +883,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                         e is SourceNotInstalledException -> "missing_source"
                                                                         signal.authentication -> "authentication"
                                                                         signal.httpCode != null -> "http_${signal.httpCode}"
+                                                                        e is java.net.SocketTimeoutException -> "timeout"
                                                                         e is java.io.IOException -> "io"
                                                                         else -> "other"
                                                                     },
@@ -1010,6 +1028,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
      * @param manga the manga to update.
      * @return a pair of the inserted and removed chapters.
      */
+    private class LocalChapterUpdateException(cause: Exception) : Exception("Ошибка локальной обработки глав", cause)
+
     private suspend fun updateManga(
         manga: Manga,
         fetchWindow: Pair<Long, Long>,
@@ -1018,6 +1038,31 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val source = sourceManager.getOrStub(manga.source)
 
         val update = SourceRateLimiter.withPermitOrDefer(manga.source, SourceRequestPriority.BACKGROUND) {
+            if (manga.source != MERGED_SOURCE_ID) {
+                var remoteFailure: Exception? = null
+                val result = updateMangaFromRemote.refreshLibraryChapters(
+                    source = source,
+                    manga = manga,
+                    fetchDetails = libraryPreferences.autoUpdateMetadata().get(),
+                    fetchWindow = fetchWindow,
+                    timeoutMillis = mangaTimeoutMillis,
+                    onSourceFailure = { error ->
+                        remoteFailure = error
+                        SourceRateLimiter.onRequestFailure(manga.source, SourceFailureSignal.from(error))
+                    },
+                )
+                val error = result.exceptionOrNull()
+                if (error != null) {
+                    if (error is CancellationException) throw error
+                    if (error is Exception && error !== remoteFailure && error !is NoChaptersException &&
+                        error !is SourceNotInstalledException
+                    ) throw LocalChapterUpdateException(error)
+                    throw error
+                }
+                return@withPermitOrDefer result.getOrThrow()
+            }
+            // Merged sources may fetch additional remote chapters during applyRemote.
+            // Retain the existing end-to-end timeout for that special path.
             try {
                 val fetch = suspend {
                     updateMangaFromRemote(

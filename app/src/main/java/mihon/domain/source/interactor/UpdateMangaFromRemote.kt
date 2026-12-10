@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.source.online.all.EHentai
 import eu.kanade.tachiyomi.source.online.all.MergedSource
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import mihon.domain.source.models.RemoteMangaUpdate
 import tachiyomi.core.common.util.lang.withIOContext
@@ -124,6 +125,18 @@ class UpdateMangaFromRemote(
         onSourceFailure,
     )
 
+    /** Library timeouts cover remote fetching, not local chapter/database writes. */
+    internal suspend fun refreshLibraryChapters(
+        source: Source,
+        manga: Manga,
+        fetchDetails: Boolean,
+        fetchWindow: Pair<Long, Long>,
+        timeoutMillis: Long,
+        onSourceFailure: (Exception) -> Unit,
+    ): Result<RemoteMangaUpdate> = updateWithSource(
+        source, manga, fetchDetails, true, false, fetchWindow, {}, onSourceFailure, timeoutMillis,
+    )
+
     private suspend fun updateWithSource(
         source: Source,
         manga: Manga,
@@ -133,11 +146,18 @@ class UpdateMangaFromRemote(
         fetchWindow: Pair<Long, Long>,
         throttleFunc: suspend () -> Unit,
         onSourceFailure: ((Exception) -> Unit)? = null,
+        remoteTimeoutMillis: Long = 0L,
     ): Result<RemoteMangaUpdate> {
         return try {
             val chapters = readChapterSnapshot(manga.id)
             val update = try {
-                fetchRemote(source, manga, chapters, fetchDetails, fetchChapters, throttleFunc)
+                if (remoteTimeoutMillis > 0L) {
+                    withTimeoutOrNull(remoteTimeoutMillis) {
+                        fetchRemote(source, manga, chapters, fetchDetails, fetchChapters, throttleFunc)
+                    } ?: throw java.net.SocketTimeoutException("Таймаут запроса источника")
+                } else {
+                    fetchRemote(source, manga, chapters, fetchDetails, fetchChapters, throttleFunc)
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -151,7 +171,7 @@ class UpdateMangaFromRemote(
             if (onSourceFailure == null) {
                 logcat(LogPriority.ERROR, e)
             } else {
-                android.util.Log.w("UpdateMangaFromRemote", "Donor probe failed")
+                android.util.Log.w("UpdateMangaFromRemote", "Source refresh failed")
             }
             Result.failure(e)
         }
