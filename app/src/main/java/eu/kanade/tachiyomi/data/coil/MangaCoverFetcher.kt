@@ -104,7 +104,7 @@ class MangaCoverFetcher(
         }
     }
 
-    private fun fileLoader(file: File): FetchResult {
+    private fun fileLoader(file: File, dataSource: DataSource = DataSource.DISK): FetchResult {
         // KMK -->
         setRatioAndColorsInScope(mangaCover = mangaCover, ogFile = file)
         // KMK <--
@@ -115,7 +115,7 @@ class MangaCoverFetcher(
                 diskCacheKey = diskCacheKey,
             ),
             mimeType = "image/*",
-            dataSource = DataSource.DISK,
+            dataSource = dataSource,
         )
     }
 
@@ -141,7 +141,7 @@ class MangaCoverFetcher(
         } else {
             null
         }
-        if (libraryCoverCacheFile?.exists() == true && options.diskCachePolicy.readEnabled) {
+        if (libraryCoverCacheFile?.let { it.isFile && it.length() > 0L } == true && options.diskCachePolicy.readEnabled) {
             return fileLoader(libraryCoverCacheFile)
         }
 
@@ -152,6 +152,7 @@ class MangaCoverFetcher(
                 val snapshotCoverCache = moveSnapshotToCoverCache(snapshot, libraryCoverCacheFile)
                 if (snapshotCoverCache != null) {
                     // Read from cover cache after added to library
+                    snapshot = null // The promotion closed its snapshot.
                     return fileLoader(snapshotCoverCache)
                 }
 
@@ -173,12 +174,14 @@ class MangaCoverFetcher(
                 // Read from cover cache after library manga cover updated
                 val responseCoverCache = writeResponseToCoverCache(response, libraryCoverCacheFile)
                 if (responseCoverCache != null) {
-                    return fileLoader(responseCoverCache)
+                    response.close()
+                    return fileLoader(responseCoverCache, if (response.cacheResponse != null) DataSource.DISK else DataSource.NETWORK)
                 }
 
                 // Read from disk cache
                 snapshot = writeToDiskCache(response)
                 if (snapshot != null) {
+                    response.close()
                     // KMK -->
                     setRatioAndColorsInScope(mangaCover = mangaCover, snapshot = snapshot)
                     // KMK <--
@@ -256,7 +259,7 @@ class MangaCoverFetcher(
     }
 
     private fun moveSnapshotToCoverCache(snapshot: DiskCache.Snapshot, cacheFile: File?): File? {
-        if (cacheFile == null) return null
+        if (cacheFile == null || !options.diskCachePolicy.writeEnabled) return null
         return try {
             imageLoader.diskCache?.run {
                 fileSystem.source(snapshot.data).use { input ->
@@ -281,10 +284,12 @@ class MangaCoverFetcher(
     private fun writeResponseToCoverCache(response: Response, cacheFile: File?): File? {
         if (cacheFile == null || !options.diskCachePolicy.writeEnabled) return null
         return try {
-            response.peekBody(Long.MAX_VALUE).source().use { input ->
+            // Large images go through Coil's streaming disk cache, not an unbounded RAM copy.
+            val input = peekCoverForMetadata(response) ?: return null
+            input.use { input ->
                 writeSourceToCoverCache(input, cacheFile)
             }
-            cacheFile.takeIf { it.exists() }
+            cacheFile.takeIf { it.isFile && it.length() > 0L }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Failed to write response data to cover cache ${cacheFile.name}" }
             null
@@ -322,6 +327,7 @@ class MangaCoverFetcher(
     private fun writeToDiskCache(
         response: Response,
     ): DiskCache.Snapshot? {
+        if (!options.diskCachePolicy.writeEnabled) return null
         val diskCache = imageLoader.diskCache
         val editor = diskCache?.openEditor(diskCacheKey) ?: return null
         try {
