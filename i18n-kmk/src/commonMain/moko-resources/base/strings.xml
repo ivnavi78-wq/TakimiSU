@@ -293,4 +293,5 @@
     <string name="takimi_radar_status">Состояние проверки</string>
     <string name="takimi_radar_processed">Проверено: %1$d / %2$d · найдено: %3$d</string>
     <string name="takimi_radar_scope">Проверка тайтлов с 0–1 непрочитанной главой</string>
+    <string name="category_drag_hint">Тяните за ручку, чтобы изменить порядок</string>
 </resources>
