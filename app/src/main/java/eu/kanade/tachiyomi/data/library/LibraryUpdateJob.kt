@@ -8,6 +8,7 @@ import android.os.SystemClock
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
@@ -36,7 +37,6 @@ import eu.kanade.tachiyomi.network.SourceRequestPriority
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
-import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import exh.log.xLogE
@@ -46,15 +46,16 @@ import exh.source.LIBRARY_UPDATE_EXCLUDED_SOURCES
 import exh.source.MERGED_SOURCE_ID
 import exh.source.mangaDexSourceIds
 import exh.util.WorkerUtil
-import exh.util.nullIfBlank
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,6 +67,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
@@ -112,6 +114,7 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.time.Instant
 import java.time.ZonedDateTime
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -257,6 +260,17 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             }
 
             val target = inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS
+            val targetMangaIds = try {
+                withIOContext {
+                    val selections = LibraryUpdateSelectionStore(context.filesDir)
+                    LibraryUpdateSelectionStore.resolve(inputData, id, selections::read)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notifier.showSelectionReadErrorNotification()
+                throw e
+            }
 
             val categoryId = inputData.getLong(KEY_CATEGORY, -1L)
             // SY -->
@@ -264,12 +278,12 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             val groupExtra = inputData.getString(KEY_GROUP_EXTRA)
             // SY <--
             if (tags.contains(WORK_NAME_AUTO) && target == Target.CHAPTERS && categoryId == -1L &&
-                group == LibraryGroup.BY_DEFAULT && inputData.getLongArray(KEY_MANGA_IDS) == null &&
+                group == LibraryGroup.BY_DEFAULT && targetMangaIds == null &&
                 TakimiUpdateAccelerator.isSmartWindowEnabled(Injekt.get<PreferenceStore>())
             ) {
                 eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.refreshCacheIfStale(force = false)
             }
-            addMangaToQueue(categoryId, group, groupExtra)
+            addMangaToQueue(categoryId, group, groupExtra, targetMangaIds)
 
             // KMK <--
             withIOContext {
@@ -282,9 +296,11 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         // SY <--
                     }
                     // TakimiSU -->
+                    // KMK -->
                     val isGlobalChapterUpdate = target == Target.CHAPTERS &&
                         categoryId == -1L && group == LibraryGroup.BY_DEFAULT &&
-                        inputData.getLongArray(KEY_MANGA_IDS) == null
+                        targetMangaIds == null
+                    // KMK <--
                     if (target == Target.CHAPTERS) {
                         if (isGlobalChapterUpdate) libraryPreferences.lastUpdatedTimestamp().set(Instant.now().toEpochMilli())
                         val prefStore = Injekt.get<PreferenceStore>()
@@ -349,7 +365,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
      *
      * @param categoryId the ID of the category to update, or -1 if no category specified.
      */
-    private suspend fun addMangaToQueue(categoryId: Long, group: Int, groupExtra: String?) {
+    // KMK -->
+    private suspend fun addMangaToQueue(categoryId: Long, group: Int, groupExtra: String?, targetMangaIds: Set<Long>?) {
+        // KMK <--
         val libraryManga = getLibraryManga.await()
         librarySize = libraryManga.distinctBy { it.manga.id }.size
         selectedScopeSize = 0
@@ -373,7 +391,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
         // KMK -->
         // Check if specific manga IDs are provided for targeted update
-        val targetMangaIds = inputData.getLongArray(KEY_MANGA_IDS)?.toSet()
         if (targetMangaIds != null) {
             // Filter to only the specified manga IDs
             val selected = libraryManga.filter { it.manga.id in targetMangaIds }.distinctBy { it.manga.id }
@@ -441,21 +458,19 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                     val tracks = getTracks.await().groupBy { it.mangaId }
 
                     libraryManga.filter { (manga) ->
-                        val status = tracks[manga.id]?.firstNotNullOfOrNull { track ->
+                        // KMK --> A title can be visible in several tracker-status groups.
+                        val statuses = tracks[manga.id].orEmpty().map { track ->
                             TrackStatus.parseTrackerStatus(trackerManager, track.trackerId, track.status)
-                        } ?: TrackStatus.OTHER
-                        status.int == trackingExtra
+                        }
+                        matchesLibraryUpdateTrackingGroup(trackingExtra, statuses)
+                        // KMK <--
                     }
                 }
 
                 LibraryGroup.BY_SOURCE -> {
-                    val sourceExtra = groupExtra?.nullIfBlank()?.toIntOrNull()
-                    val source = libraryManga.map { it.manga.source }
-                        .distinct()
-                        .sorted()
-                        .getOrNull(sourceExtra ?: -1)
-
-                    if (source != null) libraryManga.filter { it.manga.source == source } else emptyList()
+                    // KMK --> The UI passes the real Long source ID, never an ordinal.
+                    selectLibraryUpdateSourceGroup(libraryManga, groupExtra)
+                    // KMK <--
                 }
 
                 LibraryGroup.BY_STATUS -> {
@@ -1502,10 +1517,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         // SY <--
 
         // KMK -->
-        /**
-         * Key for specific manga IDs to update.
-         */
-        private const val KEY_MANGA_IDS = "manga_ids"
+        private val admissionMutex = Mutex()
         // KMK <--
 
         private val scheduleReconcileMutex = Mutex()
@@ -1572,7 +1584,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             }
         }
 
-        fun startNow(
+        // KMK -->
+        suspend fun startNow(
             context: Context,
             category: Category? = null,
             target: Target = Target.CHAPTERS,
@@ -1583,67 +1596,76 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             // KMK -->
             mangaIds: List<Long>? = null,
             // KMK <--
-        ): Boolean {
-            val wm = context.workManager
-            // Check if the LibraryUpdateJob is already running
-            if (wm.isRunning(TAG)) {
-                // Already running either as a scheduled or manual job
-                return false
-            }
-
-            val inputData = workDataOf(
-                KEY_CATEGORY to category?.id,
-                KEY_TARGET to target.name,
-                // SY -->
-                KEY_GROUP to group,
-                KEY_GROUP_EXTRA to groupExtra,
-                // SY <--
-                // KMK -->
-                KEY_MANGA_IDS to mangaIds?.toLongArray(),
-                // KMK <--
-            )
-
-            val syncPreferences: SyncPreferences = Injekt.get()
-
-            // Always sync the data before library update if syncing is enabled.
-            if (syncPreferences.isSyncEnabled()) {
-                // Check if SyncDataJob is already running
-                if (SyncDataJob.isRunning(context)) {
-                    // SyncDataJob is already running
-                    return false
+        ): Boolean = withIOContext {
+            admissionMutex.withLock {
+                val wm = context.workManager
+                // KEEP also rejects pending chains, including their pre-update sync step.
+                if (wm.getWorkInfosForUniqueWork(WORK_NAME_MANUAL).await().any { !it.state.isFinished } ||
+                    wm.getWorkInfosByTag(TAG).await().any { it.state == WorkInfo.State.RUNNING }
+                ) {
+                    return@withLock false
                 }
 
-                // Define the SyncDataJob
-                val syncDataJob = OneTimeWorkRequestBuilder<SyncDataJob>()
-                    // KMK -->
-                    .addTag(SyncDataJob.TAG_JOB)
-                    // KMK <--
-                    .addTag(SyncDataJob.TAG_MANUAL)
-                    .addTag(SyncDataJob.TAG_BEFORE_LIBRARY_UPDATE)
-                    .build()
+                val syncPreferences: SyncPreferences = Injekt.get()
+                val syncBeforeUpdate = syncPreferences.isSyncEnabled()
+                if (syncBeforeUpdate && wm.getWorkInfosByTag(SyncDataJob.TAG_JOB).await().any { it.state == WorkInfo.State.RUNNING }) {
+                    return@withLock false
+                }
 
-                // Chain SyncDataJob to run before LibraryUpdateJob
+                val selections = LibraryUpdateSelectionStore(context.filesDir)
+                // A stopped worker can restart with the same WorkSpec, so retain every unfinished request.
+                // Only the next admission removes terminal requests and files orphaned before enqueue.
+                for (requestId in selections.requests()) {
+                    val work = wm.getWorkInfoById(requestId).await()
+                    if (work == null || work.state.isFinished) selections.delete(requestId)
+                }
+
+                val requestId = UUID.randomUUID()
+                val input = workDataOf(
+                    KEY_CATEGORY to category?.id,
+                    KEY_TARGET to target.name,
+                    // SY -->
+                    KEY_GROUP to group,
+                    KEY_GROUP_EXTRA to groupExtra,
+                    // SY <--
+                )
+                val inputData = Data.Builder().putAll(input).apply {
+                    if (mangaIds != null) putString(LibraryUpdateSelectionStore.REQUEST_ID_KEY, requestId.toString())
+                }.build()
                 val libraryUpdateJob = OneTimeWorkRequestBuilder<LibraryUpdateJob>()
+                    .setId(requestId)
                     .addTag(TAG)
                     .addTag(WORK_NAME_MANUAL)
                     .setInputData(inputData)
                     .build()
 
-                wm.beginUniqueWork(WORK_NAME_MANUAL, ExistingWorkPolicy.KEEP, syncDataJob)
-                    .then(libraryUpdateJob)
-                    .enqueue()
-            } else {
-                val request = OneTimeWorkRequestBuilder<LibraryUpdateJob>()
-                    .addTag(TAG)
-                    .addTag(WORK_NAME_MANUAL)
-                    .setInputData(inputData)
-                    .build()
-
-                wm.enqueueUniqueWork(WORK_NAME_MANUAL, ExistingWorkPolicy.KEEP, request)
+                currentCoroutineContext().ensureActive()
+                val accepted = withContext(NonCancellable) {
+                    // Finish the durable handoff before releasing the admission lock, even if its UI closes.
+                    // This section schedules work only; the optional network sync runs in its own worker.
+                    if (mangaIds != null) selections.write(requestId, mangaIds)
+                    val operation = if (syncBeforeUpdate) {
+                        val syncDataJob = OneTimeWorkRequestBuilder<SyncDataJob>()
+                            .addTag(SyncDataJob.TAG_JOB)
+                            .addTag(SyncDataJob.TAG_MANUAL)
+                            .addTag(SyncDataJob.TAG_BEFORE_LIBRARY_UPDATE)
+                            .build()
+                        wm.beginUniqueWork(WORK_NAME_MANUAL, ExistingWorkPolicy.KEEP, syncDataJob)
+                            .then(libraryUpdateJob)
+                            .enqueue()
+                    } else {
+                        wm.enqueueUniqueWork(WORK_NAME_MANUAL, ExistingWorkPolicy.KEEP, libraryUpdateJob)
+                    }
+                    operation.result.await()
+                    val enqueued = wm.getWorkInfoById(requestId).await() != null
+                    if (!enqueued && mangaIds != null) selections.delete(requestId)
+                    enqueued
+                }
+                currentCoroutineContext().ensureActive()
+                accepted
             }
-
-            return true
         }
+        // KMK <--
 
         private val stopScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

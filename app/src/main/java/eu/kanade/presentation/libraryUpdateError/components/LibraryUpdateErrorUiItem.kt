@@ -50,6 +50,7 @@ import eu.kanade.tachiyomi.ui.manga.RadarErrorCategory
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.libraryUpdateError.model.LibraryUpdateErrorWithRelations
@@ -57,6 +58,7 @@ import tachiyomi.domain.libraryUpdateErrorMessage.model.LibraryUpdateErrorMessag
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.ListGroupHeader
 import tachiyomi.presentation.core.components.Scroller.STICKY_HEADER_KEY_PREFIX
 import tachiyomi.presentation.core.components.material.padding
@@ -315,18 +317,27 @@ private fun TakimiErrorGroupHeader(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
                         modifier = Modifier.clickable {
-                            val ids = groupMangaIds.take(500)
-                            val started = LibraryUpdateJob.startNow(
-                                context = context,
-                                mangaIds = ids,
-                            )
-                            context.toast(
-                                if (started) {
-                                    "Обновляем группу (${ids.size})..."
-                                } else {
-                                    "Обновление библиотеки уже выполняется"
-                                },
-                            )
+                            // KMK -->
+                            scope.launch {
+                                try {
+                                    val started = LibraryUpdateJob.startNow(
+                                        context = context,
+                                        mangaIds = groupMangaIds,
+                                    )
+                                    context.toast(
+                                        if (started) {
+                                            "Обновляем группу (${groupMangaIds.size})..."
+                                        } else {
+                                            "Обновление библиотеки уже выполняется"
+                                        },
+                                    )
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    context.toast(KMR.strings.takimi_update_start_failed)
+                                }
+                            }
+                            // KMK <--
                         },
                     ) {
                         Text(

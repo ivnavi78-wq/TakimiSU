@@ -1245,13 +1245,18 @@ class LibraryScreenModel(
     /**
      * Update Selected Mangas
      */
-    fun updateSelectedManga(): Boolean {
-        val mangaIds = state.value.selection.toList()
-        return LibraryUpdateJob.startNow(
+    suspend fun updateSelectedManga(): Boolean {
+        val selection = state.value.selection.toSet()
+        val started = LibraryUpdateJob.startNow(
             context = preferences.context,
-            mangaIds = mangaIds,
+            mangaIds = selection.toList(),
             target = LibraryUpdateJob.Target.CHAPTERS,
         )
+        // Keep any new selection made while WorkManager was accepting this request.
+        if (started && state.value.selection == selection) {
+            clearSelection()
+        }
+        return started
     }
     // KMK <--
 

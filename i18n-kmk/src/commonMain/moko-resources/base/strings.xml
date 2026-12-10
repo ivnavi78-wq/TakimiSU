@@ -257,6 +257,9 @@
     <string name="takimi_update_completed">Обработка завершена</string>
     <string name="takimi_update_cancelled">Обновление остановлено</string>
     <string name="takimi_update_failed">Обновление прервано ошибкой</string>
+    <!-- KMK: manual update admission and durable selection failures -->
+    <string name="takimi_update_start_failed">Не удалось запустить обновление. Попробуйте ещё раз.</string>
+    <string name="takimi_update_selection_read_failed">Не удалось прочитать выборку тайтлов. Выберите их заново и повторите обновление.</string>
     <string name="takimi_update_view_errors">Открыть ошибки обновления</string>
     <string name="takimi_library_filters_active">Фильтры включены</string>
     <string name="takimi_update_no_result">Пока нет данных об обновлении глав. При запуске здесь появятся очередь и активность источников.</string>

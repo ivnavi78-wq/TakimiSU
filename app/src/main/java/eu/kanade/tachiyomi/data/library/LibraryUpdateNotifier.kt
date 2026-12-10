@@ -36,6 +36,7 @@ import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.math.RoundingMode
@@ -158,6 +159,19 @@ class LibraryUpdateNotifier(
             setContentIntent(NotificationHandler.openUrl(context, HELP_WARNING_URL))
         }
     }
+
+    // KMK -->
+    fun showSelectionReadErrorNotification() {
+        context.notify(Notifications.ID_LIBRARY_ERROR, Notifications.CHANNEL_LIBRARY_ERROR) {
+            setContentTitle(context.stringResource(KMR.strings.takimi_update_failed))
+            setContentText(context.stringResource(KMR.strings.takimi_update_selection_read_failed))
+            setStyle(NotificationCompat.BigTextStyle().bigText(context.stringResource(KMR.strings.takimi_update_selection_read_failed)))
+            setSmallIcon(R.drawable.ic_takimisu_status)
+            setContentIntent(getNotificationIntent(Constants.SHORTCUT_LIBRARY))
+            setAutoCancel(true)
+        }
+    }
+    // KMK <--
 
     /**
      * Shows notification containing update entries that failed with action to open full log.
@@ -397,10 +411,11 @@ class LibraryUpdateNotifier(
     /**
      * Returns an intent to open the main activity.
      */
-    private fun getNotificationIntent(): PendingIntent {
+    // KMK -->
+    private fun getNotificationIntent(action: String = Constants.SHORTCUT_UPDATES): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            action = Constants.SHORTCUT_UPDATES
+            this.action = action
         }
         return PendingIntent.getActivity(
             context,
@@ -409,6 +424,7 @@ class LibraryUpdateNotifier(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
+    // KMK <--
 
     companion object {
         const val HELP_WARNING_URL = "https://komikku-app.github.io/docs/faq/library#why-am-i-warned-about-large-bulk-updates-and-downloads"

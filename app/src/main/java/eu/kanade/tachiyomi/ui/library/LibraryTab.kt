@@ -70,6 +70,7 @@ import exh.recs.batch.SearchStatus
 import exh.source.MERGED_SOURCE_ID
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -140,67 +141,76 @@ data object LibraryTab : Tab {
         }
         // TakimiSU <--
 
-        val onClickRefresh: (Category?) -> Boolean = { category ->
-            // TakimiSU -->
-            if (category != null && category.id == -9901L) {
-                val startedBatch = SourceRadar.startBatchScan()
-                scope.launch {
-                    snackbarHostState.showSnackbar(
-                        if (startedBatch) {
-                            "Радар: запущена фоновая проверка (0–1 непрочитанных)"
-                        } else {
-                            "Радар: фоновая проверка уже выполняется"
-                        },
-                    )
-                }
-                false
-            } else if (category != null && (isSmartShelfCategory(category.id) || category.id == -9902L)) {
-                val smartMangaIds = state.getItemsForCategory(category).map { it.id }.distinct().take(500)
-                if (smartMangaIds.isEmpty()) {
+        // KMK -->
+        val onClickRefresh: suspend (Category?) -> Boolean = { category ->
+            try {
+                // TakimiSU -->
+                if (category != null && category.id == -9901L) {
+                    val startedBatch = SourceRadar.startBatchScan()
                     scope.launch {
                         snackbarHostState.showSnackbar(
-                            context.stringResource(MR.strings.information_no_entries_found),
+                            if (startedBatch) {
+                                "Радар: запущена фоновая проверка (0–1 непрочитанных)"
+                            } else {
+                                "Радар: фоновая проверка уже выполняется"
+                            },
                         )
                     }
                     false
+                } else if (category != null && (isSmartShelfCategory(category.id) || category.id == -9902L)) {
+                    val smartMangaIds = state.getItemsForCategory(category).map { it.id }.distinct()
+                    if (smartMangaIds.isEmpty()) {
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                context.stringResource(MR.strings.information_no_entries_found),
+                            )
+                        }
+                        false
+                    } else {
+                        val started = LibraryUpdateJob.startNow(
+                            context = context,
+                            mangaIds = smartMangaIds,
+                            target = LibraryUpdateJob.Target.CHAPTERS,
+                        )
+                        scope.launch {
+                            val msgRes = if (started) MR.strings.updating_category else MR.strings.update_already_running
+                            snackbarHostState.showSnackbar(context.stringResource(msgRes))
+                        }
+                        started
+                    }
                 } else {
+                    // SY -->
                     val started = LibraryUpdateJob.startNow(
                         context = context,
-                        mangaIds = smartMangaIds,
-                        target = LibraryUpdateJob.Target.CHAPTERS,
+                        category = if (state.groupType == LibraryGroup.BY_DEFAULT) category else null,
+                        group = if (category == null) LibraryGroup.BY_DEFAULT else state.groupType,
+                        groupExtra = when (state.groupType) {
+                            LibraryGroup.BY_DEFAULT -> null
+                            LibraryGroup.BY_SOURCE, LibraryGroup.BY_TRACK_STATUS -> category?.id?.toString()
+                            LibraryGroup.BY_STATUS -> category?.id?.minus(1)?.toString()
+                            else -> null
+                        },
                     )
+                    // SY <--
                     scope.launch {
-                        val msgRes = if (started) MR.strings.updating_category else MR.strings.update_already_running
+                        val msgRes = when {
+                            !started -> MR.strings.update_already_running
+                            category != null -> MR.strings.updating_category
+                            else -> MR.strings.updating_library
+                        }
                         snackbarHostState.showSnackbar(context.stringResource(msgRes))
                     }
                     started
                 }
-            } else {
-                // SY -->
-                val started = LibraryUpdateJob.startNow(
-                    context = context,
-                    category = if (state.groupType == LibraryGroup.BY_DEFAULT) category else null,
-                    group = if (category == null) LibraryGroup.BY_DEFAULT else state.groupType,
-                    groupExtra = when (state.groupType) {
-                        LibraryGroup.BY_DEFAULT -> null
-                        LibraryGroup.BY_SOURCE, LibraryGroup.BY_TRACK_STATUS -> category?.id?.toString()
-                        LibraryGroup.BY_STATUS -> category?.id?.minus(1)?.toString()
-                        else -> null
-                    },
-                )
-                // SY <--
-                scope.launch {
-                    val msgRes = when {
-                        !started -> MR.strings.update_already_running
-                        category != null -> MR.strings.updating_category
-                        else -> MR.strings.updating_library
-                    }
-                    snackbarHostState.showSnackbar(context.stringResource(msgRes))
-                }
-                started
+                // TakimiSU <--
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                scope.launch { snackbarHostState.showSnackbar(context.stringResource(KMR.strings.takimi_update_start_failed)) }
+                false
             }
-            // TakimiSU <--
         }
+        // KMK <--
 
         Scaffold(
             topBar = { scrollBehavior ->
@@ -217,8 +227,10 @@ data object LibraryTab : Tab {
                     onClickSelectAll = screenModel::selectAll,
                     onClickInvertSelection = screenModel::invertSelection,
                     onClickFilter = screenModel::showSettingsDialog,
-                    onClickRefresh = { onClickRefresh(state.activeCategory) },
-                    onClickGlobalUpdate = { onClickRefresh(null) },
+                    // KMK -->
+                    onClickRefresh = { scope.launch { onClickRefresh(state.activeCategory) } },
+                    onClickGlobalUpdate = { scope.launch { onClickRefresh(null) } },
+                    // KMK <--
                     onClickOpenRandomManga = {
                         scope.launch {
                             val randomItem = screenModel.getRandomLibraryItemForCurrentCategory()
@@ -361,17 +373,20 @@ data object LibraryTab : Tab {
                         }
                     },
                     onSelectionUpdateClicked = {
-                        val started = screenModel.updateSelectedManga()
                         scope.launch {
-                            val msgRes = if (started) {
-                                KMR.strings.updating
-                            } else {
-                                MR.strings.update_already_running
+                            try {
+                                val started = screenModel.updateSelectedManga()
+                                val msgRes = if (started) {
+                                    KMR.strings.updating
+                                } else {
+                                    MR.strings.update_already_running
+                                }
+                                snackbarHostState.showSnackbar(context.stringResource(msgRes))
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                snackbarHostState.showSnackbar(context.stringResource(KMR.strings.takimi_update_start_failed))
                             }
-                            if (started) {
-                                screenModel.clearSelection()
-                            }
-                            snackbarHostState.showSnackbar(context.stringResource(msgRes))
                         }
                     },
                     // KMK <--

@@ -1,11 +1,12 @@
 package eu.kanade.presentation.more.settings.screen
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PeopleAlt
@@ -21,12 +22,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.track.service.TrackPreferences
@@ -38,14 +41,18 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.source.online.all.MangaDex
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toast
+import exh.md.utils.FollowStatus
 import exh.md.utils.MdConstants
 import exh.md.utils.MdUtil
 import kotlinx.collections.immutable.toImmutableMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import logcat.LogPriority
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -202,18 +209,23 @@ object SettingsMangadexScreen : SearchableSettings {
     @Composable
     fun SyncMangaDexDialog(
         onDismissRequest: () -> Unit,
-        onSelectionConfirmed: (List<String>) -> Unit,
+        // KMK -->
+        onSelectionConfirmed: (Set<Long>) -> Unit,
+        // KMK <--
     ) {
         val resources = LocalResources.current
+        // KMK -->
         val items = remember(resources) {
-            resources.getStringArray(R.array.md_follows_options)
-                .drop(1)
+            val labels = resources.getStringArray(R.array.md_follows_options)
+            FollowStatus.entries.filterNot { it == FollowStatus.UNFOLLOWED }
+                .map { it to labels[it.long.toInt()] }
         }
-        val selection = remember {
-            List(items.size) { index ->
-                index == 0 || index == 5
-            }.toMutableStateList()
+        var selection by rememberSaveable(
+            stateSaver = listSaver<Set<Long>, Long>(save = { it.toList() }, restore = { it.toSet() }),
+        ) {
+            mutableStateOf(setOf(FollowStatus.READING.long, FollowStatus.RE_READING.long))
         }
+        // KMK <--
         AlertDialog(
             onDismissRequest = onDismissRequest,
             title = {
@@ -225,18 +237,20 @@ object SettingsMangadexScreen : SearchableSettings {
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    items.forEachIndexed { index, followOption ->
+                    // KMK -->
+                    items.forEach { (status, followOption) ->
+                        val checked = status.long in selection
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    val checked = selection.getOrNull(index) ?: false
-                                    selection[index] = !checked
-                                },
+                                .toggleable(value = checked, role = Role.Checkbox) { selected ->
+                                    selection = if (selected) selection + status.long else selection - status.long
+                                }
+                                .heightIn(min = 48.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Checkbox(
-                                checked = selection.getOrNull(index) ?: false,
+                                checked = checked,
                                 onCheckedChange = null,
                             )
 
@@ -246,12 +260,15 @@ object SettingsMangadexScreen : SearchableSettings {
                             )
                         }
                     }
+                    // KMK <--
                 }
             },
             confirmButton = {
-                TextButton(onClick = { onSelectionConfirmed(items.filterIndexed { index, _ -> selection[index] }) }) {
+                // KMK -->
+                TextButton(onClick = { onSelectionConfirmed(selection) }) {
                     Text(text = stringResource(MR.strings.action_ok))
                 }
+                // KMK <--
             },
             dismissButton = {
                 TextButton(onClick = onDismissRequest) {
@@ -264,20 +281,34 @@ object SettingsMangadexScreen : SearchableSettings {
     @Composable
     fun syncMangaDexIntoThis(sourcePreferences: SourcePreferences): Preference.PreferenceItem.TextPreference {
         val context = LocalContext.current
-        var dialogOpen by remember { mutableStateOf(false) }
+        // KMK -->
+        val scope = rememberCoroutineScope()
+        // KMK <--
+        // KMK -->
+        var dialogOpen by rememberSaveable { mutableStateOf(false) }
+        // KMK <--
         if (dialogOpen) {
             SyncMangaDexDialog(
                 onDismissRequest = { dialogOpen = false },
-                onSelectionConfirmed = { items ->
+                // KMK -->
+                onSelectionConfirmed = { selectedStatusIds ->
                     dialogOpen = false
                     sourcePreferences.mangadexSyncToLibraryIndexes().set(
-                        List(items.size) { index -> (index + 1).toString() }.toSet(),
+                        selectedStatusIds.map { it.toString() }.toSet(),
                     )
-                    LibraryUpdateJob.startNow(
-                        context,
-                        target = LibraryUpdateJob.Target.SYNC_FOLLOWS,
-                    )
+                    scope.launch {
+                        try {
+                            if (!LibraryUpdateJob.startNow(context, target = LibraryUpdateJob.Target.SYNC_FOLLOWS)) {
+                                context.toast(MR.strings.update_already_running)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            context.toast(KMR.strings.takimi_update_start_failed)
+                        }
+                    }
                 },
+                // KMK <--
             )
         }
         return Preference.PreferenceItem.TextPreference(
@@ -290,14 +321,26 @@ object SettingsMangadexScreen : SearchableSettings {
     @Composable
     fun syncLibraryToMangaDex(): Preference.PreferenceItem.TextPreference {
         val context = LocalContext.current
+        // KMK -->
+        val scope = rememberCoroutineScope()
+        // KMK <--
         return Preference.PreferenceItem.TextPreference(
             title = stringResource(SYMR.strings.mangadex_push_favorites_to_mangadex),
             subtitle = stringResource(SYMR.strings.mangadex_push_favorites_to_mangadex_summary),
             onClick = {
-                LibraryUpdateJob.startNow(
-                    context,
-                    target = LibraryUpdateJob.Target.PUSH_FAVORITES,
-                )
+                // KMK -->
+                scope.launch {
+                    try {
+                        if (!LibraryUpdateJob.startNow(context, target = LibraryUpdateJob.Target.PUSH_FAVORITES)) {
+                            context.toast(MR.strings.update_already_running)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        context.toast(KMR.strings.takimi_update_start_failed)
+                    }
+                }
+                // KMK <--
             },
         )
     }
