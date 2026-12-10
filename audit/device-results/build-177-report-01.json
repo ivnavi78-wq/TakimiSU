@@ -1,0 +1,47 @@
+{
+  "build": 177,
+  "android_api": 37,
+  "acceptance": "failed",
+  "user_observations": {
+    "native_backup_created": true,
+    "native_restore_failed": true,
+    "base_fork_restore_reported_success": true,
+    "manual_update_not_started": true,
+    "repeated_json_export_closed_app": true
+  },
+  "backup": {
+    "create_ms": 9236,
+    "payload_ms": 5155,
+    "write_ms": 1872,
+    "verify_ms": 1652,
+    "restore_failure_ms": [
+      28300,
+      29305
+    ]
+  },
+  "sync": {
+    "stage": "local_snapshot",
+    "exception_category": "state",
+    "failure_ms": [
+      2440,
+      2462
+    ]
+  },
+  "library_update": {
+    "current_build_samples": 0,
+    "latest_summary_build": 176
+  },
+  "frames": {
+    "max_ns": 5581688382
+  },
+  "diagnostic_storage": {
+    "writes": 9,
+    "main_writes": 0,
+    "dropped_samples": 0
+  },
+  "limitations": [
+    "No native backup bytes or crash stack",
+    "Exact restore and sync failure cause unconfirmed",
+    "Export kind not explicitly confirmed"
+  ]
+}
