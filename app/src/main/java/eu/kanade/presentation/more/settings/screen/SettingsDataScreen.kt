@@ -7,23 +7,19 @@ import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MultiChoiceSegmentedButtonRow
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -72,6 +69,7 @@ import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -131,17 +129,10 @@ object SettingsDataScreen : SearchableSettings {
         val syncPreferences = remember { Injekt.get<SyncPreferences>() }
         val syncService by syncPreferences.syncService().collectAsState()
 
-        return persistentListOf(
-            getStorageLocationPref(storagePreferences = storagePreferences),
-            Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.pref_storage_location_info)),
-
-            getBackupAndRestoreGroup(backupPreferences = backupPreferences),
-            getDataGroup(),
-            getExportGroup(),
-        ) +
-            // SY -->
-            getSyncPreferences(syncPreferences = syncPreferences, syncService = syncService)
-        // SY <--
+        return getBackupAndRestoreGroups(backupPreferences) +
+            getStorageAndCacheGroups(storagePreferences) +
+            getSyncPreferences(syncPreferences = syncPreferences, syncService = syncService) +
+            getExportGroup()
     }
 
     @Composable
@@ -236,7 +227,7 @@ object SettingsDataScreen : SearchableSettings {
     }
 
     @Composable
-    private fun getBackupAndRestoreGroup(backupPreferences: BackupPreferences): Preference.PreferenceGroup {
+    private fun getBackupAndRestoreGroups(backupPreferences: BackupPreferences): List<Preference> {
         val context = LocalContext.current
         val navigator = LocalNavigator.currentOrThrow
 
@@ -258,59 +249,46 @@ object SettingsDataScreen : SearchableSettings {
             navigator.push(RestoreBackupScreen(it.toString()))
         }
 
-        return Preference.PreferenceGroup(
-            title = stringResource(MR.strings.label_backup),
-            preferenceItems = persistentListOf(
-                // Manual actions
-                Preference.PreferenceItem.CustomPreference(
-                    title = stringResource(restorePreferenceKeyString),
-                ) {
-                    BasePreferenceWidget(
-                        subcomponent = {
-                            MultiChoiceSegmentedButtonRow(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(intrinsicSize = IntrinsicSize.Min)
-                                    .padding(horizontal = PrefsHorizontalPadding),
-                            ) {
-                                SegmentedButton(
-                                    modifier = Modifier.fillMaxHeight(),
-                                    checked = false,
-                                    onCheckedChange = { navigator.push(CreateBackupScreen()) },
-                                    shape = SegmentedButtonDefaults.itemShape(0, 2),
-                                ) {
-                                    Text(stringResource(MR.strings.pref_create_backup))
+        val createTitle = stringResource(MR.strings.pref_create_backup)
+        val restoreTitle = stringResource(MR.strings.pref_restore_backup)
+        return listOf(
+            Preference.PreferenceGroup(
+                title = stringResource(MR.strings.label_backup),
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.CustomPreference(title = createTitle) {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                            Text("Библиотека, история, категории и выбранные настройки · .tachibk")
+                            Button(
+                                onClick = { navigator.push(CreateBackupScreen()) },
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            ) { Text(createTitle) }
+                        }
+                    },
+                    Preference.PreferenceItem.CustomPreference(title = restoreTitle) {
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                            onClick = {
+                                if (!BackupRestoreJob.isRunning(context)) {
+                                    if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
+                                        context.toast(MR.strings.restore_miui_warning)
+                                    }
+                                    chooseBackup.launch("*/*")
+                                } else {
+                                    context.toast(MR.strings.restore_in_progress)
                                 }
-                                SegmentedButton(
-                                    modifier = Modifier.fillMaxHeight(),
-                                    checked = false,
-                                    onCheckedChange = {
-                                        if (!BackupRestoreJob.isRunning(context)) {
-                                            if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
-                                                context.toast(MR.strings.restore_miui_warning)
-                                            }
-
-                                            // no need to catch because it's wrapped with a chooser
-                                            chooseBackup.launch("*/*")
-                                        } else {
-                                            context.toast(MR.strings.restore_in_progress)
-                                        }
-                                    },
-                                    shape = SegmentedButtonDefaults.itemShape(1, 2),
-                                ) {
-                                    Text(stringResource(MR.strings.pref_restore_backup))
-                                }
-                            }
-                        },
-                    )
-                },
-
-                Preference.PreferenceItem.TextPreference(
-                    title = TakimiSettingsGroup.BACKUP_SCREEN_TITLE,
-                    subtitle = "Дополнительные данные TakimiSU отдельно от библиотеки (.json)",
-                    onClick = { navigator.push(SettingsTakimiBackupScreen) },
+                            },
+                        ) { Text(restoreTitle) }
+                    },
+                    Preference.PreferenceItem.TextPreference(
+                        title = TakimiSettingsGroup.BACKUP_SCREEN_TITLE,
+                        subtitle = "Дополнительные данные TakimiSU отдельно от библиотеки (.json)",
+                        onClick = { navigator.push(SettingsTakimiBackupScreen) },
+                    ),
                 ),
-
+            ),
+            Preference.PreferenceGroup(
+                title = "Автоматические копии",
+                preferenceItems = persistentListOf(
                 // Automatic backups
                 Preference.PreferenceItem.ListPreference(
                     preference = backupPreferences.backupInterval(),
@@ -330,22 +308,24 @@ object SettingsDataScreen : SearchableSettings {
                         true
                     },
                 ),
-                Preference.PreferenceItem.InfoPreference(
-                    stringResource(MR.strings.backup_info) + "\n\n" +
-                        stringResource(MR.strings.last_auto_backup_info, relativeTimeSpanString(lastAutoBackup)),
+                Preference.PreferenceItem.TextPreference(
+                    title = "Последняя автоматическая копия",
+                    subtitle = if (lastAutoBackup > 0L) relativeTimeSpanString(lastAutoBackup) else "Ещё не создана",
                 ),
+                Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.backup_info)),
                 // KMK -->
                 Preference.PreferenceItem.SwitchPreference(
                     preference = backupPreferences.showRestoringProgressBanner(),
                     title = stringResource(KMR.strings.pref_show_restoring_progress_banner),
                 ),
                 // KMK <--
+                ),
             ),
         )
     }
 
     @Composable
-    private fun getDataGroup(): Preference.PreferenceGroup {
+    private fun getStorageAndCacheGroups(storagePreferences: StoragePreferences): List<Preference> {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         val libraryPreferences = remember { Injekt.get<LibraryPreferences>() }
@@ -360,10 +340,13 @@ object SettingsDataScreen : SearchableSettings {
         val pagePreviewReadableSize = remember(pagePreviewReadableSizeSema) { pagePreviewCache.readableSize }
         // SY <--
 
-        return Preference.PreferenceGroup(
-            title = stringResource(MR.strings.pref_storage_usage),
-            preferenceItems = persistentListOf(
-                Preference.PreferenceItem.CustomPreference(
+        return listOf(
+            Preference.PreferenceGroup(
+                title = stringResource(MR.strings.pref_storage_usage),
+                preferenceItems = persistentListOf(
+                    getStorageLocationPref(storagePreferences),
+                    Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.pref_storage_location_info)),
+                    Preference.PreferenceItem.CustomPreference(
                     title = stringResource(MR.strings.pref_storage_usage),
                 ) {
                     BasePreferenceWidget(
@@ -375,6 +358,11 @@ object SettingsDataScreen : SearchableSettings {
                     )
                 },
 
+                ),
+            ),
+            Preference.PreferenceGroup(
+                title = "Кэш",
+                preferenceItems = persistentListOf(
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.pref_clear_chapter_cache),
                     subtitle = stringResource(MR.strings.used_cache, cacheReadableSize),
@@ -416,6 +404,7 @@ object SettingsDataScreen : SearchableSettings {
                 Preference.PreferenceItem.SwitchPreference(
                     preference = libraryPreferences.autoClearChapterCache(),
                     title = stringResource(MR.strings.pref_auto_clear_chapter_cache),
+                ),
                 ),
             ),
         )
@@ -478,6 +467,7 @@ object SettingsDataScreen : SearchableSettings {
             preferenceItems = persistentListOf(
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.library_list),
+                    subtitle = "Таблица CSV · названия, авторы и художники",
                     onClick = { showDialog = true },
                 ),
             ),
@@ -624,11 +614,21 @@ object SettingsDataScreen : SearchableSettings {
         }
 
         return if (syncServiceType != SyncManager.SyncService.NONE) {
-            preferences + Preference.PreferenceItem.TextPreference(
-                title = stringResource(SYMR.strings.pref_choose_what_to_sync),
-                onClick = {
-                    navigator.push(SyncSettingsSelector())
-                },
+            val items = preferences.filterIsInstance<Preference.PreferenceItem<*, *>>()
+            listOf(
+                Preference.PreferenceGroup(
+                    title = "Подключение",
+                    preferenceItems = items.toImmutableList(),
+                ),
+                Preference.PreferenceGroup(
+                    title = "Данные синхронизации",
+                    preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.TextPreference(
+                            title = stringResource(SYMR.strings.pref_choose_what_to_sync),
+                            onClick = { navigator.push(SyncSettingsSelector()) },
+                        ),
+                    ),
+                ),
             )
         } else {
             preferences
@@ -640,12 +640,7 @@ object SettingsDataScreen : SearchableSettings {
         return listOf(
             getSyncNowPref(),
             getAutomaticSyncGroup(syncPreferences),
-            // KMK -->
-            Preference.PreferenceItem.SwitchPreference(
-                preference = syncPreferences.showSyncingProgressBanner(),
-                title = stringResource(KMR.strings.pref_show_syncing_progress_banner),
-            ),
-            // KMK <--
+
         )
     }
 
@@ -1009,6 +1004,10 @@ object SettingsDataScreen : SearchableSettings {
                 ),
                 Preference.PreferenceItem.InfoPreference(
                     stringResource(SYMR.strings.last_synchronization, relativeTimeSpanString(lastSync)),
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = syncPreferences.showSyncingProgressBanner(),
+                    title = stringResource(KMR.strings.pref_show_syncing_progress_banner),
                 ),
             ),
         )
