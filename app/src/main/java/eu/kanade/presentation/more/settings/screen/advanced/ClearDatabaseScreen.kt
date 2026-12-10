@@ -1,20 +1,20 @@
 package eu.kanade.presentation.more.settings.screen.advanced
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FlipToBack
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastMap
 import cafe.adriel.voyager.core.model.StateScreenModel
@@ -86,6 +87,7 @@ class ClearDatabaseScreen : Screen() {
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
                             ) {
+                                Text("Выбрано источников: ${s.items.count { it.id in s.selection }}", style = MaterialTheme.typography.titleMedium)
                                 Text(text = stringResource(MR.strings.clear_database_text))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -122,7 +124,7 @@ class ClearDatabaseScreen : Screen() {
                                     }
                                 },
                             ) {
-                                Text(text = stringResource(MR.strings.action_ok))
+                                Text(text = stringResource(MR.strings.action_delete), color = MaterialTheme.colorScheme.error)
                             }
                         },
                         dismissButton = {
@@ -173,9 +175,23 @@ class ClearDatabaseScreen : Screen() {
                             onClickAction = model::showConfirmation,
                         ) {
                             item {
-                                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                    Text(stringResource(MR.strings.clear_database_text), style = MaterialTheme.typography.bodyMedium)
-                                    Text("Выбрано источников: ${s.selection.size} из ${s.items.size}", style = MaterialTheme.typography.titleSmall)
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                    shape = MaterialTheme.shapes.extraLarge,
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text("Очистка базы", style = MaterialTheme.typography.titleLarge)
+                                        Text(
+                                            "${s.items.count { it.id in s.selection }} из ${s.items.size}",
+                                            style = MaterialTheme.typography.displaySmall,
+                                        )
+                                        Text("Выбрано источников", style = MaterialTheme.typography.bodyMedium)
+                                        Text(stringResource(MR.strings.clear_database_text), style = MaterialTheme.typography.bodyMedium)
+                                    }
                                 }
                             }
                             items(s.items.sortedByDescending { it.count }, key = { it.id }) { sourceWithCount ->
@@ -206,8 +222,7 @@ class ClearDatabaseScreen : Screen() {
                 .padding(horizontal = 12.dp, vertical = 3.dp)
                 .clip(MaterialTheme.shapes.medium)
                 .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
-                .clickable(onClick = onClickSelect)
+                .toggleable(value = isSelected, role = Role.Checkbox, onValueChange = { onClickSelect() })
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -225,7 +240,7 @@ class ClearDatabaseScreen : Screen() {
             }
             Checkbox(
                 checked = isSelected,
-                onCheckedChange = { onClickSelect() },
+                onCheckedChange = null,
             )
         }
     }
