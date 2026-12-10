@@ -748,6 +748,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                 val allowTailWorker = adaptiveConcurrency && effectiveConcurrency == 2 && mangaInSource.size >= 3
                                 val healthyStreak = MutableStateFlow(0)
                                 val peakWorkerCount = AtomicInteger(effectiveConcurrency)
+                                val phaseTimings = if (diagnosticConsent != null) LibrarySourcePhaseTimings() else null
                                 fun canAddTailWorker(): Boolean = TakimiUpdateAccelerator.canAddTailWorker(
                                     remainingSources.value,
                                     healthyStreak.value,
@@ -809,7 +810,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                 ) {
                                                     var chaptersUpdated = false
                                                     try {
-                                                        val fetched = updateManga(liveManga, fetchWindow, mangaTimeoutMillis)
+                                                        val fetched = phaseTimings.measurePhase(LibrarySourcePhaseTimings.Phase.TITLE_REFRESH) {
+                                                            updateManga(liveManga, fetchWindow, mangaTimeoutMillis, phaseTimings)
+                                                        }
                                                         chaptersUpdated = true
                                                         val newChapters = fetched.sortedByDescending { it.sourceOrder }
 
@@ -1030,6 +1033,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                     elapsedMillis = SystemClock.elapsedRealtime() - sourceStarted,
                                     throttledTitles = throttledTitles.get(),
                                     effectiveConcurrency = peakWorkerCount.get(),
+                                    phases = phaseTimings?.snapshot().orEmpty(),
                                 )
                                 liveLibraryUpdate.finishSource(sourceId)
                                 remainingSources.update { it - 1 }
@@ -1140,10 +1144,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         manga: Manga,
         fetchWindow: Pair<Long, Long>,
         mangaTimeoutMillis: Long,
+        phaseTimings: LibrarySourcePhaseTimings?,
     ): List<Chapter> {
         val source = sourceManager.getOrStub(manga.source)
 
+        val permitStarted = phaseTimings?.start()
         val update = SourceRateLimiter.withPermitOrDefer(manga.source, SourceRequestPriority.BACKGROUND) {
+            if (permitStarted != null) phaseTimings?.finish(LibrarySourcePhaseTimings.Phase.LIMITER_WAIT, permitStarted)
             if (manga.source != MERGED_SOURCE_ID) {
                 var remoteFailure: Exception? = null
                 val result = updateMangaFromRemote.refreshLibraryChapters(
@@ -1157,6 +1164,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         SourceRateLimiter.onRequestFailure(manga.source, SourceFailureSignal.from(error))
                     },
                     onSourceSuccess = { SourceRateLimiter.onRequestSuccess(manga.source) },
+                    phaseTimings = phaseTimings,
                 )
                 val error = result.exceptionOrNull()
                 if (error != null) {
