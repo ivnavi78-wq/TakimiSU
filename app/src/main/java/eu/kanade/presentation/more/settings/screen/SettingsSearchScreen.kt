@@ -423,8 +423,8 @@ private val takimiSearchGroups = mapOf<VoyagerScreen, List<String>>(
         TakimiSettingsGroup.NETWORK_CLEANUP,
     ),
     SettingsTakimiBackupScreen to listOf(
-        TakimiSettingsGroup.BACKUP_PORTABLE,
-        TakimiSettingsGroup.BACKUP_CLIPBOARD,
+        TakimiSettingsGroup.BACKUP_EXPORT,
+        TakimiSettingsGroup.BACKUP_IMPORT,
     ),
 )
 

@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more.settings.screen
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,6 +20,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Explore
@@ -49,6 +54,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -65,6 +71,7 @@ import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.PreferenceScreen
 import eu.kanade.presentation.more.settings.SettingsSectionNavigation
 import eu.kanade.presentation.more.settings.widget.SettingsNavigationTile
+import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
 import eu.kanade.presentation.more.settings.widget.SettingsSectionTitle
 import eu.kanade.presentation.more.settings.widget.highlightBackground
 import eu.kanade.presentation.util.Screen
@@ -261,6 +268,7 @@ private fun TakimiPrefScaffold(
     onBack: () -> Unit,
     items: List<Preference>,
     groupedCards: Boolean = true,
+    subtitle: String? = null,
     bottomBar: @Composable () -> Unit = {},
 ) {
     val state = rememberLazyListState()
@@ -269,6 +277,7 @@ private fun TakimiPrefScaffold(
         topBar = { scrollBehavior ->
             AppBar(
                 title = title,
+                subtitle = subtitle,
                 navigateUp = onBack,
                 actions = { SettingsSectionNavigation(items, state) },
                 scrollBehavior = scrollBehavior,
@@ -1365,7 +1374,10 @@ object SettingsTakimiBackupScreen : Screen() {
         val clipboardManager = LocalClipboardManager.current
         val scope = rememberCoroutineScope()
         val prefStore = remember { Injekt.get<PreferenceStore>() }
-        var statusText by rememberSaveable { mutableStateOf<String?>(null) }
+        var fileExportStatus by rememberSaveable { mutableStateOf<String?>(null) }
+        var fileImportStatus by rememberSaveable { mutableStateOf<String?>(null) }
+        var clipboardExportStatus by rememberSaveable { mutableStateOf<String?>(null) }
+        var clipboardImportStatus by rememberSaveable { mutableStateOf<String?>(null) }
         var isBusy by remember { mutableStateOf(false) }
 
         // Keep the prepared snapshot only in process memory, never in saved-state or clipboard.
@@ -1380,7 +1392,7 @@ object SettingsTakimiBackupScreen : Screen() {
             } else if (payload == null) {
                 isBusy = false
                 val msg = "Подготовленный бэкап недоступен. Повторите экспорт."
-                statusText = msg
+                fileExportStatus = msg
                 context.toast(msg)
             } else {
                 isBusy = true
@@ -1413,14 +1425,14 @@ object SettingsTakimiBackupScreen : Screen() {
                                 input.source().use { source ->
                                     BoundedBackupPayload.verifyWritten(source, payload) { caller.ensureActive() }
                                 }
-                                "Переносимый бэкап v3 сохранён и проверен"
+                                "Файл сохранён и проверен"
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
                             } catch (_: Exception) {
                                 "Не удалось записать или проверить новый файл. Существующий непустой файл не перезаписывается."
                             }
                         }
-                        statusText = msg
+                        fileExportStatus = msg
                         context.toast(msg)
                     } finally {
                         isBusy = false
@@ -1452,7 +1464,7 @@ object SettingsTakimiBackupScreen : Screen() {
                         } catch (e: Exception) {
                             "Ошибка чтения или восстановления файла. Если импорт начался, часть данных могла быть применена."
                         }
-                        statusText = msg
+                        fileImportStatus = msg
                         context.toast(msg)
                     } finally {
                         isBusy = false
@@ -1461,27 +1473,35 @@ object SettingsTakimiBackupScreen : Screen() {
             }
         }
 
+        fun actionRow(title: String, icon: ImageVector, status: String?, onClick: () -> Unit) =
+            Preference.PreferenceItem.CustomPreference(title) {
+                TextPreferenceWidget(title = title, icon = icon, subtitle = status, onPreferenceClick = if (isBusy) null else onClick)
+            }
+
         TakimiPrefScaffold(
             title = TakimiSettingsGroup.BACKUP_SCREEN_TITLE,
+            subtitle = "Настройки и дополнительные данные · JSON",
             onBack = navigator::pop,
-            groupedCards = true,
+            bottomBar = {
+                TextPreferenceWidget(
+                    modifier = Modifier.navigationBarsPadding(),
+                    title = "Резервная копия библиотеки .tachibk",
+                    subtitle = "При переезде сначала восстановите библиотеку. Старые JSON с локальными ID подходят только для исходной базы.",
+                    icon = Icons.Outlined.Storage,
+                    onPreferenceClick = if (isBusy) null else ({ navigator.push(SettingsDataScreen) }),
+                )
+            },
             items = listOf(
-                Preference.PreferenceItem.InfoPreference(
-                    statusText ?: "JSON переносит дополнительные настройки и данные TakimiSU, но не заменяет резервную копию библиотеки .tachibk. Сначала восстановите библиотеку из штатной копии, затем импортируйте JSON при необходимости.",
-                ),
-                Preference.PreferenceItem.TextPreference(
-                    title = "Полная резервная копия библиотеки",
-                    subtitle = "Создание и восстановление .tachibk в разделе «Данные и хранение»",
-                    onClick = { navigator.push(SettingsDataScreen) },
-                ),
                 Preference.PreferenceGroup(
-                    title = TakimiSettingsGroup.BACKUP_PORTABLE,
+                    title = TakimiSettingsGroup.BACKUP_EXPORT,
                     preferenceItems = persistentListOf(
-                        Preference.PreferenceItem.TextPreference(
+                        actionRow(
                             title = TakimiSetting.BACKUP_EXPORT_FILE.title,
-                            subtitle = "Дополнительные данные TakimiSU для переноса между устройствами",
+                            icon = Icons.Outlined.Save,
+                            status = fileExportStatus,
                             onClick = {
-                                if (isBusy) return@TextPreference
+                                if (isBusy) return@actionRow
+                                fileExportStatus = null
                                 isBusy = true
                                 scope.launch {
                                     var pickerLaunched = false
@@ -1498,11 +1518,11 @@ object SettingsTakimiBackupScreen : Screen() {
                                         throw e
                                     } catch (e: eu.kanade.tachiyomi.ui.manga.PortableSnapshotPolicy.IncompleteExport) {
                                         val msg = "Бэкап не подготовлен: потерянных или неоднозначных связей — ${e.missingReferences}. Данные не удалены."
-                                        statusText = msg
+                                        fileExportStatus = msg
                                         context.toast(msg)
                                     } catch (_: Exception) {
                                         val msg = "Не удалось подготовить бэкап. Проверьте состояние хранилищ."
-                                        statusText = msg
+                                        fileExportStatus = msg
                                         context.toast(msg)
                                     } finally {
                                         if (!pickerLaunched) {
@@ -1513,23 +1533,13 @@ object SettingsTakimiBackupScreen : Screen() {
                                 }
                             },
                         ),
-                        Preference.PreferenceItem.TextPreference(
-                            title = TakimiSetting.BACKUP_IMPORT_FILE.title,
-                            subtitle = "После восстановления библиотеки; старые локальные ID — только для исходной базы",
-                            onClick = {
-                                if (!isBusy) importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                            },
-                        ),
-                    ),
-                ),
-                Preference.PreferenceGroup(
-                    title = TakimiSettingsGroup.BACKUP_CLIPBOARD,
-                    preferenceItems = persistentListOf(
-                        Preference.PreferenceItem.TextPreference(
+                        actionRow(
                             title = TakimiSetting.BACKUP_EXPORT_CLIPBOARD.title,
-                            subtitle = "Быстрый перенос текстом (для больших библиотек лучше файл .json)",
+                            icon = Icons.Outlined.ContentCopy,
+                            status = clipboardExportStatus,
                             onClick = {
-                                if (isBusy) return@TextPreference
+                                if (isBusy) return@actionRow
+                                clipboardExportStatus = null
                                 isBusy = true
                                 scope.launch {
                                     try {
@@ -1539,20 +1549,21 @@ object SettingsTakimiBackupScreen : Screen() {
                                             throw e
                                         } catch (e: Exception) {
                                             val msg = "Не удалось подготовить бэкап. Проверьте состояние хранилищ."
-                                            statusText = msg
+                                            clipboardExportStatus = msg
                                             context.toast(msg)
                                             return@launch
                                         }
-                                        val copied = json.length <= MAX_CLIPBOARD_CHARS && runCatching {
-                                            clipboardManager.setText(AnnotatedString(json))
-                                            true
-                                        }.getOrDefault(false)
-                                        val msg = if (copied) {
-                                            "Переносимый бэкап v3 скопирован в буфер обмена"
-                                        } else {
+                                        val msg = if (json.length > MAX_CLIPBOARD_CHARS) {
                                             "Бэкап слишком большой для буфера обмена — сохраните в файл .json"
+                                        } else {
+                                            try {
+                                                clipboardManager.setText(AnnotatedString(json))
+                                                "JSON скопирован в буфер обмена"
+                                            } catch (_: Exception) {
+                                                "Не удалось записать JSON в буфер обмена"
+                                            }
                                         }
-                                        statusText = msg
+                                        clipboardExportStatus = msg
                                         context.toast(msg)
                                     } finally {
                                         isBusy = false
@@ -1560,11 +1571,35 @@ object SettingsTakimiBackupScreen : Screen() {
                                 }
                             },
                         ),
-                        Preference.PreferenceItem.TextPreference(
-                            title = TakimiSetting.BACKUP_IMPORT_CLIPBOARD.title,
-                            subtitle = "Переносимый JSON; старые локальные ID подходят только для исходной базы",
+                    ),
+                ),
+                Preference.PreferenceGroup(
+                    title = TakimiSettingsGroup.BACKUP_IMPORT,
+                    preferenceItems = persistentListOf(
+                        actionRow(
+                            title = TakimiSetting.BACKUP_IMPORT_FILE.title,
+                            icon = Icons.Outlined.FolderOpen,
+                            status = fileImportStatus,
                             onClick = {
-                                if (isBusy) return@TextPreference
+                                if (!isBusy) {
+                                    fileImportStatus = null
+                                    try {
+                                        importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                    } catch (_: ActivityNotFoundException) {
+                                        val msg = "Не удалось открыть выбор файла"
+                                        fileImportStatus = msg
+                                        context.toast(msg)
+                                    }
+                                }
+                            },
+                        ),
+                        actionRow(
+                            title = TakimiSetting.BACKUP_IMPORT_CLIPBOARD.title,
+                            icon = Icons.Outlined.ContentPaste,
+                            status = clipboardImportStatus,
+                            onClick = {
+                                if (isBusy) return@actionRow
+                                clipboardImportStatus = null
                                 isBusy = true
                                 scope.launch {
                                     try {
@@ -1580,7 +1615,7 @@ object SettingsTakimiBackupScreen : Screen() {
                                         } catch (_: Exception) {
                                             "Не удалось прочитать или восстановить конфиг. Возможен частичный импорт."
                                         }
-                                        statusText = msg
+                                        clipboardImportStatus = msg
                                         context.toast(msg)
                                     } finally {
                                         isBusy = false

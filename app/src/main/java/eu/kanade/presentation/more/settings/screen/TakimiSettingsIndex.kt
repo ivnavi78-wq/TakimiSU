@@ -14,9 +14,9 @@ internal object TakimiSettingsGroup {
     const val NETWORK_READER = "Устойчивость загрузки в читалке"
     const val NETWORK_DOWNLOAD = "Умная авто-докачка активных тайтлов"
     const val NETWORK_CLEANUP = "Автоочистка старых скачанных глав"
-    const val BACKUP_SCREEN_TITLE = "Перенос настроек TakimiSU (JSON)"
-    const val BACKUP_PORTABLE = "Перенос через файл (.json)"
-    const val BACKUP_CLIPBOARD = "Буфер обмена"
+    const val BACKUP_SCREEN_TITLE = "Перенос данных TakimiSU"
+    const val BACKUP_EXPORT = "Экспорт"
+    const val BACKUP_IMPORT = "Импорт"
 }
 
 /** Shared static labels: search does not need to compose a destination screen. */
@@ -85,8 +85,8 @@ internal enum class TakimiSetting(val group: String, val title: String, val alia
     CLEANUP_DELETE_READ(TakimiSettingsGroup.NETWORK_CLEANUP, "Удалять прочитанные скачанные главы"),
     CLEANUP_KEEP_RECENT(TakimiSettingsGroup.NETWORK_CLEANUP, "Сколько последних прочитанных сохранять"),
     CLEANUP_RUN_NOW(TakimiSettingsGroup.NETWORK_CLEANUP, "Очистить старые главы сейчас"),
-    BACKUP_EXPORT_FILE(TakimiSettingsGroup.BACKUP_PORTABLE, "Сохранить переносимый конфиг в файл (.json)", "резервная копия экспорт настроек"),
-    BACKUP_IMPORT_FILE(TakimiSettingsGroup.BACKUP_PORTABLE, "Восстановить конфиг из файла (.json)", "резервная копия импорт настроек"),
-    BACKUP_EXPORT_CLIPBOARD(TakimiSettingsGroup.BACKUP_CLIPBOARD, "Скопировать конфиг в буфер обмена"),
-    BACKUP_IMPORT_CLIPBOARD(TakimiSettingsGroup.BACKUP_CLIPBOARD, "Восстановить конфиг из буфера обмена"),
+    BACKUP_EXPORT_FILE(TakimiSettingsGroup.BACKUP_EXPORT, "Сохранить в файл", "резервная копия экспорт настроек"),
+    BACKUP_IMPORT_FILE(TakimiSettingsGroup.BACKUP_IMPORT, "Из файла", "резервная копия импорт настроек"),
+    BACKUP_EXPORT_CLIPBOARD(TakimiSettingsGroup.BACKUP_EXPORT, "Скопировать JSON"),
+    BACKUP_IMPORT_CLIPBOARD(TakimiSettingsGroup.BACKUP_IMPORT, "Из буфера обмена"),
 }
