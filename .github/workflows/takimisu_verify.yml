@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: Verify 25 - cache-only while Maven Central throttles
+# Control checkpoint: Build 180 follow-up — grouped verification without APK
 
 on:
   push:
