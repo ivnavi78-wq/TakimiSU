@@ -154,7 +154,7 @@ fun HistoryItem(
             Text(
                 text = history.title,
                 // KMK -->
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (history.read) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 // KMK <--
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,

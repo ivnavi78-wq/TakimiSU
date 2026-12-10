@@ -21,9 +21,9 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
@@ -143,7 +143,7 @@ object SettingsMainScreen : Screen() {
                     ) { index, item ->
                         Column {
                             if (index == 0) {
-                                OutlinedButton(
+                                FilledTonalButton(
                                     onClick = { navigator.navigate(SettingsSearchScreen(), twoPane) },
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                                 ) {
