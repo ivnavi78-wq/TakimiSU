@@ -19,7 +19,21 @@ internal object SyncSnapshotPolicy {
     /** Validate both sides, including entries with no counterpart and initial uploads. */
     fun validate(backup: Backup) {
         validateCondition(backup.backupManga.distinctBy { it.source to it.url }.size == backup.backupManga.size, "duplicate_manga")
-        validateCondition(backup.backupManga.none { manga -> manga.history.any { it.chapterIdentity != null } }, "ambiguous_history_chapter")
+        var historyTitles = 0
+        var historyRows = 0
+        for (manga in backup.backupManga) {
+            val count = manga.history.count { it.chapterIdentity != null }
+            if (count > 0) {
+                historyTitles++
+                historyRows += count
+            }
+        }
+        if (historyTitles > 0) {
+            throw InvalidSnapshot(
+                "ambiguous_history_chapter",
+                mapOf("ambiguous_history_titles" to historyTitles, "ambiguous_history_rows" to historyRows),
+            )
+        }
         ReadingSessionRestorePolicy.validateSnapshot(backup.backupManga)
         var affectedManga = 0
         var duplicateRows = 0
