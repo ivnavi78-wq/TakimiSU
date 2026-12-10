@@ -112,8 +112,11 @@ data class MigrateMangaScreen(private val sourceId: Long) : Screen() {
                                 },
                             )
                             AppBarActions(
-                                if (selecting) actions.add(1, AppBar.OverflowAction(stringResource(MR.strings.action_select_inverse), model::invertSelection))
-                                else actions,
+                                if (selecting) {
+                                    actions.add(1, AppBar.OverflowAction(stringResource(MR.strings.action_select_inverse), model::invertSelection))
+                                } else {
+                                    actions
+                                },
                             )
                         }
                     },
@@ -162,8 +165,11 @@ data class MigrateMangaScreen(private val sourceId: Long) : Screen() {
                                 onClick = if (selecting) null else ({ navigator.push(MangaScreen(manga.id)) }),
                             )
                             Text(manga.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                            if (selecting) Checkbox(checked = checked, onCheckedChange = null)
-                            else Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
+                            if (selecting) {
+                                Checkbox(checked = checked, onCheckedChange = null)
+                            } else {
+                                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
+                            }
                         }
                     }
                 }

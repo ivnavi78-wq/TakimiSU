@@ -96,8 +96,11 @@ private fun TransferContent(progress: Progress, onStop: () -> Unit, onDone: () -
                 if (progress.failures > 0 && !single) {
                     TextButton(onClick = { showFailures = !showFailures }) {
                         Text(
-                            if (showFailures) stringResource(KMR.strings.transfer_recent)
-                            else stringResource(KMR.strings.transfer_errors, progress.failures),
+                            if (showFailures) {
+                                stringResource(KMR.strings.transfer_recent)
+                            } else {
+                                stringResource(KMR.strings.transfer_errors, progress.failures)
+                            },
                         )
                     }
                 }

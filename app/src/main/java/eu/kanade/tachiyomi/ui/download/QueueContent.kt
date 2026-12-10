@@ -73,7 +73,11 @@ internal fun QueueContent(sections: QueueSections, model: DownloadQueueScreenMod
             itemsIndexed(waiting, key = { _, download -> download.chapter.id }) { index, download ->
                 ReorderableItem(drag, download.chapter.id) {
                     QueueRow(
-                        download, model, active = false, first = index == 0, last = index == waiting.lastIndex,
+                        download,
+                        model,
+                        active = false,
+                        first = index == 0,
+                        last = index == waiting.lastIndex,
                         modifier = Modifier.longPressDraggableHandle(
                             onDragStopped = {
                                 dragOrder?.let(model::applyDrag)

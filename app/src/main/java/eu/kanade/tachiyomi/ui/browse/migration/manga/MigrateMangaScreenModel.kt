@@ -122,7 +122,6 @@ class MigrateMangaScreenModel(
 
         val isEmpty: Boolean
             get() = titles.isEmpty()
-
     }
 }
 

@@ -68,8 +68,11 @@ fun MigrationMangaDialog(
                     item {
                         TextButton(onClick = { expanded = !expanded }) {
                             Text(
-                                if (expanded) stringResource(KMR.strings.migration_confirm_collapse)
-                                else stringResource(KMR.strings.migration_confirm_more, matches.size - 2),
+                                if (expanded) {
+                                    stringResource(KMR.strings.migration_confirm_collapse)
+                                } else {
+                                    stringResource(KMR.strings.migration_confirm_more, matches.size - 2)
+                                },
                             )
                         }
                     }

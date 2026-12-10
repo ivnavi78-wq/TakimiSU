@@ -197,8 +197,10 @@ private fun MissingComponents(title: String, names: List<String>) {
                 }
                 Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
             }
-            if (expanded) SelectionContainer {
-                Text(names.joinToString("\n"), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+            if (expanded) {
+                SelectionContainer {
+                    Text(names.joinToString("\n"), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+                }
             }
         }
     }

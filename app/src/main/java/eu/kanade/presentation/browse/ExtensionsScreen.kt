@@ -38,9 +38,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,8 +61,8 @@ import eu.kanade.presentation.util.rememberRequestPackageInstallsPermissionState
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
 import eu.kanade.tachiyomi.ui.browse.extension.ExtensionUiModel
-import eu.kanade.tachiyomi.ui.browse.extension.ItemGroups
 import eu.kanade.tachiyomi.ui.browse.extension.ExtensionsScreenModel
+import eu.kanade.tachiyomi.ui.browse.extension.ItemGroups
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import eu.kanade.tachiyomi.util.system.launchRequestPackageInstallsPermission
 import kotlinx.collections.immutable.persistentListOf
@@ -127,8 +127,13 @@ fun ExtensionScreen(
                 when {
                     state.isLoading -> LoadingScreen()
                     groups.isEmpty() -> EmptyScreen(
-                        if (!searchQuery.isNullOrEmpty() || state.nsfwOnly) MR.strings.no_results_found
-                        else if (catalog) MR.strings.empty_screen else KMR.strings.extension_mine_empty,
+                        if (!searchQuery.isNullOrEmpty() || state.nsfwOnly) {
+                            MR.strings.no_results_found
+                        } else if (catalog) {
+                            MR.strings.empty_screen
+                        } else {
+                            KMR.strings.extension_mine_empty
+                        },
                         actions = persistentListOf(
                             if (catalog) {
                                 EmptyScreenAction(

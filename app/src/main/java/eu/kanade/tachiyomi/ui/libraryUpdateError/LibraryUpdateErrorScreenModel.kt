@@ -216,7 +216,6 @@ data class LibraryUpdateErrorScreenState(
             }
         }
     }
-
 }
 
 @Immutable
