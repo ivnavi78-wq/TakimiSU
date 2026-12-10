@@ -230,4 +230,5 @@
     <string name="restore_available">Восстановление доступно</string>
     <string name="csv_export_title">Экспорт библиотеки в CSV</string>
     <string name="csv_export_columns">Столбцы таблицы</string>
+    <string name="reader_background_auto_short">Авто</string>
 </resources>

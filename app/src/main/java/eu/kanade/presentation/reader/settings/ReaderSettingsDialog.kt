@@ -36,7 +36,7 @@ fun ReaderSettingsDialog(
     val pagerState = rememberPagerState { tabTitles.size }
 
     BoxWithConstraints {
-        val showPagePreview = pagerState.currentPage == 2 && maxHeight > maxWidth
+        val showPagePreview = pagerState.currentPage in 1..2 && maxHeight > maxWidth
         val sheetMaxHeight = maxHeight * if (showPagePreview) 0.62f else 0.90f
         TabbedDialog(
             // KMK --> Keep the current page visible while adjusting scan processing.
@@ -53,7 +53,7 @@ fun ReaderSettingsDialog(
 
             LaunchedEffect(window, page, pagerState.settledPage) {
                 if (page != pagerState.settledPage) return@LaunchedEffect
-                if (page == 2) {
+                if (page in 1..2) {
                     window?.setDimAmount(0f)
                     onHideMenus()
                 } else {
