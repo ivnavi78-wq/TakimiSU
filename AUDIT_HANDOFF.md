@@ -2,6 +2,11 @@
 
 ## 2026-12-10 — Build 187 rejected on device, acceptance OPEN
 
+Build 187 ARM64 release APK (SHA-256 38ac333951d63582c15dc84740d56f8af56c383248f584e346c112b8f13562b4) was disassembled. The yellow mark in drawable/komikku (0x7f0806ae) matches the visible pixels of src/debug/res/drawable-nodpi/komikku.png; devRelease includes debug resources. It is referenced by foreground notification code, including extension installation and chapter downloads. The manifest launcher/round icon points to the kitsune adaptive icon. The sync notification code uses ic_takimisu_status for the small icon; the exact system selection of the left/group image on the device was not observed. Local 392c692 removes all three stale drawable bitmap variants and preserves the old resource name as an alias to the approved brand. Keep the separate extension-store signature artwork.
+
+The user confirmed there are no additional approved mockups. Propose compositions first and wait for the user's screen-by-screen decision before applying new design proposals to the product. First interactive review contains 18 candidate layouts; none is approved by creation alone.
+
+
 Device report for 1.14.2-12733 (187), API 37: manual selected scope 1516 of 1805, cancelled at 523065 ms. 914 successful, 158 failed, 444 unfinished, 0 deferred. Largest anonymous source: 752 queued, 15295 ms waiting, 507748 ms active, two fixed workers, 949171 worker-ms in remote fetch versus 1699 in local apply. Do not claim an improvement without a comparable run. Sync failure screenshot reports 7 titles / 16 duplicate chapter URLs; keep the exact release-identity investigation open. No deletion or deduplication based on the aggregate.
 
 Further local changes: pull-to-refresh requests the entire library from smart shelves as well. The explicit shelf action retains targeted refresh/Radar. A separate whole-library chapters-only action suppresses optional details for this request. Disabled merged-title chapter references are filtered before loading. More uses the featured settings entry, mode switches and open activity/maintenance navigation; portrait scan settings reserve room for the live page and collapse presets into one selector. No APK, device timing or visual acceptance for these edits.
