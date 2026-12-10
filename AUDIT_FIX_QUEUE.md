@@ -1,10 +1,12 @@
 # TakimiSU targeted fix queue
 
-## 2026-12-10 — Cloud sync release identity (verification pending)
+## 2026-12-10 — Cloud sync release identity (verification GREEN; device acceptance OPEN)
 
-SYNC-02 / SYNC-03 / DB-06 implementation 6a4f653: shared chapter URLs no longer automatically reject distinguishable releases. Source-bound history, release-aware no-op, canonical local release persistence and actual local-row history mapping replace URL-only matching. Existing indistinguishable-release rejection and session conflict checks retained. Native manual restore unchanged, no row deletion, no new wire fields. Local ktlint and 37/37 SQLite passed; 16 added JVM methods await grouped verification. Previous verify 48582828312 JVM passed, only format failed and was corrected in 0b99928.
+SYNC-02 / SYNC-03 / DB-06 implementation 6a4f653: distinguishable shared-URL releases now preserve separate states/history. Source-bound history, release-aware no-op, canonical local release persistence and actual local-row mapping replace URL-only matching. Existing indistinguishable-release and session-conflict rejection retained. Manual native restore unchanged; no deletion/new wire fields.
 
-Acceptance OPEN: actual supplied library duplicate classes, two-device round trip/session ownership, provider exchange, history-only missing-chapter result visibility (existing DB-06 skip semantics retained). Full details and next actions in current AUDIT_HANDOFF/AUDIT_TODO. No APK, audit score unchanged.
+Verification Only #35 [48586920690](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48586920690) at d3298f3 SUCCESS: SQLite 37/37, benchmark, Spotless, configured domain/core/app JVM; all 16 added methods passed. #34's only failed assertion compared old five-field benchmark projection with new eight-field result; d3298f3 fixes the expected projection without relaxing equality. 0b99928 corrects earlier formatter artifact.
+
+Acceptance OPEN: actual supplied library duplicate classes, two-device round trip/session ownership, provider exchange, history-only missing-chapter result visibility (existing DB-06 skip semantics retained). Full details in current AUDIT_HANDOFF/AUDIT_TODO. No APK; audit score unchanged.
 
 ## 2026-12-10 — Build 186 follow-up: reduce local write amplification and expose real bottleneck (OPEN)
 

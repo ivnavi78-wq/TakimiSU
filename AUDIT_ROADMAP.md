@@ -1,8 +1,8 @@
 # TakimiSU — дорожная карта разработки и полного аудита
 
-## 2026-12-10 — Cloud sync release identity (verification pending)
+## 2026-12-10 — Cloud sync release identity (verification GREEN; device acceptance OPEN)
 
-Continue the existing sync/restore block through one current-code Verification Only checkpoint for 6a4f653 and exact format repair 0b99928. Then validate distinct-release duplicates across two disposable libraries/provider exchange at the next authorized APK checkpoint; do not equate unit/protobuf tests with real synchronization. Keep actual indistinguishable duplicates, history-only missing-chapter visibility, reset tombstones, Google OAuth, full screen/device UX and measured update/cover behavior open. No new APK or audit percentage increase in this block.
+Existing sync/restore implementation checkpoint 6a4f653 is verified in green #35 [48586920690](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48586920690) at d3298f3 (includes formatter correction 0b99928 and benchmark projection correction). Next: validate distinct-release duplicates across two disposable libraries/provider exchange at the next authorized APK checkpoint; unit/protobuf/SQLite tests are not actual synchronization acceptance. Keep indistinguishable duplicates, history-only missing-chapter visibility, reset tombstones, Google OAuth, full screen/device UX and measured update/cover behavior open. No new APK or audit percentage increase; no duplicate CI for documentation-only updates.
 
 ## 2026-12-10 — Pre-build device acceptance checkpoint (OPEN)
 

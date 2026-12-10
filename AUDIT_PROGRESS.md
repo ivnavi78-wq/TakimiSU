@@ -1,8 +1,8 @@
 # TakimiSU — единый реестр прогресса аудита
 
-## 2026-12-10 — Cloud sync release identity (verification pending)
+## 2026-12-10 — Cloud sync release identity (verification GREEN; device acceptance OPEN)
 
-Implementation 6a4f653 addresses existing SYNC-02/SYNC-03/DB-06 criteria: distinct duplicate-URL releases, history/session ownership, repeated sync no-op and canonical release metadata. Local project ktlint + SQLite 37/37 + ledger checks passed; grouped JVM/SQLDelight verification pending. Prior run 48582828312 JVM passed with one formatting failure corrected by 0b99928. No new package/score credit, no APK, no two-device or physical UX/performance acceptance. Canonical numerical ledger unchanged. See current handoff for unresolved identical-release and history-only cases.
+6a4f653 addresses existing SYNC-02/SYNC-03/DB-06 criteria: distinct duplicate-URL releases, history/session ownership, repeated sync no-op and canonical release metadata. Verification Only #35 [48586920690](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48586920690), source checkpoint d3298f3, fully SUCCESS: SQLite 37/37, benchmark, Spotless, configured JVM; all 16 added tests passed. Earlier formatter/benchmark fixtures were corrected, no checks disabled. Canonical numerical ledger unchanged; no new package/score credit, APK, two-device or physical UX/performance acceptance. See current handoff for remaining indistinguishable-release and history-only cases.
 
 ## 2026-12-10 — Pre-build device acceptance checkpoint (OPEN)
 

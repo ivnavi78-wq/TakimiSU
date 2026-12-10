@@ -1,14 +1,14 @@
 # TakimiSU — открытые задачи аудита
 
-## 2026-12-10 — Cloud sync release identity (verification pending)
+## 2026-12-10 — Cloud sync release identity (verification GREEN; device acceptance OPEN)
 
-SYNC-02 / SYNC-03 / DB-06: implementation 6a4f653 now carries release identity through merge, restore and no-op, preserving separate states and sessions for distinct shared-URL chapters. Reuses existing protobuf; no data deletion. See current AUDIT_HANDOFF entry for boundaries and local results. Previous verification 48582828312 passed JVM/SQLite, failed only formatter (exact correction 0b99928).
+SYNC-02 / SYNC-03 / DB-06: 6a4f653 carries release identity through merge, restore and no-op, preserving separate states and sessions for distinct shared-URL chapters. Existing protobuf reused; no row deletion. Verification Only #35 [48586920690](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48586920690), d3298f3, is SUCCESS: 37 SQLite tests, synthetic benchmark, Spotless and configured JVM suites. All 16 added JVM methods passed. Earlier formatter correction 0b99928 and benchmark fixture correction d3298f3 are included; no Kotlin change between #34 and #35.
 
-- Run one grouped Verification Only checkpoint and repair actual compiler/test/format failures; 16 new JVM methods are not yet executed. Local ktlint and 37 SQLite tests passed.
+- Completed code/compile/regression checkpoint; no further CI solely for documentation.
 - On two disposable libraries verify initial upload, both directions, repeated sync, distinct shared-URL releases, legacy unique→duplicate evolution, renamed unique URL followed by another release, read/unread reset, bookmarks, duration and unique session ownership. Confirm counts after full and history-only selections.
 - Same-release indistinguishable duplicates and unsupported legacy history remain explicit conflicts. No assumption that anonymized device counts are all supported.
-- DB-06 follow-up: show unresolved/deferred history-only records when the target chapter does not exist locally. Established skip-and-retain-remote behavior preserved; do not silently claim those sessions were applied or roll back all selected library data without a deliberate behavior decision.
-- Continue existing OAuth, complete individual UI/device acceptance, actual cover startup and update-tail performance tasks. No new APK or progress credit from this code-only checkpoint.
+- DB-06 follow-up: show unresolved/deferred history-only records when the target chapter does not exist locally. Established skip-and-retain-remote behavior preserved; do not claim those sessions were applied or roll back all selected library data without a deliberate behavior decision.
+- Continue existing OAuth, complete individual UI/device acceptance, actual cover startup and update-tail performance tasks. No APK or audit score increase in this checkpoint.
 
 ## 2026-12-10 — Build 186 follow-up: reduce local write amplification and expose real bottleneck (OPEN)
 

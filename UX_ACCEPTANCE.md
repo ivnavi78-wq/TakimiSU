@@ -2,7 +2,7 @@
 
 ## Sync functional follow-up (10.12.2026)
 
-6a4f653 changes chapter/history synchronization only; 0b99928 is formatter-only diagnostics repair. Existing Build 186 visual rejection and all screen/AMOLED/large-font acceptance remain OPEN. No new rendered screen or approved UX composition is claimed.
+6a4f653 changes chapter/history synchronization only; 0b99928 is formatter-only diagnostics repair. Functional checks passed in Verification Only #35 (48586920690, d3298f3); this is not visual acceptance. Existing Build 186 visual rejection and all screen/AMOLED/large-font acceptance remain OPEN. No new rendered screen or approved UX composition is claimed.
 
 ## Следующий проход после Build 186 (приёмка OPEN)
 
