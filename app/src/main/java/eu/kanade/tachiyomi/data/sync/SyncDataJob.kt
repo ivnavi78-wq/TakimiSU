@@ -46,53 +46,85 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
     private val syncStatus: SyncStatus = Injekt.get()
     // KMK <--
 
-    override suspend fun doWork(): Result = TakimiTimings.measureWorker(
-        TakimiTimings.Metric.SYNC,
-    ) {
-        runMeasuredWork()
+    override suspend fun doWork(): Result {
+        val token = TakimiTimings.begin(TakimiTimings.Metric.SYNC)
+        var outcome = "returned"
+        var reasons: Map<String, Int>? = null
+        return try {
+            runMeasuredWork { code, counts ->
+                outcome = code
+                reasons = counts
+            }
+        } catch (e: CancellationException) {
+            outcome = "cancelled"
+            throw e
+        } catch (e: Throwable) {
+            outcome = "threw"
+            throw e
+        } finally {
+            TakimiTimings.finish(token, outcome, reasonCounts = reasons)
+        }
     }
 
-    private suspend fun runMeasuredWork(): Result {
+    private suspend fun runMeasuredWork(report: (String, Map<String, Int>?) -> Unit): Result {
+        fun disabled(): Result {
+            report("sync_disabled", null)
+            return Result.success()
+        }
+
+        fun defer(reason: String): Result {
+            report(reason, null)
+            return Result.retry()
+        }
         fun enabledForRequest(): Boolean {
             val preferences = Injekt.get<SyncPreferences>()
             val periodic = TAG_AUTO in tags && TAG_AUTO_NOW !in tags
             return preferences.isSyncEnabled() && (!periodic || preferences.syncInterval().get() > 0)
         }
-        if (!enabledForRequest()) return Result.success()
+        if (!enabledForRequest()) return disabled()
         if (tags.contains(TAG_AUTO)) {
             if (!context.isOnline()) {
-                return Result.retry()
+                return defer("sync_offline")
             }
             // Find a running manual worker. If exists, try again later
             if (context.workManager.getWorkInfosByTag(TAG_MANUAL).await().any { it.state == WorkInfo.State.RUNNING }) {
-                return Result.retry()
+                return defer("sync_manual_running")
             }
         }
 
-        if (!RestoreMutationGate.mutex.tryLock()) return Result.retry()
+        if (!RestoreMutationGate.mutex.tryLock()) return defer("sync_mutation_busy")
         try {
             // KMK -->
             currentCoroutineContext().ensureActive()
-            if (!enabledForRequest()) return Result.success()
+            if (!enabledForRequest()) return disabled()
             syncStatus.updateProgress(0f)
             // KMK <--
             if (!RestoreMutationGate.canRestore(mihon.domain.migration.usecases.TakimiMigrationJournal.recoveryStatus())) {
+                report("sync_migration_pending", null)
                 notifier.showSyncError("Синхронизация отложена: завершите восстановление миграции в настройках TakimiSU")
                 return Result.failure()
             }
             syncStatus.start()
+            var stage = SyncStage.FOREGROUND
             return try {
                 setForegroundSafely()
                 currentCoroutineContext().ensureActive()
-                if (!enabledForRequest()) return Result.success()
-                SyncManager(context).syncData()
+                if (!enabledForRequest()) return disabled()
+                SyncManager(context).syncData { stage = it }
                 Result.success()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 val category = crashCategory(e)
-                logcat(LogPriority.ERROR) { "Sync failed: $category" }
-                notifier.showSyncError("Синхронизация не завершена ($category)")
+                val signal = eu.kanade.tachiyomi.network.SourceFailureSignal.from(e)
+                val reasons = buildMap {
+                    put("exception_$category", 1)
+                    signal.httpCode?.takeIf { it in 100..599 }?.let { put("http_$it", 1) }
+                    if (signal.authentication) put("authentication", 1)
+                }
+                report(stage.failureCode, reasons)
+                logcat(LogPriority.ERROR) { "Sync failed at ${stage.failureCode}: $category" }
+                notifier.showSyncError("Синхронизация не завершена: ${stage.label} ($category)")
                 Result.failure()
             } finally {
                 withContext(NonCancellable) {

@@ -87,7 +87,10 @@ class SyncManager(
      * This function retrieves local data (favorites, manga, extensions, and categories)
      * from the database using the BackupManager, then synchronizes the data with a sync service.
      */
-    suspend fun syncData() {
+    suspend fun syncData() = syncData { }
+
+    internal suspend fun syncData(onStage: (SyncStage) -> Unit) {
+        onStage(SyncStage.LOCAL_SNAPSHOT)
         // Reset isSyncing in case it was left over or failed syncing during restore.
         handler.await(inTransaction = true) {
             mangasQueries.resetIsSyncing()
@@ -258,11 +261,17 @@ class SyncManager(
             }
         }
 
+        onStage(SyncStage.REMOTE_EXCHANGE)
         requireCurrentSelection()
-        val remoteBackup = syncService?.doSync(syncData, beforeUpload = ::requireUnchangedLocalState)
+        val remoteBackup = syncService?.doSync(syncData, beforeUpload = {
+            onStage(SyncStage.PRE_UPLOAD_CHECK)
+            requireUnchangedLocalState()
+            onStage(SyncStage.REMOTE_EXCHANGE)
+        })
 
         checkNotNull(remoteBackup) { "Sync exchange did not complete" }
         // A successful upload is not permission to overwrite changes made during it.
+        onStage(SyncStage.POST_UPLOAD_CHECK)
         requireUnchangedLocalState()
 
         if (remoteBackup === syncData.backup) {
@@ -273,6 +282,7 @@ class SyncManager(
             return
         }
 
+        onStage(SyncStage.PREPARE_RESTORE)
         // The merged snapshot must be applied locally, even on a first sync or settings-only sync.
         val applyLocalManga = if (syncOptions.libraryEntries) {
             getIncomingMangaFromDB(remoteBackup.backupManga).groupBy { it.source to it.url }
@@ -381,6 +391,7 @@ class SyncManager(
                 }
             }
         }, expectedCustomInfo = { id -> expectedCustomInfo[id] })
+        onStage(SyncStage.LOCAL_RESTORE)
         val failures = BackupRestorer(
             context,
             BackupNotifier(context),
@@ -401,6 +412,7 @@ class SyncManager(
         )
         check(failures == 0) { "Local sync restore incomplete" }
         currentCoroutineContext().ensureActive()
+        onStage(SyncStage.FINALIZE)
         // Apply explicit removals only after the other selected stages have completed.
         requireCurrentSelection()
         if (syncOptions.libraryEntries && nonFavorites.isNotEmpty()) updateNonFavorites(nonFavorites, applyLocalManga)

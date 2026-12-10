@@ -112,7 +112,13 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         "not_cold_activity" -> "Запуск не был холодным"
         "unresolved_references" -> "Не удалось сопоставить связи"
         "chapter_progress_conflict" -> "Конфликт прогресса глав"
-        else -> "Результат: $outcome"
+        "sync_disabled" -> "Синхронизация отключена; запуск пропущен"
+        "sync_offline" -> "Нет сети; повтор запланирован"
+        "sync_manual_running" -> "Ручная синхронизация выполняется; повтор запланирован"
+        "sync_mutation_busy" -> "Другая операция с данными выполняется; повтор запланирован"
+        "sync_migration_pending" -> "Сначала необходимо завершить восстановление миграции"
+        else -> eu.kanade.tachiyomi.data.sync.SyncStage.entries.firstOrNull { it.failureCode == outcome }
+            ?.let { "Ошибка: ${it.label}" } ?: "Результат: $outcome"
     }
 
     private var manual by mutableStateOf(TakimiManualDiagnostics())
