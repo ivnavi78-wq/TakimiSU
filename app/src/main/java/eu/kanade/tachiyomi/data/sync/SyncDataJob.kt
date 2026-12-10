@@ -20,7 +20,6 @@ import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.crashCategory
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.isOnline
-import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
@@ -181,10 +180,6 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
         private val requestLock = Any()
         // KMK <--
 
-        fun isRunning(context: Context): Boolean {
-            return context.workManager.isRunning(TAG_JOB)
-        }
-
         fun setupTask(context: Context, prefInterval: Int? = null) {
             val syncPreferences = Injekt.get<SyncPreferences>()
             val interval = if (syncPreferences.isSyncEnabled()) prefInterval ?: syncPreferences.syncInterval().get() else 0
@@ -215,10 +210,11 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             }
         }
 
-        fun startNow(context: Context, manual: Boolean = false) {
-            // KMK -->
+        // KMK -->
+        fun startNow(context: Context, manual: Boolean = false, onAlreadyRunning: (() -> Unit)? = null) {
             if (!Injekt.get<SyncPreferences>().isSyncEnabled()) return
-            val wm = context.applicationContext.workManager
+            val appContext = context.applicationContext
+            val wm = appContext.workManager
             val epoch = requestEpoch.get()
             val generation = SyncConnectionGeneration.current()
             val query = WorkQuery.Builder.fromTags(listOf(TAG_JOB, TAG_MANUAL))
@@ -229,6 +225,9 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             running.addListener({
                 try {
                     val hasRunning = running.get().isNotEmpty()
+                    if (hasRunning && onAlreadyRunning != null) {
+                        appContext.mainExecutor.execute { onAlreadyRunning() }
+                    }
                     synchronized(requestLock) {
                         if (SyncWorkPolicy.canEnqueue(
                                 epoch,

@@ -247,11 +247,11 @@ data object LibraryTab : Tab {
                         }
                     },
                     onClickSyncNow = {
-                        if (!SyncDataJob.isRunning(context)) {
-                            SyncDataJob.startNow(context, manual = true)
-                        } else {
+                        // KMK -->
+                        SyncDataJob.startNow(context, manual = true) {
                             context.toast(SYMR.strings.sync_in_progress)
                         }
+                        // KMK <--
                     },
                     // SY -->
                     onClickSyncExh = screenModel::openFavoritesSyncDialog.takeIf { state.showSyncExh },

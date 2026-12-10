@@ -1126,16 +1126,13 @@ object SettingsDataScreen : SearchableSettings {
     @Composable
     private fun manualSyncAction(): () -> Unit {
         val context = LocalContext.current
-        val scope = rememberCoroutineScope()
+        // KMK -->
         return {
-            scope.launch {
-                if (!withContext(Dispatchers.IO) { SyncDataJob.isRunning(context) }) {
-                    SyncDataJob.startNow(context, manual = true)
-                } else {
-                    context.toast(SYMR.strings.sync_in_progress)
-                }
+            SyncDataJob.startNow(context, manual = true) {
+                context.toast(SYMR.strings.sync_in_progress)
             }
         }
+        // KMK <--
     }
 
     @Composable
