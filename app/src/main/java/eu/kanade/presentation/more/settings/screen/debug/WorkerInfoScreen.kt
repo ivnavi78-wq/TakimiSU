@@ -1,14 +1,19 @@
 package eu.kanade.presentation.more.settings.screen.debug
 
 import android.content.Context
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -86,36 +91,31 @@ class WorkerInfoScreen : Screen() {
         ) { contentPadding ->
             LazyColumn(
                 contentPadding = contentPadding + PaddingValues(horizontal = 16.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
             ) {
-                item { SectionTitle(title = "Enqueued") }
-                item { SectionText(text = enqueued) }
-
-                item { SectionTitle(title = "Finished") }
-                item { SectionText(text = finished) }
-
-                item { SectionTitle(title = "Running") }
-                item { SectionText(text = running) }
+                item { WorkerSection(title = "Running", text = running) }
+                item { WorkerSection(title = "Enqueued", text = enqueued) }
+                item { WorkerSection(title = "Finished", text = finished) }
             }
         }
     }
 
     @Composable
-    private fun SectionTitle(title: String) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(vertical = 8.dp),
-        )
-    }
-
-    @Composable
-    private fun SectionText(text: String) {
-        Text(
-            text = text,
-            softWrap = false,
-            fontFamily = FontFamily.Monospace,
-        )
+    private fun WorkerSection(title: String, text: String) {
+        OutlinedCard(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Column(Modifier.padding(12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = text,
+                    modifier = Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp),
+                    softWrap = false,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
     }
 
     private class Model(context: Context) : ScreenModel {
