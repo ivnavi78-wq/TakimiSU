@@ -28,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import eu.kanade.domain.base.BasePreferences
@@ -299,7 +300,7 @@ private fun ChapterPanelSection(title: String, description: String, content: @Co
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = Color.Transparent,
         ) {
             Column(modifier = Modifier.padding(vertical = 4.dp)) { content() }
         }

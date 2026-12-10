@@ -1,6 +1,5 @@
 package eu.kanade.presentation.category.components.sources
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,16 +8,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import tachiyomi.presentation.core.components.material.padding
 
 @Composable
@@ -28,31 +24,25 @@ fun SourceCategoryListItem(
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    OutlinedCard(
-        modifier = modifier,
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { onRename() }
+            .padding(
+                start = MaterialTheme.padding.medium,
+                top = MaterialTheme.padding.small,
+                bottom = MaterialTheme.padding.small,
+                end = MaterialTheme.padding.medium,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onRename() }
-                .padding(
-                    start = MaterialTheme.padding.medium,
-                    top = MaterialTheme.padding.small,
-                    bottom = MaterialTheme.padding.small,
-                    end = MaterialTheme.padding.medium,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(imageVector = Icons.AutoMirrored.Outlined.Label, contentDescription = "")
-            Text(text = category, modifier = Modifier.weight(1f).padding(start = MaterialTheme.padding.medium))
-            IconButton(onClick = onRename) {
-                Icon(imageVector = Icons.Outlined.Edit, contentDescription = "Переименовать")
-            }
-            IconButton(onClick = onDelete) {
-                Icon(imageVector = Icons.Outlined.Delete, contentDescription = "Удалить")
-            }
+        Icon(imageVector = Icons.AutoMirrored.Outlined.Label, contentDescription = "")
+        Text(text = category, modifier = Modifier.weight(1f).padding(start = MaterialTheme.padding.medium))
+        IconButton(onClick = onRename) {
+            Icon(imageVector = Icons.Outlined.Edit, contentDescription = "Переименовать")
+        }
+        IconButton(onClick = onDelete) {
+            Icon(imageVector = Icons.Outlined.Delete, contentDescription = "Удалить")
         }
     }
 }

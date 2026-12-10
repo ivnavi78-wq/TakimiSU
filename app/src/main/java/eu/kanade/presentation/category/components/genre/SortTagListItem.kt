@@ -1,6 +1,5 @@
 package eu.kanade.presentation.category.components.genre
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -9,16 +8,13 @@ import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.ArrowDropUp
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import tachiyomi.presentation.core.components.material.padding
 
 @Composable
@@ -31,39 +27,33 @@ fun SortTagListItem(
     onMoveDown: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    OutlinedCard(
-        modifier = modifier,
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                start = MaterialTheme.padding.medium,
+                top = MaterialTheme.padding.small,
+                bottom = MaterialTheme.padding.small,
+                end = MaterialTheme.padding.medium,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = MaterialTheme.padding.medium,
-                    top = MaterialTheme.padding.small,
-                    bottom = MaterialTheme.padding.small,
-                    end = MaterialTheme.padding.medium,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
+        Icon(imageVector = Icons.AutoMirrored.Outlined.Label, contentDescription = "")
+        Text(text = tag, modifier = Modifier.weight(1f).padding(start = MaterialTheme.padding.medium))
+        IconButton(
+            onClick = onMoveUp,
+            enabled = canMoveUp,
         ) {
-            Icon(imageVector = Icons.AutoMirrored.Outlined.Label, contentDescription = "")
-            Text(text = tag, modifier = Modifier.weight(1f).padding(start = MaterialTheme.padding.medium))
-            IconButton(
-                onClick = onMoveUp,
-                enabled = canMoveUp,
-            ) {
-                Icon(imageVector = Icons.Outlined.ArrowDropUp, contentDescription = "Выше")
-            }
-            IconButton(
-                onClick = onMoveDown,
-                enabled = canMoveDown,
-            ) {
-                Icon(imageVector = Icons.Outlined.ArrowDropDown, contentDescription = "Ниже")
-            }
-            IconButton(onClick = onDelete) {
-                Icon(imageVector = Icons.Outlined.Delete, contentDescription = "Удалить")
-            }
+            Icon(imageVector = Icons.Outlined.ArrowDropUp, contentDescription = "Выше")
+        }
+        IconButton(
+            onClick = onMoveDown,
+            enabled = canMoveDown,
+        ) {
+            Icon(imageVector = Icons.Outlined.ArrowDropDown, contentDescription = "Ниже")
+        }
+        IconButton(onClick = onDelete) {
+            Icon(imageVector = Icons.Outlined.Delete, contentDescription = "Удалить")
         }
     }
 }

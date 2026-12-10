@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DragHandle
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -25,34 +24,32 @@ fun ReorderableCollectionItemScope.FeedOrderListItem(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    ElevatedCard(modifier = modifier) {
-        Row(
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = MaterialTheme.padding.small)
+            .padding(
+                start = MaterialTheme.padding.small,
+                end = MaterialTheme.padding.medium,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.DragHandle,
+            contentDescription = null,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = MaterialTheme.padding.small)
-                .padding(
-                    start = MaterialTheme.padding.small,
-                    end = MaterialTheme.padding.medium,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+                .padding(MaterialTheme.padding.medium)
+                .draggableHandle(),
+        )
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = onDelete) {
             Icon(
-                imageVector = Icons.Outlined.DragHandle,
-                contentDescription = null,
-                modifier = Modifier
-                    .padding(MaterialTheme.padding.medium)
-                    .draggableHandle(),
+                imageVector = Icons.Outlined.Delete,
+                contentDescription = stringResource(MR.strings.action_delete),
             )
-            Text(
-                text = title,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Outlined.Delete,
-                    contentDescription = stringResource(MR.strings.action_delete),
-                )
-            }
         }
     }
 }

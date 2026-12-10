@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import sh.calvin.reorderable.ReorderableCollectionItemScope
 import tachiyomi.domain.category.model.Category
@@ -57,7 +58,7 @@ fun ReorderableCollectionItemScope.CategoryListItem(
     val bottom = if (last) 16.dp else 0.dp
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = colors.surfaceContainer,
+        color = Color.Transparent,
         shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
     ) {
         Column {
