@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -16,6 +15,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -127,66 +127,71 @@ private fun ColumnScope.FilterPage(
     val downloadedOnly by screenModel.preferences.downloadedOnly().collectAsState()
     val autoUpdateMangaRestrictions by screenModel.libraryPreferences.autoUpdateMangaRestrictions().collectAsState()
 
-    TriStateItem(
-        label = stringResource(MR.strings.label_downloaded),
-        state = if (downloadedOnly) {
-            TriState.ENABLED_IS
-        } else {
-            filterDownloaded
-        },
-        enabled = !downloadedOnly,
-        onClick = { screenModel.toggleFilter(LibraryPreferences::filterDownloaded) },
-    )
-    val filterUnread by screenModel.libraryPreferences.filterUnread().collectAsState()
-    TriStateItem(
-        label = stringResource(MR.strings.action_filter_unread),
-        state = filterUnread,
-        onClick = { screenModel.toggleFilter(LibraryPreferences::filterUnread) },
-    )
-    val filterStarted by screenModel.libraryPreferences.filterStarted().collectAsState()
-    TriStateItem(
-        label = stringResource(MR.strings.label_started),
-        state = filterStarted,
-        onClick = { screenModel.toggleFilter(LibraryPreferences::filterStarted) },
-    )
-    val filterBookmarked by screenModel.libraryPreferences.filterBookmarked().collectAsState()
-    TriStateItem(
-        label = stringResource(MR.strings.action_filter_bookmarked),
-        state = filterBookmarked,
-        onClick = { screenModel.toggleFilter(LibraryPreferences::filterBookmarked) },
-    )
-    val filterCompleted by screenModel.libraryPreferences.filterCompleted().collectAsState()
-    TriStateItem(
-        label = stringResource(MR.strings.completed),
-        state = filterCompleted,
-        onClick = { screenModel.toggleFilter(LibraryPreferences::filterCompleted) },
-    )
-    // KMK -->
-    // Custom intervals are enabled for all build types (no `isReleaseBuildType` gate)
-    // KMK <--
-    if (LibraryPreferences.MANGA_OUTSIDE_RELEASE_PERIOD in autoUpdateMangaRestrictions) {
-        val filterIntervalCustom by screenModel.libraryPreferences.filterIntervalCustom().collectAsState()
+    LibraryPanelSection("Чтение и загрузки", "Нажатие меняет состояние фильтра: включить, исключить или сбросить") {
         TriStateItem(
-            label = stringResource(MR.strings.action_filter_interval_custom),
-            state = filterIntervalCustom,
-            onClick = { screenModel.toggleFilter(LibraryPreferences::filterIntervalCustom) },
+            label = stringResource(MR.strings.label_downloaded),
+            state = if (downloadedOnly) {
+                TriState.ENABLED_IS
+            } else {
+                filterDownloaded
+            },
+            enabled = !downloadedOnly,
+            onClick = { screenModel.toggleFilter(LibraryPreferences::filterDownloaded) },
+        )
+        val filterUnread by screenModel.libraryPreferences.filterUnread().collectAsState()
+        TriStateItem(
+            label = stringResource(MR.strings.action_filter_unread),
+            state = filterUnread,
+            onClick = { screenModel.toggleFilter(LibraryPreferences::filterUnread) },
+        )
+        val filterStarted by screenModel.libraryPreferences.filterStarted().collectAsState()
+        TriStateItem(
+            label = stringResource(MR.strings.label_started),
+            state = filterStarted,
+            onClick = { screenModel.toggleFilter(LibraryPreferences::filterStarted) },
+        )
+        val filterBookmarked by screenModel.libraryPreferences.filterBookmarked().collectAsState()
+        TriStateItem(
+            label = stringResource(MR.strings.action_filter_bookmarked),
+            state = filterBookmarked,
+            onClick = { screenModel.toggleFilter(LibraryPreferences::filterBookmarked) },
+        )
+        val filterCompleted by screenModel.libraryPreferences.filterCompleted().collectAsState()
+        TriStateItem(
+            label = stringResource(MR.strings.completed),
+            state = filterCompleted,
+            onClick = { screenModel.toggleFilter(LibraryPreferences::filterCompleted) },
         )
     }
-    // SY -->
-    val filterLewd by screenModel.libraryPreferences.filterLewd().collectAsState()
-    TriStateItem(
-        label = stringResource(SYMR.strings.lewd),
-        state = filterLewd,
-        onClick = { screenModel.toggleFilter(LibraryPreferences::filterLewd) },
-    )
-    // SY <--
 
-    // KMK -->
-    CategoriesFilter(
-        libraryPreferences = screenModel.libraryPreferences,
-        categories = categories,
-    )
-    // KMK <--
+    LibraryPanelSection("Дополнительные условия", "Статус обновления, контент и категории") {
+        // KMK -->
+        // Custom intervals are enabled for all build types (no `isReleaseBuildType` gate)
+        // KMK <--
+        if (LibraryPreferences.MANGA_OUTSIDE_RELEASE_PERIOD in autoUpdateMangaRestrictions) {
+            val filterIntervalCustom by screenModel.libraryPreferences.filterIntervalCustom().collectAsState()
+            TriStateItem(
+                label = stringResource(MR.strings.action_filter_interval_custom),
+                state = filterIntervalCustom,
+                onClick = { screenModel.toggleFilter(LibraryPreferences::filterIntervalCustom) },
+            )
+        }
+        // SY -->
+        val filterLewd by screenModel.libraryPreferences.filterLewd().collectAsState()
+        TriStateItem(
+            label = stringResource(SYMR.strings.lewd),
+            state = filterLewd,
+            onClick = { screenModel.toggleFilter(LibraryPreferences::filterLewd) },
+        )
+        // SY <--
+
+        // KMK -->
+        CategoriesFilter(
+            libraryPreferences = screenModel.libraryPreferences,
+            categories = categories,
+        )
+        // KMK <--
+    }
 
     val trackers by screenModel.trackersFlow.collectAsState()
     when (trackers.size) {
@@ -271,38 +276,40 @@ private fun ColumnScope.SortPage(
         )
     }
 
-    options.map { (titleRes, mode) ->
-        if (mode == LibrarySort.Type.Random) {
-            BaseSortItem(
+    LibraryPanelSection("Порядок тайтлов", "Повторное нажатие меняет направление сортировки") {
+        options.map { (titleRes, mode) ->
+            if (mode == LibrarySort.Type.Random) {
+                BaseSortItem(
+                    label = stringResource(titleRes),
+                    icon = Icons.Default.Refresh
+                        .takeIf { sortingMode == LibrarySort.Type.Random },
+                    onClick = {
+                        screenModel.setSort(category, mode, LibrarySort.Direction.Ascending)
+                    },
+                )
+                return@map
+            }
+            SortItem(
                 label = stringResource(titleRes),
-                icon = Icons.Default.Refresh
-                    .takeIf { sortingMode == LibrarySort.Type.Random },
+                sortDescending = sortDescending.takeIf { sortingMode == mode },
                 onClick = {
-                    screenModel.setSort(category, mode, LibrarySort.Direction.Ascending)
+                    val isTogglingDirection = sortingMode == mode
+                    val direction = when {
+                        isTogglingDirection -> if (sortDescending) {
+                            LibrarySort.Direction.Ascending
+                        } else {
+                            LibrarySort.Direction.Descending
+                        }
+                        else -> if (sortDescending) {
+                            LibrarySort.Direction.Descending
+                        } else {
+                            LibrarySort.Direction.Ascending
+                        }
+                    }
+                    screenModel.setSort(category, mode, direction)
                 },
             )
-            return@map
         }
-        SortItem(
-            label = stringResource(titleRes),
-            sortDescending = sortDescending.takeIf { sortingMode == mode },
-            onClick = {
-                val isTogglingDirection = sortingMode == mode
-                val direction = when {
-                    isTogglingDirection -> if (sortDescending) {
-                        LibrarySort.Direction.Ascending
-                    } else {
-                        LibrarySort.Direction.Descending
-                    }
-                    else -> if (sortDescending) {
-                        LibrarySort.Direction.Descending
-                    } else {
-                        LibrarySort.Direction.Ascending
-                    }
-                }
-                screenModel.setSort(category, mode, direction)
-            },
-        )
     }
 }
 
@@ -322,91 +329,95 @@ private fun ColumnScope.DisplayPage(
     screenModel: LibrarySettingsScreenModel,
 ) {
     val displayMode by screenModel.libraryPreferences.displayMode().collectAsState()
-    SettingsChipRow(MR.strings.action_display_mode) {
-        displayModes.map { (titleRes, mode) ->
-            FilterChip(
-                selected = displayMode == mode,
-                onClick = { screenModel.setDisplayMode(mode) },
-                label = { Text(stringResource(titleRes)) },
+    LibraryPanelSection("Вид библиотеки", "Тип сетки и количество колонок") {
+        SettingsChipRow(MR.strings.action_display_mode) {
+            displayModes.map { (titleRes, mode) ->
+                FilterChip(
+                    selected = displayMode == mode,
+                    onClick = { screenModel.setDisplayMode(mode) },
+                    label = { Text(stringResource(titleRes)) },
+                )
+            }
+        }
+
+        if (displayMode != LibraryDisplayMode.List) {
+            val configuration = LocalConfiguration.current
+            val columnPreference = remember(configuration.orientation, screenModel) {
+                if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                    screenModel.libraryPreferences.landscapeColumns()
+                } else {
+                    screenModel.libraryPreferences.portraitColumns()
+                }
+            }
+
+            val columns by columnPreference.collectAsState()
+            SliderItem(
+                value = columns,
+                valueRange = 0..10,
+                label = stringResource(MR.strings.pref_library_columns),
+                valueString = if (columns > 0) {
+                    columns.toString()
+                } else {
+                    stringResource(MR.strings.label_auto)
+                },
+                onChange = columnPreference::set,
+                pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             )
         }
     }
 
-    if (displayMode != LibraryDisplayMode.List) {
-        val configuration = LocalConfiguration.current
-        val columnPreference = remember(configuration.orientation, screenModel) {
-            if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                screenModel.libraryPreferences.landscapeColumns()
-            } else {
-                screenModel.libraryPreferences.portraitColumns()
-            }
-        }
-
-        val columns by columnPreference.collectAsState()
-        SliderItem(
-            value = columns,
-            valueRange = 0..10,
-            label = stringResource(MR.strings.pref_library_columns),
-            valueString = if (columns > 0) {
-                columns.toString()
-            } else {
-                stringResource(MR.strings.label_auto)
-            },
-            onChange = columnPreference::set,
-            pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        )
-    }
-
-    HeadingItem(MR.strings.overlay_header)
-    CheckboxItem(
-        label = stringResource(MR.strings.action_display_download_badge),
-        pref = screenModel.libraryPreferences.downloadBadge(),
-    )
-    CheckboxItem(
-        label = stringResource(MR.strings.action_display_unread_badge),
-        pref = screenModel.libraryPreferences.unreadBadge(),
-    )
-    CheckboxItem(
-        label = stringResource(MR.strings.action_display_local_badge),
-        pref = screenModel.libraryPreferences.localBadge(),
-    )
-    CheckboxItem(
-        label = stringResource(MR.strings.action_display_language_badge),
-        pref = screenModel.libraryPreferences.languageBadge(),
-    )
-    // KMK -->
-    val showLang by screenModel.libraryPreferences.languageBadge().collectAsState()
-    if (showLang) {
+    LibraryPanelSection("Информация на обложках", "Выберите полезные индикаторы и быстрый переход к чтению") {
         CheckboxItem(
-            label = stringResource(KMR.strings.action_display_language_icon),
-            pref = screenModel.libraryPreferences.useLangIcon(),
+            label = stringResource(MR.strings.action_display_download_badge),
+            pref = screenModel.libraryPreferences.downloadBadge(),
+        )
+        CheckboxItem(
+            label = stringResource(MR.strings.action_display_unread_badge),
+            pref = screenModel.libraryPreferences.unreadBadge(),
+        )
+        CheckboxItem(
+            label = stringResource(MR.strings.action_display_local_badge),
+            pref = screenModel.libraryPreferences.localBadge(),
+        )
+        CheckboxItem(
+            label = stringResource(MR.strings.action_display_language_badge),
+            pref = screenModel.libraryPreferences.languageBadge(),
+        )
+        // KMK -->
+        val showLang by screenModel.libraryPreferences.languageBadge().collectAsState()
+        if (showLang) {
+            CheckboxItem(
+                label = stringResource(KMR.strings.action_display_language_icon),
+                pref = screenModel.libraryPreferences.useLangIcon(),
+            )
+        }
+        CheckboxItem(
+            label = stringResource(KMR.strings.action_display_source_badge),
+            pref = screenModel.libraryPreferences.sourceBadge(),
+        )
+        // KMK <--
+        CheckboxItem(
+            label = stringResource(MR.strings.action_display_show_continue_reading_button),
+            pref = screenModel.libraryPreferences.showContinueReadingButton(),
         )
     }
-    CheckboxItem(
-        label = stringResource(KMR.strings.action_display_source_badge),
-        pref = screenModel.libraryPreferences.sourceBadge(),
-    )
-    // KMK <--
-    CheckboxItem(
-        label = stringResource(MR.strings.action_display_show_continue_reading_button),
-        pref = screenModel.libraryPreferences.showContinueReadingButton(),
-    )
 
-    HeadingItem(MR.strings.tabs_header)
-    CheckboxItem(
-        label = stringResource(MR.strings.action_display_show_tabs),
-        pref = screenModel.libraryPreferences.categoryTabs(),
-    )
-    // KMK -->
-    CheckboxItem(
-        label = stringResource(KMR.strings.action_show_hidden_categories),
-        pref = screenModel.libraryPreferences.showHiddenCategories(),
-    )
-    // KMK <--
-    CheckboxItem(
-        label = stringResource(MR.strings.action_display_show_number_of_items),
-        pref = screenModel.libraryPreferences.categoryNumberOfItems(),
-    )
+    LibraryPanelSection("Полки и вкладки", "Видимость категорий и число тайтлов") {
+        CheckboxItem(
+            label = stringResource(MR.strings.action_display_show_tabs),
+            pref = screenModel.libraryPreferences.categoryTabs(),
+        )
+        // KMK -->
+        CheckboxItem(
+            label = stringResource(KMR.strings.action_show_hidden_categories),
+            pref = screenModel.libraryPreferences.showHiddenCategories(),
+        )
+        // KMK <--
+        CheckboxItem(
+            label = stringResource(MR.strings.action_display_show_number_of_items),
+            pref = screenModel.libraryPreferences.categoryNumberOfItems(),
+        )
+    }
 }
 
 // SY -->
@@ -453,15 +464,17 @@ private fun ColumnScope.GroupPage(
         }.toImmutableList()
     }
 
-    groups.fastForEach {
-        IconItem(
-            label = stringResource(it.nameRes),
-            icon = painterResource(it.drawableRes),
-            selected = it.int == screenModel.grouping,
-            onClick = {
-                screenModel.setGrouping(it.int)
-            },
-        )
+    LibraryPanelSection("Группировка", "Выберите, как разделить библиотеку") {
+        groups.fastForEach {
+            IconItem(
+                label = stringResource(it.nameRes),
+                icon = painterResource(it.drawableRes),
+                selected = it.int == screenModel.grouping,
+                onClick = {
+                    screenModel.setGrouping(it.int)
+                },
+            )
+        }
     }
 }
 // SY <--
@@ -512,11 +525,36 @@ private fun CategoriesFilter(
         Text(
             text = stringResource(MR.strings.categories),
             style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.weight(1f))
+        Text(
+            text = "+${included.size} / −${excluded.size}",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         TextButton(onClick = { showCategoriesDialog = true }) {
             Text(stringResource(MR.strings.action_edit))
         }
     }
 }
 // KMK <--
+
+@Composable
+private fun LibraryPanelSection(title: String, description: String, content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Column(modifier = Modifier.padding(vertical = 4.dp)) { content() }
+        }
+    }
+}
