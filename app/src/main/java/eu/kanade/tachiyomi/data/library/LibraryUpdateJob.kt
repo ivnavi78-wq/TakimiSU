@@ -617,6 +617,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val maxConcurrentSources = TakimiUpdateAccelerator.getConcurrentSources(prefStore)
         val concurrencySetting = TakimiUpdateAccelerator.getSourceConcurrencySetting(prefStore)
         val perSourceConcurrency = TakimiUpdateAccelerator.baseSourceConcurrency(concurrencySetting)
+        val sourceSlots = LibrarySourceSlots { if (it in mangaDexSourceIds) 1 else perSourceConcurrency }
         val adaptiveConcurrency = concurrencySetting == TakimiUpdateAccelerator.ADAPTIVE_SOURCE_CONCURRENCY
         val mangaTimeoutMillis = TakimiUpdateAccelerator.getMangaTimeoutMillis(prefStore)
         val cbEnabled = TakimiUpdateAccelerator.isCircuitBreakerEnabled(prefStore)
@@ -830,7 +831,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     var chaptersUpdated = false
                                                     try {
                                                         val fetched = phaseTimings.measurePhase(LibrarySourcePhaseTimings.Phase.TITLE_REFRESH) {
-                                                            updateManga(liveManga, fetchWindow, mangaTimeoutMillis, phaseTimings, fetchDetails)
+                                                            updateManga(liveManga, fetchWindow, mangaTimeoutMillis, phaseTimings, fetchDetails, sourceSlots, extra)
                                                         }
                                                         chaptersUpdated = true
                                                         val newChapters = fetched.chapters.sortedByDescending { it.sourceOrder }
@@ -1186,6 +1187,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         mangaTimeoutMillis: Long,
         phaseTimings: LibrarySourcePhaseTimings?,
         fetchDetails: Boolean,
+        sourceSlots: LibrarySourceSlots,
+        adaptiveTail: Boolean,
     ): MergedSource.ReferenceUpdates {
         val source = sourceManager.getOrStub(manga.source)
         if (source is MergedSource) {
@@ -1206,11 +1209,15 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 } catch (e: Exception) {
                     throw LocalChapterUpdateException(e)
                 }
-                refreshLibraryOwner(owner, !owner.initialized && fetchDetails, fetchWindow, mangaTimeoutMillis, phaseTimings).newChapters
+                sourceSlots.withSlot(owner.source) {
+                    refreshLibraryOwner(owner, !owner.initialized && fetchDetails, fetchWindow, mangaTimeoutMillis, phaseTimings).newChapters
+                }
             }
             return if (getManga.awaitStrict(manga.id)?.favorite == true) result else result.copy(chapters = emptyList())
         }
-        val update = refreshLibraryOwner(manga, fetchDetails, fetchWindow, mangaTimeoutMillis, phaseTimings)
+        val update = sourceSlots.withSlot(manga.source, adaptiveTail) {
+            refreshLibraryOwner(manga, fetchDetails, fetchWindow, mangaTimeoutMillis, phaseTimings)
+        }
         return MergedSource.ReferenceUpdates(if (update.manga.favorite) update.newChapters else emptyList())
     }
 

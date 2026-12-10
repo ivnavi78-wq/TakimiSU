@@ -7,8 +7,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.ConcurrentHashMap
 
 // KMK -->
+/** Ordinary and merged library entries share the same base capacity for a real source. */
+internal class LibrarySourceSlots(private val capacity: (Long) -> Int) {
+    private val slots = ConcurrentHashMap<Long, Semaphore>()
+
+    suspend fun <T> withSlot(source: Long, adaptiveTail: Boolean = false, block: suspend () -> T): T {
+        // The scheduler grants at most one additional worker for a healthy source.
+        if (adaptiveTail) return block()
+        return slots.computeIfAbsent(source) { Semaphore(capacity(it)) }.withPermit { block() }
+    }
+}
+
 /** The optional tail worker can recover, but must not keep an exhausted source alive waiting. */
 internal suspend fun runLibrarySourceWorkers(
     primaryCount: Int,

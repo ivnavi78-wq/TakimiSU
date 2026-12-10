@@ -17,6 +17,25 @@ import java.util.concurrent.atomic.AtomicInteger
 // KMK -->
 class LibrarySourceWorkersTest {
     @Test
+    fun `direct title and merged donor share base slots without blocking other sources`() = runBlocking {
+        val slots = LibrarySourceSlots { 1 }
+        val entered = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val direct = async {
+            slots.withSlot(4) {
+                entered.complete(Unit)
+                finish.await()
+            }
+        }
+        entered.await()
+        val donor = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { slots.withSlot(4) { true } }
+        assertFalse(donor.isCompleted)
+        slots.withSlot(5) { assertFalse(donor.isCompleted) }
+        direct.cancelAndJoin()
+        assertTrue(withTimeout(2_000L) { donor.await() })
+    }
+
+    @Test
     fun `adaptive worker waits until tail and health conditions hold then drains unique queue entries`() = runBlocking {
         withTimeout(5_000) {
             val remaining = MutableStateFlow(3)

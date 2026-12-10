@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: merged donor results, per-source phases and diagnostic consent
+# Control checkpoint: shared direct/donor capacity, partial outcomes and on-device phase labels
 
 on:
   push:
