@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -18,8 +20,7 @@ import eu.kanade.tachiyomi.util.storage.DiskUtil
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
-import tachiyomi.presentation.core.theme.header
-import tachiyomi.presentation.core.util.secondaryItemAlpha
+import java.text.NumberFormat
 import java.io.File
 
 @Composable
@@ -50,26 +51,56 @@ private fun StorageInfo(
     val total = remember(file) { DiskUtil.getTotalStorageSpace(file) }
     val totalText = remember(total) { Formatter.formatFileSize(context, total) }
 
-    Column(
-        verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
+    val usedFraction = if (total > 0L && available in 0L..total) {
+        (1.0 - available.toDouble() / total).toFloat()
+    } else {
+        null
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Text(
-            text = file.absolutePath,
-            style = MaterialTheme.typography.header,
-        )
-
-        LinearProgressIndicator(
-            modifier = Modifier
-                .clip(MaterialTheme.shapes.small)
-                .fillMaxWidth()
-                .height(12.dp),
-            progress = { (1 - (available / total.toFloat())) },
-        )
-
-        Text(
-            text = stringResource(MR.strings.available_disk_space_info, availableText, totalText),
-            modifier = Modifier.secondaryItemAlpha(),
-            style = MaterialTheme.typography.bodySmall,
-        )
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = file.absolutePath,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (usedFraction != null) {
+                Text(
+                    text = availableText,
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+                Text(
+                    text = stringResource(MR.strings.available_disk_space_info, availableText, totalText),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .clip(MaterialTheme.shapes.small)
+                        .fillMaxWidth()
+                        .height(10.dp),
+                    progress = { usedFraction },
+                )
+                Text(
+                    text = "Занято: " + Formatter.formatFileSize(context, total - available) +
+                        " · " + NumberFormat.getPercentInstance().format(usedFraction.toDouble()),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Text(
+                    text = "Данные о хранилище недоступны",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }

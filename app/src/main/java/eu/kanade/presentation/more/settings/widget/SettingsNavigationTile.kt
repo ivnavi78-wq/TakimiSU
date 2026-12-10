@@ -1,12 +1,12 @@
 package eu.kanade.presentation.more.settings.widget
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +44,7 @@ internal fun SettingsNavigationTile(
     selected: Boolean = false,
     first: Boolean = true,
     last: Boolean = true,
+    featured: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(
@@ -51,40 +53,48 @@ internal fun SettingsNavigationTile(
         bottomStart = if (last) 20.dp else 5.dp,
         bottomEnd = if (last) 20.dp else 5.dp,
     )
+    val foreground = when {
+        selected || featured -> colors.onSecondaryContainer
+        else -> colors.onSurface
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .padding(bottom = if (last) 0.dp else 2.dp)
             .clip(shape)
-            .background(if (selected) colors.secondaryContainer else colors.surfaceContainerHigh)
-            .border(1.dp, colors.outlineVariant, shape)
+            .background(if (selected || featured) colors.secondaryContainer else Color.Transparent)
             .selectable(selected = selected, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 12.dp, vertical = if (featured) 12.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(
-            modifier = Modifier.size(42.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(colors.primaryContainer),
+            modifier = Modifier.size(if (featured) 48.dp else 40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (featured) colors.primaryContainer else colors.surfaceContainer),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = colors.onPrimaryContainer)
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (featured) colors.onPrimaryContainer else colors.primary,
+            )
         }
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (selected) colors.onSecondaryContainer else colors.onSurface,
+                style = if (featured) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                color = foreground,
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                color = if (selected || featured) foreground else colors.onSurfaceVariant,
             )
         }
     }

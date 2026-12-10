@@ -2,6 +2,8 @@ package eu.kanade.presentation.more.settings.screen
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -19,7 +21,10 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
@@ -29,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
@@ -136,7 +142,19 @@ object SettingsMainScreen : Screen() {
                         key = { _, item -> item.screen.key },
                     ) { index, item ->
                         Column {
-                            if (index == 0 || items[index - 1].section != item.section) {
+                            if (index == 0) {
+                                OutlinedButton(
+                                    onClick = { navigator.navigate(SettingsSearchScreen(), twoPane) },
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Search, contentDescription = null)
+                                    Text(
+                                        text = stringResource(MR.strings.action_search),
+                                        modifier = Modifier.padding(start = 8.dp),
+                                    )
+                                }
+                            }
+                            if (item.section != Section.TAKIMI && (index == 0 || items[index - 1].section != item.section)) {
                                 SettingsSectionTitle(item.section.title)
                             }
                             SettingsNavigationTile(
@@ -144,6 +162,7 @@ object SettingsMainScreen : Screen() {
                                 subtitle = item.formatSubtitle(),
                                 icon = item.icon,
                                 selected = indexSelected == index,
+                                featured = item.screen == SettingsTakimiScreen,
                                 first = index == 0 || items[index - 1].section != item.section,
                                 last = index == items.lastIndex || items[index + 1].section != item.section,
                                 onClick = { navigator.navigate(item.screen, twoPane) },
@@ -160,8 +179,8 @@ object SettingsMainScreen : Screen() {
     }
 
     private enum class Section(val title: String) {
-        READING("Чтение и библиотека"),
         TAKIMI("TakimiSU"),
+        READING("Чтение и библиотека"),
         DATA("Данные и безопасность"),
         SOURCES("Источники и сервисы"),
         SYSTEM("Приложение"),
