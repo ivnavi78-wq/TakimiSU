@@ -3,9 +3,11 @@ package eu.kanade.presentation.browse
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -20,6 +22,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.times
 import eu.kanade.domain.source.model.installedExtension
@@ -91,10 +95,11 @@ fun SourcesScreen(
             modifier = Modifier.padding(contentPadding),
         )
         // KMK -->
-        else -> Box(
+        else -> BoxWithConstraints(
             modifier = Modifier.padding(contentPadding),
         ) {
             val density = LocalDensity.current
+            val stackActions = maxWidth.value < 340f * density.fontScale
             var searchBoxHeight by remember { mutableStateOf(SOURCE_SEARCH_BOX_HEIGHT) }
 
             FastScrollLazyColumn(
@@ -132,6 +137,7 @@ fun SourcesScreen(
                                     // SY -->
                                     showLatest = state.showLatest,
                                     showPin = state.showPin,
+                                    stackActions = stackActions,
                                     // SY <--
                                     onClickItem = onClickItem,
                                     onLongClickItem = onLongClickItem,
@@ -194,33 +200,49 @@ private fun SourceItem(
     // SY -->
     showLatest: Boolean,
     showPin: Boolean,
+    stackActions: Boolean,
     // SY <--
     onClickItem: (Source, Listing) -> Unit,
     onLongClickItem: (Source) -> Unit,
     onClickPin: (Source) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BaseSourceItem(
-        modifier = modifier,
-        source = source,
-        onClickItem = { onClickItem(source, Listing.Popular) },
-        onLongClickItem = { onLongClickItem(source) },
-        action = {
-            if (source.supportsLatest /* SY --> */ && showLatest /* SY <-- */) {
-                FilledTonalButton(onClick = { onClickItem(source, Listing.Latest) }) {
-                    Text(stringResource(MR.strings.latest))
-                }
+    val hasLatest = source.supportsLatest && showLatest
+    val actions: @Composable () -> Unit = {
+        if (hasLatest) {
+            FilledTonalButton(onClick = { onClickItem(source, Listing.Latest) }) {
+                Text(stringResource(MR.strings.latest))
             }
-            // SY -->
-            if (showPin) {
-                SourcePinButton(
-                    isPinned = Pin.Pinned in source.pin,
-                    onClick = { onClickPin(source) },
-                )
-            }
-            // SY <--
-        },
-    )
+        }
+        if (showPin) {
+            SourcePinButton(
+                isPinned = Pin.Pinned in source.pin,
+                onClick = { onClickPin(source) },
+            )
+        }
+    }
+    if (stackActions && (hasLatest || showPin)) {
+        Column(modifier = modifier.fillMaxWidth()) {
+            BaseSourceItem(
+                source = source,
+                onClickItem = { onClickItem(source, Listing.Popular) },
+                onLongClickItem = { onLongClickItem(source) },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) { actions() }
+        }
+    } else {
+        BaseSourceItem(
+            modifier = modifier,
+            source = source,
+            onClickItem = { onClickItem(source, Listing.Popular) },
+            onLongClickItem = { onLongClickItem(source) },
+            action = { actions() },
+        )
+    }
 }
 
 @Composable
@@ -263,69 +285,58 @@ fun SourceOptionsDialog(
             Text(text = source.visualName)
         },
         text = {
-            Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
-                val textId = if (Pin.Pinned in source.pin) MR.strings.action_unpin else MR.strings.action_pin
-                Text(
-                    text = stringResource(textId),
-                    modifier = Modifier
-                        .clickable(onClick = onClickPin)
-                        .fillMaxWidth()
-                        .padding(vertical = 16.dp),
-                )
-                if (!source.isLocal()) {
-                    Text(
-                        text = stringResource(MR.strings.action_disable),
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier
-                            .clickable(onClick = onClickDisable)
-                            .fillMaxWidth()
-                            .padding(vertical = 16.dp),
-                    )
-                }
-                // SY -->
-                if (onClickSetCategories != null) {
-                    Text(
-                        text = stringResource(MR.strings.categories),
-                        modifier = Modifier
-                            .clickable(onClick = onClickSetCategories)
-                            .fillMaxWidth()
-                            .padding(vertical = 16.dp),
-                    )
-                }
-                if (onClickToggleDataSaver != null) {
-                    Text(
-                        text = if (source.isExcludedFromDataSaver) {
-                            stringResource(SYMR.strings.data_saver_stop_exclude)
-                        } else {
-                            stringResource(SYMR.strings.data_saver_exclude)
-                        },
-                        modifier = Modifier
-                            .clickable(onClick = onClickToggleDataSaver)
-                            .fillMaxWidth()
-                            .padding(vertical = 16.dp),
-                    )
-                }
-                // SY <--
-                // KMK -->
-                if (onClickSettings != null &&
-                    source.installedExtension !== null &&
-                    source.id !in listOf(LocalSource.ID, EH_SOURCE_ID, EXH_SOURCE_ID)
+            Column(
+                modifier = Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = MaterialTheme.shapes.large,
                 ) {
-                    Text(
-                        text = stringResource(MR.strings.label_extension_info),
-                        modifier = Modifier
-                            .clickable(onClick = onClickSettings)
-                            .fillMaxWidth()
-                            .padding(vertical = 16.dp),
-                    )
+                    Column {
+                        val textId = if (Pin.Pinned in source.pin) MR.strings.action_unpin else MR.strings.action_pin
+                        SourceOptionRow(stringResource(textId), onClickPin)
+                        if (onClickSetCategories != null) {
+                            SourceOptionRow(stringResource(MR.strings.categories), onClickSetCategories)
+                        }
+                        if (onClickToggleDataSaver != null) {
+                            SourceOptionRow(
+                                title = if (source.isExcludedFromDataSaver) {
+                                    stringResource(SYMR.strings.data_saver_stop_exclude)
+                                } else {
+                                    stringResource(SYMR.strings.data_saver_exclude)
+                                },
+                                onClick = onClickToggleDataSaver,
+                            )
+                        }
+                        if (onClickSettings != null &&
+                            source.installedExtension !== null &&
+                            source.id !in listOf(LocalSource.ID, EH_SOURCE_ID, EXH_SOURCE_ID)
+                        ) {
+                            SourceOptionRow(stringResource(MR.strings.label_extension_info), onClickSettings)
+                        }
+                    }
                 }
-                // KMK <--
+                if (!source.isLocal()) {
+                    SourceOptionRow(stringResource(MR.strings.action_disable), onClickDisable, destructive = true)
+                }
             }
         },
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_cancel)) }
         },
+    )
+}
+
+@Composable
+private fun SourceOptionRow(title: String, onClick: () -> Unit, destructive: Boolean = false) {
+    Text(
+        text = title,
+        color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        style = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 14.dp),
     )
 }
 
