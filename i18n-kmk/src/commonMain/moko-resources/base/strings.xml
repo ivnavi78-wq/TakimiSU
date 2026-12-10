@@ -347,4 +347,20 @@
     <string name="migration_confirm_copy">Скопировать · %1$d</string>
     <string name="migration_confirm_move">Перенести · %1$d</string>
     <string name="migration_confirm_keep">Оригиналы останутся в библиотеке</string>
+    <string name="transfer_copy_title">Копирование тайтлов</string>
+    <string name="transfer_move_title">Перенос тайтлов</string>
+    <string name="transfer_processed">Обработано %1$d из %2$d</string>
+    <string name="transfer_copied">Скопировано %1$d</string>
+    <string name="transfer_moved">Перенесено %1$d</string>
+    <string name="transfer_errors">Ошибок %1$d</string>
+    <string name="transfer_recent">Последние результаты</string>
+    <string name="transfer_all_errors">Все ошибки</string>
+    <string name="transfer_current">Сейчас</string>
+    <string name="transfer_error">Ошибка</string>
+    <string name="transfer_copy_ok">Скопировано</string>
+    <string name="transfer_move_ok">Перенесено</string>
+    <string name="transfer_unprocessed">Остановлено. Осталось %1$d</string>
+    <string name="transfer_done">Готово</string>
+    <string name="transfer_stopping">Остановимся после текущего тайтла</string>
+    <string name="transfer_stop">Остановить после тайтла</string>
 </resources>

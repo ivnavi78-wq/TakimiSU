@@ -1,6 +1,5 @@
 package mihon.feature.migration.list
 
-import androidx.annotation.FloatRange
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import eu.kanade.domain.source.service.SourcePreferences
@@ -9,12 +8,12 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
 import exh.source.MERGED_SOURCE_ID
 import exh.util.ThrottleManager
+import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
@@ -78,8 +77,6 @@ class MigrationListScreenModel(
 
     private val navigateBackChannel = Channel<Unit>()
     val navigateBackEvent = navigateBackChannel.receiveAsFlow()
-
-    private var migrateJob: Job? = null
 
     init {
         screenModelScope.launchIO {
@@ -279,7 +276,7 @@ class MigrationListScreenModel(
                 // KMK <--
             )
         }
-        if (items.isEmpty()) {
+        if (items.isEmpty() && state.value.dialog !is Dialog.Progress) {
             navigateBack()
         }
     }
@@ -327,52 +324,77 @@ class MigrationListScreenModel(
     }
 
     fun confirmMigration(dialog: Dialog.Migrate, removeDownloads: Boolean) {
-        if (state.value.dialog !== dialog || migrateJob?.isActive == true) return
+        val initial = state.value
+        if (initial.dialog !== dialog) return
+        val first = dialog.matches.first()
+        val progress = Dialog.Progress(
+            total = dialog.matches.size,
+            copying = dialog.copy,
+            currentTitle = first.first.manga.title,
+            route = "${first.first.source} → ${first.second.source}",
+        )
+        if (!mutableState.compareAndSet(initial, initial.copy(dialog = progress))) return
         val flags = preferences.migrationFlags().get() - MigrationFlag.REMOVE_DOWNLOAD
         val confirmedFlags = if (!dialog.copy && removeDownloads) flags + MigrationFlag.REMOVE_DOWNLOAD else flags
-        migrateJob = screenModelScope.launchIO {
-            mutableState.update { it.copy(dialog = Dialog.Progress(0f), migrationError = null) }
-            var failed = 0
-            try {
-                dialog.matches.forEachIndexed { index, (item, match) ->
-                    ensureActive()
-                    try {
-                        migrateManga(
-                            current = item.manga,
-                            target = match.manga,
-                            replace = !dialog.copy,
-                            presetFlags = confirmedFlags,
-                            throttleFunc = throttleManager::throttle,
-                        )
-                        if (dialog.matches.size == 1) {
-                            mutableState.update { it.copy(completedTargetId = match.manga.id) }
-                        }
-                        removeManga(item)
-                        item.migrationScope.cancel()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        failed++
-                        logcat(LogPriority.WARN, throwable = e)
+        screenModelScope.launchIO {
+            for ((index, pair) in dialog.matches.withIndex()) {
+                ensureActive()
+                val (item, match) = pair
+                val succeeded = try {
+                    migrateManga(
+                        current = item.manga,
+                        target = match.manga,
+                        replace = !dialog.copy,
+                        presetFlags = confirmedFlags,
+                        throttleFunc = throttleManager::throttle,
+                    )
+                    if (dialog.matches.size == 1) {
+                        mutableState.update { it.copy(completedTargetId = match.manga.id) }
                     }
-                    mutableState.update {
-                        it.copy(dialog = Dialog.Progress((index + 1).toFloat() / dialog.matches.size))
-                    }
+                    removeManga(item)
+                    item.migrationScope.cancel()
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logcat(LogPriority.WARN, throwable = e)
+                    false
                 }
-                if (failed > 0) {
-                    mutableState.update { it.copy(migrationError = "Не удалось завершить перенос: $failed") }
+                val next = dialog.matches.getOrNull(index + 1)
+                mutableState.update { state ->
+                    val active = state.dialog as? Dialog.Progress ?: return@update state
+                    val finished = next == null || active.stopRequested
+                    val updated = active.copy(
+                        results = active.results.add(TransferResult(item.manga.title, succeeded)),
+                        failures = active.failures + if (succeeded) 0 else 1,
+                        currentTitle = if (finished) null else next?.first?.manga?.title,
+                        route = if (!finished && next != null) "${next.first.source} → ${next.second.source}" else "",
+                    )
+                    state.copy(
+                        dialog = updated,
+                        finishedCount = if (finished) state.items.count { it.searchResult.value != SearchResult.Searching } else state.finishedCount,
+                        migrationComplete = if (finished) state.migrationComplete() else state.migrationComplete,
+                    )
                 }
-                updateMigrationProgress()
-            } finally {
-                mutableState.update { it.copy(dialog = null) }
-                migrateJob = null
+                if ((state.value.dialog as? Dialog.Progress)?.currentTitle == null) break
             }
         }
     }
 
-    fun cancelMigrate() {
-        migrateJob?.cancel()
-        migrateJob = null
+    fun stopAfterTitle() {
+        mutableState.update { state ->
+            val progress = state.dialog as? Dialog.Progress ?: return@update state
+            state.copy(dialog = progress.copy(stopRequested = true))
+        }
+    }
+
+    fun closeTransferResult() {
+        val current = state.value
+        val progress = current.dialog as? Dialog.Progress ?: return
+        if (progress.currentTitle != null) return
+        if (mutableState.compareAndSet(current, current.copy(dialog = null)) && current.items.isEmpty()) {
+            screenModelScope.launchIO { navigateBack() }
+        }
     }
 
     private suspend fun navigateBack() {
@@ -437,10 +459,6 @@ class MigrationListScreenModel(
         }
     }
 
-    fun clearMigrationError() {
-        mutableState.update { it.copy(migrationError = null) }
-    }
-
     fun showExitDialog() {
         mutableState.update {
             it.copy(dialog = Dialog.Exit)
@@ -471,6 +489,8 @@ class MigrationListScreenModel(
         val chapterCount: Int,
     )
 
+    data class TransferResult(val title: String, val succeeded: Boolean)
+
     sealed interface Dialog {
         data class Migrate(
             val copy: Boolean,
@@ -478,7 +498,15 @@ class MigrationListScreenModel(
             val skippedCount: Int,
             val removeDownloads: Boolean,
         ) : Dialog
-        data class Progress(@FloatRange(0.0, 1.0) val progress: Float) : Dialog
+        data class Progress(
+            val total: Int,
+            val copying: Boolean,
+            val currentTitle: String?,
+            val route: String,
+            val results: PersistentList<TransferResult> = persistentListOf(),
+            val failures: Int = 0,
+            val stopRequested: Boolean = false,
+        ) : Dialog
         data object Exit : Dialog
 
         // KMK -->
@@ -492,7 +520,6 @@ class MigrationListScreenModel(
         val skippedCount: Int = 0,
         val migrationComplete: Boolean = false,
         val dialog: Dialog? = null,
-        val migrationError: String? = null,
         val completedTargetId: Long? = null,
     ) {
         val mangaIds: List<Long> = items.map { it.manga.id }

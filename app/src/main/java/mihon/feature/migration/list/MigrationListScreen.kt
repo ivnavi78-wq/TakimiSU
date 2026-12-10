@@ -103,11 +103,10 @@ class MigrationListScreen(
                 }
             }
         }
-        LaunchedEffect(state.migrationError) {
-            state.migrationError?.let { message ->
-                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                screenModel.clearMigrationError()
-            }
+        val progress = state.dialog as? MigrationListScreenModel.Dialog.Progress
+        if (progress != null && progress.total > 1) {
+            MigrationProgressDialog(progress, screenModel::stopAfterTitle, screenModel::closeTransferResult)
+            return
         }
         MigrationListScreenContent(
             items = state.items,
@@ -140,8 +139,9 @@ class MigrationListScreen(
             }
             is MigrationListScreenModel.Dialog.Progress -> {
                 MigrationProgressDialog(
-                    progress = dialog.progress,
-                    exitMigration = screenModel::cancelMigrate,
+                    progress = dialog,
+                    onStop = screenModel::stopAfterTitle,
+                    onDone = screenModel::closeTransferResult,
                 )
             }
             MigrationListScreenModel.Dialog.Exit -> {
@@ -166,7 +166,7 @@ class MigrationListScreen(
             null -> Unit
         }
 
-        BackHandler(true) {
+        BackHandler(state.dialog == null) {
             screenModel.showExitDialog()
         }
     }
