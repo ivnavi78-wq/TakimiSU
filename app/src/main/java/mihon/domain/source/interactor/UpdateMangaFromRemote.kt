@@ -116,6 +116,11 @@ class UpdateMangaFromRemote(
     )
 
     // KMK -->
+    internal suspend fun refreshMergedLibraryDetails(source: MergedSource, manga: Manga) {
+        val details = fetchRemote(source, manga, emptyList(), fetchDetails = true, fetchChapters = false, throttleFunc = {}).manga
+        check(awaitUpdateFromSource(manga, details, manualFetch = false)) { "Merged metadata was not saved" }
+    }
+
     /** The bulk cover action must never reconcile chapters or move a title's download directory. */
     internal suspend fun refreshLibraryCover(source: Source, manga: Manga) = withIOContext {
         val details = if (source is LocalSource) {
@@ -158,6 +163,7 @@ class UpdateMangaFromRemote(
         phaseTimings: LibrarySourcePhaseTimings? = null,
     ): Result<RemoteMangaUpdate> = updateWithSource(
         source, manga, fetchDetails, true, false, fetchWindow, {}, onSourceFailure, timeoutMillis, onSourceSuccess, phaseTimings,
+        libraryRefresh = true,
     )
 
     private suspend fun updateWithSource(
@@ -172,6 +178,7 @@ class UpdateMangaFromRemote(
         remoteTimeoutMillis: Long = 0L,
         onSourceSuccess: (() -> Unit)? = null,
         phaseTimings: LibrarySourcePhaseTimings? = null,
+        libraryRefresh: Boolean = false,
     ): Result<RemoteMangaUpdate> {
         return try {
             val chapters = phaseTimings.measurePhase(Phase.CHAPTER_SNAPSHOT) { readChapterSnapshot(manga.id) }
@@ -204,7 +211,16 @@ class UpdateMangaFromRemote(
             onSourceSuccess?.invoke()
             Result.success(
                 phaseTimings.measurePhase(Phase.LOCAL_APPLY) {
-                    applyRemote(source, manga, update, fetchChapters, manualFetch, fetchWindow)
+                    applyRemote(
+                        source,
+                        manga,
+                        update,
+                        fetchChapters,
+                        manualFetch,
+                        fetchWindow,
+                        applyDetails = !libraryRefresh || fetchDetails,
+                        requireSavedDetails = libraryRefresh && fetchDetails,
+                    )
                 },
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -291,9 +307,10 @@ class UpdateMangaFromRemote(
         manualFetch: Boolean,
         fetchWindow: Pair<Long, Long>,
         requireSavedDetails: Boolean = false,
+        applyDetails: Boolean = true,
     ): RemoteMangaUpdate = withIOContext {
-        val savedDetails = awaitUpdateFromSource(manga, update.manga, manualFetch)
-        check(!requireSavedDetails || savedDetails) { "Migration target details were not saved" }
+        val savedDetails = !applyDetails || awaitUpdateFromSource(manga, update.manga, manualFetch)
+        check(!requireSavedDetails || savedDetails) { "Remote details were not saved" }
         val newChapters = if (source is MergedSource) {
             source.fetchChaptersAndSync(manga, downloadChapters = manualFetch)
         } else if (!fetchChapters && update.chapters.isEmpty()) {

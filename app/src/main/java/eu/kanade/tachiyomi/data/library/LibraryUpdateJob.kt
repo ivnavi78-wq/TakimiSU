@@ -36,6 +36,7 @@ import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import eu.kanade.tachiyomi.source.online.all.MergedSource
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
@@ -69,11 +70,11 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import logcat.LogPriority
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
 import mihon.domain.source.interactor.UpdateMangaFromRemote
+import mihon.domain.source.models.RemoteMangaUpdate
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.getAndSet
@@ -645,17 +646,19 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             liveLibraryUpdate.recordFailure(manga.source, httpCode, timedOut = reason == "timeout")
             failureReasons.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
         }
-        suspend fun recordLocalFailure(manga: Manga) {
-            val message = "Ошибка локальной обработки глав"
-            recordFailure(manga, "local_update")
+        suspend fun saveFailure(manga: Manga, message: String?, markRadarBroken: Boolean = manga.source != MERGED_SOURCE_ID) {
             failedUpdates.add(manga to message)
             try {
-                writeErrorToDB(manga to message, markRadarBroken = false)
+                writeErrorToDB(manga to message, markRadarBroken = markRadarBroken)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                logcat(LogPriority.WARN) { "Unable to save local chapter processing error" }
+                logcat(LogPriority.WARN) { "Unable to save chapter update error" }
             }
+        }
+        suspend fun recordLocalFailure(manga: Manga) {
+            recordFailure(manga, "local_update")
+            saveFailure(manga, "Ошибка локальной обработки глав", markRadarBroken = false)
         }
         val sourceTimings = java.util.concurrent.ConcurrentHashMap<Long, LibraryUpdateSummary.SourceTiming>()
         val sourceDeferrals = java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>>()
@@ -793,7 +796,16 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                 if (throttledToSingle.get()) throttledTitles.incrementAndGet()
 
                                                 // Re-read after waiting; never fetch a stale queue identity.
-                                                val liveManga = getManga.await(manga.id)
+                                                val liveManga = try {
+                                                    getManga.awaitStrict(manga.id)
+                                                } catch (e: CancellationException) {
+                                                    throw e
+                                                } catch (_: Exception) {
+                                                    recordLocalFailure(manga)
+                                                    val done = progressCount.incrementAndFetch()
+                                                    maybeShowProgressNotification(currentlyUpdatingManga, done, force = done >= mangaToUpdate.size)
+                                                    return@executeOne
+                                                }
                                                 if (liveManga?.favorite != true ||
                                                     liveManga.source != manga.source || liveManga.url != manga.url ||
                                                     (automatic && liveManga.fetchInterval == -FetchInterval.MANUAL_DISABLE)
@@ -821,7 +833,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             updateManga(liveManga, fetchWindow, mangaTimeoutMillis, phaseTimings, fetchDetails)
                                                         }
                                                         chaptersUpdated = true
-                                                        val newChapters = fetched.sortedByDescending { it.sourceOrder }
+                                                        val newChapters = fetched.chapters.sortedByDescending { it.sourceOrder }
 
                                                         consecutiveFailures.set(0)
                                                         if (throttledToSingle.get() && recoveredSuccesses.incrementAndGet() >= 2) {
@@ -867,7 +879,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             if (unreadNewChapters.isNotEmpty()) {
                                                                 newUpdates.add(manga to unreadNewChapters.toTypedArray())
                                                             }
-                                                        } else if (eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.isFrozen(manga.id)) {
+                                                        } else if (fetched.failure == null && eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit.isFrozen(manga.id)) {
                                                             try {
                                                                 eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.retryFrozenRestoreAfterUpdate(manga)
                                                             } catch (e: CancellationException) {
@@ -875,6 +887,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             } catch (_: Exception) {
                                                                 logcat(LogPriority.WARN) { "Frozen shelf restoration deferred" }
                                                             }
+                                                        }
+                                                        fetched.failure?.let {
+                                                            chaptersUpdated = false
+                                                            throw it
                                                         }
                                                         clearErrorFromDB(mangaId = manga.id)
                                                         SourceRadar.clearBrokenError(manga.id)
@@ -899,8 +915,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                         }
                                                         recordFailure(manga, "timeout")
                                                         val errorMessage = "Таймаут запроса источника"
-                                                        writeErrorToDB(manga to errorMessage)
-                                                        failedUpdates.add(manga to errorMessage)
+                                                        saveFailure(manga, errorMessage)
                                                         if (sourceId != MERGED_SOURCE_ID) {
                                                             eu.kanade.tachiyomi.ui.manga.RadarSourceHealth.recordFailure(
                                                                 sourceId = sourceId,
@@ -972,8 +987,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                 },
                                                                 httpCode = signal.httpCode,
                                                             )
-                                                            writeErrorToDB(manga to errorMessage)
-                                                            failedUpdates.add(manga to errorMessage)
+                                                            saveFailure(manga, errorMessage)
                                                         }
                                                         val isCbTrippable = TakimiUpdateAccelerator.isCircuitBreakerTrippableError(e, errorMessage)
                                                         recoveredSuccesses.set(0)
@@ -1168,66 +1182,71 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         mangaTimeoutMillis: Long,
         phaseTimings: LibrarySourcePhaseTimings?,
         fetchDetails: Boolean,
-    ): List<Chapter> {
+    ): MergedSource.ReferenceUpdates {
         val source = sourceManager.getOrStub(manga.source)
-
-        val permitStarted = phaseTimings?.start()
-        val update = SourceRateLimiter.withPermitOrDefer(manga.source, SourceRequestPriority.BACKGROUND) {
-            if (permitStarted != null) phaseTimings?.finish(LibrarySourcePhaseTimings.Phase.LIMITER_WAIT, permitStarted)
-            if (manga.source != MERGED_SOURCE_ID) {
-                var remoteFailure: Exception? = null
-                val result = updateMangaFromRemote.refreshLibraryChapters(
-                    source = source,
-                    manga = manga,
-                    fetchDetails = fetchDetails,
-                    fetchWindow = fetchWindow,
-                    timeoutMillis = mangaTimeoutMillis,
-                    onSourceFailure = { error ->
-                        remoteFailure = error
-                        SourceRateLimiter.onRequestFailure(manga.source, SourceFailureSignal.from(error))
-                    },
-                    onSourceSuccess = { SourceRateLimiter.onRequestSuccess(manga.source) },
-                    phaseTimings = phaseTimings,
-                )
-                val error = result.exceptionOrNull()
-                if (error != null) {
-                    if (error is CancellationException) throw error
-                    if (error is Exception && error !== remoteFailure && error !is NoChaptersException &&
-                        error !is SourceNotInstalledException
-                    ) {
-                        throw LocalChapterUpdateException(error)
-                    }
-                    throw error
+        if (source is MergedSource) {
+            if (fetchDetails) {
+                try {
+                    updateMangaFromRemote.refreshMergedLibraryDetails(source, manga)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    throw LocalChapterUpdateException(e)
                 }
-                return@withPermitOrDefer result.getOrThrow()
             }
-            // Merged sources may fetch additional remote chapters during applyRemote.
-            // Retain the existing end-to-end timeout for that special path.
-            try {
-                val fetch = suspend {
-                    updateMangaFromRemote(
-                        source = source,
-                        manga = manga,
-                        fetchDetails = fetchDetails,
-                        fetchChapters = true,
-                        fetchWindow = fetchWindow,
-                    ).getOrThrow()
+            val result = source.syncReferences(manga) { reference ->
+                val owner = try {
+                    source.resolveChapterOwner(reference)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    throw LocalChapterUpdateException(e)
                 }
-                if (mangaTimeoutMillis > 0L) {
-                    withTimeoutOrNull(mangaTimeoutMillis) { fetch() }
-                        ?: throw java.net.SocketTimeoutException("Таймаут обновления (${mangaTimeoutMillis / 1000L}с)")
-                } else {
-                    fetch()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                SourceRateLimiter.onRequestFailure(manga.source, SourceFailureSignal.from(e))
-                throw e
+                refreshLibraryOwner(owner, !owner.initialized && fetchDetails, fetchWindow, mangaTimeoutMillis, phaseTimings).newChapters
             }
+            return if (getManga.awaitStrict(manga.id)?.favorite == true) result else result.copy(chapters = emptyList())
         }
+        val update = refreshLibraryOwner(manga, fetchDetails, fetchWindow, mangaTimeoutMillis, phaseTimings)
+        return MergedSource.ReferenceUpdates(if (update.manga.favorite) update.newChapters else emptyList())
+    }
 
-        return if (update.manga.favorite) update.newChapters else emptyList()
+    private suspend fun refreshLibraryOwner(
+        manga: Manga,
+        fetchDetails: Boolean,
+        fetchWindow: Pair<Long, Long>,
+        mangaTimeoutMillis: Long,
+        phaseTimings: LibrarySourcePhaseTimings?,
+    ): RemoteMangaUpdate {
+        val source = sourceManager.getOrStub(manga.source)
+        val permitStarted = phaseTimings?.start()
+        return SourceRateLimiter.withPermitOrDefer(manga.source, SourceRequestPriority.BACKGROUND) {
+            if (permitStarted != null) phaseTimings?.finish(LibrarySourcePhaseTimings.Phase.LIMITER_WAIT, permitStarted)
+            var remoteFailure: Exception? = null
+            val result = updateMangaFromRemote.refreshLibraryChapters(
+                source = source,
+                manga = manga,
+                fetchDetails = fetchDetails,
+                fetchWindow = fetchWindow,
+                timeoutMillis = mangaTimeoutMillis,
+                onSourceFailure = { error ->
+                    remoteFailure = error
+                    SourceRateLimiter.onRequestFailure(manga.source, SourceFailureSignal.from(error))
+                },
+                onSourceSuccess = { SourceRateLimiter.onRequestSuccess(manga.source) },
+                phaseTimings = phaseTimings,
+            )
+            val error = result.exceptionOrNull()
+            if (error != null) {
+                if (error is CancellationException) throw error
+                if (error is Exception && error !== remoteFailure && error !is NoChaptersException &&
+                    error !is SourceNotInstalledException
+                ) {
+                    throw LocalChapterUpdateException(error)
+                }
+                throw error
+            }
+            result.getOrThrow()
+        }
     }
 
     // SY -->

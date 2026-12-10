@@ -1,5 +1,6 @@
 package tachiyomi.domain.manga.interactor
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
@@ -10,9 +11,15 @@ class GetMergedReferencesById(
     private val mangaMergeRepository: MangaMergeRepository,
 ) {
 
+    // KMK -->
+    suspend fun awaitStrict(id: Long): List<MergedMangaReference> = mangaMergeRepository.getReferencesById(id)
+    // KMK <--
+
     suspend fun await(id: Long): List<MergedMangaReference> {
         return try {
-            mangaMergeRepository.getReferencesById(id)
+            awaitStrict(id)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             emptyList()

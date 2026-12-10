@@ -121,6 +121,25 @@ class UpdateMangaFromRemoteTest {
         coVerify(exactly = 0) { downloadManager.renameManga(any(), any()) }
     }
 
+    @Test
+    fun `library chapters only keeps metadata untouched even when returned by the extension`() = runBlocking<Unit> {
+        val source = mockk<Source> {
+            coEvery { getMangaUpdate(any(), any(), false, true) } answers {
+                SMangaUpdate(
+                    SManga.create().apply {
+                        title = "Unexpected"
+                        thumbnail_url = NEW_SOURCE_URL
+                    },
+                    secondArg(),
+                )
+            }
+        }
+        updateMangaFromRemote.refreshLibraryChapters(source, manga, false, 0L to 0L, 0L, {}).getOrThrow()
+        coVerify(exactly = 0) { mangaRepository.update(any()) }
+        verify(exactly = 0) { coverCache.deleteFromCache(any(), any()) }
+        coVerify(exactly = 1) { syncChaptersWithSource.await(any(), any(), any(), any(), any()) }
+    }
+
     private fun migrationSource(): Source {
         // Resolve spy getters before recording mock answers.
         val sourceId = manga.source
@@ -194,7 +213,7 @@ class UpdateMangaFromRemoteTest {
         coEvery { mangaRepository.update(any()) } returns false
         val failure = runCatching { updateMangaFromRemote.applyMigrationRefresh(prepared) }.exceptionOrNull()
         (failure is IllegalStateException) shouldBe true
-        failure?.message shouldBe "Migration target details were not saved"
+        failure?.message shouldBe "Remote details were not saved"
         coVerify(exactly = 0) { syncChaptersWithSource.await(any(), any(), any(), any(), any()) }
     }
     // KMK <--

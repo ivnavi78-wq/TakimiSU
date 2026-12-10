@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-11",
-  "snapshot": "Release calendar/queue preflight implementation and local SQL evidence: AUDIT_PROGRESS.md#release-date-batches. Branch previously reconciled through 1ea468b. Verify #42 covers bc3a5c5. Nine subsequent commits await grouped verification. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
+  "snapshot": "Merged donor refresh/cancellation implemented, device acceptance open. Release calendar/queue preflight implementation and local SQL evidence: AUDIT_PROGRESS.md#release-date-batches. Branch previously reconciled through 1ea468b. Verify #42 covers bc3a5c5. Nine subsequent commits await grouped verification. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
   "phases": [
     "audit",
     "implementation",

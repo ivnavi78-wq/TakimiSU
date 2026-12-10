@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: release-date projection and queue preflight diagnostics
+# Control checkpoint: merged library donor results and source backoff
 
 on:
   push:

@@ -77,7 +77,7 @@ class MergedSource : HttpSource() {
     private suspend fun getMangaDetails(manga: SManga): SManga {
         return withIOContext {
             val mergedManga = requireNotNull(getManga.await(manga.url, id)) { "merged manga not in db" }
-            val mangaReferences = getMergedReferencesById.await(mergedManga.id)
+            val mangaReferences = getMergedReferencesById.awaitStrict(mergedManga.id)
                 .apply {
                     require(isNotEmpty()) { "Manga references are empty, info unavailable, merge is likely corrupted" }
                     require(!(size == 1 && first().mangaSourceId == MERGED_SOURCE_ID)) {
@@ -105,61 +105,61 @@ class MergedSource : HttpSource() {
     }
 
     suspend fun fetchChaptersAndSync(manga: Manga, downloadChapters: Boolean = true): List<Chapter> {
-        val mangaReferences = getMergedReferencesById.await(manga.id)
-        require(mangaReferences.isNotEmpty()) {
-            "Manga references are empty, chapters unavailable, merge is likely corrupted"
+        val result = syncReferences(manga) { reference ->
+            val (source, loadedManga) = reference.load()
+            if (loadedManga == null) return@syncReferences emptyList()
+            val chapters = updateMangaFromRemote(source, loadedManga, fetchChapters = true).getOrThrow().newChapters
+            if (downloadChapters && reference.downloadChapters) {
+                val selected = filterChaptersForDownload.await(manga, chapters)
+                if (selected.isNotEmpty()) downloadManager.downloadChapters(loadedManga, selected)
+            }
+            chapters
         }
+        result.failure?.let { throw it }
+        return result.chapters
+    }
 
+    // KMK -->
+    internal data class ReferenceUpdates(val chapters: List<Chapter>, val failure: Exception? = null)
+
+    internal suspend fun syncReferences(
+        manga: Manga,
+        refresh: suspend (MergedMangaReference) -> List<Chapter>,
+    ): ReferenceUpdates {
+        val references = getMergedReferencesById.awaitStrict(manga.id)
+        require(references.isNotEmpty()) { "Manga references are empty, chapters unavailable, merge is likely corrupted" }
         val semaphore = Semaphore(5)
-        var exception: Exception? = null
-        return supervisorScope {
-            mangaReferences
-                // KMK --> Disabled chapter references must not initiate metadata or source requests.
-                .filter { it.getChapterUpdates }
-                // KMK <--
-                .groupBy(MergedMangaReference::mangaSourceId)
-                .minus(MERGED_SOURCE_ID)
-                .map { (_, values) ->
-                    async {
-                        semaphore.withPermit {
-                            values.flatMap {
-                                try {
-                                    val (source, loadedManga, reference) = it.load()
-                                    if (loadedManga != null) {
-                                        val results = updateMangaFromRemote(
-                                            source = source,
-                                            manga = loadedManga,
-                                            fetchChapters = true,
-                                        ).getOrThrow().newChapters
-
-                                        if (downloadChapters && reference.downloadChapters) {
-                                            val chaptersToDownload = filterChaptersForDownload.await(manga, results)
-                                            if (chaptersToDownload.isNotEmpty()) {
-                                                downloadManager.downloadChapters(
-                                                    loadedManga,
-                                                    chaptersToDownload,
-                                                )
-                                            }
-                                        }
-                                        results
-                                    } else {
-                                        emptyList()
-                                    }
-                                } catch (e: Exception) {
-                                    if (e is CancellationException) throw e
-                                    exception = e
-                                    emptyList()
-                                }
+        val groups = references.filter { it.getChapterUpdates && it.mangaSourceId != MERGED_SOURCE_ID }
+            .groupBy(MergedMangaReference::mangaSourceId)
+        val results = supervisorScope {
+            groups.values.map { group ->
+                async {
+                    semaphore.withPermit {
+                        val chapters = mutableListOf<Chapter>()
+                        var firstFailure: Exception? = null
+                        for (reference in group) {
+                            try {
+                                chapters.addAll(refresh(reference))
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                if (firstFailure == null) firstFailure = e
                             }
                         }
+                        ReferenceUpdates(chapters, firstFailure)
                     }
                 }
-                .awaitAll()
-                .flatten()
-        }.also {
-            exception?.let { throw it }
+            }.awaitAll()
         }
+        return ReferenceUpdates(results.flatMap { it.chapters }, results.firstNotNullOfOrNull { it.failure })
     }
+
+    internal suspend fun resolveChapterOwner(reference: MergedMangaReference): Manga =
+        getManga.await(reference.mangaUrl, reference.mangaSourceId) ?: networkToLocalManga(
+            Manga.create().copy(source = reference.mangaSourceId, url = reference.mangaUrl),
+            updateInfo = false,
+        )
+    // KMK <--
 
     suspend fun MergedMangaReference.load(): LoadedMangaSource {
         var manga = getManga.await(mangaUrl, mangaSourceId)
