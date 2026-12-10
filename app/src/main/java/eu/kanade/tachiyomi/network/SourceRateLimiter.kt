@@ -59,6 +59,13 @@ object SourceRateLimiter {
         }
     }
 
+    internal fun hasActiveBackoff(sourceId: Long): Boolean {
+        val bucket = buckets[sourceId] ?: return false
+        return synchronized(bucket.stateLock) {
+            bucket.dynamicPenaltyMs > 0L || bucket.cooldownUntilElapsedMs > SystemClock.elapsedRealtime()
+        }
+    }
+
     fun remainingCooldownMillis(sourceId: Long): Long {
         val bucket = buckets[sourceId] ?: return 0L
         return synchronized(bucket.stateLock) {
