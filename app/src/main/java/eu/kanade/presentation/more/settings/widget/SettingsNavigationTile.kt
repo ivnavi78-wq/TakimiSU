@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,7 +30,7 @@ import androidx.compose.ui.unit.dp
 internal fun SettingsSectionTitle(title: String) {
     Text(
         text = title,
-        style = MaterialTheme.typography.titleMedium,
+        style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp),
@@ -60,18 +62,18 @@ internal fun SettingsNavigationTile(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 16.dp)
             .padding(bottom = if (last) 0.dp else 2.dp)
             .clip(shape)
             .background(if (selected || featured) colors.secondaryContainer else Color.Transparent)
             .selectable(selected = selected, role = Role.Button, onClick = onClick)
-            .heightIn(min = 56.dp)
+            .heightIn(min = if (featured) 84.dp else 56.dp)
             .padding(horizontal = 12.dp, vertical = if (featured) 12.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(
-            modifier = Modifier.size(if (featured) 48.dp else 40.dp)
+            modifier = Modifier.size(if (featured) 52.dp else 40.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(if (featured) colors.primaryContainer else colors.surfaceContainer),
             contentAlignment = Alignment.Center,
@@ -88,7 +90,7 @@ internal fun SettingsNavigationTile(
         ) {
             Text(
                 text = title,
-                style = if (featured) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                style = if (featured) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
                 color = foreground,
             )
             Text(
@@ -97,5 +99,10 @@ internal fun SettingsNavigationTile(
                 color = if (selected || featured) foreground else colors.onSurfaceVariant,
             )
         }
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = if (featured || selected) foreground else colors.onSurfaceVariant,
+        )
     }
 }

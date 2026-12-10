@@ -1,56 +1,56 @@
 package eu.kanade.presentation.more.settings.screen
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.GetApp
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.ColorUtils
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.components.AppBar
-import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.more.settings.screen.about.AboutScreen
 import eu.kanade.presentation.more.settings.widget.SettingsNavigationTile
 import eu.kanade.presentation.more.settings.widget.SettingsSectionTitle
 import eu.kanade.presentation.util.LocalBackPress
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.ui.stats.StatsScreen
 import exh.assets.EhAssets
 import exh.assets.ehassets.EhLogo
 import exh.assets.ehassets.MangadexLogo
-import kotlinx.collections.immutable.persistentListOf
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
@@ -68,26 +68,10 @@ object SettingsMainScreen : Screen() {
     }
 
     @Composable
-    private fun getPalerSurface(): Color {
-        val surface = MaterialTheme.colorScheme.surface
-        val dark = isSystemInDarkTheme()
-        return remember(surface, dark) {
-            val arr = FloatArray(3)
-            ColorUtils.colorToHSL(surface.toArgb(), arr)
-            arr[2] = if (dark) {
-                arr[2] - 0.05f
-            } else {
-                arr[2] + 0.02f
-            }.coerceIn(0f, 1f)
-            Color.hsl(arr[0], arr[1], arr[2])
-        }
-    }
-
-    @Composable
     fun Content(twoPane: Boolean) {
         val navigator = LocalNavigator.currentOrThrow
         val backPress = LocalBackPress.currentOrThrow
-        val containerColor = if (twoPane) getPalerSurface() else MaterialTheme.colorScheme.surface
+        val containerColor = MaterialTheme.colorScheme.background
         val topBarState = rememberTopAppBarState()
 
         Scaffold(
@@ -96,17 +80,6 @@ object SettingsMainScreen : Screen() {
                 AppBar(
                     title = stringResource(MR.strings.label_settings),
                     navigateUp = backPress::invoke,
-                    actions = {
-                        AppBarActions(
-                            persistentListOf(
-                                AppBar.Action(
-                                    title = stringResource(MR.strings.action_search),
-                                    icon = Icons.Outlined.Search,
-                                    onClick = { navigator.navigate(SettingsSearchScreen(), twoPane) },
-                                ),
-                            ),
-                        )
-                    },
                     scrollBehavior = scrollBehavior,
                 )
             },
@@ -115,14 +88,14 @@ object SettingsMainScreen : Screen() {
                 val state = rememberLazyListState()
                 // SY -->
                 val items = items.filter { it.screen !is SearchableSettings || it.screen.isEnabled() }
-                    .sortedBy { it.section.ordinal }
+                    .sortedWith(compareBy<Item> { it.section.ordinal }.thenBy { it.order })
                 // SY <--
                 val indexSelected = if (twoPane) {
                     items.indexOfFirst { it.screen::class == navigator.items.first()::class }
                         .takeIf { it >= 0 }
                         ?.also { selectedIndex ->
                             LaunchedEffect(selectedIndex) {
-                                state.animateScrollToItem(selectedIndex)
+                                state.animateScrollToItem(selectedIndex + 1)
                                 if (selectedIndex > 0) {
                                     // Lift scroll
                                     topBarState.contentOffset = topBarState.heightOffsetLimit
@@ -137,24 +110,39 @@ object SettingsMainScreen : Screen() {
                     state = state,
                     contentPadding = contentPadding,
                 ) {
+                    item(key = "settings_search") {
+                        Surface(
+                            onClick = { navigator.navigate(SettingsSearchScreen(), twoPane) },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            shape = MaterialTheme.shapes.extraLarge,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ) {
+                            Row(
+                                modifier = Modifier.heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(Icons.Outlined.Search, contentDescription = null)
+                                Text(
+                                    text = stringResource(MR.strings.action_search),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                            }
+                        }
+                    }
                     itemsIndexed(
                         items = items,
                         key = { _, item -> item.screen.key },
                     ) { index, item ->
                         Column {
-                            if (index == 0) {
-                                FilledTonalButton(
-                                    onClick = { navigator.navigate(SettingsSearchScreen(), twoPane) },
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                                ) {
-                                    Icon(Icons.Outlined.Search, contentDescription = null)
-                                    Text(
-                                        text = stringResource(MR.strings.action_search),
-                                        modifier = Modifier.padding(start = 8.dp),
+                            if (item.section != Section.TAKIMI && (index == 0 || items[index - 1].section != item.section)) {
+                                if (index > 0 && items[index - 1].section != Section.TAKIMI) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant,
                                     )
                                 }
-                            }
-                            if (item.section != Section.TAKIMI && (index == 0 || items[index - 1].section != item.section)) {
                                 SettingsSectionTitle(item.section.title)
                             }
                             SettingsNavigationTile(
@@ -165,7 +153,9 @@ object SettingsMainScreen : Screen() {
                                 featured = item.screen == SettingsTakimiScreen,
                                 first = index == 0 || items[index - 1].section != item.section,
                                 last = index == items.lastIndex || items[index + 1].section != item.section,
-                                onClick = { navigator.navigate(item.screen, twoPane) },
+                                onClick = {
+                                    if (item.screen is StatsScreen) navigator.push(item.screen) else navigator.navigate(item.screen, twoPane)
+                                },
                             )
                         }
                     }
@@ -180,9 +170,9 @@ object SettingsMainScreen : Screen() {
 
     private enum class Section(val title: String) {
         TAKIMI("TakimiSU"),
-        READING("Чтение и библиотека"),
-        DATA("Данные и безопасность"),
-        SOURCES("Источники и сервисы"),
+        READING("Персонализация"),
+        DATA("Данные и сервисы"),
+        SOURCES("Дополнительные сервисы"),
         SYSTEM("Приложение"),
     }
 
@@ -194,12 +184,22 @@ object SettingsMainScreen : Screen() {
         val icon: ImageVector,
         val screen: VoyagerScreen,
     ) {
+        val order: Int
+            get() = when (screen) {
+                SettingsAppearanceScreen, SettingsDataScreen -> 0
+                SettingsReaderScreen, SettingsDownloadScreen -> 1
+                SettingsLibraryScreen, SettingsBrowseScreen -> 2
+                is StatsScreen -> 3
+                SettingsSecurityScreen -> 4
+                else -> 0
+            }
+
         val section: Section
             get() = when (screen) {
                 SettingsTakimiScreen -> Section.TAKIMI
-                SettingsAppearanceScreen, SettingsLibraryScreen, SettingsReaderScreen, SettingsDownloadScreen -> Section.READING
-                SettingsTrackingScreen, SettingsConnectionScreen, SettingsBrowseScreen, SettingsEhScreen, SettingsMangadexScreen -> Section.SOURCES
-                SettingsDataScreen, SettingsSecurityScreen -> Section.DATA
+                SettingsAppearanceScreen, SettingsLibraryScreen, SettingsReaderScreen -> Section.READING
+                SettingsTrackingScreen, SettingsConnectionScreen, SettingsEhScreen, SettingsMangadexScreen -> Section.SOURCES
+                SettingsDataScreen, SettingsDownloadScreen, SettingsBrowseScreen, SettingsSecurityScreen, is StatsScreen -> Section.DATA
                 else -> Section.SYSTEM
             }
     }
@@ -234,7 +234,7 @@ object SettingsMainScreen : Screen() {
             subtitleRes = StringResource(0),
             titleText = "TakimiSU",
             formatSubtitle = { "Радар, календарь, читалка и дополнительные функции" },
-            icon = Icons.Outlined.Tune,
+            icon = Icons.Outlined.AutoAwesome,
             screen = SettingsTakimiScreen,
         ),
         Item(
@@ -242,6 +242,13 @@ object SettingsMainScreen : Screen() {
             subtitleRes = MR.strings.pref_backup_summary,
             icon = Icons.Outlined.Storage,
             screen = SettingsDataScreen,
+        ),
+        Item(
+            titleRes = MR.strings.label_stats,
+            subtitleRes = StringResource(0),
+            formatSubtitle = { "Чтение и активность" },
+            icon = Icons.Outlined.LocalLibrary,
+            screen = StatsScreen(),
         ),
         Item(
             titleRes = MR.strings.pref_category_security,
