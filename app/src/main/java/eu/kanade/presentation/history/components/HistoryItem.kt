@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -57,6 +58,7 @@ fun HistoryItem(
     onClickFavorite: () -> Unit,
     modifier: Modifier = Modifier,
     // KMK -->
+    showResume: Boolean = false,
     selected: Boolean,
     readProgress: String?,
     hasUnread: Boolean,
@@ -209,6 +211,16 @@ fun HistoryItem(
                     imageVector = Icons.Outlined.FavoriteBorder,
                     contentDescription = stringResource(MR.strings.add_to_library),
                     tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+
+        if (showResume) {
+            IconButton(onClick = onClick) {
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = stringResource(MR.strings.action_resume),
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             }
         }

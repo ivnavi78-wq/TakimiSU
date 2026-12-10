@@ -303,4 +303,5 @@
     <string name="error_log_radar">Открыть Радар</string>
     <string name="error_log_by_message">Группировать по ошибке</string>
     <string name="error_log_by_source">Группировать по источнику</string>
+    <string name="history_resume_title">Продолжить «%1$s»</string>
 </resources>

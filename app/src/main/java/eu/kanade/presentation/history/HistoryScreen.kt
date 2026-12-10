@@ -1,8 +1,6 @@
 package eu.kanade.presentation.history
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,16 +11,18 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FlipToBack
 import androidx.compose.material.icons.outlined.SelectAll
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
@@ -39,6 +39,7 @@ import eu.kanade.tachiyomi.ui.history.HistoryScreenModel.HistorySelectionOptions
 import kotlinx.collections.immutable.persistentListOf
 import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
 import tachiyomi.presentation.core.components.ListGroupHeader
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -71,6 +72,9 @@ fun HistoryScreen(
     BackHandler(enabled = state.selectionMode, onBack = toggleSelectionMode)
     // KMK <--
 
+    val resumeItem = state.list.firstOrNull()?.takeIf {
+        !state.isLoading && !state.selectionMode && state.searchQuery == null && !hasActiveFilters
+    }
     Scaffold(
         topBar = { scrollBehavior ->
             // KMK -->
@@ -112,6 +116,22 @@ fun HistoryScreen(
                 )
             }
         },
+        bottomBar = {
+            if (resumeItem != null) {
+                Button(
+                    onClick = { onClickResume(resumeItem.mangaId, resumeItem.chapterId) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                    Text(
+                        stringResource(KMR.strings.history_resume_title, resumeItem.title),
+                        modifier = Modifier.padding(start = 8.dp),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { contentPadding ->
         state.list.let {
@@ -137,6 +157,7 @@ fun HistoryScreen(
                     // KMK -->
                     state = state,
                     history = uiModels,
+                    pinnedId = resumeItem?.id,
                     // KMK <--
                     contentPadding = contentPadding,
                     onClickCover = { history -> onClickCover(history.mangaId) },
@@ -160,6 +181,7 @@ private fun HistoryScreenContent(
     state: HistoryScreenModel.State,
 
     history: List<HistoryUiModel>,
+    pinnedId: Long?,
     contentPadding: PaddingValues,
     onClickCover: (HistoryWithRelations) -> Unit,
     onClickResume: (HistoryWithRelations) -> Unit,
@@ -171,9 +193,6 @@ private fun HistoryScreenContent(
     usePanoramaCover: Boolean,
     // KMK <--
 ) {
-    val featuredId = state.list.firstOrNull()?.id.takeIf {
-        !selectionMode && state.searchQuery.isNullOrEmpty() && !state.hasActiveFilters
-    }
     FastScrollLazyColumn(
         contentPadding = contentPadding,
     ) {
@@ -204,74 +223,50 @@ private fun HistoryScreenContent(
                     // KMK -->
                     val isSelected = remember(state.selection) { value.chapterId in state.selection }
                     // KMK <--
-                    val featured = value.id == featuredId
-                    val itemContent: @Composable () -> Unit = {
-                        HistoryItem(
-                            history = value,
-                            onClickCover = { onClickCover(value) },
-                            // KMK -->
-                            onClick = {
-                                when {
-                                    selectionMode -> onHistorySelected(
-                                        item.item,
-                                        HistorySelectionOptions(
-                                            selected = !isSelected,
-                                            fromLongPress = false,
-                                        ),
-                                    )
-                                    else -> onClickResume(value)
-                                }
-                            },
-                            onLongClick = {
-                                onHistorySelected(
+                    HistoryItem(
+                        modifier = Modifier.animateItemFastScroll(),
+                        history = value,
+                        showResume = !selectionMode && value.id != pinnedId,
+                        onClickCover = { onClickCover(value) },
+                        // KMK -->
+                        onClick = {
+                            when {
+                                selectionMode -> onHistorySelected(
                                     item.item,
                                     HistorySelectionOptions(
                                         selected = !isSelected,
-                                        fromLongPress = true,
+                                        fromLongPress = false,
                                     ),
                                 )
-                            },
-                            // KMK <--
-                            onClickDelete = { onClickDelete(value) },
-                            onClickFavorite = { onClickFavorite(value) },
-                            // KMK -->
-                            selected = isSelected,
-                            readProgress = value.lastPageRead
-                                .takeIf { !value.read && it > 0L }
-                                ?.let {
-                                    stringResource(
-                                        MR.strings.chapter_progress,
-                                        it + 1,
-                                    )
-                                },
-                            hasUnread = value.unreadCount > 0,
-                            usePanoramaCover = usePanoramaCover,
-                            // KMK <--
-                        )
-                    }
-                    if (featured) {
-                        Surface(
-                            modifier = Modifier.animateItemFastScroll().fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                            shape = MaterialTheme.shapes.extraLarge,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    "Продолжить чтение",
-                                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                itemContent()
-                                FilledTonalButton(
-                                    onClick = { onClickResume(value) },
-                                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                                ) { Text("Продолжить") }
+                                else -> onClickResume(value)
                             }
-                        }
-                    } else {
-                        Column(modifier = Modifier.animateItemFastScroll()) { itemContent() }
-                    }
+                        },
+                        onLongClick = {
+                            onHistorySelected(
+                                item.item,
+                                HistorySelectionOptions(
+                                    selected = !isSelected,
+                                    fromLongPress = true,
+                                ),
+                            )
+                        },
+                        // KMK <--
+                        onClickDelete = { onClickDelete(value) },
+                        onClickFavorite = { onClickFavorite(value) },
+                        // KMK -->
+                        selected = isSelected,
+                        readProgress = value.lastPageRead
+                            .takeIf { !value.read && it > 0L }
+                            ?.let {
+                                stringResource(
+                                    MR.strings.chapter_progress,
+                                    it + 1,
+                                )
+                            },
+                        hasUnread = value.unreadCount > 0,
+                        usePanoramaCover = usePanoramaCover,
+                        // KMK <--
+                    )
                 }
             }
         }
