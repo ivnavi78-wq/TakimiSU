@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.data.download.model.Download
 import sh.calvin.reorderable.ReorderableItem
@@ -58,26 +59,25 @@ internal fun QueueContent(sections: QueueSections, model: DownloadQueueScreenMod
         }
         if (sections.active.isNotEmpty()) {
             item(key = "active") { SectionTitle(stringResource(KMR.strings.queue_active_group), emphasized = true) }
-            itemsIndexed(sections.active, key = { _, download -> download.chapter.id }) { index, download ->
-                QueueRow(download, model, active = true, first = false, last = index == sections.active.lastIndex)
+            items(sections.active, key = { it.chapter.id }) { download ->
+                QueueRow(download, model, active = true)
             }
         }
         if (sections.failed.isNotEmpty()) {
             item(key = "failed") { SectionTitle(stringResource(KMR.strings.queue_failed_group, sections.failed.size)) }
-            itemsIndexed(sections.failed, key = { _, download -> download.chapter.id }) { index, download ->
-                QueueRow(download, model, active = false, first = index == 0, last = index == sections.failed.lastIndex)
+            items(sections.failed, key = { it.chapter.id }) { download ->
+                QueueRow(download, model, active = false)
             }
         }
         if (waiting.isNotEmpty()) {
             item(key = "waiting") { SectionTitle(stringResource(KMR.strings.queue_waiting_group, waiting.size)) }
-            itemsIndexed(waiting, key = { _, download -> download.chapter.id }) { index, download ->
-                ReorderableItem(drag, download.chapter.id) {
+            items(waiting, key = { it.chapter.id }) { download ->
+                ReorderableItem(drag, download.chapter.id) { dragging ->
                     QueueRow(
                         download,
                         model,
                         active = false,
-                        first = index == 0,
-                        last = index == waiting.lastIndex,
+                        dragging = dragging,
                         modifier = Modifier.longPressDraggableHandle(
                             onDragStopped = {
                                 dragOrder?.let(model::applyDrag)
@@ -111,44 +111,37 @@ private fun QueueRow(
     download: Download,
     model: DownloadQueueScreenModel,
     active: Boolean,
-    first: Boolean,
-    last: Boolean,
+    dragging: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var menu by remember(download.chapter.id) { mutableStateOf(false) }
-    val top = if (first) 16.dp else 0.dp
-    val bottom = if (last) 16.dp else 0.dp
     Box {
         Surface(
             modifier = modifier.fillMaxWidth().clickable { menu = true },
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
+            color = if (dragging) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         ) {
-            Column {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val progress = if (active) {
-                        val percent by download.progressFlow.collectAsState(initial = download.progress)
-                        percent.coerceIn(0, 100)
-                    } else {
-                        null
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(download.manga.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        if (progress != null) Text("$progress%", style = MaterialTheme.typography.labelLarge)
-                    }
-                    Text(
-                        "${download.source.name} · ${download.chapter.name}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (progress != null) {
-                        LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
-                        download.pages?.takeIf { it.isNotEmpty() }?.let { pages ->
-                            Text("${download.downloadedImages}/${pages.size}", style = MaterialTheme.typography.labelSmall)
-                        }
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val progress = if (active) {
+                    val percent by download.progressFlow.collectAsState(initial = download.progress)
+                    percent.coerceIn(0, 100)
+                } else {
+                    null
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(download.manga.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    if (progress != null) Text("$progress%", style = MaterialTheme.typography.labelLarge)
+                }
+                Text(
+                    "${download.source.name} · ${download.chapter.name}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (progress != null) {
+                    LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+                    download.pages?.takeIf { it.isNotEmpty() }?.let { pages ->
+                        Text("${download.downloadedImages}/${pages.size}", style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                if (!last) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

@@ -338,7 +338,7 @@ private fun ReadingDashboard(period: StatsData.ReadingPeriod) {
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.extraLarge,
-            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -363,13 +363,13 @@ private fun ReadingDashboard(period: StatsData.ReadingPeriod) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             if (maxWidth.value >= 240f * LocalDensity.current.fontScale) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ReadingCountTile("Главы с сессиями", period.chapterCount, colors.surfaceContainerHigh, colors.onSurface, Modifier.weight(1f))
-                    ReadingCountTile("Тайтлы с сессиями", period.titleCount, colors.surfaceContainerHigh, colors.onSurface, Modifier.weight(1f))
+                    ReadingCountTile("Главы с сессиями", period.chapterCount, Modifier.weight(1f))
+                    ReadingCountTile("Тайтлы с сессиями", period.titleCount, Modifier.weight(1f))
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReadingCountTile("Главы с сессиями", period.chapterCount, colors.surfaceContainerHigh, colors.onSurface, Modifier.fillMaxWidth())
-                    ReadingCountTile("Тайтлы с сессиями", period.titleCount, colors.surfaceContainerHigh, colors.onSurface, Modifier.fillMaxWidth())
+                    ReadingCountTile("Главы с сессиями", period.chapterCount, Modifier.fillMaxWidth())
+                    ReadingCountTile("Тайтлы с сессиями", period.titleCount, Modifier.fillMaxWidth())
                 }
             }
         }
@@ -468,12 +468,12 @@ private fun ReadingActivityChart(period: StatsData.ReadingPeriod) {
 // KMK <--
 
 @Composable
-private fun ReadingCountTile(label: String, count: Int, background: Color, foreground: Color, modifier: Modifier) {
+private fun ReadingCountTile(label: String, count: Int, modifier: Modifier) {
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.large,
-        color = background,
-        contentColor = foreground,
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -495,8 +495,8 @@ private fun StatsPanel(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (featured) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
-            contentColor = MaterialTheme.colorScheme.onSurface,
+            containerColor = if (featured) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+            contentColor = if (featured) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
         ),
     ) {
         Column(
@@ -507,7 +507,7 @@ private fun StatsPanel(
                 title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = if (featured) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = if (featured) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary,
             )
             content()
         }

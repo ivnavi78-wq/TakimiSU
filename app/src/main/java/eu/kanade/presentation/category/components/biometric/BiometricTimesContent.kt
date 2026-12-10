@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -31,23 +30,17 @@ fun BiometricTimesContent(
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
     ) {
         item(key = "biometric-summary") {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = MaterialTheme.shapes.extraLarge,
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text("Расписание блокировки", style = MaterialTheme.typography.titleLarge)
-                    Text("Интервалов: ${timeRanges.size}", style = MaterialTheme.typography.headlineSmall)
-                    Text(
-                        "Это сохранённые интервалы, а не индикатор текущей блокировки. Дни и биометрия настраиваются отдельно.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text("Расписание блокировки", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                Text("Интервалов: ${timeRanges.size}", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "Это сохранённые интервалы, а не индикатор текущей блокировки. Дни и биометрия настраиваются отдельно.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         items(timeRanges, key = { "biometric-${it.formattedString}" }) { timeRange ->
