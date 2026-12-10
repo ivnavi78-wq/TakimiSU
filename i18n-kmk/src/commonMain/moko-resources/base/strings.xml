@@ -339,4 +339,12 @@
     <string name="migration_result_found">Найдена замена</string>
     <string name="migration_result_before">Было</string>
     <string name="migration_result_after">Найдено</string>
+    <string name="migration_copy_heading">Подтвердить копирование</string>
+    <string name="migration_transfer_heading">Подтвердить перенос</string>
+    <string name="migration_confirm_counts">Найдено %1$d · Пропущено %2$d</string>
+    <string name="migration_confirm_collapse">Свернуть список</string>
+    <string name="migration_confirm_more">Показать ещё %1$d</string>
+    <string name="migration_confirm_copy">Скопировать · %1$d</string>
+    <string name="migration_confirm_move">Перенести · %1$d</string>
+    <string name="migration_confirm_keep">Оригиналы останутся в библиотеке</string>
 </resources>

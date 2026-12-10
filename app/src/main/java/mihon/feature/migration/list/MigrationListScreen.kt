@@ -121,9 +121,9 @@ class MigrationListScreen(
                 navigator push MigrateSearchScreen(migrationItem.manga.id)
             },
             onSkip = { screenModel.removeManga(it) },
-            onMigrate = { screenModel.migrateNow(mangaId = it, replace = true) },
-            onCopy = { screenModel.migrateNow(mangaId = it, replace = false) },
-            openMigrationDialog = screenModel::showMigrateDialog,
+            onMigrate = { screenModel.showMigrateDialog(copy = false, mangaId = it) },
+            onCopy = { screenModel.showMigrateDialog(copy = true, mangaId = it) },
+            openMigrationDialog = { screenModel.showMigrateDialog(it) },
             // KMK -->
             onCancel = { screenModel.cancelManga(it) },
             openOptionsDialog = screenModel::openOptionsDialog,
@@ -134,16 +134,8 @@ class MigrationListScreen(
             is MigrationListScreenModel.Dialog.Migrate -> {
                 MigrationMangaDialog(
                     onDismissRequest = screenModel::dismissDialog,
-                    copy = dialog.copy,
-                    totalCount = dialog.totalCount,
-                    skippedCount = dialog.skippedCount,
-                    onMigrate = {
-                        if (dialog.copy) {
-                            screenModel.copyMangas()
-                        } else {
-                            screenModel.migrateMangas()
-                        }
-                    },
+                    dialog = dialog,
+                    onMigrate = { screenModel.confirmMigration(dialog, it) },
                 )
             }
             is MigrationListScreenModel.Dialog.Progress -> {
