@@ -7,7 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
@@ -54,15 +54,14 @@ internal fun LibraryTabs(
                 }
             }
 
-            IconButton(onClick = { LibraryTab.requestOpenSmartShelves() }) {
+            FilledTonalIconButton(onClick = { LibraryTab.requestOpenSmartShelves() }) {
                 Icon(
                     imageVector = Icons.Outlined.AutoAwesome,
                     contentDescription = "Живые полки",
-                    tint = MaterialTheme.colorScheme.primary,
                 )
             }
         }
 
-        HorizontalDivider()
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }

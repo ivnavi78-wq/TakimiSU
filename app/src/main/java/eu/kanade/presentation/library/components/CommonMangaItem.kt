@@ -75,7 +75,7 @@ private val ContinueReadingButtonListSpacing = 8.dp
 
 internal const val GRID_SELECTED_COVER_ALPHA = 0.76f
 
-private val CoverTextGradientBrush = Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xAA000000))
+private val CoverTextGradientBrush = Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xE6000000))
 
 /**
  * Layout of grid list item with title overlaying the cover.
@@ -171,7 +171,7 @@ private fun BoxScope.CoverTextOverlay(
         modifier = Modifier
             .clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
             .background(CoverTextGradientBrush)
-            .fillMaxHeight(0.33f)
+            .fillMaxHeight(0.45f)
             .fillMaxWidth()
             .align(Alignment.BottomCenter),
     )
@@ -409,10 +409,10 @@ private fun MangaGridCover(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.5.dp)
+                    .height(3.dp)
                     .align(Alignment.BottomStart)
                     .drawBehind {
-                        drawRect(color = Color.Black.copy(alpha = 0.45f))
+                        drawRect(color = Color.Black.copy(alpha = 0.80f))
                         drawRect(
                             color = progressColor,
                             topLeft = Offset.Zero,
@@ -507,8 +507,8 @@ fun MangaListItem(
     val bgColor = coverData.dominantCoverColors?.first?.let { Color(it) }.takeIf { libraryColored }
     val onBgColor = coverData.dominantCoverColors?.second.takeIf { libraryColored }
     // KMK <--
-    val rowSize = if (badgesBelowTitle) Modifier.heightIn(min = 64.dp) else Modifier.height(56.dp)
-    val coverSize = if (badgesBelowTitle) Modifier.size(40.dp) else Modifier.fillMaxHeight()
+    val rowSize = Modifier.heightIn(min = if (badgesBelowTitle) 64.dp else 56.dp)
+    val coverSize = Modifier.size(40.dp)
     Row(
         modifier = Modifier
             .selectedBackground(isSelected)
@@ -550,7 +550,7 @@ fun MangaListItem(
                 text = title,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge,
             )
             if (badgesBelowTitle) {
                 BadgeGroup(content = badge)
@@ -582,7 +582,7 @@ private fun ContinueReadingButton(
             onClick = onClick,
             shape = MaterialTheme.shapes.small,
             colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = contentColorFor(MaterialTheme.colorScheme.primaryContainer),
             ),
             modifier = Modifier.size(size),
