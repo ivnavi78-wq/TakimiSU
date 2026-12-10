@@ -1,214 +1,162 @@
 package eu.kanade.presentation.browse
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.triStateToggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.browse.components.BaseSourceItem
 import eu.kanade.presentation.components.AppBar
-import eu.kanade.presentation.more.settings.widget.SwitchPreferenceWidget
-import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.tachiyomi.ui.browse.source.SourcesFilterScreenModel
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import tachiyomi.domain.source.model.Source
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
-import tachiyomi.presentation.core.components.FastScrollLazyColumn
-import tachiyomi.presentation.core.components.Scroller.STICKY_HEADER_KEY_PREFIX
 import tachiyomi.presentation.core.components.material.Scaffold
-import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
-import tachiyomi.presentation.core.icons.FlagEmoji
 import tachiyomi.presentation.core.screens.EmptyScreen
 
+// KMK -->
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SourcesFilterScreen(
     navigateUp: () -> Unit,
     state: SourcesFilterScreenModel.State.Success,
     onClickLanguage: (String) -> Unit,
     onClickSource: (Source) -> Unit,
-    // SY -->
     onClickSources: (Boolean, List<Source>) -> Unit,
-    // SY <--
 ) {
+    var openLanguage by rememberSaveable { mutableStateOf<String?>(null) }
+    val counts = remember(state.items, state.disabledSources) {
+        state.items.mapValues { (_, sources) -> sources.count { it.id.toString() !in state.disabledSources } }
+    }
     Scaffold(
         topBar = { scrollBehavior ->
             AppBar(
-                title = stringResource(MR.strings.label_sources),
+                title = stringResource(KMR.strings.languages_and_sources),
                 navigateUp = navigateUp,
                 scrollBehavior = scrollBehavior,
             )
         },
-    ) { contentPadding ->
+    ) { padding ->
         if (state.isEmpty) {
-            EmptyScreen(
-                stringRes = MR.strings.source_filter_empty_screen,
-                modifier = Modifier.padding(contentPadding),
-            )
-            return@Scaffold
-        }
-        SourcesFilterContent(
-            contentPadding = contentPadding,
-            state = state,
-            onClickLanguage = onClickLanguage,
-            onClickSource = onClickSource,
-            // SY -->
-            onClickSources = onClickSources,
-            // SY <--
-        )
-    }
-}
-
-@Composable
-private fun SourcesFilterContent(
-    contentPadding: PaddingValues,
-    state: SourcesFilterScreenModel.State.Success,
-    onClickLanguage: (String) -> Unit,
-    onClickSource: (Source) -> Unit,
-    // SY -->
-    onClickSources: (Boolean, List<Source>) -> Unit,
-    // SY <--
-) {
-    FastScrollLazyColumn(
-        // KMK -->
-        // Using modifier instead of contentPadding so we can use stickyHeader
-        modifier = Modifier.padding(contentPadding),
-        // KMK <--
-    ) {
-        state.items.forEach { (language, sources) ->
-            val enabled = language in state.enabledLanguages
-            // KMK -->
-            stickyHeader(
-                // KMK <--
-                key = "$STICKY_HEADER_KEY_PREFIX-$language",
-                contentType = "source-filter-header",
+            EmptyScreen(stringRes = MR.strings.source_filter_empty_screen, modifier = Modifier.padding(padding))
+        } else {
+            LazyColumn(
+                modifier = Modifier.padding(padding).padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                SourcesFilterHeader(
-                    modifier = Modifier
-                        // KMK -->
-                        .padding(end = MaterialTheme.padding.small)
-                        // KMK <--
-                        .animateItemFastScroll(),
-                    language = language,
-                    enabled = enabled,
-                    onClickItem = onClickLanguage,
-                )
-            }
-            if (enabled) {
-                // SY -->
-                // KMK -->
-                stickyHeader(
-                    // KMK <--
-                    key = "$STICKY_HEADER_KEY_PREFIX-toggle-$language",
-                    contentType = "source-filter-toggle",
-                ) {
-                    val toggleEnabled = remember(state.disabledSources) {
-                        sources.none { it.id.toString() in state.disabledSources }
+                state.items.forEach { (language, sources) ->
+                    item(key = language) {
+                        val name = LocaleHelper.getSourceDisplayName(language, LocalContext.current)
+                        val enabled = language in state.enabledLanguages
+                        val count = counts.getValue(language)
+                        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(end = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f).clickable { openLanguage = language }
+                                        .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(name, style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            text = when {
+                                                !enabled -> stringResource(MR.strings.disabled)
+                                                count == sources.size -> stringResource(SYMR.strings.pref_category_all_sources)
+                                                else -> stringResource(KMR.strings.sources_selected_count, count, sources.size)
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
+                                }
+                                Switch(
+                                    checked = enabled,
+                                    onCheckedChange = { onClickLanguage(language) },
+                                    modifier = Modifier.semantics { contentDescription = name },
+                                )
+                            }
+                        }
                     }
-                    SourcesFilterToggle(
-                        modifier = Modifier
-                            // KMK -->
-                            .background(MaterialTheme.colorScheme.background)
-                            .padding(end = MaterialTheme.padding.small)
-                            // KMK <--
-                            .animateItemFastScroll(),
-                        isEnabled = toggleEnabled,
-                        // KMK -->
-                        language = language,
-                        // KMK <--
-                        onClickItem = {
-                            onClickSources(!toggleEnabled, sources)
-                        },
-                    )
                 }
-                // SY <--
-                items(
-                    items = sources,
-                    key = { "source-filter-${it.key()}" },
-                    contentType = { "source-filter-item" },
-                ) { source ->
-                    SourcesFilterItem(
-                        modifier = Modifier
-                            // KMK -->
-                            .padding(end = MaterialTheme.padding.small)
-                            // KMK <--
-                            .animateItemFastScroll(),
+            }
+        }
+    }
+    openLanguage?.let { language ->
+        val sources = state.items[language] ?: return@let
+        val selected = counts.getValue(language)
+        val allState = when (selected) {
+            0 -> ToggleableState.Off
+            sources.size -> ToggleableState.On
+            else -> ToggleableState.Indeterminate
+        }
+        ModalBottomSheet(
+            onDismissRequest = { openLanguage = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Text(
+                stringResource(KMR.strings.sources_for_language, LocaleHelper.getSourceDisplayName(language, LocalContext.current)),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().triStateToggleable(
+                    state = allState,
+                    role = Role.Checkbox,
+                    onClick = { onClickSources(allState != ToggleableState.On, sources) },
+                ).heightIn(min = 52.dp).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(SYMR.strings.pref_category_all_sources), modifier = Modifier.weight(1f))
+                TriStateCheckbox(state = allState, onClick = null)
+            }
+            LazyColumn {
+                items(sources, key = { it.id }) { source ->
+                    BaseSourceItem(
                         source = source,
-                        enabled = "${source.id}" !in state.disabledSources,
-                        onClickItem = onClickSource,
+                        showLanguageInContent = false,
+                        onClickItem = { onClickSource(source) },
+                        action = { Checkbox(checked = source.id.toString() !in state.disabledSources, onCheckedChange = null) },
                     )
                 }
             }
         }
     }
 }
-
-@Composable
-private fun SourcesFilterHeader(
-    language: String,
-    enabled: Boolean,
-    onClickItem: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    SwitchPreferenceWidget(
-        modifier = modifier,
-        title = LocaleHelper.getSourceDisplayName(language, LocalContext.current) +
-            // KMK -->
-            (
-                " (${LocaleHelper.getDisplayName(language)} ${FlagEmoji.getEmojiLangFlag(language)})"
-                    .takeIf { language !in listOf("all", "other") } ?: " (${FlagEmoji.getEmojiLangFlag(language)})"
-                ),
-        // KMK <--
-        checked = enabled,
-        onCheckedChanged = { onClickItem(language) },
-    )
-}
-
-// SY -->
-@Composable
-fun SourcesFilterToggle(
-    modifier: Modifier,
-    isEnabled: Boolean,
-    // KMK -->
-    language: String,
-    // KMK <--
-    onClickItem: () -> Unit,
-) {
-    SwitchPreferenceWidget(
-        modifier = modifier,
-        title = stringResource(SYMR.strings.pref_category_all_sources) +
-            // KMK -->
-            " (${FlagEmoji.getEmojiLangFlag(language)})",
-        // KMK <--
-        checked = isEnabled,
-        onCheckedChanged = { onClickItem() },
-    )
-}
-
-// SY <--
-
-@Composable
-private fun SourcesFilterItem(
-    source: Source,
-    enabled: Boolean,
-    onClickItem: (Source) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    BaseSourceItem(
-        modifier = modifier,
-        source = source,
-        // KMK -->
-        // showLanguageInContent = false,
-        // KMK <--
-        onClickItem = { onClickItem(source) },
-        action = {
-            Checkbox(checked = enabled, onCheckedChange = null)
-        },
-    )
-}
+// KMK <--

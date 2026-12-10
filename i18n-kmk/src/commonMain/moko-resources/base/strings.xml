@@ -307,4 +307,7 @@
     <string name="source_visibility">Видимость источников</string>
     <string name="hide_source">Скрыть источник</string>
     <string name="search_all_sources">Поиск по всем источникам</string>
+    <string name="languages_and_sources">Языки и источники</string>
+    <string name="sources_selected_count">Выбрано: %1$d из %2$d</string>
+    <string name="sources_for_language">Источники · %1$s</string>
 </resources>
