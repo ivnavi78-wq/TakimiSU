@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
+import eu.kanade.tachiyomi.source.online.all.MergedSource
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -48,6 +49,8 @@ class UpdateMangaFromRemoteTest {
 
     private val sourceManager = mockk<SourceManager>()
 
+    private val downloadManager = mockk<DownloadManager>(relaxed = true)
+
     private val updateMangaFromRemote = UpdateMangaFromRemote(
         sourceManager = sourceManager,
         chapterRepository = chapterRepository,
@@ -55,7 +58,7 @@ class UpdateMangaFromRemoteTest {
         syncChaptersWithSource = syncChaptersWithSource,
         coverCache = coverCache,
         libraryPreferences = mockk(relaxed = true),
-        downloadManager = mockk<DownloadManager>(relaxed = true),
+        downloadManager = downloadManager,
     )
 
     @Test
@@ -96,6 +99,28 @@ class UpdateMangaFromRemoteTest {
     }
 
     // KMK -->
+    @Test
+    fun `bulk cover refresh saves merged details without processing chapters or downloads`() = runBlocking<Unit> {
+        val source = mockk<MergedSource>()
+        val details = SManga.create().apply {
+            title = "Renamed title"
+            author = "Updated author"
+            thumbnail_url = NEW_SOURCE_URL
+        }
+        coEvery { source.getMangaUpdate(any(), emptyList(), true, false) } returns
+            SMangaUpdate(details, listOf(mockk()))
+
+        updateMangaFromRemote.refreshLibraryCover(source, manga)
+
+        mangaUpdate.captured.thumbnailUrl shouldBe NEW_SOURCE_URL
+        mangaUpdate.captured.author shouldBe "Updated author"
+        mangaUpdate.captured.title shouldBe null
+        coVerify(exactly = 0) { source.fetchChaptersAndSync(any(), any()) }
+        coVerify(exactly = 0) { chapterRepository.getChapterByMangaId(any(), any()) }
+        coVerify(exactly = 0) { syncChaptersWithSource.await(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { downloadManager.renameManga(any(), any()) }
+    }
+
     private fun migrationSource(): Source {
         // Resolve spy getters before recording mock answers.
         val sourceId = manga.source

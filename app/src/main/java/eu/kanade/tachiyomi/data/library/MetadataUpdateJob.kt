@@ -105,15 +105,7 @@ class MetadataUpdateJob(private val context: Context, workerParams: WorkerParame
                                 ) {
                                     val source = sourceManager.get(manga.source) ?: return@withUpdateNotification
                                     try {
-                                        updateMangaFromRemote(
-                                            source = source,
-                                            manga = manga,
-                                            fetchDetails = true,
-                                            // KMK -->
-                                            // Refresh same Url
-                                            manualFetch = true,
-                                            // KMK <--
-                                        ).getOrThrow()
+                                        updateMangaFromRemote.refreshLibraryCover(source, manga)
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Exception) {

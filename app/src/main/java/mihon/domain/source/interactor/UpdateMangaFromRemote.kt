@@ -30,6 +30,7 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.source.local.LocalSource
 import tachiyomi.source.local.isLocal
 import java.time.Instant
 
@@ -113,6 +114,21 @@ class UpdateMangaFromRemote(
         fetchWindow,
         throttleFunc,
     )
+
+    // KMK -->
+    /** The bulk cover action must never reconcile chapters or move a title's download directory. */
+    internal suspend fun refreshLibraryCover(source: Source, manga: Manga) = withIOContext {
+        val details = if (source is LocalSource) {
+            source.getMangaDetails(manga.toSManga(), scanChapterArchives = false)
+        } else {
+            fetchRemote(source, manga, emptyList(), fetchDetails = true, fetchChapters = false, throttleFunc = {}).manga
+        }
+        currentCoroutineContext().ensureActive()
+        check(awaitUpdateFromSource(manga, details, manualFetch = true, allowTitleChange = false)) {
+            "Library cover metadata was not saved"
+        }
+    }
+    // KMK <--
 
     /** Report only failures from the extension fetch, not from local persistence or chapter sync. */
     suspend fun probeDonorChapters(
@@ -300,6 +316,9 @@ class UpdateMangaFromRemote(
         localManga: Manga,
         remoteManga: SManga,
         manualFetch: Boolean,
+        // KMK -->
+        allowTitleChange: Boolean = true,
+        // KMK <--
     ): Boolean {
         val remoteTitle = try {
             remoteManga.title
@@ -309,7 +328,7 @@ class UpdateMangaFromRemote(
 
         // if the manga isn't a favorite (or 'update titles' preference is enabled), set its title from source and update in db
         val title =
-            if (remoteTitle.isNotEmpty() && (!localManga.favorite || libraryPreferences.updateMangaTitles().get())) {
+            if (allowTitleChange && remoteTitle.isNotEmpty() && (!localManga.favorite || libraryPreferences.updateMangaTitles().get())) {
                 remoteTitle
             } else {
                 null

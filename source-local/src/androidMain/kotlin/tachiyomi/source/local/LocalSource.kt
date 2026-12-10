@@ -202,13 +202,15 @@ class LocalSource(
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate = supervisorScope {
-        val asyncManga = if (fetchDetails) async { getMangaDetails(manga) } else null
+        val asyncManga = if (fetchDetails) async { getMangaDetails(manga, scanChapterArchives = true) } else null
         val asyncChapters = if (fetchChapters) async { getChapterList(manga) } else null
         SMangaUpdate(asyncManga?.await() ?: manga, asyncChapters?.await() ?: chapters)
     }
 
     // Manga details related
-    private suspend fun getMangaDetails(manga: SManga): SManga = withIOContext {
+    // KMK -->
+    suspend fun getMangaDetails(manga: SManga, scanChapterArchives: Boolean): SManga = withIOContext {
+        // KMK <--
         coverManager.find(manga.url)?.let {
             manga.thumbnail_url = it.uri.toString()
         }
@@ -269,7 +271,7 @@ class LocalSource(
                 }
 
                 // Copy ComicInfo.xml from chapter archive to top level if found
-                noXmlFile == null -> {
+                scanChapterArchives && noXmlFile == null -> {
                     val chapterArchives = mangaDirFiles.filter(Archive::isSupported)
 
                     val copiedFile = copyComicInfoFileFromChapters(chapterArchives, mangaDir)
