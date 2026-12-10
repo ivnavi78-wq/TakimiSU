@@ -96,3 +96,4 @@ jobs:
 # Control checkpoint: actual approved screen layouts and real reading-period metrics.
 # Control checkpoint: nested reader controls, native backup/sync screens and chapter actions, including Build 184 formatting fix.
 # Build 186 device rejection: verify adaptive source workers, scope, brand vector, library coalescing and UI corrections before any APK.
+# Build 186 follow-up: verify no-op writes, phase aggregates, cover keys, sync conflict reporting and preference controls.
