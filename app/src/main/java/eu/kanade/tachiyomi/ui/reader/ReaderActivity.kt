@@ -387,9 +387,11 @@ class ReaderActivity : BaseActivity() {
             // KMK <--
             val state by viewModel.state.collectAsState()
             val showPageNumber by readerPreferences.showPageNumber().collectAsState()
-            val settingsScreenModel = remember {
+            val settingsScope = rememberCoroutineScope()
+            val settingsScreenModel = remember(settingsScope) {
                 ReaderSettingsScreenModel(
                     readerState = viewModel.state,
+                    scope = settingsScope,
                     onChangeReadingMode = viewModel::setMangaReadingMode,
                     onChangeOrientation = viewModel::setMangaOrientationType,
                 )
