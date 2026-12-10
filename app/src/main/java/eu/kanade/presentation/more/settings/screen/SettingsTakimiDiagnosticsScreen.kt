@@ -154,6 +154,9 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                     .put("scope", "chapter_update_phase")
                     .put("elapsed_ms", it.elapsedMillis)
                     .put("queued", it.queued)
+                    .put("library_size", it.librarySize ?: JSONObject.NULL)
+                    .put("selected_scope_size", it.selectedScopeSize ?: JSONObject.NULL)
+                    .put("queue_exclusions", JSONObject(it.queueExclusions))
                     .put("successful", it.successful)
                     .put("deferred", it.deferred)
                     .put("skipped", it.skipped)
@@ -399,6 +402,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 else -> "Отчёт текущей версии записан"
                             }, style = MaterialTheme.typography.titleSmall)
                             Text(summary?.displayText() ?: "Запусти обычное обновление библиотеки.")
+                            summary?.queueSelectionText()?.let { Text(it) }
                             Text("Время фазы обновления глав, не полное время работы фоновой задачи.")
                             summary?.let {
                                 Text("Источников: ${it.sourceCount ?: "—"} · параллельность: ${it.concurrentSources ?: "—"} × ${it.perSourceConcurrency ?: "—"}")

@@ -752,7 +752,7 @@ object SettingsTakimiLibraryScreen : Screen() {
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiUpdateAccelerator.CIRCUIT_BREAKER_ENABLED_KEY, true),
                             title = TakimiSetting.LIBRARY_CIRCUIT_BREAKER.title,
-                            subtitle = "После 3 подряд 502/таймаутов пропускать остальные тайтлы сайта до конца прогона (404 не затрагивает)",
+                            subtitle = "После серии сетевых ошибок перейти на последовательные запросы с паузой. Остальные тайтлы не пропускаются без серверного ограничения.",
                         ),
                     ),
                 ),

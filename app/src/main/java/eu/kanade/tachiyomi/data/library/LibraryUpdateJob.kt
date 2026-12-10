@@ -157,6 +157,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
     private var mangaToUpdate: List<LibraryManga> = mutableListOf()
     private var releasePriorityIds: Set<Long> = emptySet()
+    private var librarySize = 0
+    private var selectedScopeSize = 0
+    private val queueExclusions = linkedMapOf<String, Int>()
+
+    private fun excludeFromQueue(reason: String) {
+        queueExclusions[reason] = (queueExclusions[reason] ?: 0) + 1
+    }
     private val deferredIdsPref by lazy {
         Injekt.get<PreferenceStore>().getStringSet("takimisu_deferred_library_updates_v1", emptySet())
     }
@@ -329,6 +336,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
      */
     private suspend fun addMangaToQueue(categoryId: Long, group: Int, groupExtra: String?) {
         val libraryManga = getLibraryManga.await()
+        librarySize = libraryManga.distinctBy { it.manga.id }.size
+        selectedScopeSize = 0
+        queueExclusions.clear()
         val target = inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS
         val automaticChapterUpdate = WORK_NAME_AUTO in tags && target == Target.CHAPTERS
         if (target == Target.CHAPTERS) {
@@ -349,17 +359,16 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val targetMangaIds = inputData.getLongArray(KEY_MANGA_IDS)?.toSet()
         if (targetMangaIds != null) {
             // Filter to only the specified manga IDs
-            mangaToUpdate = libraryManga
-                .filter {
-                    it.manga.id in targetMangaIds &&
-                        when {
-                            // Apply update restrictions even for targeted updates
-                            it.manga.updateStrategy == UpdateStrategy.ONLY_FETCH_ONCE && it.totalChapters > 0L -> false
-                            // Skip other restrictions for targeted updates to allow forced refresh
-                            else -> true
-                        }
+            val selected = libraryManga.filter { it.manga.id in targetMangaIds }.distinctBy { it.manga.id }
+            selectedScopeSize = selected.size
+            mangaToUpdate = selected.filter {
+                if (it.manga.updateStrategy == UpdateStrategy.ONLY_FETCH_ONCE && it.totalChapters > 0L) {
+                    excludeFromQueue("fetch_once")
+                    false
+                } else {
+                    true
                 }
-                .distinctBy { it.manga.id }
+            }
                 .sortedByDescending { it.manga.id.toString() in deferredIds }
 
             notifier.showQueueSizeWarningNotificationIfNeeded(mangaToUpdate)
@@ -444,6 +453,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             emptySet<Long>()
         }
         val uniqueManga = listToUpdate.distinctBy { it.manga.id }
+        selectedScopeSize = uniqueManga.size
         releasePriorityIds = if (smartWindowActive) {
             uniqueManga.asSequence()
                 .filter {
@@ -465,6 +475,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             .filter {
                 when {
                     it.manga.updateStrategy == UpdateStrategy.ONLY_FETCH_ONCE && it.totalChapters > 0L -> {
+                        excludeFromQueue("fetch_once")
                         skippedUpdates.add(
                             it.manga to
                                 context.stringResource(MR.strings.skipped_reason_not_always_update),
@@ -473,26 +484,31 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                     }
 
                     MANGA_NON_COMPLETED in restrictions && it.manga.status.toInt() == SManga.COMPLETED -> {
+                        excludeFromQueue("completed")
                         skippedUpdates.add(it.manga to context.stringResource(MR.strings.skipped_reason_completed))
                         false
                     }
 
                     MANGA_HAS_UNREAD in restrictions && it.unreadCount != 0L -> {
+                        excludeFromQueue("unread")
                         skippedUpdates.add(it.manga to context.stringResource(MR.strings.skipped_reason_not_caught_up))
                         false
                     }
 
                     MANGA_NON_READ in restrictions && it.totalChapters > 0L && !it.hasStarted -> {
+                        excludeFromQueue("not_started")
                         skippedUpdates.add(it.manga to context.stringResource(MR.strings.skipped_reason_not_started))
                         false
                     }
 
                     automaticChapterUpdate && it.manga.fetchInterval == -FetchInterval.MANUAL_DISABLE -> {
+                        excludeFromQueue("manual_only")
                         skippedUpdates.add(it.manga to context.stringResource(MR.strings.skipped_reason_not_in_release_period))
                         false
                     }
 
                     MANGA_OUTSIDE_RELEASE_PERIOD in restrictions && it.manga.nextUpdate > fetchWindowUpperBound -> {
+                        excludeFromQueue("release_period")
                         skippedUpdates.add(
                             it.manga to
                                 context.stringResource(MR.strings.skipped_reason_not_in_release_period),
@@ -510,6 +526,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             sourceId = it.manga.source,
                             url = it.manga.url,
                         ) -> {
+                        excludeFromQueue("smart_window")
                         skippedUpdates.add(it.manga to "Вне умного окна релиза (TakimiSU)")
                         false
                     }
@@ -572,7 +589,11 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val cbThreshold = TakimiUpdateAccelerator.getCircuitBreakerThreshold(prefStore)
 
         // Excluded sources must not inflate the progress denominator.
-        mangaToUpdate = mangaToUpdate.filterNot { it.manga.source in LIBRARY_UPDATE_EXCLUDED_SOURCES }
+        mangaToUpdate = mangaToUpdate.filterNot {
+            (it.manga.source in LIBRARY_UPDATE_EXCLUDED_SOURCES).also { excluded ->
+                if (excluded) excludeFromQueue("excluded_source")
+            }
+        }
         lastProgressNotifAtMs.set(0L)
         lastShownCompletedCount = 0
         val semaphore = Semaphore(maxConcurrentSources)
@@ -670,10 +691,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
                                                 val executeOne: suspend () -> Unit = executeOne@{
                                                     ensureActive()
-                                                    // Recheck before execution; another worker may have tripped the circuit.
+                                                    // Only actual network cooldowns defer work; local failures reduce concurrency.
                                                     val cooldownReason = SourceRateLimiter.activeCooldownReason(sourceId)
-                                                    if (cooldownReason != null || (cbEnabled && consecutiveFailures.get() >= cbThreshold)) {
-                                                        recordDeferred(manga, cooldownReason ?: "circuit_breaker")
+                                                    if (cooldownReason != null) {
+                                                        recordDeferred(manga, cooldownReason)
                                                         logcat { "Library update deferred by source protection" }
                                                         val done = progressCount.incrementAndFetch()
                                                         maybeShowProgressNotification(
@@ -777,7 +798,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                     sourceName = sourceManager.getOrStub(sourceId).name,
                                                                     error = e,
                                                                 )
-                                                                if (cbEnabled) consecutiveFailures.incrementAndGet()
+                                                                if (cbEnabled && consecutiveFailures.incrementAndGet() >= cbThreshold) {
+                                                                    throttledToSingle.set(true)
+                                                                }
                                                             }
                                                         } catch (e: CancellationException) {
                                                             throw e
@@ -845,7 +868,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                 val coveredByCooldown = isRateOrCf &&
                                                                     SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
                                                                 if (cbEnabled && isCbTrippable && !coveredByCooldown) {
-                                                                    consecutiveFailures.incrementAndGet()
+                                                                    if (consecutiveFailures.incrementAndGet() >= cbThreshold) {
+                                                                        throttledToSingle.set(true)
+                                                                    }
                                                                 } else if (!isCbTrippable && !signal.deferred) {
                                                                     // Non-transport failures break a consecutive transport-error streak.
                                                                     consecutiveFailures.set(0)
@@ -898,6 +923,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                         LibraryUpdateSummary(
                             elapsedMillis = (SystemClock.elapsedRealtime() - startedElapsed).coerceAtLeast(0L),
                             queued = mangaToUpdate.size,
+                            librarySize = librarySize,
+                            selectedScopeSize = selectedScopeSize,
+                            queueExclusions = queueExclusions.toMap(),
                             successful = successfulCount.get(),
                             deferred = deferredCount.get(),
                             skipped = skippedCount.get(),

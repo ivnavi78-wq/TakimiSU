@@ -28,6 +28,9 @@ internal data class LibraryUpdateSummary(
     val sourceDeferrals: List<SourceDeferral> = emptyList(),
     val failureReasons: Map<String, Int> = emptyMap(),
     val versionCode: Int? = null,
+    val librarySize: Int? = null,
+    val selectedScopeSize: Int? = null,
+    val queueExclusions: Map<String, Int> = emptyMap(),
 ) {
     @Serializable
     data class SourceDeferral(val queued: Int, val reasons: Map<String, Int>)
@@ -52,6 +55,29 @@ internal data class LibraryUpdateSummary(
                 else -> "Другая временная блокировка"
             }
             "$label: $count"
+        }
+    }
+
+    fun queueSelectionText(): String? {
+        val library = librarySize ?: return null
+        val scope = selectedScopeSize ?: return null
+        val labels = mapOf(
+            "fetch_once" to "Только однократная загрузка",
+            "completed" to "Завершённые",
+            "unread" to "Есть непрочитанные главы",
+            "not_started" to "Чтение не начато",
+            "manual_only" to "Только ручное обновление",
+            "release_period" to "Вне периода релиза",
+            "smart_window" to "Вне умного окна",
+            "excluded_source" to "Исключённые источники",
+        )
+        return buildString {
+            append("В библиотеке: $library · выбрано по области: $scope")
+            append("\nВне выбранной области: ${(library - scope).coerceAtLeast(0)}")
+            append("\nИсключено до очереди: ${queueExclusions.values.sum()}")
+            queueExclusions.entries.sortedByDescending { it.value }.forEach { (reason, count) ->
+                append("\n${labels[reason] ?: reason}: $count")
+            }
         }
     }
 
