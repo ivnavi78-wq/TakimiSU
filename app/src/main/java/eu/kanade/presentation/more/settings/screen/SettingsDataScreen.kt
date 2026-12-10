@@ -85,7 +85,6 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.backup.service.BackupPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetFavorites
-import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.storage.service.StorageManager.Companion.allowAccessStorage
 import tachiyomi.domain.storage.service.StorageManager.Companion.directoryAccessible
 import tachiyomi.domain.storage.service.StoragePreferences
@@ -289,36 +288,36 @@ object SettingsDataScreen : SearchableSettings {
             Preference.PreferenceGroup(
                 title = "Автоматические копии",
                 preferenceItems = persistentListOf(
-                // Automatic backups
-                Preference.PreferenceItem.ListPreference(
-                    preference = backupPreferences.backupInterval(),
-                    entries = persistentMapOf(
-                        0 to stringResource(MR.strings.off),
-                        1 to stringResource(MR.strings.update_1hour),
-                        3 to stringResource(MR.strings.update_3hour),
-                        6 to stringResource(MR.strings.update_6hour),
-                        12 to stringResource(MR.strings.update_12hour),
-                        24 to stringResource(MR.strings.update_24hour),
-                        48 to stringResource(MR.strings.update_48hour),
-                        168 to stringResource(MR.strings.update_weekly),
+                    // Automatic backups
+                    Preference.PreferenceItem.ListPreference(
+                        preference = backupPreferences.backupInterval(),
+                        entries = persistentMapOf(
+                            0 to stringResource(MR.strings.off),
+                            1 to stringResource(MR.strings.update_1hour),
+                            3 to stringResource(MR.strings.update_3hour),
+                            6 to stringResource(MR.strings.update_6hour),
+                            12 to stringResource(MR.strings.update_12hour),
+                            24 to stringResource(MR.strings.update_24hour),
+                            48 to stringResource(MR.strings.update_48hour),
+                            168 to stringResource(MR.strings.update_weekly),
+                        ),
+                        title = stringResource(MR.strings.pref_backup_interval),
+                        onValueChanged = {
+                            BackupCreateJob.setupTask(context, it)
+                            true
+                        },
                     ),
-                    title = stringResource(MR.strings.pref_backup_interval),
-                    onValueChanged = {
-                        BackupCreateJob.setupTask(context, it)
-                        true
-                    },
-                ),
-                Preference.PreferenceItem.TextPreference(
-                    title = "Последняя автоматическая копия",
-                    subtitle = if (lastAutoBackup > 0L) relativeTimeSpanString(lastAutoBackup) else "Ещё не создана",
-                ),
-                Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.backup_info)),
-                // KMK -->
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = backupPreferences.showRestoringProgressBanner(),
-                    title = stringResource(KMR.strings.pref_show_restoring_progress_banner),
-                ),
-                // KMK <--
+                    Preference.PreferenceItem.TextPreference(
+                        title = "Последняя автоматическая копия",
+                        subtitle = if (lastAutoBackup > 0L) relativeTimeSpanString(lastAutoBackup) else "Ещё не создана",
+                    ),
+                    Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.backup_info)),
+                    // KMK -->
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = backupPreferences.showRestoringProgressBanner(),
+                        title = stringResource(KMR.strings.pref_show_restoring_progress_banner),
+                    ),
+                    // KMK <--
                 ),
             ),
         )
@@ -347,64 +346,63 @@ object SettingsDataScreen : SearchableSettings {
                     getStorageLocationPref(storagePreferences),
                     Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.pref_storage_location_info)),
                     Preference.PreferenceItem.CustomPreference(
-                    title = stringResource(MR.strings.pref_storage_usage),
-                ) {
-                    BasePreferenceWidget(
-                        subcomponent = {
-                            StorageInfo(
-                                modifier = Modifier.padding(horizontal = PrefsHorizontalPadding),
-                            )
-                        },
-                    )
-                },
-
+                        title = stringResource(MR.strings.pref_storage_usage),
+                    ) {
+                        BasePreferenceWidget(
+                            subcomponent = {
+                                StorageInfo(
+                                    modifier = Modifier.padding(horizontal = PrefsHorizontalPadding),
+                                )
+                            },
+                        )
+                    },
                 ),
             ),
             Preference.PreferenceGroup(
                 title = "Кэш",
                 preferenceItems = persistentListOf(
-                Preference.PreferenceItem.TextPreference(
-                    title = stringResource(MR.strings.pref_clear_chapter_cache),
-                    subtitle = stringResource(MR.strings.used_cache, cacheReadableSize),
-                    onClick = {
-                        scope.launchNonCancellable {
-                            try {
-                                val deletedFiles = chapterCache.clear()
-                                withUIContext {
-                                    context.toast(context.stringResource(MR.strings.cache_deleted, deletedFiles))
-                                    cacheReadableSizeSema++
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(MR.strings.pref_clear_chapter_cache),
+                        subtitle = stringResource(MR.strings.used_cache, cacheReadableSize),
+                        onClick = {
+                            scope.launchNonCancellable {
+                                try {
+                                    val deletedFiles = chapterCache.clear()
+                                    withUIContext {
+                                        context.toast(context.stringResource(MR.strings.cache_deleted, deletedFiles))
+                                        cacheReadableSizeSema++
+                                    }
+                                } catch (e: Throwable) {
+                                    logcat(LogPriority.ERROR, e)
+                                    withUIContext { context.toast(MR.strings.cache_delete_error) }
                                 }
-                            } catch (e: Throwable) {
-                                logcat(LogPriority.ERROR, e)
-                                withUIContext { context.toast(MR.strings.cache_delete_error) }
                             }
-                        }
-                    },
-                ),
-                // SY -->
-                Preference.PreferenceItem.TextPreference(
-                    title = stringResource(SYMR.strings.pref_clear_page_preview_cache),
-                    subtitle = stringResource(MR.strings.used_cache, pagePreviewReadableSize),
-                    onClick = {
-                        scope.launchNonCancellable {
-                            try {
-                                val deletedFiles = pagePreviewCache.clear()
-                                withUIContext {
-                                    context.toast(context.stringResource(MR.strings.cache_deleted, deletedFiles))
-                                    pagePreviewReadableSizeSema++
+                        },
+                    ),
+                    // SY -->
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(SYMR.strings.pref_clear_page_preview_cache),
+                        subtitle = stringResource(MR.strings.used_cache, pagePreviewReadableSize),
+                        onClick = {
+                            scope.launchNonCancellable {
+                                try {
+                                    val deletedFiles = pagePreviewCache.clear()
+                                    withUIContext {
+                                        context.toast(context.stringResource(MR.strings.cache_deleted, deletedFiles))
+                                        pagePreviewReadableSizeSema++
+                                    }
+                                } catch (e: Throwable) {
+                                    logcat(LogPriority.ERROR, e)
+                                    withUIContext { context.toast(MR.strings.cache_delete_error) }
                                 }
-                            } catch (e: Throwable) {
-                                logcat(LogPriority.ERROR, e)
-                                withUIContext { context.toast(MR.strings.cache_delete_error) }
                             }
-                        }
-                    },
-                ),
-                // SY <--
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = libraryPreferences.autoClearChapterCache(),
-                    title = stringResource(MR.strings.pref_auto_clear_chapter_cache),
-                ),
+                        },
+                    ),
+                    // SY <--
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = libraryPreferences.autoClearChapterCache(),
+                        title = stringResource(MR.strings.pref_auto_clear_chapter_cache),
+                    ),
                 ),
             ),
         )
@@ -426,10 +424,6 @@ object SettingsDataScreen : SearchableSettings {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         val getFavorites = remember { Injekt.get<GetFavorites>() }
-        var favorites by remember { mutableStateOf<List<Manga>>(emptyList()) }
-        LaunchedEffect(Unit) {
-            favorites = getFavorites.await()
-        }
 
         val saveFileLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("text/csv"),
@@ -439,7 +433,7 @@ object SettingsDataScreen : SearchableSettings {
                     LibraryExporter.exportToCsv(
                         context = context,
                         uri = it,
-                        favorites = favorites,
+                        favorites = getFavorites.await(),
                         options = exportOptions,
                         onExportComplete = {
                             scope.launch(Dispatchers.Main) {
@@ -456,7 +450,7 @@ object SettingsDataScreen : SearchableSettings {
                 options = exportOptions,
                 onConfirm = { options ->
                     exportOptions = options
-                    saveFileLauncher.launch("komikku_library.csv")
+                    saveFileLauncher.launch("takimisu_library.csv")
                 },
                 onDismissRequest = { showDialog = false },
             )
@@ -614,11 +608,10 @@ object SettingsDataScreen : SearchableSettings {
         }
 
         return if (syncServiceType != SyncManager.SyncService.NONE) {
-            val items = preferences.filterIsInstance<Preference.PreferenceItem<*, *>>()
             listOf(
                 Preference.PreferenceGroup(
                     title = "Подключение",
-                    preferenceItems = items.toImmutableList(),
+                    preferenceItems = preferences.toImmutableList(),
                 ),
                 Preference.PreferenceGroup(
                     title = "Данные синхронизации",
@@ -640,12 +633,11 @@ object SettingsDataScreen : SearchableSettings {
         return listOf(
             getSyncNowPref(),
             getAutomaticSyncGroup(syncPreferences),
-
         )
     }
 
     @Composable
-    private fun getGoogleDrivePreferences(): List<Preference> {
+    private fun getGoogleDrivePreferences(): List<Preference.PreferenceItem<out Any, out Any>> {
         val context = LocalContext.current
         val googleDriveSync = Injekt.get<GoogleDriveService>()
         val uriHandler = LocalUriHandler.current
@@ -787,7 +779,7 @@ object SettingsDataScreen : SearchableSettings {
     }
 
     @Composable
-    private fun getSelfHostPreferences(syncPreferences: SyncPreferences): List<Preference> {
+    private fun getSelfHostPreferences(syncPreferences: SyncPreferences): List<Preference.PreferenceItem<out Any, out Any>> {
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
         fun saveApiKey(value: String) {
@@ -866,7 +858,7 @@ object SettingsDataScreen : SearchableSettings {
 
     // KMK -->
     @Composable
-    private fun getWebDavPreferences(syncPreferences: SyncPreferences): List<Preference> {
+    private fun getWebDavPreferences(syncPreferences: SyncPreferences): List<Preference.PreferenceItem<out Any, out Any>> {
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
 

@@ -1311,10 +1311,9 @@ object SettingsTakimiBackupScreen : Screen() {
             title = TakimiSettingsGroup.BACKUP_SCREEN_TITLE,
             onBack = navigator::pop,
             groupedCards = true,
-            items = listOfNotNull(
-                statusText?.let { Preference.PreferenceItem.InfoPreference(it) },
+            items = listOf(
                 Preference.PreferenceItem.InfoPreference(
-                    "JSON переносит дополнительные настройки и данные TakimiSU, но не заменяет резервную копию библиотеки .tachibk. Сначала восстановите библиотеку из штатной копии, затем импортируйте JSON при необходимости.",
+                    statusText ?: "JSON переносит дополнительные настройки и данные TakimiSU, но не заменяет резервную копию библиотеки .tachibk. Сначала восстановите библиотеку из штатной копии, затем импортируйте JSON при необходимости.",
                 ),
                 Preference.PreferenceGroup(
                     title = TakimiSettingsGroup.BACKUP_PORTABLE,

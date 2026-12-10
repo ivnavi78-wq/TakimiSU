@@ -5,8 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -102,9 +102,15 @@ fun PreferenceScreen(
                                     .padding(horizontal = 12.dp)
                                     .padding(bottom = if (item.enabled && !last) 2.dp else 0.dp)
                                     .clip(shape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                                    .background(
+                                        if (item.title == highlightKey) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainer
+                                        },
+                                    ),
                             ) {
-                                PreferenceItem(item = item, highlightKey = highlightKey)
+                                PreferenceItem(item = item, highlightKey = null)
                             }
                         } else {
                             PreferenceItem(item = item, highlightKey = highlightKey)
