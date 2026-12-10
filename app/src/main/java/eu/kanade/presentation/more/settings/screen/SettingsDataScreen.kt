@@ -122,8 +122,6 @@ object SettingsDataScreen : SearchableSettings {
     @Composable
     override fun getTitleRes() = MR.strings.label_data_storage
 
-    override fun useGroupedCards(): Boolean = false
-
     @Composable
     override fun RowScope.AppBarAction() {
         val uriHandler = LocalUriHandler.current
