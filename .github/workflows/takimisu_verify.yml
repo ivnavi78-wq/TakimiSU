@@ -93,3 +93,4 @@ jobs:
             app/build/test-results/testDebugUnitTest/
             app/build/reports/tests/testDebugUnitTest/
           if-no-files-found: warn
+# Control checkpoint: actual approved screen layouts and real reading-period metrics.
