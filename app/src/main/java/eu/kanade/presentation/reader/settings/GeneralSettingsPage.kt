@@ -53,7 +53,7 @@ internal fun GeneralPage(screenModel: ReaderSettingsScreenModel) {
     val flashColorPref = screenModel.preferences.flashColor()
     val flashColor by flashColorPref.collectAsState()
 
-    ReaderGeneralSection("Экран и фон", "Фон страницы и использование пространства экрана") {
+    ReaderControlSection("Экран и фон", "Фон страницы и использование пространства экрана") {
         SettingsChipRow(MR.strings.pref_reader_theme) {
             themes.forEach { (labelRes, value) ->
                 FilterChip(
@@ -82,7 +82,7 @@ internal fun GeneralPage(screenModel: ReaderSettingsScreenModel) {
             pref = screenModel.preferences.keepScreenOn(),
         )
     }
-    ReaderGeneralSection("Навигация", "Ползунок, номер страницы и переходы между главами") {
+    ReaderControlSection("Навигация", "Ползунок, номер страницы и переходы между главами") {
         CheckboxItem(
             label = stringResource(MR.strings.pref_show_page_number),
             pref = screenModel.preferences.showPageNumber(),
@@ -131,7 +131,7 @@ internal fun GeneralPage(screenModel: ReaderSettingsScreenModel) {
         )
         // SY <--
     }
-    ReaderGeneralSection("E-Ink", "Вспышка при смене страницы") {
+    ReaderControlSection("E-Ink", "Вспышка при смене страницы") {
         CheckboxItem(
             label = stringResource(MR.strings.pref_flash_page),
             pref = screenModel.preferences.flashOnPageChange(),
@@ -170,7 +170,7 @@ internal fun GeneralPage(screenModel: ReaderSettingsScreenModel) {
 }
 
 @Composable
-private fun ReaderGeneralSection(title: String, subtitle: String, content: @Composable () -> Unit) {
+internal fun ReaderControlSection(title: String, subtitle: String, content: @Composable () -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
