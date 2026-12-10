@@ -4,10 +4,13 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -19,9 +22,11 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.rememberScreenModel
+import cafe.adriel.voyager.core.model.screenModelScope
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
@@ -31,7 +36,12 @@ import eu.kanade.tachiyomi.data.backup.BackupFileValidator
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.util.system.DeviceUtil
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.LazyColumnWithAction
@@ -48,7 +58,7 @@ class RestoreBackupScreen(
     override fun Content() {
         val context = LocalContext.current
         val navigator = LocalNavigator.currentOrThrow
-        val model = rememberScreenModel { RestoreBackupScreenModel(context, uri) }
+        val model = rememberScreenModel { RestoreBackupScreenModel(context.applicationContext, uri) }
         val state by model.state.collectAsState()
 
         Scaffold(
@@ -75,6 +85,38 @@ class RestoreBackupScreen(
                     }
                 }
 
+                item(key = "validation") {
+                    val colors = MaterialTheme.colorScheme
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = if (!state.validating && !state.canRestore) colors.errorContainer else colors.surfaceContainer,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = when {
+                                    state.validating -> "Проверка резервной копии"
+                                    !state.canRestore -> "Файл не прошёл проверку"
+                                    state.error != null -> "Копия доступна, есть предупреждения"
+                                    else -> "Копия прошла предварительную проверку"
+                                },
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                            if (state.validating) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            } else if (state.canRestore) {
+                                Text(
+                                    "Выбрано разделов: ${RestoreOptions.options.count { it.getter(state.options) }} из ${RestoreOptions.options.size}",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                )
+                                Text("Проверка файла не гарантирует успешное восстановление всех данных.")
+                            }
+                        }
+                    }
+                }
                 if (state.error != null) {
                     errorMessageItem(state.error)
                 }
@@ -171,7 +213,9 @@ private class RestoreBackupScreenModel(
 ) : StateScreenModel<RestoreBackupScreenModel.State>(State()) {
 
     init {
-        validate(uri.toUri())
+        screenModelScope.launch(Dispatchers.IO) {
+            validate(uri.toUri())
+        }
     }
 
     fun toggle(setter: (RestoreOptions, Boolean) -> RestoreOptions, enabled: Boolean) {
@@ -190,9 +234,12 @@ private class RestoreBackupScreenModel(
         )
     }
 
-    private fun validate(uri: Uri) {
+    private suspend fun validate(uri: Uri) {
+        val coroutineContext = currentCoroutineContext()
         val results = try {
-            BackupFileValidator(context).validate(uri)
+            BackupFileValidator(context).validate(uri) { coroutineContext.ensureActive() }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             setError(
                 error = InvalidRestore(uri, e.message.toString()),
@@ -217,6 +264,7 @@ private class RestoreBackupScreenModel(
             it.copy(
                 error = error,
                 canRestore = canRestore,
+                validating = false,
             )
         }
     }
@@ -225,6 +273,7 @@ private class RestoreBackupScreenModel(
     data class State(
         val error: Any? = null,
         val canRestore: Boolean = false,
+        val validating: Boolean = true,
         val options: RestoreOptions = RestoreOptions(),
     )
 }
