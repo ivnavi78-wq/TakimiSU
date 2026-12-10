@@ -76,8 +76,8 @@ object SettingsSecurityScreen : SearchableSettings {
     override fun getPreferences(): List<Preference> {
         val securityPreferences = remember { Injekt.get<SecurityPreferences>() }
         val privacyPreferences = remember { Injekt.get<PrivacyPreferences>() }
-        return buildList(2) {
-            add(getSecurityGroup(securityPreferences))
+        return buildList(4) {
+            addAll(getSecurityGroup(securityPreferences))
             if (!telemetryIncluded) return@buildList
             add(getFirebaseGroup(privacyPreferences))
         }
@@ -86,7 +86,7 @@ object SettingsSecurityScreen : SearchableSettings {
     @Composable
     private fun getSecurityGroup(
         securityPreferences: SecurityPreferences,
-    ): Preference.PreferenceGroup {
+    ): List<Preference> {
         val context = LocalContext.current
         val authSupported = remember { context.isAuthenticationSupported() }
         val useAuthPref = securityPreferences.useAuthenticator()
@@ -96,132 +96,143 @@ object SettingsSecurityScreen : SearchableSettings {
         val isCbzPasswordSet by remember { CbzCrypto.isPasswordSetState(scope) }.collectAsState()
         val passwordProtectDownloads by securityPreferences.passwordProtectDownloads().collectAsState()
 
-        return Preference.PreferenceGroup(
-            title = stringResource(MR.strings.pref_security),
-            preferenceItems = persistentListOf(
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = useAuthPref,
-                    title = stringResource(MR.strings.lock_with_biometrics),
-                    enabled = authSupported,
-                    onValueChanged = {
-                        (context as FragmentActivity).authenticate(
-                            title = context.stringResource(MR.strings.lock_with_biometrics),
-                        )
-                    },
-                ),
-                Preference.PreferenceItem.ListPreference(
-                    preference = securityPreferences.lockAppAfter(),
-                    entries = LockAfterValues
-                        .associateWith {
-                            when (it) {
-                                -1 -> stringResource(MR.strings.lock_never)
-                                0 -> stringResource(MR.strings.lock_always)
-                                else -> pluralStringResource(MR.plurals.lock_after_mins, count = it, it)
+        return listOf(
+            Preference.PreferenceGroup(
+                title = "Блокировка приложения",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = useAuthPref,
+                        title = stringResource(MR.strings.lock_with_biometrics),
+                        enabled = authSupported,
+                        onValueChanged = {
+                            (context as FragmentActivity).authenticate(
+                                title = context.stringResource(MR.strings.lock_with_biometrics),
+                            )
+                        },
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = securityPreferences.lockAppAfter(),
+                        entries = LockAfterValues
+                            .associateWith {
+                                when (it) {
+                                    -1 -> stringResource(MR.strings.lock_never)
+                                    0 -> stringResource(MR.strings.lock_always)
+                                    else -> pluralStringResource(MR.plurals.lock_after_mins, count = it, it)
+                                }
                             }
+                            .toImmutableMap(),
+                        title = stringResource(MR.strings.lock_when_idle),
+                        enabled = authSupported && useAuth,
+                        onValueChanged = {
+                            (context as FragmentActivity).authenticate(
+                                title = context.stringResource(MR.strings.lock_when_idle),
+                            )
+                        },
+                    ),
+                    run {
+                        val navigator = LocalNavigator.currentOrThrow
+                        val count by securityPreferences.authenticatorTimeRanges().collectAsState()
+                        Preference.PreferenceItem.TextPreference(
+                            title = stringResource(SYMR.strings.action_edit_biometric_lock_times),
+                            subtitle = pluralStringResource(
+                                SYMR.plurals.num_lock_times,
+                                count.size,
+                                count.size,
+                            ),
+                            enabled = useAuth,
+                            onClick = {
+                                navigator.push(BiometricTimesScreen())
+                            },
+                        )
+                    },
+                    run {
+                        val selection by securityPreferences.authenticatorDays().collectAsState()
+                        var dialogOpen by remember { mutableStateOf(false) }
+                        if (dialogOpen) {
+                            SetLockedDaysDialog(
+                                onDismissRequest = { dialogOpen = false },
+                                initialSelection = selection,
+                                onDaysSelected = {
+                                    dialogOpen = false
+                                    securityPreferences.authenticatorDays().set(it)
+                                },
+                            )
                         }
-                        .toImmutableMap(),
-                    title = stringResource(MR.strings.lock_when_idle),
-                    enabled = authSupported && useAuth,
-                    onValueChanged = {
-                        (context as FragmentActivity).authenticate(
-                            title = context.stringResource(MR.strings.lock_when_idle),
+                        Preference.PreferenceItem.TextPreference(
+                            title = stringResource(SYMR.strings.biometric_lock_days),
+                            subtitle = stringResource(SYMR.strings.biometric_lock_days_summary),
+                            enabled = useAuth,
+                            onClick = { dialogOpen = true },
                         )
                     },
                 ),
+            ),
+            Preference.PreferenceGroup(
+                title = "Приватность экрана и уведомлений",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = securityPreferences.hideNotificationContent(),
+                        title = stringResource(MR.strings.hide_notification_content),
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = securityPreferences.secureScreen(),
+                        entries = SecurityPreferences.SecureScreenMode.entries
+                            .associateWith { stringResource(it.titleRes) }
+                            .toImmutableMap(),
+                        title = stringResource(MR.strings.secure_screen),
+                    ),
+                    // SY <--
+                    Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.secure_screen_summary)),
+                ),
+            ),
+            Preference.PreferenceGroup(
+                title = "Пароль скачанных архивов",
+                preferenceItems = persistentListOf(
+                    run {
+                        var dialogOpen by remember { mutableStateOf(false) }
+                        if (dialogOpen) {
+                            PasswordDialog(
+                                onDismissRequest = { dialogOpen = false },
+                                onReturnPassword = { password ->
+                                    dialogOpen = false
 
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = securityPreferences.hideNotificationContent(),
-                    title = stringResource(MR.strings.hide_notification_content),
-                ),
-                Preference.PreferenceItem.ListPreference(
-                    preference = securityPreferences.secureScreen(),
-                    entries = SecurityPreferences.SecureScreenMode.entries
-                        .associateWith { stringResource(it.titleRes) }
-                        .toImmutableMap(),
-                    title = stringResource(MR.strings.secure_screen),
-                ),
-                // SY -->
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = securityPreferences.passwordProtectDownloads(),
-                    title = stringResource(SYMR.strings.password_protect_downloads),
-                    subtitle = stringResource(SYMR.strings.password_protect_downloads_summary),
-                    enabled = isCbzPasswordSet,
-                ),
-                Preference.PreferenceItem.ListPreference(
-                    preference = securityPreferences.encryptionType(),
-                    entries = SecurityPreferences.EncryptionType.entries
-                        .associateWith { stringResource(it.titleRes) }
-                        .toImmutableMap(),
-                    title = stringResource(SYMR.strings.encryption_type),
-                    enabled = passwordProtectDownloads,
-
-                ),
-                run {
-                    var dialogOpen by remember { mutableStateOf(false) }
-                    if (dialogOpen) {
-                        PasswordDialog(
-                            onDismissRequest = { dialogOpen = false },
-                            onReturnPassword = { password ->
-                                dialogOpen = false
-
-                                CbzCrypto.deleteKeyCbz()
-                                securityPreferences.cbzPassword().set(CbzCrypto.encryptCbz(password.replace("\n", "")))
+                                    CbzCrypto.deleteKeyCbz()
+                                    securityPreferences.cbzPassword().set(CbzCrypto.encryptCbz(password.replace("\n", "")))
+                                },
+                            )
+                        }
+                        Preference.PreferenceItem.TextPreference(
+                            title = stringResource(SYMR.strings.set_cbz_zip_password),
+                            onClick = {
+                                dialogOpen = true
                             },
                         )
-                    }
-                    Preference.PreferenceItem.TextPreference(
-                        title = stringResource(SYMR.strings.set_cbz_zip_password),
-                        onClick = {
-                            dialogOpen = true
-                        },
-                    )
-                },
-                Preference.PreferenceItem.TextPreference(
-                    title = stringResource(SYMR.strings.delete_cbz_archive_password),
-                    enabled = isCbzPasswordSet,
-                    onClick = {
-                        CbzCrypto.deleteKeyCbz()
-                        securityPreferences.cbzPassword().set("")
                     },
-                ),
-                run {
-                    val navigator = LocalNavigator.currentOrThrow
-                    val count by securityPreferences.authenticatorTimeRanges().collectAsState()
+                    // SY -->
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = securityPreferences.passwordProtectDownloads(),
+                        title = stringResource(SYMR.strings.password_protect_downloads),
+                        subtitle = stringResource(SYMR.strings.password_protect_downloads_summary),
+                        enabled = isCbzPasswordSet,
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = securityPreferences.encryptionType(),
+                        entries = SecurityPreferences.EncryptionType.entries
+                            .associateWith { stringResource(it.titleRes) }
+                            .toImmutableMap(),
+                        title = stringResource(SYMR.strings.encryption_type),
+                        enabled = passwordProtectDownloads,
+
+                    ),
                     Preference.PreferenceItem.TextPreference(
-                        title = stringResource(SYMR.strings.action_edit_biometric_lock_times),
-                        subtitle = pluralStringResource(
-                            SYMR.plurals.num_lock_times,
-                            count.size,
-                            count.size,
-                        ),
-                        enabled = useAuth,
+                        title = stringResource(SYMR.strings.delete_cbz_archive_password),
+                        enabled = isCbzPasswordSet,
                         onClick = {
-                            navigator.push(BiometricTimesScreen())
+                            CbzCrypto.deleteKeyCbz()
+                            securityPreferences.cbzPassword().set("")
                         },
-                    )
-                },
-                run {
-                    val selection by securityPreferences.authenticatorDays().collectAsState()
-                    var dialogOpen by remember { mutableStateOf(false) }
-                    if (dialogOpen) {
-                        SetLockedDaysDialog(
-                            onDismissRequest = { dialogOpen = false },
-                            initialSelection = selection,
-                            onDaysSelected = {
-                                dialogOpen = false
-                                securityPreferences.authenticatorDays().set(it)
-                            },
-                        )
-                    }
-                    Preference.PreferenceItem.TextPreference(
-                        title = stringResource(SYMR.strings.biometric_lock_days),
-                        subtitle = stringResource(SYMR.strings.biometric_lock_days_summary),
-                        enabled = useAuth,
-                        onClick = { dialogOpen = true },
-                    )
-                },
-                // SY <--
-                Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.secure_screen_summary)),
+                    ),
+                ),
             ),
         )
     }

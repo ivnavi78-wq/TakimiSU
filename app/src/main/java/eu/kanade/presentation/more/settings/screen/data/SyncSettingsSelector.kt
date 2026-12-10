@@ -1,6 +1,7 @@
 package eu.kanade.presentation.more.settings.screen.data
 
 import android.content.Context
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
@@ -53,6 +54,7 @@ class SyncSettingsSelector : Screen() {
             ) {
                 item {
                     SectionCard(MR.strings.label_library) {
+                        Text("Выберите данные, которые должны совпадать на подключённых устройствах.")
                         Options(BackupOptions.libraryOptions, state, model)
                     }
                 }

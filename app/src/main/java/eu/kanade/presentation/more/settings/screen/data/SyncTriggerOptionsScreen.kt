@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more.settings.screen.data
 
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
@@ -51,6 +52,7 @@ class SyncTriggerOptionsScreen : Screen() {
             ) {
                 item {
                     SectionCard(SYMR.strings.label_triggers) {
+                        Text("Выберите события, после которых запускается синхронизация. Ручной запуск остаётся доступен отдельно.")
                         Options(SyncTriggerOptions.mainOptions, state, model)
                     }
                 }

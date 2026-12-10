@@ -341,7 +341,7 @@ object SettingsTakimiScreen : Screen() {
                 }
                 item {
                     SettingsNavigationTile(
-                        title = "Календарь релизов и прогноз",
+                        title = "Календарь релизов",
                         subtitle = "Медианный график онгоингов, пропавшие тайтлы и умное окно обновлений",
                         icon = Icons.Outlined.DateRange,
                         first = false,
@@ -362,8 +362,8 @@ object SettingsTakimiScreen : Screen() {
                 }
                 item {
                     SettingsNavigationTile(
-                        title = "Читалка, 144 Гц и сканы",
-                        subtitle = "Герцовка, пресет сканов по умолчанию, слоты автоскролла, лента",
+                        title = "Читалка, плавность и сканы",
+                        subtitle = "Герцовка, пресет сканов по умолчанию, автоскролл, переходы между главами",
                         icon = Icons.AutoMirrored.Outlined.ChromeReaderMode,
                         first = false,
                         last = false,
@@ -372,7 +372,7 @@ object SettingsTakimiScreen : Screen() {
                 }
                 item {
                     SettingsNavigationTile(
-                        title = "Радар и здоровье источников",
+                        title = "Радар и источники",
                         subtitle = "Автоскан, фильтр категорий, приоритетные источники, cooldown",
                         icon = Icons.Outlined.Explore,
                         first = false,
@@ -623,35 +623,16 @@ object SettingsTakimiRadarScreen : Screen() {
                 Preference.PreferenceGroup(
                     title = TakimiSettingsGroup.RADAR_SCAN,
                     preferenceItems = persistentListOf(
-                        Preference.PreferenceItem.SwitchPreference(
-                            preference = radarAutoScanPref,
-                            title = TakimiSetting.RADAR_AUTO_CARD.title,
-                            subtitle = "Искать новые главы на других источниках при 0–1 непрочитанной",
-                        ),
-                        Preference.PreferenceItem.SwitchPreference(
-                            preference = radarSameLangPref,
-                            title = TakimiSetting.RADAR_SAME_LANGUAGE.title,
-                            subtitle = "Не тратить запросы на каталоги других языков",
-                        ),
-                        Preference.PreferenceItem.SwitchPreference(
-                            preference = radarAutoAfterUpdatePref,
-                            title = TakimiSetting.RADAR_AFTER_UPDATE.title,
-                            subtitle = "Запускать фоновый Радар по завершении глобального обновления",
-                        ),
-                        Preference.PreferenceItem.SwitchPreference(
-                            preference = radarNotifyBatchPref,
-                            title = TakimiSetting.RADAR_NOTIFY.title,
-                            subtitle = "Показывать системное уведомление о найденных опережениях",
-                        ),
-                        Preference.PreferenceItem.ListPreference(
-                            preference = radarMaxSourcesPref,
-                            entries = persistentMapOf(
-                                4 to "4 источника (быстро)",
-                                8 to "8 источников",
-                                12 to "12 источников (по умолчанию)",
-                                20 to "20 источников (глубокий поиск)",
-                            ),
-                            title = TakimiSetting.RADAR_SOURCE_LIMIT.title,
+                        Preference.PreferenceItem.TextPreference(
+                            title = if (radarBatchState.isRunning) "Остановить пакетный скан" else "Запустить пакетный скан",
+                            subtitle = when {
+                                radarBatchState.isRunning -> "Проверка: ${radarBatchState.processed}/${radarBatchState.total} (найдено: ${radarBatchState.foundAhead})"
+                                radarBatchState.total > 0 -> "Последний скан: ${radarBatchState.processed}, найдено: ${radarBatchState.foundAhead}"
+                                else -> "Проверить тайтлы с 0–1 непрочитанной главой"
+                            },
+                            onClick = {
+                                if (radarBatchState.isRunning) SourceRadar.stopBatchScan() else SourceRadar.startBatchScan()
+                            },
                         ),
                         Preference.PreferenceItem.TextPreference(
                             title = TakimiSetting.RADAR_CATEGORY_FILTER.title,
@@ -663,16 +644,35 @@ object SettingsTakimiRadarScreen : Screen() {
                             subtitle = prioritySourcesVal.ifBlank { "Не заданы" },
                             onClick = { showPriorityDialog = true },
                         ),
-                        Preference.PreferenceItem.TextPreference(
-                            title = if (radarBatchState.isRunning) "Остановить пакетный скан" else "Запустить пакетный скан",
-                            subtitle = when {
-                                radarBatchState.isRunning -> "Проверка: ${radarBatchState.processed}/${radarBatchState.total} (найдено: ${radarBatchState.foundAhead})"
-                                radarBatchState.total > 0 -> "Последний скан: ${radarBatchState.processed}, найдено: ${radarBatchState.foundAhead}"
-                                else -> "Проверить тайтлы с 0–1 непрочитанной главой"
-                            },
-                            onClick = {
-                                if (radarBatchState.isRunning) SourceRadar.stopBatchScan() else SourceRadar.startBatchScan()
-                            },
+                        Preference.PreferenceItem.ListPreference(
+                            preference = radarMaxSourcesPref,
+                            entries = persistentMapOf(
+                                4 to "4 источника (быстро)",
+                                8 to "8 источников",
+                                12 to "12 источников (по умолчанию)",
+                                20 to "20 источников (глубокий поиск)",
+                            ),
+                            title = TakimiSetting.RADAR_SOURCE_LIMIT.title,
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = radarSameLangPref,
+                            title = TakimiSetting.RADAR_SAME_LANGUAGE.title,
+                            subtitle = "Не тратить запросы на каталоги других языков",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = radarAutoScanPref,
+                            title = TakimiSetting.RADAR_AUTO_CARD.title,
+                            subtitle = "Искать новые главы на других источниках при 0–1 непрочитанной",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = radarAutoAfterUpdatePref,
+                            title = TakimiSetting.RADAR_AFTER_UPDATE.title,
+                            subtitle = "Запускать фоновый Радар по завершении глобального обновления",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = radarNotifyBatchPref,
+                            title = TakimiSetting.RADAR_NOTIFY.title,
+                            subtitle = "Показывать системное уведомление о найденных опережениях",
                         ),
                     ),
                 ),
@@ -781,18 +781,13 @@ object SettingsTakimiLibraryScreen : Screen() {
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiUpdateAccelerator.CIRCUIT_BREAKER_ENABLED_KEY, true),
                             title = TakimiSetting.LIBRARY_CIRCUIT_BREAKER.title,
-                            subtitle = "После серии сетевых ошибок перейти на последовательные запросы с паузой. Остальные тайтлы не пропускаются без серверного ограничения.",
+                            subtitle = "После серии сетевых ошибок временно снизить параллельность. При успешных запросах восстановить обычный режим. Серверные ограничения сохраняются.",
                         ),
                     ),
                 ),
                 Preference.PreferenceGroup(
                     title = TakimiSettingsGroup.LIBRARY_RULES,
                     preferenceItems = persistentListOf(
-                        Preference.PreferenceItem.SwitchPreference(
-                            preference = prefStore.getBoolean(TakimiCategoryRuleEngine.SILENT_ADD_ENABLED_PREF_KEY, true),
-                            title = TakimiSetting.LIBRARY_SILENT_RULES.title,
-                            subtitle = "Сразу раскладывать новые тайтлы по полкам без диалога выбора категории",
-                        ),
                         Preference.PreferenceItem.TextPreference(
                             title = TakimiSetting.LIBRARY_SORT_RULES.title,
                             subtitle = "Активных правил: ${rulesMap.values.count { it.enabled }} (настройка правил — в Настройки → Библиотека → Категории)",
@@ -802,6 +797,11 @@ object SettingsTakimiLibraryScreen : Screen() {
                                     context.toast("Переложено тайтлов: $moved из $total")
                                 }
                             },
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiCategoryRuleEngine.SILENT_ADD_ENABLED_PREF_KEY, true),
+                            title = TakimiSetting.LIBRARY_SILENT_RULES.title,
+                            subtitle = "Сразу раскладывать новые тайтлы по полкам без диалога выбора категории",
                         ),
                         Preference.PreferenceItem.TextPreference(
                             title = TakimiSetting.LIBRARY_CLEAR_MANUAL_LOCKS.title,
@@ -925,6 +925,21 @@ object SettingsTakimiReaderScreen : Screen() {
                     title = TakimiSettingsGroup.READER_ENGINE,
                     preferenceItems = persistentListOf(
                         Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiReaderSession.FORCE_HIGH_HZ_PREF_KEY, true),
+                            title = TakimiSetting.READER_HIGH_HZ.title,
+                            subtitle = "Удерживает высокий режим дисплея в читалке и при автоскролле",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiReaderSession.COMPACT_TRANSITION_PREF_KEY, true),
+                            title = TakimiSetting.READER_COMPACT_TRANSITION.title,
+                            subtitle = "Уменьшает огромную пустую плашку между главами",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiReaderSession.SOFT_CHAPTER_STOP_PREF_KEY, false),
+                            title = TakimiSetting.READER_SOFT_STOP.title,
+                            subtitle = "Останавливает инерцию свайпа на границе главы",
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiTextCruiseControl.ENABLED_PREF_KEY, false),
                             title = TakimiSetting.READER_CRUISE.title,
                             subtitle = "Плавно замедляет скролл на диалогах (белые, чёрные, цветные и прозрачные баблы) и ускоряет на экшене",
@@ -945,21 +960,6 @@ object SettingsTakimiReaderScreen : Screen() {
                                 TakimiTextCruiseControl.onStrengthChanged(level)
                                 true
                             },
-                        ),
-                        Preference.PreferenceItem.SwitchPreference(
-                            preference = prefStore.getBoolean(TakimiReaderSession.FORCE_HIGH_HZ_PREF_KEY, true),
-                            title = TakimiSetting.READER_HIGH_HZ.title,
-                            subtitle = "Удерживает высокий режим дисплея в читалке и при автоскролле",
-                        ),
-                        Preference.PreferenceItem.SwitchPreference(
-                            preference = prefStore.getBoolean(TakimiReaderSession.COMPACT_TRANSITION_PREF_KEY, true),
-                            title = TakimiSetting.READER_COMPACT_TRANSITION.title,
-                            subtitle = "Уменьшает огромную пустую плашку между главами",
-                        ),
-                        Preference.PreferenceItem.SwitchPreference(
-                            preference = prefStore.getBoolean(TakimiReaderSession.SOFT_CHAPTER_STOP_PREF_KEY, false),
-                            title = TakimiSetting.READER_SOFT_STOP.title,
-                            subtitle = "Останавливает инерцию свайпа на границе главы",
                         ),
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiReaderSession.SHOW_FPS_HUD_PREF_KEY, false),
@@ -1089,11 +1089,6 @@ object SettingsTakimiNetworkScreen : Screen() {
                 Preference.PreferenceGroup(
                     title = TakimiSettingsGroup.NETWORK_SCHEDULE,
                     preferenceItems = persistentListOf(
-                        Preference.PreferenceItem.SwitchPreference(
-                            preference = prefStore.getBoolean(TakimiUpdateAccelerator.SMART_WINDOW_ENABLED_KEY, false),
-                            title = TakimiSetting.NETWORK_SMART_WINDOW.title,
-                            subtitle = "При автоматическом глобальном обновлении проверять онгоинги ближе к расчётной дате. Нужен ненулевой интервал автообновления библиотеки.",
-                        ),
                         Preference.PreferenceItem.TextPreference(
                             title = TakimiSetting.NETWORK_UPDATE_SCHEDULE.title,
                             subtitle = schedulerStatus,
@@ -1103,6 +1098,11 @@ object SettingsTakimiNetworkScreen : Screen() {
                             title = TakimiSetting.NETWORK_RELEASE_CALENDAR.title,
                             subtitle = "Посмотреть прогноз выхода глав и пропавшие онгоинги",
                             onClick = { navigator.push(TakimiReleaseCalendarScreen) },
+                        ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefStore.getBoolean(TakimiUpdateAccelerator.SMART_WINDOW_ENABLED_KEY, false),
+                            title = TakimiSetting.NETWORK_SMART_WINDOW.title,
+                            subtitle = "При автоматическом глобальном обновлении проверять онгоинги ближе к расчётной дате. Нужен ненулевой интервал автообновления библиотеки.",
                         ),
                     ),
                 ),

@@ -75,6 +75,10 @@ class RestoreBackupScreen(
                     }
                 }
 
+                if (state.error != null) {
+                    errorMessageItem(state.error)
+                }
+
                 if (state.canRestore) {
                     item {
                         SectionCard {
@@ -89,10 +93,6 @@ class RestoreBackupScreen(
                             }
                         }
                     }
-                }
-
-                if (state.error != null) {
-                    errorMessageItem(state.error)
                 }
             }
         }

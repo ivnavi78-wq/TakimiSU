@@ -160,10 +160,10 @@ object SettingsMainScreen : Screen() {
     }
 
     private enum class Section(val title: String) {
-        TAKIMI("TakimiSU"),
         READING("Чтение и библиотека"),
-        SOURCES("Источники и сервисы"),
+        TAKIMI("TakimiSU"),
         DATA("Данные и безопасность"),
+        SOURCES("Источники и сервисы"),
         SYSTEM("Приложение"),
     }
 
