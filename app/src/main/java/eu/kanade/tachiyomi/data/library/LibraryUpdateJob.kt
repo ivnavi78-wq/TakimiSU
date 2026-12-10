@@ -1084,6 +1084,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             sourceCount = mangaToUpdate.mapTo(HashSet()) { it.manga.source }.size,
                             concurrentSources = maxConcurrentSources,
                             perSourceConcurrency = perSourceConcurrency,
+                            adaptiveSourceConcurrency = adaptiveConcurrency,
                             titleTimeoutMillis = mangaTimeoutMillis.toLong(),
                             deferredReasons = deferredReasons.mapValues { it.value.get() },
                             failureReasons = failureReasons.mapValues { it.value.get() },
