@@ -40,7 +40,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,12 +80,12 @@ fun StatsScreenContent(
     section: Int,
     // KMK -->
     readingPeriod: Int,
-    onSelectPeriod: (Int) -> Unit,
     // KMK <--
 ) {
     val overviewScroll = rememberLazyListState()
     val readingScroll = rememberLazyListState()
     val sourcesScroll = rememberLazyListState()
+    var detailsExpanded by rememberSaveable { mutableStateOf(false) }
     val analytics = state.takimiAnalytics
     val sourceHealth = if (section == 2 && analytics != null) {
         val healthEntries by RadarSourceHealth.entries.collectAsState()
@@ -168,12 +170,7 @@ fun StatsScreenContent(
                             val period = analytics.readingPeriods.firstOrNull { it.days == readingPeriod }
                                 ?: analytics.readingPeriods.firstOrNull()
                             if (period != null) {
-                                ReadingDashboard(
-                                    period = period,
-                                    // KMK -->
-                                    onSelectPeriod = onSelectPeriod,
-                                    // KMK <--
-                                )
+                                ReadingDashboard(period)
                             } else {
                                 StatsPanel("Время за чтением") {
                                     Text("Данные по периодам недоступны", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -182,8 +179,7 @@ fun StatsScreenContent(
                         }
                         if (analytics.topGenres.isNotEmpty()) {
                             item(key = "preferences") {
-                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text("Предпочтения", style = MaterialTheme.typography.titleLarge)
+                                StatsPanel("Предпочтения") {
                                     Text(
                                         "Популярные жанры среди начатых тайтлов · за всё время",
                                         style = MaterialTheme.typography.bodySmall,
@@ -198,43 +194,50 @@ fun StatsScreenContent(
                             }
                         }
                         item(key = "details_heading") {
-                            Text("Расширенная статистика", style = MaterialTheme.typography.titleLarge)
-                        }
-                        item(key = "activity") {
-                            StatsPanel("Серия чтения") {
-                                MetricPair("${analytics.currentStreakDays} дн.", "Текущая", "${analytics.longestStreakDays} дн.", "Рекорд")
+                            androidx.compose.material3.FilledTonalButton(
+                                onClick = { detailsExpanded = !detailsExpanded },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(if (detailsExpanded) "Свернуть расширенную статистику" else "Расширенная статистика")
                             }
                         }
-                        if (analytics.heatmapDays.size == 84) {
-                            item(key = "heatmap") { ReadingHeatmap(analytics.heatmapDays) }
-                        }
-                        item(key = "backlog") {
-                            StatsPanel("Осталось прочитать") {
-                                val hours = if (analytics.estimatedBacklogHours >= 10.0) "~${analytics.estimatedBacklogHours.toInt()} ч" else "~%.1f ч".format(Locale.ENGLISH, analytics.estimatedBacklogHours)
-                                MetricPair(number(analytics.unreadChaptersBacklog), "Непрочитанные главы", hours, "Оценка времени")
-                            }
-                        }
-                        if (analytics.topRatedGenres.isNotEmpty()) {
-                            item(key = "rated_genres") {
-                                StatsPanel("Жанры по личным оценкам") {
-                                    // KMK -->
-                                    analytics.topRatedGenres.forEachIndexed { index, genre ->
-                                        RankedStatRow(genre.genre, "%.1f ★ · %d".format(Locale.getDefault(), genre.avgRating, genre.ratedCount), rank = index + 1)
-                                    }
-                                    // KMK <--
+                        if (detailsExpanded) {
+                            item(key = "activity") {
+                                StatsPanel("Серия чтения") {
+                                    MetricPair("${analytics.currentStreakDays} дн.", "Текущая", "${analytics.longestStreakDays} дн.", "Рекорд")
                                 }
                             }
-                        }
-                        item(key = "history_note") {
-                            Text(
-                                "Серии, периоды и карта учитывают записанные сессии всей истории, включая миграции. Старая история сохраняет суммарное время без точных дат. Главы с сессиями не обязательно дочитаны.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            OutlinedButton(
-                                onClick = { navigator?.push(TakimiReleaseCalendarScreen) },
-                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                            ) { Text("Календарь релизов") }
+                            if (analytics.heatmapDays.size == 84) {
+                                item(key = "heatmap") { ReadingHeatmap(analytics.heatmapDays) }
+                            }
+                            item(key = "backlog") {
+                                StatsPanel("Осталось прочитать") {
+                                    val hours = if (analytics.estimatedBacklogHours >= 10.0) "~${analytics.estimatedBacklogHours.toInt()} ч" else "~%.1f ч".format(Locale.ENGLISH, analytics.estimatedBacklogHours)
+                                    MetricPair(number(analytics.unreadChaptersBacklog), "Непрочитанные главы", hours, "Оценка времени")
+                                }
+                            }
+                            if (analytics.topRatedGenres.isNotEmpty()) {
+                                item(key = "rated_genres") {
+                                    StatsPanel("Жанры по личным оценкам") {
+                                        // KMK -->
+                                        analytics.topRatedGenres.forEachIndexed { index, genre ->
+                                            RankedStatRow(genre.genre, "%.1f ★ · %d".format(Locale.getDefault(), genre.avgRating, genre.ratedCount), rank = index + 1)
+                                        }
+                                        // KMK <--
+                                    }
+                                }
+                            }
+                            item(key = "history_note") {
+                                Text(
+                                    "Серии, периоды и карта учитывают записанные сессии всей истории, включая миграции. Старая история сохраняет суммарное время без точных дат. Главы с сессиями не обязательно дочитаны.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                OutlinedButton(
+                                    onClick = { navigator?.push(TakimiReleaseCalendarScreen) },
+                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                ) { Text("Календарь релизов") }
+                            }
                         }
                     }
                 }
@@ -288,49 +291,50 @@ fun StatsScreenContent(
 
 // KMK -->
 @Composable
-private fun ReadingDashboard(
-    period: StatsData.ReadingPeriod,
-    onSelectPeriod: (Int) -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val periods = listOf(7 to "Неделя", 30 to "Месяц", 365 to "Год")
-            val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-            if (maxWidth.value >= 270f * fontScale) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    periods.forEachIndexed { index, (days, label) ->
-                        SegmentedButton(
-                            selected = period.days == days,
-                            onClick = { onSelectPeriod(days) },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            shape = SegmentedButtonDefaults.itemShape(index, periods.size),
-                            icon = {},
-                        ) {
-                            Text(label)
-                        }
-                    }
-                }
-            } else {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    periods.forEach { (days, label) ->
-                        FilterChip(
-                            selected = period.days == days,
-                            onClick = { onSelectPeriod(days) },
-                            label = { Text(label) },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .widthIn(min = 80.dp * fontScale)
-                                .semantics { role = Role.RadioButton },
-                        )
+internal fun ReadingPeriodSelector(selectedDays: Int, onSelectPeriod: (Int) -> Unit) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        val periods = listOf(7 to "Неделя", 30 to "Месяц", 365 to "Год")
+        val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        if (maxWidth.value >= 270f * fontScale) {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                periods.forEachIndexed { index, (days, label) ->
+                    SegmentedButton(
+                        selected = selectedDays == days,
+                        onClick = { onSelectPeriod(days) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = SegmentedButtonDefaults.itemShape(index, periods.size),
+                        icon = {},
+                    ) {
+                        Text(label)
                     }
                 }
             }
+        } else {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                periods.forEach { (days, label) ->
+                    FilterChip(
+                        selected = selectedDays == days,
+                        onClick = { onSelectPeriod(days) },
+                        label = { Text(label) },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .widthIn(min = 80.dp * fontScale)
+                            .semantics { role = Role.RadioButton },
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun ReadingDashboard(period: StatsData.ReadingPeriod) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.extraLarge,

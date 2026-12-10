@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.stats
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.LocalLibrary
@@ -19,6 +20,7 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
+import eu.kanade.presentation.more.stats.ReadingPeriodSelector
 import eu.kanade.presentation.more.stats.StatsScreenContent
 import eu.kanade.presentation.more.stats.StatsScreenState
 import eu.kanade.presentation.util.Screen
@@ -70,14 +72,19 @@ class StatsScreen : Screen() {
             bottomBar = {
                 val labels = listOf("Обзор", "Чтение", "Источники")
                 val icons = listOf(Icons.Outlined.CollectionsBookmark, Icons.Outlined.LocalLibrary, Icons.Outlined.Storage)
-                NavigationBar {
-                    labels.forEachIndexed { index, label ->
-                        NavigationBarItem(
-                            selected = section == index,
-                            onClick = { section = index },
-                            icon = { Icon(icons[index], contentDescription = null) },
-                            label = { Text(label, maxLines = 1) },
-                        )
+                Column {
+                    if (section == 1 && (state as? StatsScreenState.Success)?.takimiAnalytics?.readingPeriods?.isNotEmpty() == true) {
+                        ReadingPeriodSelector(readingPeriod) { readingPeriod = it }
+                    }
+                    NavigationBar {
+                        labels.forEachIndexed { index, label ->
+                            NavigationBarItem(
+                                selected = section == index,
+                                onClick = { section = index },
+                                icon = { Icon(icons[index], contentDescription = null) },
+                                label = { Text(label, maxLines = 1) },
+                            )
+                        }
                     }
                 }
             },
@@ -93,7 +100,6 @@ class StatsScreen : Screen() {
                 section = section,
                 // KMK -->
                 readingPeriod = readingPeriod,
-                onSelectPeriod = { readingPeriod = it },
                 // KMK <--
             )
         }
