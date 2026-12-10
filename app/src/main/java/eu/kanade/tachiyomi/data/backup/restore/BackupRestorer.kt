@@ -93,7 +93,15 @@ class BackupRestorer(
             BackupCategorySnapshotPolicy.validateLinks(backup.backupCategories, backup.backupManga) { caller.ensureActive() }
         }
         val snapshot = if (options.appSettings && !isSync) {
-            portablePayload(backup.backupPreferences)?.let(TakimiBackupManager::decodePortableSnapshot)
+            try {
+                portablePayload(backup.backupPreferences)?.let(TakimiBackupManager::decodePortableSnapshot)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Optional Takimi metadata must not prevent restoration of native library entries.
+                errors.add(Date() to "Portable metadata decode: ${crashCategory(e)}")
+                null
+            }
         } else {
             null
         }
@@ -163,6 +171,10 @@ class BackupRestorer(
             if (options.categories) {
                 restoreCategories(backup.backupCategories)
             }
+            if (options.libraryEntries && !isSync) {
+                // Restore the core library before independent settings and feeds.
+                restoreManga(backup.backupManga, if (options.categories) backup.backupCategories else emptyList())
+            }
             // SY -->
             if (options.savedSearchesFeeds) {
                 restoreSavedSearches(
@@ -176,7 +188,9 @@ class BackupRestorer(
             if (options.appSettings) {
                 restoreAppPreferences(
                     backup.backupPreferences.filter {
-                        it.key !in portablePreferenceKeys &&
+                        it.key != TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY &&
+                            !BackupPreferencePolicy.isLocalIdentityKey(it.key) &&
+                            it.key !in portablePreferenceKeys &&
                             BackupPreferencePolicy.allowApp(it.key, includePrivate = true, forSync = isSync)
                     },
                     backup.backupCategories.takeIf { options.categories },
@@ -189,7 +203,7 @@ class BackupRestorer(
                     },
                 )
             }
-            if (options.libraryEntries) {
+            if (options.libraryEntries && isSync) {
                 restoreManga(backup.backupManga, if (options.categories) backup.backupCategories else emptyList())
             }
             if (options.extensionStores) {
