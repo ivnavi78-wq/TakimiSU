@@ -27,10 +27,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -100,15 +96,9 @@ fun ExhUtils(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    var autoScrollFrequencyState by remember(autoScrollFrequency) {
-                        mutableStateOf(autoScrollFrequency)
-                    }
                     TextField(
-                        value = autoScrollFrequencyState,
-                        onValueChange = {
-                            autoScrollFrequencyState = it
-                            onSetAutoScrollFrequency(it)
-                        },
+                        value = autoScrollFrequency,
+                        onValueChange = onSetAutoScrollFrequency,
                         label = { Text("Интервал автоскролла") },
                         isError = !isAutoScrollEnabled,
                         supportingText = if (!isAutoScrollEnabled) {
@@ -168,7 +158,9 @@ fun ExhUtils(
 @Composable
 private fun ReaderToolAction(title: String, onClick: () -> Unit, onHelp: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        FilledTonalButton(onClick = onClick) { Text(title) }
+        FilledTonalButton(onClick = onClick, modifier = Modifier.weight(1f, fill = false)) {
+            Text(title)
+        }
         IconButton(onClick = onHelp) {
             Icon(Icons.Outlined.HelpOutline, contentDescription = "Справка: $title")
         }

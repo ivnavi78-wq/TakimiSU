@@ -178,6 +178,9 @@ internal class LibraryUpdateLiveProgress(
     fun clear() {
         sources.clear()
         startedAt = null
+        librarySize = null
+        selectedScopeSize = null
+        selectionScope = null
         _running.value = false
     }
 }
