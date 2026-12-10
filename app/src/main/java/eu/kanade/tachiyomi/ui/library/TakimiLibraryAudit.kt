@@ -23,7 +23,34 @@ data class FrozenMangaRecord(
     val frozenAtMillis: Long = System.currentTimeMillis(),
     val sourceId: Long? = null,
     val mangaUrl: String? = null,
-)
+) {
+    internal val needsIdentityRepair: Boolean get() = sourceId == null || mangaUrl.isNullOrBlank()
+
+    /** The caller must have checked uniqueness of the actual database identity. */
+    internal fun recoverIdentity(actualSource: Long, actualUrl: String, favorite: Boolean, categories: Set<Long>): FrozenMangaRecord? {
+        if (!needsIdentityRepair || !FrozenIdentityPolicy.accept(
+                sourceId, mangaUrl, actualSource, actualUrl, favorite, categories == setOf(frozenCategoryId),
+            )
+        ) return null
+        return copy(sourceId = actualSource, mangaUrl = actualUrl)
+    }
+}
+
+internal object FrozenIdentityPolicy {
+    fun accept(
+        recordedSource: Long?,
+        recordedUrl: String?,
+        actualSource: Long,
+        actualUrl: String,
+        favorite: Boolean,
+        onRecordedShelf: Boolean,
+    ): Boolean {
+        if (actualUrl.isBlank() || (recordedSource != null && recordedSource != actualSource) ||
+            (!recordedUrl.isNullOrBlank() && recordedUrl != actualUrl)
+        ) return false
+        return (recordedSource != null && !recordedUrl.isNullOrBlank()) || (favorite && onRecordedShelf)
+    }
+}
 
 @Serializable
 private data class LibraryAuditStateFile(
@@ -496,6 +523,22 @@ object TakimiLibraryAudit {
             }
             return !changed || updateStateLocked(nextFrozen, nextExempt, nextDismissed)
         }
+    }
+
+    /** Compare-and-set, one atomic write for a batch; never alter original categories or chapter history. */
+    internal fun repairFrozenIdentities(repairs: List<Pair<FrozenMangaRecord, FrozenMangaRecord>>): Boolean = synchronized(lock) {
+        if (!loaded) return@synchronized false
+        val next = _frozenByMangaId.value.toMutableMap()
+        for ((expected, replacement) in repairs) {
+            if (next[expected.mangaId] != expected || !expected.needsIdentityRepair) continue
+            if (replacement.sourceId == null || replacement.mangaUrl.isNullOrBlank() ||
+                (expected.sourceId != null && expected.sourceId != replacement.sourceId) ||
+                (!expected.mangaUrl.isNullOrBlank() && expected.mangaUrl != replacement.mangaUrl) ||
+                expected.copy(sourceId = replacement.sourceId, mangaUrl = replacement.mangaUrl) != replacement
+            ) continue
+            next[expected.mangaId] = replacement
+        }
+        next == _frozenByMangaId.value || updateStateLocked(next, _exemptIds.value)
     }
 
     fun exportFrozenRecords(): List<FrozenMangaRecord> = _frozenByMangaId.value.values.toList()

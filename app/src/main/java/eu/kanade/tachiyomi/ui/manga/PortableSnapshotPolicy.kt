@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import eu.kanade.tachiyomi.ui.library.FrozenIdentityPolicy
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
@@ -62,12 +63,7 @@ internal object PortableSnapshotPolicy {
         actualUrl: String,
         favorite: Boolean,
         onRecordedShelf: Boolean,
-    ): Boolean {
-        if (actualUrl.isBlank() || (recordedSource != null && recordedSource != actualSource) ||
-            (!recordedUrl.isNullOrBlank() && recordedUrl != actualUrl)
-        ) return false
-        return (recordedSource != null && !recordedUrl.isNullOrBlank()) || (favorite && onRecordedShelf)
-    }
+    ): Boolean = FrozenIdentityPolicy.accept(recordedSource, recordedUrl, actualSource, actualUrl, favorite, onRecordedShelf)
 
     /** Only a donor with a stored stable identity may be recreated, never a metadata owner. */
     fun canRecoverShadowDonor(requiredOwner: Boolean, localRowExists: Boolean, url: String, exactMatches: Int): Boolean =

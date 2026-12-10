@@ -28,6 +28,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -38,6 +39,7 @@ import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.data.DatabaseHandler
+import tachiyomi.data.manga.MangaMapper
 import tachiyomi.domain.category.interactor.CreateCategoryWithName
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
@@ -322,6 +324,32 @@ object TakimiV21Coordinator {
 
     private val freezeMutex = Mutex()
 
+    // Read only candidates with missing fields. One state-file write, no per-title
+    // repair writes during a bulk audit, and no network calls.
+    private suspend fun repairLegacyFrozenIdentities() {
+        val legacy = TakimiLibraryAudit.frozenByMangaId.value.values.filter { it.needsIdentityRepair }
+        if (legacy.isEmpty()) return
+        val handler = Injekt.get<DatabaseHandler>()
+        val repairs = mutableListOf<Pair<FrozenMangaRecord, FrozenMangaRecord>>()
+        for (batch in legacy.chunked(400)) {
+            currentCoroutineContext().ensureActive()
+            val ids = batch.map { it.mangaId }
+            val (mangas, categories) = handler.await(inTransaction = true) {
+                val mangas = mangasQueries.getPortableMangasByIds(ids, MangaMapper::mapManga).executeAsList().associateBy { it.id }
+                val categories = categoriesQueries.getSyncCategoryIdsByMangaIds(ids).executeAsList()
+                    .groupBy { it.manga_id }
+                mangas to categories
+            }
+            for (record in batch) {
+                val live = mangas[record.mangaId] ?: continue
+                val shelves = categories[live.id].orEmpty().map { it.category_id }.filter { it > 0L }.toSet()
+                val repaired = record.recoverIdentity(live.source, live.url, live.favorite, shelves) ?: continue
+                repairs += record to repaired
+            }
+        }
+        if (repairs.isNotEmpty()) TakimiLibraryAudit.repairFrozenIdentities(repairs)
+    }
+
     suspend fun runAutoFreezeAudit(
         force: Boolean = false,
         preferenceStore: PreferenceStore = Injekt.get(),
@@ -345,6 +373,7 @@ object TakimiV21Coordinator {
         val getChapters = Injekt.get<GetChaptersByMangaId>()
         val setMangaCategories = Injekt.get<SetMangaCategories>()
 
+        repairLegacyFrozenIdentities()
         val library = getLibraryManga.await().distinctBy { it.manga.id }
         val byManga = library.associateBy { it.manga.id }
         for (record in TakimiLibraryAudit.frozenByMangaId.value.values) {
@@ -428,6 +457,16 @@ object TakimiV21Coordinator {
         val chapters = getChapters.await(manga.id, applyFilter = false)
 
         freezeMutex.withLock {
+            val previous = TakimiLibraryAudit.frozenByMangaId.value[manga.id]
+            if (previous?.needsIdentityRepair == true) {
+                val live = uniqueLiveManga(manga)
+                if (live != null) {
+                    val shelves = Injekt.get<GetCategories>().await(live.id)
+                        .filterNot(Category::isSystemCategory).map { it.id }.toSet()
+                    val repaired = previous.recoverIdentity(live.source, live.url, live.favorite, shelves)
+                    if (repaired != null) TakimiLibraryAudit.repairFrozenIdentities(listOf(previous to repaired))
+                }
+            }
             val record = TakimiLibraryAudit.frozenByMangaId.value[manga.id]
             if (record != null && record.sourceId == manga.source && record.mangaUrl == manga.url) {
                 val validCatIds = Injekt.get<GetCategories>().await()

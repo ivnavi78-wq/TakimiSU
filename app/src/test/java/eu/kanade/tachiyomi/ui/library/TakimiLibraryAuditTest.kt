@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.library
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 class TakimiLibraryAuditTest {
@@ -36,6 +37,16 @@ class TakimiLibraryAuditTest {
         assertEquals(listOf(101L), plan.map { it.mangaId })
         assertEquals(listOf(shelf), plan.single().targetCategoryIds)
         assertEquals(90L, plan.single().daysSinceUpdate)
+    }
+
+    @Test
+    fun `legacy identity repair preserves original shelves and chapter state`() {
+        val original = FrozenMangaRecord(101, listOf(3, 9), shelf, 12.0, now, now)
+        assertEquals(original.copy(sourceId = 2L, mangaUrl = "/fixture"), original.recoverIdentity(2, "/fixture", true, setOf(shelf)))
+        assertNull(original.recoverIdentity(2, "/fixture", true, setOf(shelf, 3)))
+        assertNull(original.recoverIdentity(2, "/fixture", false, setOf(shelf)))
+        assertNull(original.copy(sourceId = 3).recoverIdentity(2, "/fixture", true, setOf(shelf)))
+        assertNull(original.copy(mangaUrl = "/other").recoverIdentity(2, "/fixture", true, setOf(shelf)))
     }
 
     @Test
