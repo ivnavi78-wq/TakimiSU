@@ -1,7 +1,6 @@
 package eu.kanade.presentation.more.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -91,12 +90,12 @@ fun PreferenceScreen(
                             }
                         }
                     }
-                    val firstEnabled = preference.preferenceItems.indexOfFirst { it.enabled }
-                    val lastEnabled = preference.preferenceItems.indexOfLast { it.enabled }
                     itemsIndexed(preference.preferenceItems) { index, item ->
-                        if (groupedCards) {
-                            val first = index == firstEnabled
-                            val last = index == lastEnabled
+                        if (groupedCards && item.isConnectedRow()) {
+                            val first = preference.preferenceItems.subList(0, index).lastOrNull { it.enabled }
+                                ?.isConnectedRow() != true
+                            val last = preference.preferenceItems.subList(index + 1, preference.preferenceItems.size)
+                                .firstOrNull { it.enabled }?.isConnectedRow() != true
                             GroupedPreferenceRow(
                                 item = item,
                                 highlightKey = groupHighlight,
@@ -116,12 +115,12 @@ fun PreferenceScreen(
 
                 // Create Preference Item
                 is Preference.PreferenceItem<*, *> -> item {
-                    if (groupedCards && preference !is Preference.PreferenceItem.InfoPreference) {
+                    if (groupedCards && preference.isConnectedRow()) {
                         GroupedPreferenceRow(
                             item = preference,
                             highlightKey = highlightKey.takeIf { highlightGroup == null },
-                            first = i == 0 || items[i - 1] is Preference.PreferenceGroup,
-                            last = i == items.lastIndex || items[i + 1] is Preference.PreferenceGroup,
+                            first = items.subList(0, i).lastOrNull { it.enabled }?.isConnectedRow() != true,
+                            last = items.subList(i + 1, items.size).firstOrNull { it.enabled }?.isConnectedRow() != true,
                         )
                     } else {
                         PreferenceItem(item = preference, highlightKey = highlightKey.takeIf { highlightGroup == null })
@@ -131,6 +130,9 @@ fun PreferenceScreen(
         }
     }
 }
+
+private fun Preference.isConnectedRow(): Boolean = this is Preference.PreferenceItem<*, *> &&
+    this !is Preference.PreferenceItem.InfoPreference && this !is Preference.PreferenceItem.CustomPreference
 
 @Composable
 private fun GroupedPreferenceRow(
@@ -156,10 +158,9 @@ private fun GroupedPreferenceRow(
                 if (item.title == highlightKey) {
                     MaterialTheme.colorScheme.primaryContainer
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
+                    MaterialTheme.colorScheme.surfaceContainer
                 },
-            )
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
+            ),
     ) {
         PreferenceItem(item = item, highlightKey = null)
     }
