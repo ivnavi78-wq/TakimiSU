@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
@@ -269,7 +270,8 @@ private fun UpdateOverview(
 
 @Composable
 private fun UpdateProgressRing(progress: Float) {
-    Box(modifier = Modifier.size(112.dp), contentAlignment = Alignment.Center) {
+    val ringSize = 112.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
+    Box(modifier = Modifier.size(ringSize), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(
             progress = { progress },
             modifier = Modifier.fillMaxSize(),
@@ -304,7 +306,7 @@ private fun UpdateProgressText(current: LibraryUpdateLiveProgress.Snapshot) {
 }
 
 @Composable
-private fun UpdateMetric(label: String, value: Int, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+private fun UpdateMetric(label: String, value: Int, color: Color, modifier: Modifier) {
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.large,
@@ -371,8 +373,11 @@ private fun UpdateSourceRow(name: String, source: LibraryUpdateLiveProgress.Sour
     }
 }
 
-private fun updateFraction(processed: Int, total: Int): Float =
-    if (total > 0) (processed.toFloat() / total).coerceIn(0f, 1f) else 0f
+private fun updateFraction(processed: Int, total: Int): Float = if (total > 0) {
+    (processed.toFloat() / total).coerceIn(0f, 1f)
+} else {
+    0f
+}
 
 private fun elapsedText(millis: Long): String {
     val seconds = millis / 1_000L

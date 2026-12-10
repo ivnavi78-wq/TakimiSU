@@ -213,3 +213,4 @@ jobs:
 
 # Device acceptance checkpoint: settings UX, backup and update fixes, formatting gate before APK.
 # Device acceptance checkpoint: Expressive AMOLED, live update diagnostics and reader/source UX.
+# Device acceptance checkpoint: approved fullscreen library update visual correction.
