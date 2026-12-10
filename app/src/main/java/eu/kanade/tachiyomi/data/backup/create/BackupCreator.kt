@@ -140,6 +140,7 @@ class BackupCreator(
     private suspend fun createVerifiedBackup(uri: Uri, autoDirectory: UniFile?, options: BackupOptions): Uri {
         var file: UniFile? = null
         var freshEmptyDestination = false
+        var outputStarted = false
         try {
             if (autoDirectory == null) {
                 file = UniFile.fromUri(context, uri)
@@ -165,13 +166,15 @@ class BackupCreator(
                 ?: throw IllegalStateException(context.stringResource(MR.strings.create_backup_file_error))
             // SAF cannot promise atomic replacement across all providers. Never
             // deliberately truncate an existing backup; require a fresh empty file.
+            freshEmptyDestination = false
             val existing = context.contentResolver.openInputStream(destination.uri)
                 ?: throw IOException("Backup destination cannot be inspected")
             existing.use {
                 if (it.read() != -1) throw IOException("Backup destination is not empty; choose a new file")
             }
-            currentCoroutineContext().ensureActive()
             freshEmptyDestination = true
+            currentCoroutineContext().ensureActive()
+            outputStarted = true
             val caller = currentCoroutineContext()
             eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
                 eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.BACKUP_WRITE,
@@ -195,7 +198,14 @@ class BackupCreator(
             return fileUri
         } catch (e: Exception) {
             if (freshEmptyDestination) {
-                runCatching { file?.delete() }
+                runCatching {
+                    val candidate = file ?: return@runCatching
+                    // Before writing, remove only a still-empty document. Never remove a
+                    // nonempty file that appeared while gathering the backup snapshot.
+                    if (outputStarted || context.contentResolver.openInputStream(candidate.uri)?.use { it.read() == -1 } == true) {
+                        candidate.delete()
+                    }
+                }
             }
             throw e
         }

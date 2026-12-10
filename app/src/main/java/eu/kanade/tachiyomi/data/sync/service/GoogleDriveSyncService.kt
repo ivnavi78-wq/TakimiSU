@@ -460,6 +460,7 @@ class GoogleDriveService(private val context: Context) {
         onFailure: (String) -> Unit,
     ) {
         var claimedAttempt: DriveAuthorizationAttempts.Attempt? = null
+        var failureStage = "Проверка ответа Google"
         try {
             require(
                 callback.isHierarchical && callback.scheme == "eu.kanade.google.oauth" &&
@@ -467,9 +468,11 @@ class GoogleDriveService(private val context: Context) {
             ) {
                 "Invalid OAuth callback"
             }
+            failureStage = "Проверка сессии входа"
             val state = callback.getQueryParameters("state").singleOrNull()
             val attempt = checkNotNull(authorizationAttempts.consume(state)) { "Unrecognized or expired authorization attempt" }
             claimedAttempt = attempt
+            failureStage = "Разрешение доступа"
             require(callback.getQueryParameters("error").isEmpty()) { "Authorization declined" }
             val authorizationCode = requireNotNull(callback.getQueryParameters("code").singleOrNull())
             require(authorizationCode.isNotBlank()) { "Missing authorization code" }
@@ -479,11 +482,13 @@ class GoogleDriveService(private val context: Context) {
             ) {
                 "Authorization configuration changed"
             }
+            failureStage = "Настройка OAuth"
             val jsonFactory: GsonFactory = GsonFactory.getDefaultInstance()
             val secrets = context.assets.open("client_secrets.json").reader().use {
                 GoogleClientSecrets.load(jsonFactory, it)
             }
 
+            failureStage = "Обмен кода на токен"
             val tokenResponse: GoogleTokenResponse = GoogleAuthorizationCodeTokenRequest(
                 NetHttpTransport(),
                 jsonFactory,
@@ -497,10 +502,12 @@ class GoogleDriveService(private val context: Context) {
                 set("code_verifier", attempt.verifier)
             }.execute()
 
+            failureStage = "Получение токенов"
             // Save the access token and refresh token
             val accessToken = requireNotNull(tokenResponse.accessToken).also { require(it.isNotBlank()) }
             val refreshToken = requireNotNull(tokenResponse.refreshToken).also { require(it.isNotBlank()) }
 
+            failureStage = "Сохранение подключения"
             val updatedDrive = buildGoogleDriveService(accessToken)
             val caller = currentCoroutineContext()
             caller.ensureActive()
@@ -525,9 +532,12 @@ class GoogleDriveService(private val context: Context) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR) { "Failed to handle authorization code" }
+            val code = (e as? TokenResponseException)?.statusCode?.takeIf { it in 100..599 }
+            val category = eu.kanade.tachiyomi.util.crashCategory(e)
+            val detail = if (code != null) "HTTP $code" else category
+            logcat(LogPriority.ERROR) { "Google Drive authorization failed at $failureStage ($detail)" }
             activity.runOnUiThread {
-                onFailure("Google Drive authorization failed")
+                onFailure("$failureStage ($detail)")
             }
         } finally {
             claimedAttempt?.let(authorizationAttempts::discard)

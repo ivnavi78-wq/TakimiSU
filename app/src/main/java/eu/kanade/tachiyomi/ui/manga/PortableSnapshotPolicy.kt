@@ -86,6 +86,7 @@ internal object PortableSnapshotPolicy {
     fun validate(snapshot: TakimiPortableTachibkSnapshot) {
         require(snapshot.schemaVersion in 2..TakimiBackupManager.CURRENT_SCHEMA_VERSION) { "Unsupported portable backup version" }
         require(snapshot.app == TakimiBackupManager.APP_SIGNATURE) { "Unexpected portable backup application" }
+        require(snapshot.unconfirmedFrozenCount >= 0) { "Invalid unconfirmed frozen count" }
         validatePrefs(snapshot.prefs)
         require(snapshot.mangaMeta.groupBy { it.sourceId to it.url }.values.all { it.distinct().size == 1 }) {
             "Conflicting portable manga metadata"

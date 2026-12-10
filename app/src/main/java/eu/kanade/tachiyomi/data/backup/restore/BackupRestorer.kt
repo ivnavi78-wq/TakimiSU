@@ -313,7 +313,7 @@ class BackupRestorer(
                 } catch (e: Exception) {
                     val reason = "library_${mangaRestorer.restoreStage}_${crashCategory(e)}"
                     failuresByReason[reason] = (failuresByReason[reason] ?: 0) + 1
-                    errors.add(Date() to "Library entry: ${crashCategory(e)}")
+                    errors.add(Date() to "Library entry: $reason")
                 }
 
                 restoreProgress += 1

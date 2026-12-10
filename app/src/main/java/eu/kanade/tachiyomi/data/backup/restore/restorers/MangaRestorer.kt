@@ -257,7 +257,7 @@ class MangaRestorer(
 
         // A native backup can contain duplicate URLs in legacy databases.
         // Do not roll back unrelated chapters or the favorite because of one URL.
-        val matches = buildList {
+        val matches = buildList<Pair<Chapter, Chapter?>> {
             for ((url, chapters) in incomingByUrl) {
                 currentCoroutineContext().ensureActive()
                 val local = localByUrl[url].orEmpty()

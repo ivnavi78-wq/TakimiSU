@@ -16,6 +16,17 @@ class PortableSnapshotPolicyTest {
     }
 
     @Test
+    fun `partial native snapshot retains an explicit nonnegative warning count`() {
+        val snapshot = TakimiPortableTachibkSnapshot(unconfirmedFrozenCount = 15)
+        PortableSnapshotPolicy.validate(snapshot)
+        val restored = Json.decodeFromString(TakimiPortableTachibkSnapshot.serializer(), Json.encodeToString(TakimiPortableTachibkSnapshot.serializer(), snapshot))
+        assertEquals(15, restored.unconfirmedFrozenCount)
+        assertThrows(IllegalArgumentException::class.java) {
+            PortableSnapshotPolicy.validate(snapshot.copy(unconfirmedFrozenCount = -1))
+        }
+    }
+
+    @Test
     fun `future schema and foreign application are rejected`() {
         assertThrows(IllegalArgumentException::class.java) {
             PortableSnapshotPolicy.validate(TakimiPortableTachibkSnapshot(schemaVersion = 999))
