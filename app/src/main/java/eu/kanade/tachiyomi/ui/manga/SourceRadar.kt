@@ -8,9 +8,9 @@ import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
+import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.network.InFlightRequests
 import eu.kanade.tachiyomi.network.SourceFailureSignal

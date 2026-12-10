@@ -89,7 +89,6 @@ class EHentaiUpdateNotifier(private val context: Context) {
             setContentText(context.stringResource(MR.strings.action_show_errors))
             setSmallIcon(R.drawable.ic_takimisu_notification)
 
-
             setContentIntent(NotificationReceiver.openErrorLogPendingActivity(context, uri))
         }
     }

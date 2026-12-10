@@ -13,7 +13,12 @@ import tachiyomi.domain.chapter.model.Chapter
 
 class BackupHistoryChapterIdentityTest {
     private val first = Chapter.create().copy(
-        id = 1, url = "/same", name = "Chapter 1", chapterNumber = 1.0, dateFetch = 100, sourceOrder = 1,
+        id = 1,
+        url = "/same",
+        name = "Chapter 1",
+        chapterNumber = 1.0,
+        dateFetch = 100,
+        sourceOrder = 1,
     )
     private val second = first.copy(id = 2, name = "Chapter 2", chapterNumber = 2.0)
 

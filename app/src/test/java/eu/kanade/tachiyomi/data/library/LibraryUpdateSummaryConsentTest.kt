@@ -155,5 +155,4 @@ class LibraryUpdateSummaryConsentTest {
         assertNull(TakimiTimings.exportSnapshot(store, consent))
         assertEquals(emptyMap<TakimiTimings.Metric, TakimiTimings.Bucket>(), TakimiTimings.exportSnapshot(store, next)?.current)
     }
-
 }
