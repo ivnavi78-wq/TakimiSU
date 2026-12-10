@@ -1,12 +1,10 @@
 package eu.kanade.presentation.more.settings.screen
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
 import androidx.compose.material.icons.outlined.Code
@@ -21,20 +19,16 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
@@ -43,7 +37,8 @@ import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.more.settings.screen.about.AboutScreen
-import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
+import eu.kanade.presentation.more.settings.widget.SettingsNavigationTile
+import eu.kanade.presentation.more.settings.widget.SettingsSectionTitle
 import eu.kanade.presentation.util.LocalBackPress
 import eu.kanade.presentation.util.Screen
 import exh.assets.EhAssets
@@ -114,6 +109,7 @@ object SettingsMainScreen : Screen() {
                 val state = rememberLazyListState()
                 // SY -->
                 val items = items.filter { it.screen !is SearchableSettings || it.screen.isEnabled() }
+                    .sortedBy { it.section.ordinal }
                 // SY <--
                 val indexSelected = if (twoPane) {
                     items.indexOfFirst { it.screen::class == navigator.items.first()::class }
@@ -137,33 +133,20 @@ object SettingsMainScreen : Screen() {
                 ) {
                     itemsIndexed(
                         items = items,
-                        key = { _, item -> "settings-main-${item.hashCode()}" },
+                        key = { _, item -> item.screen.key },
                     ) { index, item ->
-                        val selected = indexSelected == index
-                        var modifier: Modifier = Modifier
-                        var contentColor = LocalContentColor.current
-                        if (twoPane) {
-                            modifier = Modifier
-                                .padding(horizontal = 8.dp)
-                                .clip(RoundedCornerShape(24.dp))
-                                .then(
-                                    if (selected) {
-                                        Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                            if (selected) {
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        Column {
+                            if (index == 0 || items[index - 1].section != item.section) {
+                                SettingsSectionTitle(item.section.title)
                             }
-                        }
-                        CompositionLocalProvider(LocalContentColor provides contentColor) {
-                            TextPreferenceWidget(
-                                modifier = modifier,
+                            SettingsNavigationTile(
                                 title = item.titleText ?: stringResource(item.titleRes),
                                 subtitle = item.formatSubtitle(),
                                 icon = item.icon,
-                                onPreferenceClick = { navigator.navigate(item.screen, twoPane) },
+                                selected = indexSelected == index,
+                                first = index == 0 || items[index - 1].section != item.section,
+                                last = index == items.lastIndex || items[index + 1].section != item.section,
+                                onClick = { navigator.navigate(item.screen, twoPane) },
                             )
                         }
                     }
@@ -176,6 +159,14 @@ object SettingsMainScreen : Screen() {
         if (twoPane) replaceAll(screen) else push(screen)
     }
 
+    private enum class Section(val title: String) {
+        TAKIMI("TakimiSU"),
+        READING("Чтение и библиотека"),
+        SOURCES("Источники и сервисы"),
+        DATA("Данные и безопасность"),
+        SYSTEM("Приложение"),
+    }
+
     private data class Item(
         val titleRes: StringResource,
         val subtitleRes: StringResource,
@@ -183,14 +174,23 @@ object SettingsMainScreen : Screen() {
         val formatSubtitle: @Composable () -> String = { stringResource(subtitleRes) },
         val icon: ImageVector,
         val screen: VoyagerScreen,
-    )
+    ) {
+        val section: Section
+            get() = when (screen) {
+                SettingsTakimiScreen -> Section.TAKIMI
+                SettingsAppearanceScreen, SettingsLibraryScreen, SettingsReaderScreen, SettingsDownloadScreen -> Section.READING
+                SettingsTrackingScreen, SettingsConnectionScreen, SettingsBrowseScreen, SettingsEhScreen, SettingsMangadexScreen -> Section.SOURCES
+                SettingsDataScreen, SettingsSecurityScreen -> Section.DATA
+                else -> Section.SYSTEM
+            }
+    }
 
     private val items = listOf(
         Item(
             titleRes = StringResource(0),
             subtitleRes = StringResource(0),
             titleText = "TakimiSU",
-            formatSubtitle = { "Радар, Марафон, Календарь, 144 Гц и бэкап v3" },
+            formatSubtitle = { "Радар, календарь, читалка и дополнительные функции" },
             icon = Icons.Outlined.Tune,
             screen = SettingsTakimiScreen,
         ),
