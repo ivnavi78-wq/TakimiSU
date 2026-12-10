@@ -17,6 +17,7 @@ open class BannerProgressStatus {
         .stateIn(scope, SharingStarted.WhileSubscribed(), false)
 
     suspend fun start() {
+        progress.value = 0f
         _isRunning.emit(true)
     }
 

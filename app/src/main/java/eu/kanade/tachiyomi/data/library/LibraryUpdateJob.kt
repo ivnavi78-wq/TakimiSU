@@ -320,6 +320,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             logcat(LogPriority.ERROR, e)
             Result.failure()
         } finally {
+            liveLibraryUpdate.clear()
             notifier.cancelProgressNotification()
             libraryUpdateStatus.stop()
         }
@@ -650,11 +651,16 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         fun recordDeferred(manga: Manga, reason: String) {
             markDeferred(manga.id)
             deferredCount.incrementAndGet()
+            liveLibraryUpdate.recordDeferred(manga.source)
             deferredReasons.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
             sourceDeferrals.computeIfAbsent(manga.source) { java.util.concurrent.ConcurrentHashMap() }
                 .computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
         }
         val skippedCount = AtomicInteger(0)
+        liveLibraryUpdate.begin(
+            queue = mangaToUpdate.groupingBy { it.manga.source }.eachCount(),
+            automatic = automatic,
+        )
         var summaryStatus = "failed"
         // SY -->
         val mdlistLogged = mdList.isLoggedIn
@@ -691,6 +697,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             val queuedAt = SystemClock.elapsedRealtime()
                             semaphore.withPermit {
                                 val sourceStarted = SystemClock.elapsedRealtime()
+                                val sourceId = mangaInSource.first().manga.source
+                                liveLibraryUpdate.startSource(sourceId)
                                 if (
                                     mdlistLogged &&
                                     mangaInSource.firstOrNull()
@@ -714,7 +722,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                     }
                                 }
 
-                                val sourceId = mangaInSource.firstOrNull()?.manga?.source ?: -1L
                                 val effectiveConcurrency = if (
                                     sourceId in mangaDexSourceIds ||
                                     sourceId == MERGED_SOURCE_ID
@@ -741,7 +748,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     ?: break
                                                 val manga = libraryManga.manga
 
-                                                val executeOne: suspend () -> Unit = executeOne@{
+                                                val processOne: suspend () -> Unit = executeOne@{
                                                     ensureActive()
                                                     // Only actual network cooldowns defer work; local failures reduce concurrency.
                                                     val cooldownReason = SourceRateLimiter.activeCooldownReason(sourceId)
@@ -965,6 +972,16 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     }
                                                 }
 
+                                                val executeOne: suspend () -> Unit = {
+                                                    liveLibraryUpdate.startTitle(sourceId)
+                                                    var processed = false
+                                                    try {
+                                                        processOne()
+                                                        processed = true
+                                                    } finally {
+                                                        liveLibraryUpdate.endTitle(sourceId, processed)
+                                                    }
+                                                }
                                                 if (effectiveConcurrency <= 1 || throttledToSingle.get()) {
                                                     throttleMutex.withLock { executeOne() }
                                                 } else {
@@ -981,12 +998,14 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                     throttledTitles = throttledTitles.get(),
                                     effectiveConcurrency = effectiveConcurrency,
                                 )
+                                liveLibraryUpdate.finishSource(sourceId)
                             }
                         }
                     }
                     .awaitAll()
             }
 
+            liveLibraryUpdate.finishChapterPhase()
             notifier.cancelProgressNotification()
 
             if (newUpdates.isNotEmpty()) {
