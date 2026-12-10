@@ -2,7 +2,7 @@ name: TakimiSU Build
 
 on:
   push:
-    branches: [fix/full-audit]
+    branches: [fix/full-audit, fix/build187-feedback]
     paths:
       - '.github/workflows/takimisu_build.yml'
   workflow_dispatch:
