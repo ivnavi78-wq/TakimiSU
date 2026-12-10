@@ -215,4 +215,11 @@
     <string name="ext_store_signing_key_changed">Репозиторий расширений %1$s теперь указывает на %2$s, но его ключи не совпадают, и провести обновление невозможно. Если вы доверяете новому репозиторию, удалите %1$s и добавьте его снова.</string>
     <string name="mangadex_session_expired_notification_title">Сессия MangaDex просрочилась</string>
     <string name="takimi_fetch_interval_save_failed">Не удалось сохранить интервал обновления. Откройте настройку и повторите попытку.</string>
+    <string name="backup_file_format">Файл .tachibk</string>
+    <string name="backup_choose_destination">Выбрать место сохранения</string>
+    <string name="backup_group_count">%1$s · %2$d из %3$d</string>
+    <string name="backup_group_expanded">Развёрнуто</string>
+    <string name="backup_group_collapsed">Свёрнуто</string>
+    <string name="backup_omits_takimi_settings">Настройки и дополнительные данные TakimiSU, включая заметки, закладки страниц и мосты, не войдут в копию.</string>
+    <string name="backup_includes_private_settings">В копию войдут приватные настройки. Храните файл в безопасном месте.</string>
 </resources>

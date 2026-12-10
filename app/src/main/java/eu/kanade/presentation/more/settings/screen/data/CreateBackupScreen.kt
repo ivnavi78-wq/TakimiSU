@@ -6,10 +6,22 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Book
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -17,8 +29,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.rememberScreenModel
@@ -35,9 +55,8 @@ import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.flow.update
 import tachiyomi.i18n.MR
-import tachiyomi.presentation.core.components.LabeledCheckbox
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.LazyColumnWithAction
-import tachiyomi.presentation.core.components.SectionCard
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -68,6 +87,7 @@ class CreateBackupScreen : Screen() {
             topBar = {
                 AppBar(
                     title = stringResource(MR.strings.pref_create_backup),
+                    subtitle = stringResource(KMR.strings.backup_file_format),
                     navigateUp = navigator::pop,
                     scrollBehavior = it,
                 )
@@ -75,7 +95,7 @@ class CreateBackupScreen : Screen() {
         ) { contentPadding ->
             LazyColumnWithAction(
                 contentPadding = contentPadding,
-                actionLabel = stringResource(MR.strings.action_create),
+                actionLabel = stringResource(KMR.strings.backup_choose_destination),
                 actionEnabled = state.options.canCreate(),
                 onClickAction = {
                     if (!BackupCreateJob.isManualJobRunning(context)) {
@@ -95,67 +115,99 @@ class CreateBackupScreen : Screen() {
                     }
                 }
 
-                item(key = "summary") {
-                    val options = BackupOptions.libraryOptions + BackupOptions.settingsOptions
-                    val selectedCount = options.count { it.enabled(state.options) && it.getter(state.options) }
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        shape = MaterialTheme.shapes.extraLarge,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text("Резервная копия .tachibk", style = MaterialTheme.typography.titleLarge)
-                            Text("$selectedCount из ${options.size}", style = MaterialTheme.typography.displaySmall)
-                            Text("Выберите состав копии до сохранения файла.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                            Text("Копия включает только выбранные доступные разделы.", style = MaterialTheme.typography.bodySmall)
-                            if (state.options.privateSettings && (state.options.appSettings || state.options.sourceSettings)) {
-                                Text(
-                                    "Включены приватные настройки. Храните эти данные безопасно.",
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        }
-                    }
+                item(key = "library") {
+                    BackupGroup(
+                        title = stringResource(MR.strings.label_library),
+                        icon = Icons.Outlined.Book,
+                        entries = BackupOptions.libraryOptions,
+                        options = state.options,
+                        onToggle = model::toggle,
+                    )
                 }
-
-                item {
-                    SectionCard(MR.strings.label_library) {
-                        Text("Выберите данные библиотеки для сохранения в файл .tachibk.")
-                        Options(BackupOptions.libraryOptions, state, model)
+                item(key = "settings") {
+                    BackupGroup(
+                        title = stringResource(MR.strings.label_settings),
+                        icon = Icons.Outlined.Settings,
+                        entries = BackupOptions.settingsOptions,
+                        options = state.options,
+                        onToggle = model::toggle,
+                    )
+                    if (!state.options.appSettings) {
+                        Text(
+                            stringResource(KMR.strings.backup_omits_takimi_settings),
+                            Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
-                }
-
-                item {
-                    SectionCard(MR.strings.label_settings) {
-                        Options(BackupOptions.settingsOptions, state, model)
-                        if (!state.options.appSettings) {
-                            Text("Настройки и дополнительные данные TakimiSU (заметки, закладки страниц, мосты и другие) не войдут в эту копию. Библиотека и выбранные разделы сохраняются отдельно.")
-                        }
+                    if (state.options.privateSettings && (state.options.appSettings || state.options.sourceSettings)) {
+                        Text(
+                            stringResource(KMR.strings.backup_includes_private_settings),
+                            Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
             }
         }
     }
+}
 
-    @Composable
-    private fun Options(
-        options: ImmutableList<BackupOptions.Entry>,
-        state: CreateBackupScreenModel.State,
-        model: CreateBackupScreenModel,
+@Composable
+private fun BackupGroup(
+    title: String,
+    icon: ImageVector,
+    entries: ImmutableList<BackupOptions.Entry>,
+    options: BackupOptions,
+    onToggle: ((BackupOptions, Boolean) -> BackupOptions, Boolean) -> Unit,
+) {
+    var expanded by rememberSaveable { mutableStateOf(true) }
+    val count = entries.count { it.enabled(options) && it.getter(options) }
+    val expansionState = stringResource(if (expanded) KMR.strings.backup_group_expanded else KMR.strings.backup_group_collapsed)
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        options.forEach { option ->
-            LabeledCheckbox(
-                label = stringResource(option.label),
-                checked = option.getter(state.options),
-                onCheckedChange = {
-                    model.toggle(option.setter, it)
-                },
-                enabled = option.enabled(state.options),
-            )
+        Column {
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
+                    .semantics { stateDescription = expansionState }
+                    .heightIn(min = 56.dp).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    stringResource(KMR.strings.backup_group_count, title, count, entries.size),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
+            }
+            if (expanded) {
+                entries.forEach { entry ->
+                    val enabled = entry.enabled(options)
+                    val checked = enabled && entry.getter(options)
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(
+                            value = checked,
+                            enabled = enabled,
+                            role = Role.Checkbox,
+                            onValueChange = { onToggle(entry.setter, it) },
+                        ).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+                        Text(
+                            stringResource(entry.label),
+                            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
     }
 }
