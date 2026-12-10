@@ -1,13 +1,14 @@
 package mihon.feature.migration.config
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,17 +18,17 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.outlined.Deselect
 import androidx.compose.material.icons.outlined.DragHandle
-import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -71,7 +72,6 @@ import tachiyomi.domain.source.model.Source
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
-import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
 import tachiyomi.presentation.core.components.Pill
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -79,7 +79,6 @@ import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.icons.FlagEmoji
 import tachiyomi.presentation.core.screens.LoadingScreen
-import tachiyomi.presentation.core.util.shouldExpandFAB
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -103,7 +102,7 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
         val state by screenModel.state.collectAsState()
 
         // KMK -->
-        var searchQuery by remember { mutableStateOf("") }
+        var searchQuery by rememberSaveable { mutableStateOf("") }
         BackHandler(enabled = searchQuery.isNotBlank()) {
             searchQuery = ""
         }
@@ -155,65 +154,59 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
             }
         }
 
+        val selectedCount = state.sources.count { it.isSelected }
         val lazyListState = rememberLazyListState()
         Scaffold(
             topBar = {
                 AppBar(
-                    title = stringResource(SYMR.strings.select_sources),
+                    title = stringResource(KMR.strings.migrate_where_to_search),
                     navigateUp = navigator::pop,
                     scrollBehavior = it,
                     actions = {
                         AppBarActions(
                             persistentListOf(
-                                AppBar.Action(
+                                AppBar.OverflowAction(
                                     title = stringResource(MR.strings.migrationConfigScreen_selectPinnedLabel),
-                                    icon = Icons.Outlined.PushPin,
                                     onClick = { screenModel.toggleSelection(ScreenModel.SelectionConfig.Pinned) },
-                                ),
-                                AppBar.Action(
-                                    title = stringResource(MR.strings.migrationConfigScreen_selectNoneLabel),
-                                    icon = Icons.Outlined.Deselect,
-                                    onClick = { screenModel.toggleSelection(ScreenModel.SelectionConfig.None) },
                                 ),
                                 AppBar.OverflowAction(
                                     title = stringResource(MR.strings.migrationConfigScreen_selectEnabledLabel),
                                     onClick = { screenModel.toggleSelection(ScreenModel.SelectionConfig.Enabled) },
-                                ),
-                                AppBar.OverflowAction(
-                                    title = stringResource(MR.strings.migrationConfigScreen_selectAllLabel),
-                                    onClick = { screenModel.toggleSelection(ScreenModel.SelectionConfig.All) },
                                 ),
                             ),
                         )
                     },
                 )
             },
-            floatingActionButton = {
-                // KMK -->
-                AnimatedVisibility(
-                    visible = selectedSources.isNotEmpty(),
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    content = {
-                        // KMK <--
-                        SmallExtendedFloatingActionButton(
-                            text = { Text(text = stringResource(MR.strings.migrationConfigScreen_continueButtonText)) },
-                            icon = { Icon(imageVector = Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null) },
-                            onClick = {
-                                screenModel.saveSources()
-                                continueMigration(openSheet = true, extraSearchQuery = null)
-                            },
-                            expanded = lazyListState.shouldExpandFAB(),
-                        )
-                    },
-                )
+            bottomBar = {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Row {
+                        TextButton(
+                            modifier = Modifier.weight(1f),
+                            enabled = selectedCount < state.sources.size,
+                            onClick = { screenModel.toggleSelection(ScreenModel.SelectionConfig.All) },
+                        ) { Text(stringResource(MR.strings.action_select_all)) }
+                        TextButton(
+                            modifier = Modifier.weight(1f),
+                            enabled = selectedCount > 0,
+                            onClick = { screenModel.toggleSelection(ScreenModel.SelectionConfig.None) },
+                        ) { Text(stringResource(KMR.strings.migrate_clear_sources)) }
+                    }
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = selectedCount > 0,
+                        onClick = {
+                            screenModel.saveSources()
+                            continueMigration(openSheet = true, extraSearchQuery = null)
+                        },
+                    ) { Text(stringResource(MR.strings.migrationConfigScreen_continueButtonText)) }
+                }
             },
         ) { contentPadding ->
             val reorderableState = rememberReorderableLazyListState(lazyListState, contentPadding) { from, to ->
-                val fromIndex = selectedSources.indexOfFirst { it.id == from.key }
-                val toIndex = selectedSources.indexOfFirst { it.id == to.key }
-                if (fromIndex == -1 || toIndex == -1) return@rememberReorderableLazyListState
-                screenModel.orderSource(fromIndex, toIndex)
+                val fromId = from.key as? Long
+                val toId = to.key as? Long
+                if (fromId != null && toId != null) screenModel.orderSource(fromId, toId)
             }
             // KMK -->
             Box(
@@ -242,8 +235,8 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
                                         } else {
                                             MR.strings.migrationConfigScreen_availableHeader
                                         },
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    ) + " · ${sources.size}",
+                                    style = MaterialTheme.typography.titleMedium,
                                     modifier = Modifier
                                         .padding(MaterialTheme.padding.medium)
                                         .animateItem(),
@@ -261,7 +254,6 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
                                 showLanguage = showLanguage,
                                 dragEnabled = selectedSourceList && sources.size > 1,
                                 state = reorderableState,
-                                key = { if (selectedSourceList) it.id else "available-${it.id}" },
                                 onClick = { screenModel.toggleSelection(item.id) },
                             )
                         }
@@ -312,7 +304,6 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
         showLanguage: Boolean,
         dragEnabled: Boolean,
         state: ReorderableLazyListState,
-        key: (MigrationSource) -> Any,
         onClick: () -> Unit,
     ) {
         val shape = remember(firstItem, lastItem) {
@@ -323,7 +314,7 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
 
         ReorderableItem(
             state = state,
-            key = key(source),
+            key = source.id,
             enabled = dragEnabled,
         ) { _ ->
             ElevatedCard(
@@ -379,18 +370,22 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
                     }
                 }
             },
-            trailingContent = if (dragEnabled) {
-                {
-                    Icon(
-                        imageVector = Icons.Outlined.DragHandle,
-                        contentDescription = null,
-                        modifier = with(scope) {
-                            Modifier.draggableHandle()
-                        },
-                    )
+            trailingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (source.isSelected) {
+                        Checkbox(checked = true, onCheckedChange = null)
+                    } else {
+                        Icon(Icons.Outlined.Add, contentDescription = null)
+                    }
+                    if (dragEnabled) {
+                        Box(
+                            modifier = with(scope) { Modifier.size(48.dp).draggableHandle() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Outlined.DragHandle, contentDescription = stringResource(KMR.strings.migrate_source_order))
+                        }
+                    }
                 }
-            } else {
-                null
             },
             colors = ListItemDefaults.colors(
                 containerColor = Color.Transparent,
@@ -440,7 +435,9 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
 
         private fun initSources() {
             val languages = sourcePreferences.enabledLanguages().get()
-            val includedSources = sourcePreferences.migrationSources().get()
+            val savedSelection = sourcePreferences.migrationSources()
+            val hasSavedSelection = savedSelection.isSet()
+            val includedSources = savedSelection.get()
                 // KMK -->
                 .mapIndexed { index, id -> id to index }.toMap()
             // KMK <--
@@ -462,7 +459,7 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
                     MigrationSource(
                         source = source,
                         isSelected = when {
-                            includedSources.isNotEmpty() -> source.id in includedSources
+                            hasSavedSelection -> source.id in includedSources
                             pinnedSources.isNotEmpty() -> source.id in pinnedSources
                             else -> source.id !in disabledSources
                         },
@@ -499,13 +496,12 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
             }
         }
 
-        fun orderSource(from: Int, to: Int) {
-            updateSources {
-                it.toMutableList()
-                    .apply {
-                        add(to, removeAt(from))
-                    }
-                    .toList()
+        fun orderSource(fromId: Long, toId: Long) {
+            updateSources { sources ->
+                val from = sources.indexOfFirst { it.isSelected && it.id == fromId }
+                val to = sources.indexOfFirst { it.isSelected && it.id == toId }
+                if (from < 0 || to < 0 || from == to) return@updateSources sources
+                sources.toMutableList().apply { add(to, removeAt(from)) }
             }
         }
 

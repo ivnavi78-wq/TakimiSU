@@ -323,4 +323,7 @@
     <string name="migrate_titles_count">Тайтлы для переноса · %1$d</string>
     <string name="migrate_config_count">Настроить перенос · %1$d</string>
     <string name="migrate_select_multiple">Выбрать несколько</string>
+    <string name="migrate_where_to_search">Где искать замену?</string>
+    <string name="migrate_clear_sources">Снять выбор</string>
+    <string name="migrate_source_order">Изменить порядок источника</string>
 </resources>
