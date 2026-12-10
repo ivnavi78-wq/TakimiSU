@@ -64,6 +64,9 @@ class MangaRestorer(
         private set
     private val manualIncomingIdentities = mutableMapOf<String, List<BackupHistoryChapterIdentity>>()
     private val manualAmbiguousHistoryUrls = mutableSetOf<String>()
+    // KMK -->
+    private var syncedChapterTargets = emptyMap<String, List<SyncChapterRestorePolicy.RestoredChapter>>()
+    // KMK <--
     private var now = ZonedDateTime.now()
     private var currentFetchWindow = fetchInterval.getWindow(now)
 
@@ -110,6 +113,9 @@ class MangaRestorer(
         manualHistoryConflicts = 0
         manualIncomingIdentities.clear()
         manualAmbiguousHistoryUrls.clear()
+        // KMK -->
+        syncedChapterTargets = emptyMap()
+        // KMK <--
         handler.await(inTransaction = true) {
             val manga = EXHMigrations.migrateBackupEntry(backupManga.getMangaImpl())
             check(mangasQueries.countMangaByUrlAndSource(manga.url, manga.source).executeAsOne() <= 1L) {
@@ -265,55 +271,57 @@ class MangaRestorer(
                 manualIncomingIdentities[url] = rows.map { BackupHistoryChapterIdentity.from(it) }
             }
         }
-        if (isSync) {
-            check(localByUrl.values.all { it.size == 1 }) { "Ambiguous local chapter identity" }
-            check(incomingByUrl.values.all { it.size == 1 }) { "Duplicate backup chapter identity" }
-        }
 
         // A native backup can contain duplicate URLs in legacy databases.
         // Do not roll back unrelated chapters or the favorite because of one URL.
-        val matches = buildList<Pair<Chapter, Chapter?>> {
-            for ((url, chapters) in incomingByUrl) {
-                currentCoroutineContext().ensureActive()
-                val local = localByUrl[url].orEmpty()
-                if (chapters.size == 1 && local.size <= 1) {
-                    add(chapters.single() to local.singleOrNull())
-                    continue
-                }
-                // Only use additional identity fields when the URL alone is ambiguous.
-                // Never delete or arbitrarily choose a local duplicate.
-                val incomingKeys = chapters.groupBy { Triple(it.name, it.scanlator?.ifBlank { null }, it.chapterNumber.toFloat()) }
-                val localKeys = local.groupBy { Triple(it.name, it.scanlator?.ifBlank { null }, it.chapterNumber.toFloat()) }
-                for ((key, copies) in incomingKeys) {
-                    val candidates = localKeys[key].orEmpty()
-                    if (candidates.isEmpty()) {
-                        // An empty target has no competing local identity: preserve every backup row.
-                        copies.forEach { add(it to null) }
-                    } else if (copies.size == 1 && candidates.size == 1) {
-                        add(copies.single() to candidates.single())
-                    } else if (ManualChapterRestorePolicy.sameRows(copies, candidates)) {
-                        // Repeated import of identical duplicate rows: nothing to write or guess.
+        // KMK -->
+        val matches = if (isSync) {
+            SyncChapterRestorePolicy.match(incoming, localChapters)
+        } else {
+            buildList<Pair<Chapter, Chapter?>> {
+                for ((url, chapters) in incomingByUrl) {
+                    currentCoroutineContext().ensureActive()
+                    val local = localByUrl[url].orEmpty()
+                    if (chapters.size == 1 && local.size <= 1) {
+                        add(chapters.single() to local.singleOrNull())
                         continue
-                    } else {
-                        val matchedIds = mutableSetOf<Long>()
-                        val exactMatches = copies.map { chapter ->
-                            val identity = BackupHistoryChapterIdentity.from(chapter)
-                            val localChapter = candidates.filter(identity::matchesExact).singleOrNull()
-                            chapter to localChapter
-                        }
-                        // Never assign two incoming rows to one local row or guess by list order.
-                        val matchCounts = exactMatches.mapNotNull { it.second?.id }.groupingBy { it }.eachCount()
-                        for ((chapter, localChapter) in exactMatches) {
-                            if (localChapter != null && matchCounts[localChapter.id] == 1 && matchedIds.add(localChapter.id)) {
-                                add(chapter to localChapter)
-                            } else {
-                                manualChapterConflicts++
+                    }
+                    // Only use additional identity fields when the URL alone is ambiguous.
+                    // Never delete or arbitrarily choose a local duplicate.
+                    val incomingKeys = chapters.groupBy { Triple(it.name, it.scanlator?.ifBlank { null }, it.chapterNumber.toFloat()) }
+                    val localKeys = local.groupBy { Triple(it.name, it.scanlator?.ifBlank { null }, it.chapterNumber.toFloat()) }
+                    for ((key, copies) in incomingKeys) {
+                        val candidates = localKeys[key].orEmpty()
+                        if (candidates.isEmpty()) {
+                            // An empty target has no competing local identity: preserve every backup row.
+                            copies.forEach { add(it to null) }
+                        } else if (copies.size == 1 && candidates.size == 1) {
+                            add(copies.single() to candidates.single())
+                        } else if (ManualChapterRestorePolicy.sameRows(copies, candidates)) {
+                            // Repeated import of identical duplicate rows: nothing to write or guess.
+                            continue
+                        } else {
+                            val matchedIds = mutableSetOf<Long>()
+                            val exactMatches = copies.map { chapter ->
+                                val identity = BackupHistoryChapterIdentity.from(chapter)
+                                val localChapter = candidates.filter(identity::matchesExact).singleOrNull()
+                                chapter to localChapter
+                            }
+                            // Never assign two incoming rows to one local row or guess by list order.
+                            val matchCounts = exactMatches.mapNotNull { it.second?.id }.groupingBy { it }.eachCount()
+                            for ((chapter, localChapter) in exactMatches) {
+                                if (localChapter != null && matchCounts[localChapter.id] == 1 && matchedIds.add(localChapter.id)) {
+                                    add(chapter to localChapter)
+                                } else {
+                                    manualChapterConflicts++
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        // KMK <--
 
         val (existingChapters, newChapters) = matches
             .mapNotNull { (chapter, dbChapter) ->
@@ -333,30 +341,25 @@ class MangaRestorer(
 
         insertNewChapters(newChapters)
         updateExistingChapters(existingChapters)
+        // KMK -->
+        if (isSync) {
+            val restored = if (newChapters.isEmpty()) {
+                matches
+            } else {
+                SyncChapterRestorePolicy.match(incoming, getChaptersByMangaId.awaitStrict(manga.id, applyFilter = false))
+            }
+            syncedChapterTargets = restored.map { (chapter, local) ->
+                SyncChapterRestorePolicy.RestoredChapter(chapter, checkNotNull(local).id)
+            }.groupBy { it.incoming.url }
+        }
+        // KMK <--
     }
 
     private fun updateChapterBasedOnSyncState(chapter: Chapter, dbChapter: Chapter): Chapter {
         return if (isSync) {
-            chapter.copy(
-                id = dbChapter.id,
-                bookmark = RestoreConflictPolicy.syncedBookmark(dbChapter.bookmark, dbChapter.version, chapter.bookmark, chapter.version),
-                read = when {
-                    dbChapter.version > chapter.version -> dbChapter.read
-                    dbChapter.version == chapter.version -> chapter.read || dbChapter.read
-                    else -> chapter.read
-                },
-                lastPageRead = when {
-                    dbChapter.version > chapter.version -> dbChapter.lastPageRead
-                    dbChapter.version == chapter.version -> max(chapter.lastPageRead, dbChapter.lastPageRead)
-                    else -> chapter.lastPageRead
-                },
-                version = max(chapter.version, dbChapter.version),
-                memo = if (dbChapter.version > chapter.version) dbChapter.memo else chapter.memo,
-                // KMK -->
-                sourceOrder = max(chapter.sourceOrder, dbChapter.sourceOrder),
-                dateUpload = min(chapter.dateUpload, dbChapter.dateUpload),
-                // KMK <--
-            )
+            // KMK -->
+            SyncChapterRestorePolicy.merge(chapter, dbChapter)
+            // KMK <--
         } else {
             RestoreConflictPolicy.mergeManualProgress(chapter.copyFrom(dbChapter), dbChapter)
                 .copy(
@@ -405,25 +408,41 @@ class MangaRestorer(
     private suspend fun updateExistingChapters(chapters: List<Chapter>) {
         handler.await(true) {
             chapters.forEach { chapter ->
-                chaptersQueries.update(
-                    mangaId = null,
-                    url = null,
-                    name = null,
-                    scanlator = null,
-                    read = chapter.read,
-                    bookmark = chapter.bookmark,
-                    lastPageRead = chapter.lastPageRead,
-                    chapterNumber = null,
-                    dateFetch = null,
-                    // KMK -->
-                    sourceOrder = chapter.sourceOrder,
-                    dateUpload = chapter.dateUpload,
-                    // KMK <--
-                    chapterId = chapter.id,
-                    version = chapter.version,
-                    isSyncing = 1,
-                    memo = chapter.memo.let(MemoColumnAdapter::encode),
-                )
+                // KMK -->
+                if (isSync) {
+                    chaptersQueries.updateSyncChapterState(
+                        name = chapter.name,
+                        scanlator = chapter.scanlator,
+                        chapterNumber = chapter.chapterNumber,
+                        read = chapter.read,
+                        bookmark = chapter.bookmark,
+                        lastPageRead = chapter.lastPageRead,
+                        sourceOrder = chapter.sourceOrder,
+                        dateUpload = chapter.dateUpload,
+                        version = chapter.version,
+                        memo = chapter.memo,
+                        chapterId = chapter.id,
+                    )
+                } else {
+                    chaptersQueries.update(
+                        mangaId = null,
+                        url = null,
+                        name = null,
+                        scanlator = null,
+                        read = chapter.read,
+                        bookmark = chapter.bookmark,
+                        lastPageRead = chapter.lastPageRead,
+                        chapterNumber = null,
+                        dateFetch = null,
+                        sourceOrder = chapter.sourceOrder,
+                        dateUpload = chapter.dateUpload,
+                        chapterId = chapter.id,
+                        version = chapter.version,
+                        isSyncing = 1,
+                        memo = chapter.memo.let(MemoColumnAdapter::encode),
+                    )
+                }
+                // KMK <--
             }
         }
     }
@@ -553,7 +572,7 @@ class MangaRestorer(
                 url in manualAmbiguousHistoryUrls || chapterIds[url].orEmpty().size > 1 ||
                     historyByUrl.getValue(url).any { it.chapterIdentity != null }
             }
-            val candidatesByUrl = if (!isSync && needsDisambiguation) {
+            val candidatesByUrl = if (needsDisambiguation) {
                 getChaptersByMangaId.awaitStrict(manga.id, applyFilter = false).groupBy { it.url }
             } else {
                 emptyMap()
@@ -563,11 +582,17 @@ class MangaRestorer(
                 currentCoroutineContext().ensureActive()
                 val ids = chapterIds[chapterUrl].orEmpty()
                 val ambiguous = ids.size > 1 || chapterUrl in manualAmbiguousHistoryUrls
-                if (isSync) check(!ambiguous) { "Ambiguous history chapter identity" }
                 for (copy in copies) {
                     val identity = copy.chapterIdentity
                     val target = when {
-                        isSync -> ids.singleOrNull()
+                        // KMK -->
+                        isSync && identity == null && !ambiguous && syncedChapterTargets[chapterUrl].isNullOrEmpty() -> ids.singleOrNull()
+                        isSync -> SyncChapterRestorePolicy.historyTarget(
+                            copy,
+                            syncedChapterTargets[chapterUrl].orEmpty(),
+                            candidatesByUrl[chapterUrl].orEmpty(),
+                        )
+                        // KMK <--
                         !ambiguous && identity == null -> ids.singleOrNull()
                         identity != null -> {
                             val candidates = candidatesByUrl[chapterUrl].orEmpty()
@@ -598,7 +623,7 @@ class MangaRestorer(
                         }
                     }
                     if (target == null) {
-                        if (ambiguous || identity != null) manualHistoryConflicts++
+                        if (!isSync && (ambiguous || identity != null)) manualHistoryConflicts++
                         continue
                     }
                     if (!isSync && copy.readingSessions.any { session ->

@@ -6,7 +6,6 @@ import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.BackupPreferencePolicy
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
-import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
@@ -185,9 +184,15 @@ abstract class SyncService(
             when {
                 local == null -> requireNotNull(remote).copyForMerge().apply {
                     categories = remapCategories(remote, remoteCategoriesMapByOrder)
+                    // KMK -->
+                    history = SyncMergePolicy.mergeHistory(remote.history, emptyList(), remote.chapters, mergedChapters = remote.chapters)
+                    // KMK <--
                 }
                 remote == null -> local.copyForMerge().apply {
                     categories = remapCategories(local, localCategoriesMapByOrder)
+                    // KMK -->
+                    history = SyncMergePolicy.mergeHistory(local.history, emptyList(), local.chapters, mergedChapters = local.chapters)
+                    // KMK <--
                 }
                 else -> {
                     val winner = if (local.version >= remote.version) local else remote
@@ -201,8 +206,11 @@ abstract class SyncService(
                     }
                     winner.copyForMerge().apply {
                         CustomMetadataPolicy.copyPreferred(this, local, remote, exchangeSettings.customInfo)
-                        chapters = mergeChapters(local.chapters, remote.chapters)
-                        history = SyncMergePolicy.mergeHistory(local.history, remote.history)
+                        // KMK -->
+                        val splitUrls = SyncChapterIdentityPolicy.splitUrlsForMerge(local.chapters, remote.chapters, local.history, remote.history)
+                        chapters = SyncMergePolicy.mergeChapters(local.chapters, remote.chapters, splitUrls)
+                        history = SyncMergePolicy.mergeHistory(local.history, remote.history, local.chapters, remote.chapters, chapters, splitUrls)
+                        // KMK <--
                         // A tracker service ID alone does not identify the tracked media.
                         val other = if (winner === local) remote else local
                         tracking = TrackerRestorePolicy.mergeSnapshots(winner.tracking, other.tracking)
@@ -231,59 +239,6 @@ abstract class SyncService(
         }
 
         return mergedList
-    }
-
-/**
-     * Merges two lists of BackupChapter objects, selecting the most recent chapter based on the lastModifiedAt value.
-     * If lastModifiedAt is null for a chapter, it treats that chapter as the oldest possible for comparison purposes.
-     * This function is designed to reconcile local and remote chapter lists, ensuring the most up-to-date chapter is retained.
-     *
-     * @param localChapters The list of local BackupChapter objects.
-     * @param remoteChapters The list of remote BackupChapter objects.
-     * @return A list of BackupChapter objects, each representing the most recent version of the chapter from either local or remote sources.
-     *
-     * - This function is used in scenarios where local and remote chapter lists need to be synchronized.
-     * - It iterates over the union of the URLs from both local and remote chapters.
-     * - For each URL, it compares the corresponding local and remote chapters based on the lastModifiedAt value.
-     * - If only one source (local or remote) has the chapter for a URL, that chapter is used.
-     * - If both sources have the chapter, the one with the more recent lastModifiedAt value is chosen.
-     * - If lastModifiedAt is null or missing, the chapter is considered the oldest for safety, ensuring that any chapter with a valid timestamp is preferred.
-     * - The resulting list contains the most recent chapters from the combined set of local and remote chapters.
-     */
-    private fun mergeChapters(
-        localChapters: List<BackupChapter>,
-        remoteChapters: List<BackupChapter>,
-    ): List<BackupChapter> {
-        val logTag = "MergeChapters"
-
-        fun chapterCompositeKey(chapter: BackupChapter): String {
-            return chapter.url
-        }
-
-        val localChapterMap = localChapters.associateBy { chapterCompositeKey(it) }
-        val remoteChapterMap = remoteChapters.associateBy { chapterCompositeKey(it) }
-        check(localChapterMap.size == localChapters.size && remoteChapterMap.size == remoteChapters.size) { "Duplicate chapter identity in sync snapshot" }
-
-        logcat(LogPriority.DEBUG, logTag) {
-            "Starting chapter merge. Local chapters: ${localChapters.size}, Remote chapters: ${remoteChapters.size}"
-        }
-
-        // Merge both chapter maps based on version numbers
-        val mergedChapters = (localChapterMap.keys + remoteChapterMap.keys).mapNotNull { compositeKey ->
-            val localChapter = localChapterMap[compositeKey]
-            val remoteChapter = remoteChapterMap[compositeKey]
-
-            when {
-                localChapter != null && remoteChapter != null ->
-                    SyncMergePolicy.mergeChapter(localChapter, remoteChapter, localChapters.size < remoteChapters.size)
-                localChapter != null -> localChapter
-                else -> remoteChapter
-            }
-        }
-
-        logcat(LogPriority.DEBUG, logTag) { "Chapter merge completed. Total merged chapters: ${mergedChapters.size}" }
-
-        return mergedChapters
     }
 
     /**

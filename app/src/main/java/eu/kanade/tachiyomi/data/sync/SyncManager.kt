@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
+import eu.kanade.tachiyomi.data.backup.models.BackupHistoryChapterIdentity
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
@@ -21,6 +22,7 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
 import eu.kanade.tachiyomi.data.sync.service.SyncApplyPolicy
+import eu.kanade.tachiyomi.data.sync.service.SyncChapterIdentityPolicy
 import eu.kanade.tachiyomi.data.sync.service.SyncData
 import eu.kanade.tachiyomi.data.sync.service.SyncNoOpPolicy
 import eu.kanade.tachiyomi.data.sync.service.SyncSnapshotPolicy
@@ -208,6 +210,18 @@ class SyncManager(
 
         logcat(LogPriority.DEBUG) { "Begin create backup" }
         val backupManga = backupCreator.backupMangas(databaseManga, backupOptions)
+        // KMK -->
+        // Chapters can be excluded while history still references a shared URL.
+        // Check only those titles against all local siblings; do not add chapters to the payload.
+        val historyOnlyEntries = if (syncOptions.history && !syncOptions.chapters) {
+            val idsByIdentity = databaseManga.associate { (it.source to it.url) to it.id }
+            backupManga.filter { manga -> manga.history.any { it.chapterIdentity != null } }
+                .map { manga -> idsByIdentity.getValue(manga.source to manga.url) to manga }
+        } else {
+            emptyList()
+        }
+        requireUnambiguousHistoryOnlyChapters(historyOnlyEntries)
+        // KMK <--
         val backup = Backup(
             backupManga = backupManga,
             backupCategories = backupCreator.backupCategories(backupOptions),
@@ -266,6 +280,9 @@ class SyncManager(
         val remoteBackup = syncService?.doSync(syncData, beforeUpload = {
             onStage(SyncStage.PRE_UPLOAD_CHECK)
             requireUnchangedLocalState()
+            // KMK -->
+            requireUnambiguousHistoryOnlyChapters(historyOnlyEntries)
+            // KMK <--
             onStage(SyncStage.REMOTE_EXCHANGE)
         })
 
@@ -463,6 +480,36 @@ class SyncManager(
     }
 
     // KMK -->
+    private suspend fun requireUnambiguousHistoryOnlyChapters(entries: List<Pair<Long, BackupManga>>) {
+        var affectedTitles = 0
+        var unresolvedRows = 0
+        for (batch in entries.chunked(32)) {
+            currentCoroutineContext().ensureActive()
+            val urls = batch.flatMap { it.second.history }.filter { it.chapterIdentity != null }.mapTo(HashSet()) { it.url }
+            val actual = handler.await {
+                chaptersQueries.getBackupChaptersByMangaIds(batch.map { it.first }).executeAsList()
+                    .filter { it.url in urls }.groupBy({ it.manga_id }) {
+                        SyncChapterIdentityPolicy.key(it.url, it.name, it.scanlator, it.chapter_number.toFloat(), urls)
+                    }
+            }
+            for ((id, manga) in batch) {
+                val count = SyncChapterIdentityPolicy.unresolvedHistoryCount(manga.history, actual[id].orEmpty())
+                if (count > 0) {
+                    affectedTitles++
+                    unresolvedRows += count
+                }
+            }
+        }
+        if (affectedTitles > 0) {
+            throw SyncSnapshotPolicy.InvalidSnapshot(
+                "ambiguous_history_chapter",
+                mapOf("ambiguous_history_titles" to affectedTitles, "ambiguous_history_rows" to unresolvedRows),
+            )
+        }
+    }
+    // KMK <--
+
+    // KMK -->
     private data class FilterState(
         val categoryNames: Set<String> = emptySet(),
         val history: List<BackupHistory> = emptyList(),
@@ -495,7 +542,7 @@ class SyncManager(
         }
         val history = if (historyIds.isNotEmpty()) {
             val sessions = historyQueries.getSyncSessionsByMangaIds(historyIds).executeAsList().groupBy { it.chapter_id }
-            historyQueries.getSyncHistoryByMangaIds(historyIds).executeAsList().groupBy { it.manga_id }
+            historyQueries.getBackupHistoryByMangaIds(historyIds).executeAsList().groupBy { it.manga_id }
                 .mapValues { (_, rows) ->
                     rows.map { row ->
                         BackupHistory(
@@ -505,6 +552,20 @@ class SyncManager(
                             sessions[row.chapter_id].orEmpty().map {
                                 BackupReadingSession(it.session_id, it.ended_at_millis, it.duration_millis)
                             },
+                            // KMK -->
+                            chapterIdentity = if (row.duplicate_url != 0L) {
+                                BackupHistoryChapterIdentity(
+                                    row.name,
+                                    row.scanlator,
+                                    row.chapter_number.toFloat(),
+                                    row.date_fetch,
+                                    row.date_upload,
+                                    row.source_order,
+                                )
+                            } else {
+                                null
+                            },
+                            // KMK <--
                         )
                     }
                 }
@@ -596,24 +657,34 @@ class SyncManager(
     }
 
     private fun areChaptersDifferent(localChapters: List<GetSyncChapterComparisonByMangaId>, remoteChapters: List<BackupChapter>): Boolean {
-        val localChapterMap = localChapters.associateBy { it.url }
-        val remoteChapterMap = remoteChapters.associateBy { it.url }
+        // KMK -->
+        val splitUrls = SyncChapterIdentityPolicy.splitUrls(localChapters.map { it.url }, remoteChapters.map { it.url })
+        val localChapterMap = localChapters.associateBy {
+            SyncChapterIdentityPolicy.key(it.url, it.name, it.scanlator, it.chapter_number.toFloat(), splitUrls)
+        }
+        val remoteChapterMap = remoteChapters.associateBy { SyncChapterIdentityPolicy.key(it, splitUrls) }
         check(localChapterMap.size == localChapters.size && remoteChapterMap.size == remoteChapters.size) {
             "Ambiguous chapter identity during sync apply"
         }
+        // KMK <--
 
         if (localChapterMap.size != remoteChapterMap.size) {
             return true
         }
 
-        for ((url, localChapter) in localChapterMap) {
-            val remoteChapter = remoteChapterMap[url]
+        for ((identity, localChapter) in localChapterMap) {
+            val remoteChapter = remoteChapterMap[identity]
 
             // If a matching remote chapter doesn't exist, or the version numbers are different, consider them different
             if (remoteChapter == null || localChapter.version != remoteChapter.version ||
                 localChapter.read != remoteChapter.read ||
                 localChapter.bookmark != remoteChapter.bookmark ||
-                localChapter.last_page_read != remoteChapter.lastPageRead
+                localChapter.last_page_read != remoteChapter.lastPageRead ||
+                // KMK -->
+                localChapter.name != remoteChapter.name ||
+                localChapter.scanlator?.ifBlank { null } != remoteChapter.scanlator?.ifBlank { null } ||
+                localChapter.chapter_number.toFloat() != remoteChapter.chapterNumber
+                // KMK <--
             ) {
                 return true
             }

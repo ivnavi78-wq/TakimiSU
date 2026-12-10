@@ -68,6 +68,28 @@ class RestoreSqlTest(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT version FROM chapters WHERE _id = 1").fetchone(), (8,))
         self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id = 1").fetchone(), (8,))
 
+    def test_sync_state_update_clears_scanlator_without_replacing_chapter_or_history(self):
+        self.init_history()
+        self.db.execute("UPDATE chapters SET scanlator='old', read=1, bookmark=1, last_page_read=9 WHERE _id=1")
+        self.db.execute("INSERT INTO history(chapter_id,last_read,time_read) VALUES(1,100,20)")
+        self.db.execute("INSERT INTO reading_sessions(chapter_id,session_id,ended_at_millis,duration_millis) VALUES(1,'release-owner',100,20)")
+        self.clear_flags(1)
+        sql = query("chapters", "updateSyncChapterState")
+        args = dict(name="release-b", scanlator=None, chapterNumber=2, read=0, bookmark=1,
+                    lastPageRead=3, sourceOrder=5, dateUpload=200, version=8, memo=b'{"note":"kept"}', chapterId=1)
+        self.db.execute(sql, args)
+        self.assertEqual(self.db.execute(
+            "SELECT _id,name,scanlator,chapter_number,read,bookmark,last_page_read,version FROM chapters WHERE _id=1"
+        ).fetchone(), (1, "release-b", None, 2, 0, 1, 3, 8))
+        self.assertEqual(self.db.execute(
+            "SELECT source_order,date_upload,memo,is_syncing FROM chapters WHERE _id=1"
+        ).fetchone(), (5, 200, b'{"note":"kept"}', 1))
+        self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (7,))
+        self.assertEqual(self.db.execute("SELECT chapter_id,session_id FROM reading_sessions").fetchall(),
+                         [(1, "release-owner")])
+        self.assertEqual(self.db.execute("SELECT chapter_id,last_read,time_read FROM history").fetchall(),
+                         [(1, 100, 20)])
+
     def test_remote_removal_updates_only_library_state(self):
         self.db.execute(query("mangas", "applySyncedFavoriteRemoval"), {"mangaId": 1})
         self.db.execute(query("mangas", "setFavoriteModifiedAt"), {"mangaId": 1, "favoriteModifiedAt": 123})
@@ -144,7 +166,9 @@ class RestoreSqlTest(unittest.TestCase):
             cursor = self.db.execute(old, {"mangaId": manga_id, "applyFilter": 0,
                                            "bookmarkUnmask": 0, "bookmarkMask": 0})
             names = [column[0] for column in cursor.description]
-            columns = [names.index(name) for name in ("url", "version", "read", "bookmark", "last_page_read")]
+            columns = [names.index(name) for name in (
+                "url", "name", "scanlator", "chapter_number", "version", "read", "bookmark", "last_page_read"
+            )]
             expected = sorted(tuple(row[i] for i in columns) for row in cursor.fetchall())
             actual = sorted(self.db.execute(new, {"mangaId": manga_id}).fetchall())
             self.assertEqual(actual, expected)

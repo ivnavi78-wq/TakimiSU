@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.sync.service
 
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import eu.kanade.tachiyomi.data.backup.restore.restorers.ReadingSessionRestorePolicy
 import eu.kanade.tachiyomi.data.backup.restore.restorers.TrackerRestorePolicy
 
@@ -19,27 +20,13 @@ internal object SyncSnapshotPolicy {
     /** Validate both sides, including entries with no counterpart and initial uploads. */
     fun validate(backup: Backup) {
         validateCondition(backup.backupManga.distinctBy { it.source to it.url }.size == backup.backupManga.size, "duplicate_manga")
-        var historyTitles = 0
-        var historyRows = 0
-        for (manga in backup.backupManga) {
-            val count = manga.history.count { it.chapterIdentity != null }
-            if (count > 0) {
-                historyTitles++
-                historyRows += count
-            }
-        }
-        if (historyTitles > 0) {
-            throw InvalidSnapshot(
-                "ambiguous_history_chapter",
-                mapOf("ambiguous_history_titles" to historyTitles, "ambiguous_history_rows" to historyRows),
-            )
-        }
-        ReadingSessionRestorePolicy.validateSnapshot(backup.backupManga)
+        // KMK -->
         var affectedManga = 0
         var duplicateRows = 0
         for (manga in backup.backupManga) {
             TrackerRestorePolicy.validate(manga.tracking)
-            val duplicateCount = manga.chapters.size - manga.chapters.mapTo(HashSet()) { it.url }.size
+            val splitUrls = SyncChapterIdentityPolicy.splitUrls(manga.chapters.map { it.url })
+            val duplicateCount = manga.chapters.size - manga.chapters.mapTo(HashSet()) { SyncChapterIdentityPolicy.key(it, splitUrls) }.size
             if (duplicateCount > 0) {
                 affectedManga++
                 duplicateRows += duplicateCount
@@ -48,6 +35,51 @@ internal object SyncSnapshotPolicy {
         if (affectedManga > 0) {
             throw InvalidSnapshot("duplicate_chapter", mapOf("duplicate_chapter_titles" to affectedManga, "duplicate_chapter_rows" to duplicateRows))
         }
+        var historyTitles = 0
+        var historyRows = 0
+        val owners = HashMap<String, SessionOwner>()
+        for (manga in backup.backupManga) {
+            if (manga.history.isEmpty()) continue
+            val splitUrls = SyncChapterIdentityPolicy.splitUrlsForMerge(manga.chapters, localHistory = manga.history)
+            val index = SyncChapterIdentityPolicy.HistoryIndex(manga.chapters, splitUrls)
+            val chapterUrls = manga.chapters.mapTo(HashSet()) { it.url }
+            val historyOnlyCopies = manga.history.filter { it.chapterIdentity != null && it.url !in chapterUrls }
+                .groupBy { SyncChapterIdentityPolicy.Key(it.url, SyncChapterIdentityPolicy.release(checkNotNull(it.chapterIdentity))) }
+            val ambiguousHistoryKeys = historyOnlyCopies.filterValues { copies ->
+                copies.map { it.chapterIdentity }.distinct().size > 1
+            }.keys
+            var unresolved = 0
+            for (history in manga.history) {
+                val key = try {
+                    index.key(history)
+                } catch (error: InvalidSnapshot) {
+                    if (error.reason != "ambiguous_history_chapter") throw error
+                    unresolved++
+                    continue
+                }
+                if (key in ambiguousHistoryKeys) {
+                    unresolved++
+                    continue
+                }
+                for (session in history.readingSessions) {
+                    ReadingSessionRestorePolicy.validateSession(session)
+                    val owner = SessionOwner(manga.source, manga.url, key, session)
+                    val previous = owners.putIfAbsent(session.id, owner)
+                    check(previous == null || previous == owner) { "Conflicting reading session identity" }
+                }
+            }
+            if (unresolved > 0) {
+                historyTitles++
+                historyRows += unresolved
+            }
+        }
+        if (historyTitles > 0) {
+            throw InvalidSnapshot(
+                "ambiguous_history_chapter",
+                mapOf("ambiguous_history_titles" to historyTitles, "ambiguous_history_rows" to historyRows),
+            )
+        }
+        // KMK <--
         validateCondition(
             backup.backupCategories.distinctBy { it.name }.size == backup.backupCategories.size &&
                 backup.backupCategories.distinctBy { it.order }.size == backup.backupCategories.size,
@@ -62,4 +94,13 @@ internal object SyncSnapshotPolicy {
             "repository_key_conflict",
         )
     }
+
+    // KMK -->
+    private data class SessionOwner(
+        val source: Long,
+        val mangaUrl: String,
+        val chapter: SyncChapterIdentityPolicy.Key,
+        val session: BackupReadingSession,
+    )
+    // KMK <--
 }

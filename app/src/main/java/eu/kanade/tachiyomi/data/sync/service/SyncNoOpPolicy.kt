@@ -10,12 +10,23 @@ internal object SyncNoOpPolicy {
     fun historyAlreadyApplied(local: List<BackupHistory>?, incoming: List<BackupHistory>): Boolean {
         if (incoming.isEmpty()) return true
         if (local == null) return false
-        val byUrl = local.associateBy { it.url }
-        if (byUrl.size != local.size) return false
-        val seen = HashSet<String>()
+        // KMK -->
+        // Fetch timestamps/order are device-local metadata, not a reading-history identity.
+        // A missing release must keep the restore path when either snapshot supplies one.
+        fun key(history: BackupHistory) = SyncChapterIdentityPolicy.Key(
+            history.url,
+            history.chapterIdentity?.let(SyncChapterIdentityPolicy::release),
+        )
+        val byChapter = local.associateBy(::key)
+        if (byChapter.size != local.size) return false
+        val seen = HashSet<SyncChapterIdentityPolicy.Key>()
+        // KMK <--
         return incoming.all { remote ->
-            if (!seen.add(remote.url)) return@all false
-            val saved = byUrl[remote.url] ?: return@all false
+            // KMK -->
+            val identity = key(remote)
+            if (!seen.add(identity)) return@all false
+            val saved = byChapter[identity] ?: return@all false
+            // KMK <--
             if (saved.lastRead < 0 || saved.readDuration < 0 || remote.lastRead < 0 || remote.readDuration < 0) return@all false
             if (saved.lastRead < remote.lastRead || saved.readDuration < remote.readDuration) return@all false
             // Zero also represents a legacy null/reset timestamp. Preserve the restore path.

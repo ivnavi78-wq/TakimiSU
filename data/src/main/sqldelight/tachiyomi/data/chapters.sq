@@ -89,7 +89,9 @@ ORDER BY C.manga_id, C._id;
 -- Sync comparison needs only identity and progress, not full chapter objects.
 -- Intentionally retain duplicates so the caller can detect ambiguous identities.
 getSyncChapterComparisonByMangaId:
-SELECT url, version, read, bookmark, last_page_read
+-- KMK -->
+SELECT url, name, scanlator, chapter_number, version, read, bookmark, last_page_read
+-- KMK <--
 FROM chapters
 WHERE manga_id = :mangaId;
 
@@ -219,6 +221,25 @@ SET manga_id = coalesce(:mangaId, manga_id),
     is_syncing = coalesce(:isSyncing, is_syncing),
     memo = coalesce(:memo, memo)
 WHERE _id = :chapterId;
+
+-- KMK -->
+-- Unlike the partial update above, sync must also clear a removed scanlator.
+-- Persist the chosen release so a later shared URL cannot receive another release's state.
+updateSyncChapterState:
+UPDATE chapters
+SET name = :name,
+    scanlator = :scanlator,
+    chapter_number = :chapterNumber,
+    read = :read,
+    bookmark = :bookmark,
+    last_page_read = :lastPageRead,
+    source_order = :sourceOrder,
+    date_upload = :dateUpload,
+    version = :version,
+    is_syncing = 1,
+    memo = :memo
+WHERE _id = :chapterId;
+-- KMK <--
 
 selectLastInsertedRowId:
 SELECT last_insert_rowid();

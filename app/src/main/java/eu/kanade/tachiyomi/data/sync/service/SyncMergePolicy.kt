@@ -71,14 +71,49 @@ internal object SyncMergePolicy {
         }
     }
 
-    /** Snapshot durations are cumulative, not independent sessions. Never add snapshots together. */
-    fun mergeHistory(local: List<BackupHistory>, remote: List<BackupHistory>): List<BackupHistory> {
-        val owners = mutableMapOf<String, Pair<String, BackupReadingSession>>()
-        return (local.asSequence() + remote.asSequence()).groupBy { it.url }.map { (url, copies) ->
+    // KMK -->
+    fun mergeChapters(
+        local: List<BackupChapter>,
+        remote: List<BackupChapter>,
+        splitUrls: Set<String> = SyncChapterIdentityPolicy.splitUrls(local.map { it.url }, remote.map { it.url }),
+    ): List<BackupChapter> {
+        val localByKey = local.associateBy { SyncChapterIdentityPolicy.key(it, splitUrls) }
+        val remoteByKey = remote.associateBy { SyncChapterIdentityPolicy.key(it, splitUrls) }
+        check(localByKey.size == local.size && remoteByKey.size == remote.size) { "Ambiguous chapter release in sync snapshot" }
+        return (localByKey.keys + remoteByKey.keys).map { key ->
+            val saved = localByKey[key]
+            val incoming = remoteByKey[key]
+            when {
+                saved == null -> checkNotNull(incoming)
+                incoming == null -> saved
+                else -> mergeChapter(saved, incoming, local.size < remote.size)
+            }
+        }
+    }
+
+    /** Snapshot durations are cumulative; bind each history before merging its chapter's metadata. */
+    fun mergeHistory(
+        local: List<BackupHistory>,
+        remote: List<BackupHistory>,
+        localChapters: List<BackupChapter> = emptyList(),
+        remoteChapters: List<BackupChapter> = emptyList(),
+        mergedChapters: List<BackupChapter> = emptyList(),
+        splitUrls: Set<String> = SyncChapterIdentityPolicy.splitUrlsForMerge(localChapters, remoteChapters, local, remote),
+    ): List<BackupHistory> {
+        if (local.isEmpty() && remote.isEmpty()) return emptyList()
+        val byKey = linkedMapOf<SyncChapterIdentityPolicy.Key, MutableList<BackupHistory>>()
+        for ((chapters, history) in listOf(localChapters to local, remoteChapters to remote)) {
+            val index = SyncChapterIdentityPolicy.HistoryIndex(chapters, splitUrls)
+            for (entry in history) byKey.getOrPut(index.key(entry)) { mutableListOf() }.add(entry)
+        }
+        val mergedByKey = mergedChapters.associateBy { SyncChapterIdentityPolicy.key(it, splitUrls) }
+        check(mergedByKey.size == mergedChapters.size) { "Ambiguous merged chapter release" }
+        val owners = mutableMapOf<String, Pair<SyncChapterIdentityPolicy.Key, BackupReadingSession>>()
+        return byKey.map { (key, copies) ->
             val sessions = buildList {
                 for (history in copies) {
                     for (session in history.readingSessions) {
-                        val owner = url to session
+                        val owner = key to session
                         val previous = owners.putIfAbsent(session.id, owner)
                         check(previous == null || previous == owner) { "Conflicting reading session" }
                         if (previous == null) add(session)
@@ -86,13 +121,17 @@ internal object SyncMergePolicy {
                 }
             }
             BackupHistory(
-                url = url,
+                url = key.url,
                 lastRead = copies.maxOf { it.lastRead },
                 readDuration = copies.maxOf { it.readDuration },
                 readingSessions = sessions,
+                chapterIdentity = key.release?.let { release ->
+                    mergedByKey[key]?.let(SyncChapterIdentityPolicy::identity) ?: SyncChapterIdentityPolicy.identity(release)
+                },
             )
         }
     }
+    // KMK <--
 
     /** A newer version can represent an intentional unread/reset. On tied versions preserve progress. */
     fun mergeChapter(local: BackupChapter, remote: BackupChapter, preferRemoteOrder: Boolean): BackupChapter {

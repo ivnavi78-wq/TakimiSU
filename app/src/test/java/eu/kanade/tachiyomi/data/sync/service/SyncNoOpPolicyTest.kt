@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.sync.service
 
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
+import eu.kanade.tachiyomi.data.backup.models.BackupHistoryChapterIdentity
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -47,6 +48,36 @@ class SyncNoOpPolicyTest {
     fun `duplicate incoming chapter history cannot bypass restore`() {
         assertFalse(SyncNoOpPolicy.historyAlreadyApplied(listOf(history), listOf(history, history.copy())))
     }
+
+    // KMK -->
+    @Test
+    fun `distinct releases with a shared url can be unchanged without sharing history`() {
+        val identity = BackupHistoryChapterIdentity("Chapter 1", "Team A", 1F, 10L, 20L, 0L)
+        val first = history.copy(chapterIdentity = identity)
+        val second = history.copy(
+            lastRead = 200L,
+            readDuration = 50L,
+            readingSessions = listOf(session.copy(id = "second", endedAtMillis = 200L, durationMillis = 40L)),
+            chapterIdentity = identity.copy(scanlator = "Team B"),
+        )
+        val receivedFirst = first.copy(chapterIdentity = identity.copy(dateFetch = 999L, sourceOrder = 4L))
+
+        assertTrue(SyncNoOpPolicy.historyAlreadyApplied(listOf(first, second), listOf(second, receivedFirst)))
+        assertFalse(SyncNoOpPolicy.historyAlreadyApplied(listOf(first, second), listOf(second.copy(readDuration = 51L))))
+        assertFalse(SyncNoOpPolicy.historyAlreadyApplied(listOf(first, second), listOf(first.copy(readingSessions = second.readingSessions))))
+        assertFalse(SyncNoOpPolicy.historyAlreadyApplied(listOf(first), listOf(first.copy(chapterIdentity = identity.copy(scanlator = "Team B")))))
+    }
+
+    @Test
+    fun `missing or repeated release evidence keeps history on restore path`() {
+        val identity = BackupHistoryChapterIdentity("Chapter 1", null, 1F, 10L, 20L, 0L)
+        val known = history.copy(chapterIdentity = identity)
+        assertFalse(SyncNoOpPolicy.historyAlreadyApplied(listOf(history), listOf(known)))
+        assertFalse(SyncNoOpPolicy.historyAlreadyApplied(listOf(known), listOf(history)))
+        assertFalse(SyncNoOpPolicy.historyAlreadyApplied(listOf(known, known.copy()), listOf(known)))
+        assertTrue(SyncNoOpPolicy.historyAlreadyApplied(listOf(known), listOf(known.copy(chapterIdentity = identity.copy(scanlator = "")))))
+    }
+    // KMK <--
 
     @Test
     fun `track no-op uses actual local precision and preserves binding`() {

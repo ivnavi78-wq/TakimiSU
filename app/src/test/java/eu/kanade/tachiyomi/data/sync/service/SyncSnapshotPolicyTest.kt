@@ -34,7 +34,7 @@ class SyncSnapshotPolicyTest {
     }
 
     @Test
-    fun `duplicate chapters rejected even without a counterpart to merge`() {
+    fun `distinct releases sharing URL are valid even without a counterpart to merge`() {
         val manga = BackupManga(
             source = 1,
             url = "/fixture",
@@ -43,10 +43,27 @@ class SyncSnapshotPolicyTest {
                 BackupChapter(url = "/chapter", name = "Second"),
             ),
         )
-        assertThrows(IllegalStateException::class.java) {
+        SyncSnapshotPolicy.validate(Backup(listOf(manga)))
+    }
+
+    // KMK -->
+    @Test
+    fun `indistinguishable releases remain rejected without selecting arbitrary rows`() {
+        val manga = BackupManga(
+            source = 1,
+            url = "/fixture",
+            chapters = listOf(
+                BackupChapter("/chapter", "Same", scanlator = null, dateFetch = 10),
+                BackupChapter("/chapter", "Same", scanlator = " ", dateFetch = 20, read = true),
+            ),
+        )
+        val error = assertThrows(SyncSnapshotPolicy.InvalidSnapshot::class.java) {
             SyncSnapshotPolicy.validate(Backup(listOf(manga)))
         }
+        assertEquals("duplicate_chapter", error.reason)
+        assertEquals(mapOf("duplicate_chapter_titles" to 1, "duplicate_chapter_rows" to 1), error.counts)
     }
+    // KMK <--
 
     @Test
     fun `first upload rejects missing category references`() {
@@ -116,18 +133,67 @@ class SyncSnapshotPolicyTest {
     }
 
     @Test
-    fun `unsupported history release identities report anonymous aggregate conflicts`() {
+    fun `unresolved legacy history reports anonymous aggregate conflicts`() {
         val history = BackupHistory(
             url = "/chapter",
             lastRead = 100,
-            chapterIdentity = BackupHistoryChapterIdentity("Release", null, 1f, 10L, 20L, 0L),
         )
-        val first = BackupManga(source = 1, url = "/first", history = listOf(history, history.copy()))
-        val second = BackupManga(source = 1, url = "/second", history = listOf(history.copy()))
+        val chapters = listOf(BackupChapter("/chapter", "First"), BackupChapter("/chapter", "Second"))
+        val first = BackupManga(source = 1, url = "/first", chapters = chapters, history = listOf(history, history.copy()))
+        val second = BackupManga(source = 1, url = "/second", chapters = chapters, history = listOf(history.copy()))
         val error = assertThrows(SyncSnapshotPolicy.InvalidSnapshot::class.java) {
             SyncSnapshotPolicy.validate(Backup(listOf(first, second)))
         }
         assertEquals("ambiguous_history_chapter", error.reason)
         assertEquals(mapOf("ambiguous_history_titles" to 2, "ambiguous_history_rows" to 3), error.counts)
     }
+
+    // KMK -->
+    @Test
+    fun `history release must identify a chapter in its own snapshot`() {
+        val chapter = BackupChapter("/chapter", "First", chapterNumber = 1f)
+        val history = BackupHistory(
+            "/chapter",
+            100,
+            chapterIdentity = BackupHistoryChapterIdentity("First", " ", 1f, 999L, 888L, 7L),
+        )
+        val manga = BackupManga(source = 1, url = "/fixture", chapters = listOf(chapter), history = listOf(history))
+        SyncSnapshotPolicy.validate(Backup(listOf(manga)))
+        manga.history = listOf(history.copy(chapterIdentity = history.chapterIdentity!!.copy(name = "Other")))
+        assertThrows(SyncSnapshotPolicy.InvalidSnapshot::class.java) {
+            SyncSnapshotPolicy.validate(Backup(listOf(manga)))
+        }
+    }
+
+    @Test
+    fun `history-only repeated release observations cannot silently collapse distinct rows`() {
+        val history = BackupHistory(
+            "/chapter",
+            100,
+            chapterIdentity = BackupHistoryChapterIdentity("First", null, 1f, 10L, 20L, 0L),
+        )
+        val manga = BackupManga(source = 1, url = "/fixture", history = listOf(history, history.copy()))
+        SyncSnapshotPolicy.validate(Backup(listOf(manga)))
+        manga.history = listOf(history, history.copy(chapterIdentity = history.chapterIdentity!!.copy(dateFetch = 30L)))
+        val error = assertThrows(SyncSnapshotPolicy.InvalidSnapshot::class.java) {
+            SyncSnapshotPolicy.validate(Backup(listOf(manga)))
+        }
+        assertEquals("ambiguous_history_chapter", error.reason)
+        assertEquals(mapOf("ambiguous_history_titles" to 1, "ambiguous_history_rows" to 2), error.counts)
+    }
+
+    @Test
+    fun `history-only export detects an indistinguishable sibling without a history row`() {
+        val first = BackupChapter("/chapter", "First", chapterNumber = 1F)
+        val second = BackupChapter("/chapter", "Second", chapterNumber = 2F)
+        val history = BackupHistory("/chapter", 100, chapterIdentity = SyncChapterIdentityPolicy.identity(first))
+        val split = setOf("/chapter")
+        fun keys(vararg chapters: BackupChapter) = chapters.map { SyncChapterIdentityPolicy.key(it, split) }
+
+        assertEquals(0, SyncChapterIdentityPolicy.unresolvedHistoryCount(listOf(history), keys(first, second)))
+        assertEquals(1, SyncChapterIdentityPolicy.unresolvedHistoryCount(listOf(history), keys(first, first)))
+        assertEquals(1, SyncChapterIdentityPolicy.unresolvedHistoryCount(listOf(history), keys(second)))
+        assertEquals(0, SyncChapterIdentityPolicy.unresolvedHistoryCount(listOf(history.copy(chapterIdentity = null)), emptyList()))
+    }
+    // KMK <--
 }
