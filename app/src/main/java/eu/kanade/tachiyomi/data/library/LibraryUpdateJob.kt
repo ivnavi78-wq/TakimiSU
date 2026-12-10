@@ -772,6 +772,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                 // Only actual network cooldowns defer work; local failures reduce concurrency.
                                                 val cooldownReason = SourceRateLimiter.activeCooldownReason(sourceId)
                                                 if (cooldownReason != null) {
+                                                    if (allowTailWorker) healthyStreak.value = 0
                                                     recordDeferred(manga, cooldownReason)
                                                     logcat { "Library update deferred by source protection" }
                                                     val done = progressCount.incrementAndFetch()
