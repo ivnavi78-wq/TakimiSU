@@ -98,3 +98,4 @@ jobs:
 # Build 186 device rejection: verify adaptive source workers, scope, brand vector, library coalescing and UI corrections before any APK.
 # Build 186 follow-up: verify no-op writes, phase aggregates, cover keys, sync conflict reporting and preference controls.
 # Checkpoint: shared-URL release identity across sync merge, restore, no-op and history-only export.
+# Verify the corrected synthetic comparison projection after release identity compilation passed.
