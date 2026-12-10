@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more.settings.screen
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -544,7 +545,11 @@ object SettingsDataScreen : SearchableSettings {
                 options = exportOptions,
                 onConfirm = { options ->
                     exportOptions = options
-                    saveFileLauncher.launch("takimisu_library.csv")
+                    try {
+                        saveFileLauncher.launch("takimisu_library.csv")
+                    } catch (_: ActivityNotFoundException) {
+                        context.toast(MR.strings.file_picker_error)
+                    }
                 },
                 onDismissRequest = { showDialog = false },
             )
@@ -689,7 +694,10 @@ object SettingsDataScreen : SearchableSettings {
 
         return if (syncServiceType != SyncManager.SyncService.NONE) {
             basePreferences + getAdditionalPreferences(syncPreferences, syncServiceType) +
-                if (syncServiceType == SyncManager.SyncService.GOOGLE_DRIVE) {
+                if (syncServiceType == SyncManager.SyncService.GOOGLE_DRIVE &&
+                    syncPreferences.googleDriveRefreshToken().collectAsState().value.isNotBlank() &&
+                    hasDriveConfiguration()
+                ) {
                     listOf(Preference.PreferenceGroup(title = "Удаление облачных данных", preferenceItems = persistentListOf(getGoogleDrivePurge())))
                 } else {
                     emptyList()
@@ -747,13 +755,17 @@ object SettingsDataScreen : SearchableSettings {
     }
 
     @Composable
+    private fun hasDriveConfiguration(): Boolean {
+        val context = LocalContext.current
+        return remember(context) { runCatching { context.assets.open("client_secrets.json").use { true } }.getOrDefault(false) }
+    }
+
+    @Composable
     private fun getGoogleDrivePreferences(): List<Preference.PreferenceItem<out Any, out Any>> {
         val context = LocalContext.current
         val googleDriveSync = Injekt.get<GoogleDriveService>()
         val uriHandler = LocalUriHandler.current
-        val hasOAuthConfiguration = remember(context) {
-            runCatching { context.assets.open("client_secrets.json").use { true } }.getOrDefault(false)
-        }
+        val hasOAuthConfiguration = hasDriveConfiguration()
         val syncPreferences = remember { Injekt.get<SyncPreferences>() }
         val refreshToken by syncPreferences.googleDriveRefreshToken().collectAsState()
         val hasCredentials = refreshToken.isNotBlank()
@@ -770,7 +782,7 @@ object SettingsDataScreen : SearchableSettings {
                 context.toast(context.stringResource(SYMR.strings.google_drive_login_failed, detail))
             }
         }
-        return listOf(
+        return listOfNotNull(
             Preference.PreferenceItem.CustomPreference(title = signInTitle, searchAliases = listOf(syncNowTitle)) {
                 Card(
                     modifier = Modifier
@@ -820,7 +832,7 @@ object SettingsDataScreen : SearchableSettings {
                     }
                 }
             },
-            getGoogleDriveDisconnect(googleDriveSync, hasCredentials),
+            if (hasCredentials) getGoogleDriveDisconnect(googleDriveSync) else null,
             Preference.PreferenceItem.TextPreference(
                 title = stringResource(SYMR.strings.pref_google_drive_manage_access),
                 subtitle = stringResource(SYMR.strings.pref_google_drive_manage_access_summary),
@@ -836,7 +848,7 @@ object SettingsDataScreen : SearchableSettings {
     }
 
     @Composable
-    private fun getGoogleDriveDisconnect(service: GoogleDriveService, connected: Boolean): Preference.PreferenceItem.TextPreference {
+    private fun getGoogleDriveDisconnect(service: GoogleDriveService): Preference.PreferenceItem.TextPreference {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         var pendingEpoch by remember { mutableStateOf<Long?>(null) }
@@ -868,7 +880,6 @@ object SettingsDataScreen : SearchableSettings {
         }
         return Preference.PreferenceItem.TextPreference(
             title = stringResource(SYMR.strings.pref_google_drive_disconnect),
-            enabled = connected,
             onClick = { pendingEpoch = GoogleDriveService.currentConnectionEpoch() },
         )
     }
