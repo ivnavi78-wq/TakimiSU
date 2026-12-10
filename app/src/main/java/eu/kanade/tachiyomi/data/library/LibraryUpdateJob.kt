@@ -159,6 +159,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     private var releasePriorityIds: Set<Long> = emptySet()
     private var librarySize = 0
     private var selectedScopeSize = 0
+    private var selectionScope: String? = null
+    private val scopeExclusions = linkedMapOf<String, Int>()
     private val queueExclusions = linkedMapOf<String, Int>()
 
     private fun excludeFromQueue(reason: String) {
@@ -340,6 +342,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val libraryManga = getLibraryManga.await()
         librarySize = libraryManga.distinctBy { it.manga.id }.size
         selectedScopeSize = 0
+        selectionScope = null
+        scopeExclusions.clear()
         queueExclusions.clear()
         val target = inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS
         val automaticChapterUpdate = WORK_NAME_AUTO in tags && target == Target.CHAPTERS
@@ -362,6 +366,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         if (targetMangaIds != null) {
             // Filter to only the specified manga IDs
             val selected = libraryManga.filter { it.manga.id in targetMangaIds }.distinctBy { it.manga.id }
+            selectionScope = "selected_titles"
             selectedScopeSize = selected.size
             mangaToUpdate = selected.filter {
                 if (it.manga.updateStrategy == UpdateStrategy.ONLY_FETCH_ONCE && it.totalChapters > 0L) {
@@ -379,6 +384,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         // KMK <--
 
         val listToUpdate = if (categoryId != -1L) {
+            selectionScope = "category"
             libraryManga.filter { categoryId in it.categories }
             // SY -->
         } else if (
@@ -387,6 +393,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             (groupLibraryUpdateType == GroupLibraryMode.ALL_BUT_UNGROUPED && group == LibraryGroup.UNGROUPED)
         ) {
             // SY <--
+            selectionScope = "library_categories"
             val rawIncluded = libraryPreferences.updateCategories().get().map { it.toLong() }.toSet()
             val excludedCategories = libraryPreferences.updateCategoriesExclude().get().map { it.toLong() }.toSet()
             val frozenCatId = Injekt.get<PreferenceStore>()
@@ -398,13 +405,21 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 rawIncluded
             }
 
-            libraryManga.filter {
+            val distinctLibrary = libraryManga.distinctBy { it.manga.id }
+            distinctLibrary.filter {
                 val included = includedCategories.isEmpty() || it.categories.any { category -> category in includedCategories }
                 val excluded = it.categories.any { category -> category in excludedCategories }
-                included && !excluded
+                val reason = when {
+                    excluded -> "excluded_category"
+                    !included -> "not_included_category"
+                    else -> null
+                }
+                if (reason != null) scopeExclusions[reason] = (scopeExclusions[reason] ?: 0) + 1
+                reason == null
             }
             // SY -->
         } else {
+            selectionScope = "group"
             when (group) {
                 LibraryGroup.BY_TRACK_STATUS -> {
                     val trackingExtra = groupExtra?.toIntOrNull() ?: -1
@@ -978,6 +993,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             queued = mangaToUpdate.size,
                             librarySize = librarySize,
                             selectedScopeSize = selectedScopeSize,
+                            selectionScope = selectionScope,
+                            scopeExclusions = scopeExclusions.toMap(),
                             queueExclusions = queueExclusions.toMap(),
                             successful = successfulCount.get(),
                             deferred = deferredCount.get(),

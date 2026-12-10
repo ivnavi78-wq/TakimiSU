@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.data.SyncStatus
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.cancelNotification
+import eu.kanade.tachiyomi.util.system.notificationBrandBitmap
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notify
 import uy.kohesive.injekt.Injekt
@@ -22,10 +23,13 @@ class SyncNotifier(private val context: Context) {
     private val syncStatus: SyncStatus = Injekt.get()
     // KMK <--
 
+    private val notificationBitmap by lazy { context.notificationBrandBitmap() }
+
     private val progressNotificationBuilder = context.notificationBuilder(
         Notifications.CHANNEL_SYNC_LIBRARY,
     ) {
-        setSmallIcon(R.drawable.ic_takimisu_notification)
+        setSmallIcon(R.drawable.ic_takimisu_status)
+        setLargeIcon(notificationBitmap)
 
         setAutoCancel(false)
         setOngoing(true)
@@ -35,7 +39,8 @@ class SyncNotifier(private val context: Context) {
     private val completeNotificationBuilder = context.notificationBuilder(
         Notifications.CHANNEL_SYNC_LIBRARY,
     ) {
-        setSmallIcon(R.drawable.ic_takimisu_notification)
+        setSmallIcon(R.drawable.ic_takimisu_status)
+        setLargeIcon(notificationBitmap)
 
         setAutoCancel(false)
     }

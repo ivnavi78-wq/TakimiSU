@@ -170,7 +170,7 @@ data object LibraryTab : Tab {
                 val started = LibraryUpdateJob.startNow(
                     context = context,
                     category = if (state.groupType == LibraryGroup.BY_DEFAULT) category else null,
-                    group = state.groupType,
+                    group = if (category == null) LibraryGroup.BY_DEFAULT else state.groupType,
                     groupExtra = when (state.groupType) {
                         LibraryGroup.BY_DEFAULT -> null
                         LibraryGroup.BY_SOURCE, LibraryGroup.BY_TRACK_STATUS -> category?.id?.toString()

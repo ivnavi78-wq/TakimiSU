@@ -39,6 +39,7 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.BuildConfig
+import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
 import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics
 import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics.LibraryProbe
@@ -161,6 +162,8 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                     .put("queued", it.queued)
                     .put("library_size", it.librarySize ?: JSONObject.NULL)
                     .put("selected_scope_size", it.selectedScopeSize ?: JSONObject.NULL)
+                    .put("selection_scope", it.selectionScope ?: JSONObject.NULL)
+                    .put("scope_exclusions", JSONObject(it.scopeExclusions))
                     .put("queue_exclusions", JSONObject(it.queueExclusions))
                     .put("successful", it.successful)
                     .put("deferred", it.deferred)
@@ -357,12 +360,14 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             val stream = context.contentResolver.openOutputStream(uri, "wt")
                                 ?: return@withIOContext "Не удалось открыть файл"
                             stream.use { it.write(payload.second.toByteArray(Charsets.UTF_8)) }
-                            "Отчёт сохранён"
+                            "Диагностика JSON сохранена"
                         }
+                        context.toast(message)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
                         message = "Не удалось сохранить отчёт"
+                        context.toast(message)
                     } finally {
                         savingReport = false
                     }

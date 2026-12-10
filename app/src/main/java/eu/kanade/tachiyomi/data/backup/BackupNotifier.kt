@@ -51,6 +51,7 @@ class BackupNotifier(private val context: Context) {
         Notifications.CHANNEL_BACKUP_RESTORE_COMPLETE,
     ) {
         setSmallIcon(R.drawable.ic_takimisu_status)
+        setLargeIcon(notificationBitmap)
 
         setAutoCancel(false)
     }

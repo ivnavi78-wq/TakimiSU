@@ -32,6 +32,8 @@ internal data class LibraryUpdateSummary(
     val selectedScopeSize: Int? = null,
     val queueExclusions: Map<String, Int> = emptyMap(),
     val authenticationReasons: Map<String, Int> = emptyMap(),
+    val selectionScope: String? = null,
+    val scopeExclusions: Map<String, Int> = emptyMap(),
 ) {
     @Serializable
     data class SourceDeferral(val queued: Int, val reasons: Map<String, Int>)
@@ -87,8 +89,24 @@ internal data class LibraryUpdateSummary(
             "excluded_source" to "Исключённые источники",
         )
         return buildString {
-            append("В библиотеке: $library · выбрано по области: $scope")
-            append("\nВне выбранной области: ${(library - scope).coerceAtLeast(0)}")
+            val scopeLabel = when (selectionScope) {
+                "selected_titles" -> "Выбранные тайтлы / умная полка"
+                "category" -> "Текущая категория"
+                "library_categories" -> "Библиотека с настройками категорий"
+                "group" -> "Текущая группа"
+                else -> "Область не записана"
+            }
+            append("Обновление: $scopeLabel")
+            append("\nВ библиотеке: $library · выбрано: $scope")
+            append("\nНе входят в выборку: ${(library - scope).coerceAtLeast(0)}")
+            scopeExclusions.forEach { (reason, count) ->
+                val label = when (reason) {
+                    "excluded_category" -> "Исключённые категории"
+                    "not_included_category" -> "Не включены в категории обновления"
+                    else -> reason
+                }
+                append("\n$label: $count")
+            }
             append("\nИсключено до очереди: ${queueExclusions.values.sum()}")
             queueExclusions.entries.sortedByDescending { it.value }.forEach { (reason, count) ->
                 append("\n${labels[reason] ?: reason}: $count")
