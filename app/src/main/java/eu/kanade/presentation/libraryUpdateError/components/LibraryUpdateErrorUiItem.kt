@@ -37,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -172,7 +173,7 @@ private fun LibraryUpdateErrorUiItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .background(MaterialTheme.colorScheme.background)
                 .selectedBackground(selected)
                 .combinedClickable(
                     onClick = onClick,
@@ -294,11 +295,11 @@ private fun TakimiErrorGroupHeader(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        tonalElevation = 1.dp,
+        color = MaterialTheme.colorScheme.background,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                modifier = Modifier.fillMaxWidth()
                     .clickable(enabled = !selectionMode, onClick = onToggle)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -370,7 +371,7 @@ private fun TakimiErrorGroupHeader(
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                            color = Color.Transparent,
                             modifier = Modifier.clickable {
                                 val firstId = groupMangaIds.firstOrNull() ?: return@clickable
                                 scope.launch {

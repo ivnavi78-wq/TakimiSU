@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: grouped Expressive AMOLED and live library update UX
+# Control checkpoint: open AMOLED menus, shared sheets, migration and library update details
 
 on:
   push:

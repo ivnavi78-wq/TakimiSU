@@ -72,7 +72,7 @@ fun MangaCoverDialog(
 ) {
     // KMK -->
     val iconColor = contentColorFor(MaterialTheme.colorScheme.secondaryContainer)
-    val dropdownBgColor = MaterialTheme.colorScheme.surfaceVariant
+    val dropdownBgColor = MaterialTheme.colorScheme.surface
     // KMK <--
     Dialog(
         onDismissRequest = onDismissRequest,

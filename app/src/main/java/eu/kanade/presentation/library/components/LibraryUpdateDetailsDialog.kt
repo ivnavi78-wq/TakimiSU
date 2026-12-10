@@ -223,7 +223,7 @@ private fun UpdateOverview(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+        colors = CardDefaults.cardColors(containerColor = colors.secondaryContainer),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -378,7 +378,7 @@ private fun UpdateMetric(label: String, value: Int, color: Color, modifier: Modi
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = Color.Transparent,
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
@@ -403,7 +403,7 @@ private fun UpdateSourceRow(name: String, source: LibraryUpdateLiveProgress.Sour
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = colors.surfaceContainer,
+        color = Color.Transparent,
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

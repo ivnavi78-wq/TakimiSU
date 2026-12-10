@@ -120,7 +120,7 @@ private fun AppThemePicker(
 ) {
     val themes = remember { AppTheme.entries.filter { it.titleRes != null } }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = themes.indexOf(currentTheme).coerceAtLeast(0))
-    ModalBottomSheet(onDismissRequest = onDismissRequest) {
+    ModalBottomSheet(onDismissRequest = onDismissRequest, containerColor = MaterialTheme.colorScheme.surface) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

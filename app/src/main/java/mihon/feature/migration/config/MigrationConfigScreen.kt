@@ -22,12 +22,12 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -316,8 +316,9 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
             state = state,
             key = source.id,
             enabled = dragEnabled,
-        ) { _ ->
-            ElevatedCard(
+        ) { dragging ->
+            Surface(
+                color = if (dragging) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                 shape = shape,
                 modifier = Modifier
                     .padding(horizontal = MaterialTheme.padding.medium)

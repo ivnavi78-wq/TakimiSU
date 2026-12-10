@@ -587,7 +587,7 @@ object SettingsDataScreen : SearchableSettings {
         var authorSelected by rememberSaveable(options.includeAuthor) { mutableStateOf(options.includeAuthor) }
         var artistSelected by rememberSaveable(options.includeArtist) { mutableStateOf(options.includeArtist) }
 
-        ModalBottomSheet(onDismissRequest = onDismissRequest) {
+        ModalBottomSheet(onDismissRequest = onDismissRequest, containerColor = MaterialTheme.colorScheme.surface) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -43,17 +43,16 @@ import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.animateFloatingActionButton
@@ -75,6 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -1708,7 +1708,7 @@ private fun SourceRadarSection(
         var isMigrating by remember(match) { mutableStateOf(false) }
         var migrateError by remember(match) { mutableStateOf<String?>(null) }
 
-        ElevatedCard(modifier = modifier.fillMaxWidth()) {
+        Surface(modifier = modifier.fillMaxWidth(), color = Color.Transparent) {
             Column(
                 modifier = Modifier.padding(MaterialTheme.padding.medium),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -2014,7 +2014,8 @@ private fun MangaNoteSection(
     var showEditor by remember(mangaId) { mutableStateOf(false) }
 
     if (currentNote.isNotEmpty()) {
-        ElevatedCard(
+        Surface(
+            color = Color.Transparent,
             modifier = modifier
                 .fillMaxWidth()
                 .clickable { showEditor = true },
@@ -2268,7 +2269,8 @@ private fun TakimiMangaToolsSection(
         }
 
         if (currentNote.isNotEmpty()) {
-            ElevatedCard(
+            Surface(
+                color = Color.Transparent,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {

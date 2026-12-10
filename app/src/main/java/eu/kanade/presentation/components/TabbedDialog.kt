@@ -81,7 +81,7 @@ fun TabbedDialog(
                     if (fixedTabWidth * tabTitles.size > maxWidth) {
                         PrimaryScrollableTabRow(
                             selectedTabIndex = pagerState.currentPage,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            containerColor = MaterialTheme.colorScheme.surface,
                             edgePadding = 0.dp,
                             divider = {},
                             tabs = tabs,
@@ -89,7 +89,7 @@ fun TabbedDialog(
                     } else {
                         PrimaryTabRow(
                             selectedTabIndex = pagerState.currentPage,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            containerColor = MaterialTheme.colorScheme.surface,
                             divider = {},
                             tabs = tabs,
                         )

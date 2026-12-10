@@ -48,7 +48,7 @@ fun CrashScreen(
                 .padding(vertical = MaterialTheme.padding.small)
                 .clip(MaterialTheme.shapes.small)
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .background(MaterialTheme.colorScheme.surface),
         ) {
             Text(
                 text = exception.toString(),
