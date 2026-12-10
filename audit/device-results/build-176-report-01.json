@@ -1,0 +1,91 @@
+{
+  "registry_schema": 1,
+  "report_schema": 3,
+  "version_code": 176,
+  "android_api": 37,
+  "library_update": {
+    "elapsed_ms": 291378,
+    "queued": 500,
+    "successful": 442,
+    "deferred": 4,
+    "failed": 54,
+    "skipped": 0,
+    "unfinished": 0,
+    "source_count": 13,
+    "automatic": false,
+    "deferred_reasons": {
+      "circuit_breaker": 4
+    },
+    "failure_reasons": {
+      "authentication": 22,
+      "other": 17,
+      "empty_chapters": 8,
+      "http_502": 3,
+      "http_451": 2,
+      "io": 1,
+      "missing_source": 1
+    },
+    "source_deferrals": [
+      {
+        "queued": 8,
+        "reasons": {
+          "circuit_breaker": 4
+        }
+      }
+    ]
+  },
+  "library_read_probe": {
+    "elapsed_ms": 663,
+    "titles": 1813,
+    "chapters": 256798
+  },
+  "backup_failure": {
+    "reason": "unresolved_references",
+    "reason_counts": {
+      "frozen_records": 582
+    }
+  },
+  "diagnostic_storage_cost_process": {
+    "writes": 85,
+    "total_ns": 158811248,
+    "max_ns": 38169218,
+    "main_writes": 0,
+    "main_total_ns": 0,
+    "dropped_samples": 0
+  },
+  "metric_types_present": 32,
+  "metric_types_missing": 10,
+  "medians_ms": {
+    "APP_INITIALIZATION": 48,
+    "PROCESS_FIRST_ACTIVITY_PREDRAW": 947,
+    "READER_FIRST_IMAGE": 713.5,
+    "LIBRARY_GROUP_SORT": 1,
+    "STATISTICS": 847.5
+  },
+  "manual_checks": {
+    "pass": [
+      "UPDATE",
+      "LIBRARY",
+      "STATISTICS",
+      "RADAR",
+      "READER",
+      "DOWNLOAD",
+      "MIGRATION",
+      "STARTUP"
+    ],
+    "fail": [
+      "BACKUP",
+      "SYNC"
+    ],
+    "skip": [
+      "SCHEDULE",
+      "NETWORK"
+    ]
+  },
+  "limitations": [
+    "Queue filters not logged in this build",
+    "Frozen reference subtype unknown in this build",
+    "Uncontrolled workload and network",
+    "No raw identifiers retained"
+  ]
+}
