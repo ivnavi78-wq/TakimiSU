@@ -122,6 +122,7 @@ class SettingsDebugScreen : Screen() {
         toggles: ImmutableList<DebugToggle>,
         scope: CoroutineScope,
     ) {
+        val locale = LocalConfiguration.current.locales[0]
         Box(Modifier.fillMaxSize()) {
             var query by remember { mutableStateOf("") }
             var running by remember { mutableStateOf(false) }
