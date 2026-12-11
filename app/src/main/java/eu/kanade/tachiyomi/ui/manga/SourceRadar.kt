@@ -1,8 +1,10 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import android.Manifest
 import android.app.Application
 import android.app.PendingIntent
 import android.content.Context
+import android.content.pm.PackageManager
 import android.util.AtomicFile
 import android.util.Log
 import androidx.compose.runtime.Immutable
@@ -2053,6 +2055,9 @@ class SourceRadar(
             if (foundLines.isEmpty()) return
             runCatching {
                 val app = Injekt.get<Application>()
+                if (app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    return@runCatching
+                }
                 val manager = NotificationManagerCompat.from(app)
                 if (!manager.areNotificationsEnabled()) return@runCatching
                 val launchIntent = app.packageManager.getLaunchIntentForPackage(app.packageName)

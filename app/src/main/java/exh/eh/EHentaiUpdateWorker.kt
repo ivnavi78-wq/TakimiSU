@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import android.os.Build
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -17,7 +16,6 @@ import androidx.work.WorkerParameters
 import eu.kanade.tachiyomi.data.library.LibraryUpdateNotifier
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.source.online.all.EHentai
-import eu.kanade.tachiyomi.util.system.isConnectedToWifi
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import exh.debug.DebugToggles
@@ -27,6 +25,7 @@ import exh.log.safeXLogTag
 import exh.metadata.metadata.EHentaiSearchMetadata
 import exh.source.ExhPreferences
 import exh.util.cancellable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.toList
@@ -67,18 +66,12 @@ class EHentaiUpdateWorker(private val context: Context, workerParams: WorkerPara
 
     override suspend fun doWork(): Result {
         return try {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P &&
-                requiresWifiConnection(exhPreferences) &&
-                !context.isConnectedToWifi()
-            ) {
-                logger()?.d("Retry again later in next periodic run due to missing Wi-Fi connection...")
-                Result.success() // retry again later in next periodic run
-            } else {
-                setForegroundSafely()
-                startUpdating()
-                logger()?.d("Update job completed!")
-                Result.success()
-            }
+            setForegroundSafely()
+            startUpdating()
+            logger()?.d("Update job completed!")
+            Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logger()?.d("Retry again later in next periodic run!", e)
             Result.success() // retry again later in next periodic run
@@ -91,11 +84,7 @@ class EHentaiUpdateWorker(private val context: Context, workerParams: WorkerPara
         return ForegroundInfo(
             Notifications.ID_EHENTAI_PROGRESS,
             updateNotifier.progressNotificationBuilder.build(),
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            } else {
-                0
-            },
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
     }
 
@@ -330,11 +319,6 @@ class EHentaiUpdateWorker(private val context: Context, workerParams: WorkerPara
         fun cancelBackground(context: Context) {
             context.workManager.cancelAllWorkByTag(TAG)
         }
-    }
-
-    private fun requiresWifiConnection(exhPreferences: ExhPreferences): Boolean {
-        val restrictions = exhPreferences.exhAutoUpdateRequirements().get()
-        return DEVICE_ONLY_ON_WIFI in restrictions
     }
 }
 

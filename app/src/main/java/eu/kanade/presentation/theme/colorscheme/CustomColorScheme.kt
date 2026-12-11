@@ -1,7 +1,6 @@
 package eu.kanade.presentation.theme.colorscheme
 
 import android.content.res.ColorStateList
-import android.os.Build
 import android.widget.EditText
 import androidx.annotation.ColorInt
 import androidx.compose.material3.ColorScheme
@@ -213,19 +212,17 @@ class AndroidViewColorScheme(
         editText.highlightColor = inversePrimary
         editText.backgroundTintList = editTextBackgroundTintList
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            editText.textSelectHandle?.let { drawable ->
-                drawable.setTint(primary)
-                editText.setTextSelectHandle(drawable)
-            }
-            editText.textSelectHandleLeft?.let { drawable ->
-                drawable.setTint(primary)
-                editText.setTextSelectHandleLeft(drawable)
-            }
-            editText.textSelectHandleRight?.let { drawable ->
-                drawable.setTint(primary)
-                editText.setTextSelectHandleRight(drawable)
-            }
+        editText.textSelectHandle?.let { drawable ->
+            drawable.setTint(primary)
+            editText.setTextSelectHandle(drawable)
+        }
+        editText.textSelectHandleLeft?.let { drawable ->
+            drawable.setTint(primary)
+            editText.setTextSelectHandleLeft(drawable)
+        }
+        editText.textSelectHandleRight?.let { drawable ->
+            drawable.setTint(primary)
+            editText.setTextSelectHandleRight(drawable)
         }
     }
 
@@ -256,9 +253,7 @@ class AndroidViewColorScheme(
         inputLayout.setBoxStrokeColorStateList(boxStrokeColorStateList)
         inputLayout.hintTextColor = hintTextColorStateList
         inputLayout.setEndIconTintList(endIconTintList)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            inputLayout.cursorColor = cursorColorStateList
-        }
+        inputLayout.cursorColor = cursorColorStateList
     }
 
     companion object {

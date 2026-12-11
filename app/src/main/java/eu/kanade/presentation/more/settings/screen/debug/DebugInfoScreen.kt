@@ -172,13 +172,7 @@ class DebugInfoScreen : Screen() {
                 )
             }
 
-            val androidVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                Build.VERSION.RELEASE_OR_PREVIEW_DISPLAY
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Build.VERSION.RELEASE_OR_CODENAME
-            } else {
-                Build.VERSION.RELEASE
-            }
+            val androidVersion = Build.VERSION.RELEASE_OR_PREVIEW_DISPLAY
             it.add(
                 Preference.PreferenceItem.TextPreference(
                     title = "Android version",

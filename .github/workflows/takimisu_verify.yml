@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: R7A launcher resources, Material 3 APIs and Android benchmark target
+# Control checkpoint: R7A platform lint and remaining Android 16 runtime branches
 
 on:
   push:

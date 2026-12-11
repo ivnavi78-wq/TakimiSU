@@ -158,11 +158,7 @@ class SourceFeedScreen(val sourceId: Long) : Screen() {
                         }
                     }.takeIf { isConfigurableSource },
                     onSortFeedClick = { showingFeedOrderScreen.value = true }
-                        .takeIf {
-                            screenModel.state.value.items
-                                .filterIsInstance<SourceFeedUI.SourceSavedSearch>()
-                                .isNotEmpty()
-                        },
+                        .takeIf { state.items.any { it is SourceFeedUI.SourceSavedSearch } },
                     onLongClickManga = { manga ->
                         if (!bulkFavoriteState.selectionMode) {
                             bulkFavoriteScreenModel.addRemoveManga(manga, haptic)

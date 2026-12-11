@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader
 
 import android.content.Intent
-import android.os.Build
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.KeyEvent
@@ -784,12 +783,7 @@ fun BoxScope.TakimiReaderOverlay(
                     val elapsed = frameTimeNanos - windowStartNs
                     if (elapsed >= 500_000_000L) {
                         measuredFps = ((frames * 1_000_000_000.0) / elapsed).roundToInt()
-                        val disp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            window.decorView.display
-                        } else {
-                            @Suppress("DEPRECATION")
-                            window.windowManager?.defaultDisplay
-                        }
+                        val disp = window.decorView.display
                         displayHz = disp?.refreshRate?.roundToInt() ?: displayHz
                         maxDisplayHz = disp?.supportedModes?.maxOfOrNull { it.refreshRate }?.roundToInt() ?: displayHz
                         frames = 0

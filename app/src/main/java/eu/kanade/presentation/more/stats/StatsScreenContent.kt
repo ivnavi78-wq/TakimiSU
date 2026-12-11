@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -104,7 +105,8 @@ fun StatsScreenContent(
         emptyList()
     }
     val navigator = LocalNavigator.current
-    val numberFormat = remember { NumberFormat.getIntegerInstance() }
+    val locale = LocalConfiguration.current.locales[0]
+    val numberFormat = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     fun number(value: Int): String = numberFormat.format(value)
     val context = LocalContext.current
     val none = stringResource(MR.strings.none)
@@ -225,7 +227,7 @@ fun StatsScreenContent(
                                     StatsPanel("Жанры по личным оценкам") {
                                         // KMK -->
                                         analytics.topRatedGenres.forEachIndexed { index, genre ->
-                                            RankedStatRow(genre.genre, "%.1f ★ · %d".format(Locale.getDefault(), genre.avgRating, genre.ratedCount), rank = index + 1)
+                                            RankedStatRow(genre.genre, "%.1f ★ · %d".format(locale, genre.avgRating, genre.ratedCount), rank = index + 1)
                                         }
                                         // KMK <--
                                     }
