@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-11",
-  "snapshot": "UP-003 overdue release handling and bounded estimator tested in isolation; grouped Android Gradle open. UP-002 stored metadata export/atomic restore: 0b9eaac, 40 SQLite checks passed. Joint verification run 48718010518 blocked on Maven HTTP 429. UP-001 compressed batches at 1caa661: local 14 JVM checks and synthetic 64 MiB roundtrip passed. Full CI blocked before compilation by Maven HTTP 429, Android heap and SAF acceptance open. Merged donor refresh/cancellation and release planning verified by Verify #46 at 4a40fc5; device acceptance open. Release calendar/queue preflight implementation and local SQL evidence: AUDIT_PROGRESS.md#release-date-batches. Branch previously reconciled through 1ea468b. Verify #42 covers bc3a5c5. Those subsequent application commits are included in Verify #46. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
+  "snapshot": "R7: точная база Komikku, граф Gradle, пять сравнений, адаптация кэша, каталога и рекомендаций. audit/r7-architecture.md. Приёмка Android открыта. UP-003 overdue release handling and bounded estimator tested in isolation; grouped Android Gradle open. UP-002 stored metadata export/atomic restore: 0b9eaac, 40 SQLite checks passed. Joint verification run 48718010518 blocked on Maven HTTP 429. UP-001 compressed batches at 1caa661: local 14 JVM checks and synthetic 64 MiB roundtrip passed. Full CI blocked before compilation by Maven HTTP 429, Android heap and SAF acceptance open. Merged donor refresh/cancellation and release planning verified by Verify #46 at 4a40fc5; device acceptance open. Release calendar/queue preflight implementation and local SQL evidence: AUDIT_PROGRESS.md#release-date-batches. Branch previously reconciled through 1ea468b. Verify #42 covers bc3a5c5. Those subsequent application commits are included in Verify #46. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
   "phases": [
     "audit",
     "implementation",
@@ -5134,46 +5134,48 @@
       },
       "coverage": {
         "A": 1,
-        "I": 0,
+        "I": 1,
         "V": 0,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: ARCH-01, v1 A=1; [FIX_QUEUE:34](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L34); Backup and reader/network source comparison done; broader audit open"
+            "task": "Сверить Mihon, SY и Komikku по упаковке, восстановлению, читалке и HTTP",
+            "state": "done",
+            "evidence": "audit/r7-architecture.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
-            "state": "open"
+            "task": "Адаптировать владение записью кэша и сохранить проверяемый порционный бэкап",
+            "state": "done",
+            "evidence": "audit/r7-architecture.md"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Проверить существующие сценарии и правила совместимости пакета",
+            "state": "partial",
+            "evidence": "audit/r7-architecture.md — статическая сверка, 43 SQLite, ktlint"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
+            "task": "Подтвердить релевантные проверки Verification Only",
             "state": "open"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: dated source references and decision rationale",
+            "task": "Проверить большой бэкап через SAF и переходы читалки при медленной сети",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: dated source references and decision rationale",
+            "task": "Сопоставить результаты с критериями закрытия",
             "state": "open"
           }
         ]
@@ -5193,46 +5195,48 @@
       },
       "coverage": {
         "A": 1,
-        "I": 0,
+        "I": 1,
         "V": 0,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-040, v1 A=1; [TODO:68](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L68)"
+            "task": "Подтвердить базу Komikku и историю Git, сверить происхождение и контракты",
+            "state": "done",
+            "evidence": "audit/r7-architecture.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
-            "state": "open"
+            "task": "Зафиксировать решения по совместимости APK расширений, хранения и .tachibk",
+            "state": "done",
+            "evidence": "audit/r7-architecture.md"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Проверить существующие сценарии и правила совместимости пакета",
+            "state": "partial",
+            "evidence": "audit/r7-architecture.md — статическая сверка, 43 SQLite, ktlint"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
+            "task": "Подтвердить релевантные проверки Verification Only",
             "state": "open"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Найти исходную ревизию и историю, лицензии, карта функциональной совместимости",
+            "task": "Проверить старые расширения, загрузки и бэкапы на Android",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Найти исходную ревизию и историю, лицензии, карта функциональной совместимости",
+            "task": "Сопоставить результаты с критериями закрытия",
             "state": "open"
           }
         ]
@@ -5251,46 +5255,49 @@
         "C": 0
       },
       "coverage": {
-        "A": 0,
-        "I": 0,
+        "A": 1,
+        "I": 1,
         "V": 0,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "open"
+            "task": "Проверить объявленные связи Gradle и владельцев DI, БД и coroutine scope",
+            "state": "done",
+            "evidence": "audit/r7-architecture.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
-            "state": "open"
+            "task": "Связать жизнь Pager с текущей выдачей и перевести горячие выборки источников на suspend",
+            "state": "done",
+            "evidence": "audit/r7-architecture.md"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Проверить существующие сценарии и правила совместимости пакета",
+            "state": "partial",
+            "evidence": "audit/r7-architecture.md — статическая сверка, 43 SQLite, ktlint"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
+            "task": "Подтвердить релевантные проверки Verification Only",
             "state": "open"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Карта зависимостей и ownership, найденные проблемы и решения с доказательствами",
+            "task": "Проверить смену каталога, возвращение на экран и переустановку расширения",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Карта зависимостей и ownership, найденные проблемы и решения с доказательствами",
+            "task": "Сопоставить результаты с критериями закрытия",
             "state": "open"
           }
         ]
@@ -5309,46 +5316,49 @@
         "C": 0
       },
       "coverage": {
-        "A": 0,
-        "I": 0,
+        "A": 1,
+        "I": 1,
         "V": 0,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "open"
+            "task": "Сверить ревизии, лицензии и архитектурные решения пяти проектов",
+            "state": "done",
+            "evidence": "audit/r7-architecture.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
-            "state": "open"
+            "task": "Адаптировать жизненный цикл рекомендаций и записать решения по SyncYomi, DI и кэшу",
+            "state": "done",
+            "evidence": "audit/r7-architecture.md"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Проверить существующие сценарии и правила совместимости пакета",
+            "state": "partial",
+            "evidence": "audit/r7-architecture.md — статическая сверка, 43 SQLite, ktlint"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
+            "task": "Подтвердить релевантные проверки Verification Only",
             "state": "open"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Для каждого форка версия/лицензия/подсистема; keep/adapt/reject",
+            "task": "Проверить обновление рекомендаций и отсутствующие тайтлы в интерфейсе",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Для каждого форка версия/лицензия/подсистема; keep/adapt/reject",
+            "task": "Сопоставить результаты с критериями закрытия",
             "state": "open"
           }
         ]

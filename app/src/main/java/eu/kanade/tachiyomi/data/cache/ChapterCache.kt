@@ -8,10 +8,10 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import okhttp3.Response
@@ -39,7 +39,9 @@ class ChapterCache(
 ) {
 
     // --> EH
-    private val scope = CoroutineScope(Job() + Dispatchers.Main)
+    // KMK -->
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // KMK <--
 
     /** Cache class used for cache management.  */
     private val diskCache = setupDiskCache(readerPreferences.cacheSize().get().toLong())
@@ -47,10 +49,10 @@ class ChapterCache(
 
     init {
         readerPreferences.cacheSize().changes()
-            .drop(1)
             .onEach {
                 // Resize the existing journal instead of opening a second cache over it.
-                diskCache.maxSize = it.toLong().coerceAtLeast(1L) * 1024 * 1024
+                val maxSize = it.toLong().coerceAtLeast(1L) * 1024 * 1024
+                if (diskCache.maxSize != maxSize) diskCache.maxSize = maxSize
             }
             .launchIn(scope)
     }
@@ -111,9 +113,14 @@ class ChapterCache(
         chapter: Chapter,
         pages: List<Page>?,
     ) {
-        pageListSessions.finish(session) {
-            if (!pages.isNullOrEmpty()) putPageListToCache(chapter, pages)
+        // KMK -->
+        // The cache outlives the reader. Retire the session even if no pages were loaded.
+        scope.launch {
+            pageListSessions.finish(session) {
+                if (!pages.isNullOrEmpty()) putPageListToCache(chapter, pages)
+            }
         }
+        // KMK <--
     }
 
     /**
@@ -122,7 +129,7 @@ class ChapterCache(
      * @param chapter the chapter.
      * @param pages list of pages.
      */
-    fun putPageListToCache(chapter: Chapter, pages: List<Page>) {
+    private fun putPageListToCache(chapter: Chapter, pages: List<Page>) {
         // An empty page list is never a valid cache entry.
         if (pages.isEmpty()) return
 

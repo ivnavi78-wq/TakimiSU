@@ -60,7 +60,7 @@ class AndroidSourceManager(
 
     private val scope = CoroutineScope(Job() + Dispatchers.IO)
 
-    private val sourcesMapFlow = MutableStateFlow(ConcurrentHashMap<Long, Source>())
+    private val sourcesMapFlow = MutableStateFlow<Map<Long, Source>>(emptyMap())
 
     private val stubSourcesMap = ConcurrentHashMap<Long, StubSource>()
 
@@ -88,9 +88,11 @@ class AndroidSourceManager(
                 // KMK <--
                 // SY <--
                 .collectLatest { (extensions, enableExhentai/* KMK --> */, isHentaiEnabled/* KMK <-- */) ->
-                    val mutableMap = ConcurrentHashMap<Long, Source>(
-                        mapOf(
-                            LocalSource.ID to LocalSource(
+                    // KMK -->
+                    val snapshot = buildMap<Long, Source> {
+                        put(
+                            LocalSource.ID,
+                            LocalSource(
                                 context,
                                 Injekt.get(),
                                 Injekt.get(),
@@ -98,9 +100,7 @@ class AndroidSourceManager(
                                 sourcePreferences.allowLocalSourceHiddenFolders()::get,
                                 // SY <--
                             ),
-                        ),
-                    ).apply {
-                        // KMK -->
+                        )
                         if (isHentaiEnabled) {
                             EHENTAI_EXT_SOURCES.forEach { (id, lang) ->
                                 put(id, EHentai(id, false, context, lang))
@@ -115,14 +115,19 @@ class AndroidSourceManager(
                         // SY -->
                         put(MERGED_SOURCE_ID, MergedSource())
                         // SY <--
-                    }
-                    extensions.forEach { extension ->
-                        extension.sources.mapNotNull { it.toInternalSource(/* KMK --> */isHentaiEnabled/* KMK <-- */) }.forEach {
-                            mutableMap[it.id] = it
-                            registerStubSource(StubSource.from(it))
+                        // KMK -->
+                        extensions.forEach { extension ->
+                            extension.sources.forEach { extensionSource ->
+                                val source = extensionSource.toInternalSource(isHentaiEnabled)
+                                if (source != null) {
+                                    put(source.id, source)
+                                    registerStubSource(StubSource.from(source))
+                                }
+                            }
                         }
                     }
-                    sourcesMapFlow.value = mutableMap
+                    sourcesMapFlow.value = snapshot
+                    // KMK <--
                     _isInitialized.value = true
                 }
         }
@@ -196,11 +201,19 @@ class AndroidSourceManager(
         return sourcesMapFlow.value[sourceKey]
     }
 
+    // KMK -->
     override fun getOrStub(sourceKey: Long): Source {
-        return sourcesMapFlow.value[sourceKey] ?: stubSourcesMap.getOrPut(sourceKey) {
-            runBlocking { createStubSource(sourceKey) }
-        }
+        return get(sourceKey) ?: stubSourcesMap[sourceKey] ?: runBlocking { resolveSource(sourceKey) }
     }
+
+    override suspend fun resolveSource(sourceKey: Long): Source {
+        get(sourceKey)?.let { return it }
+        stubSourcesMap[sourceKey]?.let { return it }
+        val stub = createStubSource(sourceKey)
+        // An extension or the persisted-source observer may have supplied fresher data during the lookup.
+        return get(sourceKey) ?: stubSourcesMap.putIfAbsent(sourceKey, stub) ?: stub
+    }
+    // KMK <--
 
     override fun getAll() = sourcesMapFlow.value.values.toList()
 
@@ -234,7 +247,7 @@ class AndroidSourceManager(
     override suspend fun getMergedSources(mangaId: Long): List<Source> {
         val sources = getMergedReferencesById.await(mangaId)
         return sources.distinctBy { it.mangaSourceId }
-            .map { getOrStub(it.mangaSourceId) }
+            .map { resolveSource(it.mangaSourceId) }
     }
     // KMK <--
 

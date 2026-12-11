@@ -251,10 +251,13 @@ class BackupCreator(
         }
 
         if (options.libraryEntries) {
-            check(entryCount == allMangasForBackup.distinctBy { it.id }.size) { "Backup selection count mismatch" }
-            check(favoriteCount == allMangasForBackup.distinctBy { it.id }.count { it.favorite }) {
+            // KMK -->
+            val selected = allMangasForBackup.distinctBy { it.id }
+            check(entryCount == selected.size) { "Backup selection count mismatch" }
+            check(favoriteCount == selected.count { it.favorite }) {
                 "Backup favorite selection changed"
             }
+            // KMK <--
         }
 
         // Preserve the native .tachibk key and format without publishing the payload to preferences.

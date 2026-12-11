@@ -25,7 +25,9 @@ import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import exh.recs.batch.RankedSearchResults
 import mihon.presentation.core.util.collectAsLazyPagingItems
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.screens.LoadingScreen
 import java.io.Serializable
@@ -111,10 +113,11 @@ class BrowseRecommendsScreen(
                     )
                 } else {
                     // KMK <--
-                    val title = remember {
-                        val recSource = screenModel.recommendationPagingSource
-                        "${recSource.name} (${recSource.category.getString(context)})"
-                    }
+                    // KMK -->
+                    val header by screenModel.recommendationHeader.collectAsState()
+                    val title = header?.let { "${it.name} (${stringResource(it.category)})" }
+                        ?: stringResource(SYMR.strings.similar_titles)
+                    // KMK <--
 
                     BrowseSourceSimpleToolbar(
                         navigateUp = navigator::pop,

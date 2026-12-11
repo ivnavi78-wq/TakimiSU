@@ -19,7 +19,6 @@ import exh.util.DataSaver
 import exh.util.DataSaver.Companion.getImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -38,7 +37,6 @@ import kotlin.math.min
 /**
  * Loader used to load chapters from an online source.
  */
-@OptIn(DelicateCoroutinesApi::class)
 internal class HttpPageLoader(
     private val chapter: ReaderChapter,
     private val source: HttpSource,
@@ -232,9 +230,7 @@ internal class HttpPageLoader(
         val session = cacheSession
         val chapterToCache = cacheChapter
         if (session != null && chapterToCache != null) {
-            launchIO {
-                chapterCache.finishPageListSession(session, chapterToCache, pagesToSave)
-            }
+            chapterCache.finishPageListSession(session, chapterToCache, pagesToSave)
         }
     }
 

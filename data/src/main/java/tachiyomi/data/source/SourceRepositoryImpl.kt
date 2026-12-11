@@ -39,25 +39,30 @@ class SourceRepositoryImpl(
         return combine(
             handler.subscribeToList { mangasQueries.getSourceIdWithFavoriteCount() },
             sourceManager.sources,
-        ) { sourceIdWithFavoriteCount, _ -> sourceIdWithFavoriteCount }
-            .map {
+        ) { sourceCounts, sources ->
+            // KMK -->
+            val installed = sources.associateBy { it.id }
+            sourceCounts
                 // SY -->
-                it.filterNot { it.source == MERGED_SOURCE_ID }
-                    // SY <--
-                    .map { (sourceId, count) ->
-                        val source = sourceManager.getOrStub(sourceId)
-                        val domainSource = mapSourceToDomainSource(source)
-                        domainSource to count
-                    }
-            }
+                .filterNot { it.source == MERGED_SOURCE_ID }
+                // SY <--
+                .map { (sourceId, count) ->
+                    val source = installed[sourceId] ?: sourceManager.resolveSource(sourceId)
+                    mapSourceToDomainSource(source) to count
+                }
+            // KMK <--
+        }
     }
 
     override fun getSourcesWithNonLibraryManga(): Flow<List<SourceWithCount>> {
         val sourceIdWithNonLibraryManga =
             handler.subscribeToList { mangasQueries.getSourceIdsWithNonLibraryManga() }
-        return combine(sourceIdWithNonLibraryManga, sourceManager.sources) { sourceId, _ ->
-            sourceId.map { (sourceId, count) ->
-                val source = sourceManager.getOrStub(sourceId)
+        return combine(sourceIdWithNonLibraryManga, sourceManager.sources) { sourceCounts, sources ->
+            // KMK -->
+            val installed = sources.associateBy { it.id }
+            sourceCounts.map { (sourceId, count) ->
+                val source = installed[sourceId] ?: sourceManager.resolveSource(sourceId)
+                // KMK <--
                 val domainSource = mapSourceToDomainSource(source)
                 SourceWithCount(domainSource, count)
             }

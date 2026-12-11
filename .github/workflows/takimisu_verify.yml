@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: upstream search, archives, trackers and reader controls (81–280)
+# Control checkpoint: R7 catalogue lifetime, source resolution, recommendations and reader cache
 
 on:
   push:

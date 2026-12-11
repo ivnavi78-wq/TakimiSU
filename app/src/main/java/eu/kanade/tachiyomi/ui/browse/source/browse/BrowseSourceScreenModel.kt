@@ -39,6 +39,8 @@ import exh.source.isEhBasedSource
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -50,6 +52,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -221,24 +224,27 @@ open class BrowseSourceScreenModel(
     private val hideInLibraryItems = sourcePreferences.hideInLibraryItems().get()
     val mangaPagerFlowFlow = state.map { it.listing }
         .distinctUntilChanged()
-        .map { listing ->
-            Pager(PagingConfig(pageSize = 25)) {
-                // SY -->
-                createSourcePagingSource(listing.query ?: "", listing.filters)
-                // SY <--
-            }.flow.map { pagingData ->
-                pagingData.map { (manga, metadata) ->
-                    getManga.subscribe(manga.url, manga.source)
-                        .map { it ?: manga }
-                        // SY -->
-                        .combineMetadata(metadata)
-                        // SY <--
-                        .stateIn(ioCoroutineScope)
+        // KMK -->
+        .transformLatest { listing ->
+            coroutineScope {
+                val listingScope = this
+                val pages = Pager(PagingConfig(pageSize = 25)) {
+                    createSourcePagingSource(listing.query ?: "", listing.filters)
+                }.flow.map { pagingData ->
+                    pagingData.map { (manga, metadata) ->
+                        getManga.subscribe(manga.url, manga.source)
+                            .map { it ?: manga }
+                            .combineMetadata(metadata)
+                            .stateIn(listingScope)
+                    }
+                        .filter { !hideInLibraryItems || !it.value.first.favorite }
                 }
-                    .filter { !hideInLibraryItems || !it.value.first.favorite }
+                emit(pages.cachedIn(listingScope))
+                // Keep subscriptions for this listing until its query changes or the screen closes.
+                awaitCancellation()
             }
-                .cachedIn(ioCoroutineScope)
         }
+        // KMK <--
         .stateIn(ioCoroutineScope, SharingStarted.Lazily, emptyFlow())
 
     fun getColumnsPreference(orientation: Int): GridCells {

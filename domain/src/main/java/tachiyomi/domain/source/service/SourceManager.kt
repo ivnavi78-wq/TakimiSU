@@ -16,6 +16,11 @@ interface SourceManager {
 
     fun getOrStub(sourceKey: Long): Source
 
+    // KMK -->
+    /** Resolves persisted metadata for an unavailable source without blocking the caller's thread. */
+    suspend fun resolveSource(sourceKey: Long): Source
+    // KMK <--
+
     fun getAll(): List<Source>
 
     fun getOnlineSources(): List<HttpSource>
