@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: R7A temporary document grants, gallery replacement and constrained download recovery
+# Control checkpoint: R3 and R8 update queue, source restrictions, timing and settings
 
 on:
   push:

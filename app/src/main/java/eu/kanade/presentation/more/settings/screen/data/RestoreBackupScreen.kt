@@ -25,7 +25,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
@@ -75,8 +75,8 @@ class RestoreBackupScreen(
         val context = LocalContext.current
         val navigator = LocalNavigator.currentOrThrow
         val model = rememberScreenModel { RestoreBackupScreenModel(context.applicationContext, uri) }
-        val state by model.state.collectAsState()
-        val active by remember(context) { BackupRestoreJob.restoreWork(context) }.collectAsState(initial = null)
+        val state by model.state.collectAsStateWithLifecycle()
+        val active by remember(context) { BackupRestoreJob.restoreWork(context) }.collectAsStateWithLifecycle(initialValue = null)
         val scope = rememberCoroutineScope()
         var submitting by remember { mutableStateOf(false) }
 
@@ -92,7 +92,15 @@ class RestoreBackupScreen(
         ) { contentPadding ->
             LazyColumnWithAction(
                 contentPadding = contentPadding,
-                actionLabel = stringResource(if (active == true) MR.strings.restore_in_progress else MR.strings.action_restore),
+                // KMK -->
+                actionLabel = stringResource(
+                    when {
+                        submitting -> KMR.strings.takimi_restore_preparing
+                        active == true -> KMR.strings.takimi_restore_busy
+                        else -> MR.strings.action_restore
+                    },
+                ),
+                // KMK <--
                 actionEnabled = active == false && !submitting && state.canRestore && state.options.canRestore(),
                 onClickAction = {
                     if (!submitting) {
@@ -103,9 +111,11 @@ class RestoreBackupScreen(
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (_: SecurityException) {
-                                context.toast(MR.strings.missing_storage_permission)
+                                context.toast(KMR.strings.takimi_restore_access_lost)
                             } catch (_: java.io.FileNotFoundException) {
-                                context.toast(MR.strings.file_select_backup)
+                                context.toast(KMR.strings.takimi_restore_access_lost)
+                            } catch (_: java.io.IOException) {
+                                context.toast(KMR.strings.takimi_restore_read_error)
                             } catch (_: Exception) {
                                 context.toast(MR.strings.unknown_error)
                             } finally {
@@ -138,8 +148,7 @@ class RestoreBackupScreen(
                         ) {
                             SelectionContainer {
                                 Column(Modifier.padding(16.dp)) {
-                                    Text(stringResource(MR.strings.invalid_backup_file), style = MaterialTheme.typography.titleMedium)
-                                    Text(reason)
+                                    Text(stringResource(reason), style = MaterialTheme.typography.titleMedium)
                                 }
                             }
                         }
@@ -274,7 +283,13 @@ private class RestoreBackupScreenModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            mutableState.update { it.copy(validating = false, failure = e.localizedMessage?.takeIf(String::isNotBlank) ?: e.javaClass.simpleName) }
+            val failure = when (if (e is IllegalStateException) e.cause ?: e else e) {
+                is SecurityException, is java.io.FileNotFoundException -> KMR.strings.takimi_restore_access_lost
+                is java.util.zip.ZipException, is java.io.EOFException -> MR.strings.invalid_backup_file
+                is java.io.IOException -> KMR.strings.takimi_restore_read_error
+                else -> MR.strings.invalid_backup_file
+            }
+            mutableState.update { it.copy(validating = false, failure = failure) }
             return
         }
         mutableState.update {
@@ -286,7 +301,7 @@ private class RestoreBackupScreenModel(
     data class State(
         val fileName: String? = null,
         val validating: Boolean = true,
-        val failure: String? = null,
+        val failure: dev.icerock.moko.resources.StringResource? = null,
         val sources: List<String> = emptyList(),
         val trackers: List<String> = emptyList(),
         val options: RestoreOptions = RestoreOptions(),

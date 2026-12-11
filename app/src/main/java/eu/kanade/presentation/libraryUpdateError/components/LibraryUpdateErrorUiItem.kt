@@ -1,24 +1,25 @@
 package eu.kanade.presentation.libraryUpdateError.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -28,6 +29,7 @@ import androidx.compose.material3.SwipeToDismissBoxValue.EndToStart
 import androidx.compose.material3.SwipeToDismissBoxValue.Settled
 import androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,10 +39,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.manga.components.MangaCover
@@ -58,7 +62,6 @@ import kotlinx.coroutines.launch
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.libraryUpdateError.model.LibraryUpdateErrorWithRelations
 import tachiyomi.domain.libraryUpdateErrorMessage.model.LibraryUpdateErrorMessage
-import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
@@ -69,6 +72,7 @@ import tachiyomi.presentation.core.util.secondaryItemAlpha
 import tachiyomi.presentation.core.util.selectedBackground
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import tachiyomi.core.common.i18n.stringResource as contextString
 
 internal fun LazyListScope.libraryUpdateErrorUiItems(
     uiModels: List<LibraryUpdateErrorUiModel>,
@@ -271,7 +275,12 @@ private fun TakimiErrorGroupHeader(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val groupMangaIds = groupItems.map { it.error.mangaId }.distinct()
+    // KMK -->
+    val groupMangaIds = remember(groupItems) { groupItems.map { it.error.mangaId }.distinct() }
+    val singleSource = remember(groupItems) { groupItems.map { it.error.mangaSource }.distinct().singleOrNull() }
+    val expandedLabel = stringResource(if (expanded) KMR.strings.backup_group_expanded else KMR.strings.backup_group_collapsed)
+    var submitting by remember(groupMangaIds) { mutableStateOf(false) }
+    // KMK <--
     val lowMsg = errorMessage.lowercase()
     val errorCat = SourceRadar.classifyErrorMessage(errorMessage)
     val showSmartRepair = errorCat == RadarErrorCategory.URL_OR_404 ||
@@ -300,112 +309,72 @@ private fun TakimiErrorGroupHeader(
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth()
-                    .clickable(enabled = !selectionMode, onClick = onToggle)
+                    .heightIn(min = 48.dp)
+                    .clickable(enabled = !selectionMode, role = Role.Button, onClick = onToggle)
+                    .semantics { stateDescription = expandedLabel }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("$errorMessage · $count", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null)
             }
-            if (!bySource && expanded && !selectionMode && groupMangaIds.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            // KMK -->
+            if (expanded && !selectionMode && groupMangaIds.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-                        modifier = Modifier.clickable {
-                            // KMK -->
+                    FilledTonalButton(
+                        enabled = !submitting,
+                        onClick = {
+                            submitting = true
                             scope.launch {
                                 try {
-                                    val started = LibraryUpdateJob.startNow(
-                                        context = context,
-                                        mangaIds = groupMangaIds,
-                                    )
-                                    context.toast(
-                                        if (started) {
-                                            "Обновляем группу (${groupMangaIds.size})..."
-                                        } else {
-                                            "Обновление библиотеки уже выполняется"
-                                        },
-                                    )
+                                    if (LibraryUpdateJob.startNow(context = context, mangaIds = groupMangaIds)) {
+                                        context.toast(context.contextString(KMR.strings.takimi_update_retry_started, groupMangaIds.size))
+                                    } else {
+                                        context.toast(MR.strings.update_already_running)
+                                    }
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (_: Exception) {
                                     context.toast(KMR.strings.takimi_update_start_failed)
+                                } finally {
+                                    submitting = false
                                 }
                             }
-                            // KMK <--
                         },
                     ) {
-                        Text(
-                            text = "↻ Повторить группу (${groupMangaIds.size})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
+                        Text(stringResource(KMR.strings.takimi_update_retry_group, groupMangaIds.size))
                     }
-
-                    if (showSmartRepair) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f)),
-                            color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
-                            modifier = Modifier.clickable { showGroupRepair = true },
-                        ) {
-                            Text(
-                                text = "🔧 Починить (${groupMangaIds.size})",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            )
+                    if (!bySource && showSmartRepair) {
+                        TextButton(onClick = { showGroupRepair = true }) {
+                            Text(stringResource(KMR.strings.takimi_update_repair_group, groupMangaIds.size))
                         }
                     }
-
-                    if (showWebView) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
-                            color = Color.Transparent,
-                            modifier = Modifier.clickable {
-                                val firstId = groupMangaIds.firstOrNull() ?: return@clickable
+                    if (singleSource != null && (bySource || showWebView)) {
+                        TextButton(
+                            onClick = {
                                 scope.launch {
-                                    val target = withIOContext {
-                                        val manga = Injekt.get<GetManga>().await(firstId) ?: return@withIOContext null
-                                        val source = Injekt.get<SourceManager>().get(manga.source) as? HttpSource
-                                            ?: return@withIOContext null
-                                        Triple(source.baseUrl, source.id, source.name)
-                                    }
-                                    if (target != null && target.first.isNotBlank()) {
-                                        context.startActivity(
-                                            WebViewActivity.newIntent(
-                                                context = context,
-                                                url = target.first,
-                                                sourceId = target.second,
-                                                title = target.third,
-                                            ),
-                                        )
-                                    } else {
-                                        context.toast("Источник не поддерживает WebView")
+                                    try {
+                                        val source = withIOContext { Injekt.get<SourceManager>().get(singleSource) as? HttpSource }
+                                        if (source == null || source.baseUrl.isBlank()) {
+                                            context.toast(KMR.strings.takimi_update_site_missing)
+                                        } else {
+                                            context.startActivity(WebViewActivity.newIntent(context, source.baseUrl, source.id, source.name))
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        context.toast(KMR.strings.takimi_update_site_missing)
                                     }
                                 }
                             },
-                        ) {
-                            Text(
-                                text = "WebView",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            )
-                        }
+                        ) { Text(stringResource(KMR.strings.takimi_update_open_site)) }
                     }
                 }
             }
+            // KMK <--
         }
     }
 

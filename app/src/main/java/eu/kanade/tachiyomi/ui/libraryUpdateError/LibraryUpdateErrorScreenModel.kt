@@ -3,14 +3,11 @@ package eu.kanade.tachiyomi.ui.libraryUpdateError
 import androidx.compose.runtime.Immutable
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
-import eu.kanade.core.util.addOrRemove
 import eu.kanade.presentation.libraryUpdateError.components.LibraryUpdateErrorUiModel
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
-import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import tachiyomi.core.common.util.lang.launchIO
-import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.libraryUpdateError.interactor.DeleteLibraryUpdateErrors
 import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrorWithRelations
@@ -43,34 +40,25 @@ class LibraryUpdateErrorScreenModel(
         sortedWith(compareBy({ it.error.messageId }, { -it.error.lastUpdate }))
     }
 
-    // First and last selected index in list
-    private val selectedPositions: Array<Int> = arrayOf(-1, -1)
-    private val selectedErrorIds: HashSet<Long> = HashSet()
-
+    // KMK --> Keep selection only in the current immutable snapshot, including during DB emissions.
     init {
         mutableState.update { it.copy(bySource = groupBySource.get()) }
         screenModelScope.launchIO {
             getLibraryUpdateErrorWithRelations.subscribeAll()
                 .collectLatest { errors ->
                     val errorMessages = getLibraryUpdateErrorMessages.await()
-                    mutableState.update {
-                        it.copy(
+                    val names = errors.map { it.mangaSource }.distinct().associateWith { sourceManager.resolveSource(it).name }
+                    mutableState.update { current ->
+                        val selectedIds = current.selected.mapTo(HashSet()) { it.error.errorId }
+                        current.copy(
                             isLoading = false,
-                            items = errors.toLibraryUpdateErrorItems().ordered(it.bySource),
+                            items = errors.map { error ->
+                                LibraryUpdateErrorItem(error, names.getValue(error.mangaSource), error.errorId in selectedIds)
+                            }.ordered(current.bySource),
                             messages = errorMessages,
                         )
                     }
                 }
-        }
-    }
-
-    private fun List<LibraryUpdateErrorWithRelations>.toLibraryUpdateErrorItems(): List<LibraryUpdateErrorItem> {
-        return map { error ->
-            LibraryUpdateErrorItem(
-                error = error,
-                sourceName = sourceManager.getOrStub(error.mangaSource).name,
-                selected = error.errorId in selectedErrorIds,
-            )
         }
     }
 
@@ -79,115 +67,29 @@ class LibraryUpdateErrorScreenModel(
         selected: Boolean,
         fromLongPress: Boolean = false,
     ) {
-        mutableState.update { state ->
-            val selectedIndex = state.items.indexOfFirst { it.error.errorId == item.error.errorId }
-            if (selectedIndex < 0) return@update state
-            val selectedItem = state.items[selectedIndex]
-            if (selectedItem.selected == selected) return@update state
-
-            val newItems = state.items.toMutableList().apply {
-                val firstSelection = none { it.selected }
-                // The list can change between two selections (reload, filter, sort), so read the first and last
-                // selected index from it rather than trusting the ones stored at the last selection
-                selectedPositions[0] = indexOfFirst { it.selected }
-                selectedPositions[1] = indexOfLast { it.selected }
-                set(selectedIndex, selectedItem.copy(selected = selected))
-                selectedErrorIds.addOrRemove(item.error.errorId, selected)
-
-                if (selected && fromLongPress) {
-                    if (firstSelection) {
-                        selectedPositions[0] = selectedIndex
-                        selectedPositions[1] = selectedIndex
-                    } else {
-                        // Try to select the items in-between when possible
-                        val range: IntRange
-                        if (selectedIndex < selectedPositions[0]) {
-                            range = selectedIndex + 1 until selectedPositions[0]
-                            selectedPositions[0] = selectedIndex
-                        } else if (selectedIndex > selectedPositions[1]) {
-                            range = (selectedPositions[1] + 1) until selectedIndex
-                            selectedPositions[1] = selectedIndex
-                        } else {
-                            // Just select itself
-                            range = IntRange.EMPTY
-                        }
-
-                        range.forEach {
-                            val inBetweenItem = get(it)
-                            if (!inBetweenItem.selected) {
-                                selectedErrorIds.add(inBetweenItem.error.errorId)
-                                set(it, inBetweenItem.copy(selected = true))
-                            }
-                        }
-                    }
-                } else if (!fromLongPress) {
-                    if (!selected) {
-                        if (selectedIndex == selectedPositions[0]) {
-                            selectedPositions[0] = indexOfFirst { it.selected }
-                        } else if (selectedIndex == selectedPositions[1]) {
-                            selectedPositions[1] = indexOfLast { it.selected }
-                        }
-                    } else {
-                        if (selectedIndex < selectedPositions[0]) {
-                            selectedPositions[0] = selectedIndex
-                        } else if (selectedIndex > selectedPositions[1]) {
-                            selectedPositions[1] = selectedIndex
-                        }
-                    }
-                }
-            }
-            state.copy(items = newItems)
-        }
+        mutableState.update { state -> state.withSelection(item.error.errorId, selected, fromLongPress) }
     }
 
     fun toggleAllSelection(selected: Boolean) {
-        mutableState.update { state ->
-            val newItems = state.items.map {
-                selectedErrorIds.addOrRemove(it.error.errorId, selected)
-                it.copy(selected = selected)
-            }
-            selectedPositions[0] = -1
-            selectedPositions[1] = -1
-            state.copy(items = newItems)
-        }
+        mutableState.update { state -> state.copy(items = state.items.map { it.copy(selected = selected) }) }
     }
 
     fun invertSelection() {
-        mutableState.update { state ->
-            val newItems = state.items.map {
-                selectedErrorIds.addOrRemove(it.error.errorId, !it.selected)
-                it.copy(selected = !it.selected)
-            }
-            selectedPositions[0] = -1
-            selectedPositions[1] = -1
-            state.copy(items = newItems)
-        }
+        mutableState.update { state -> state.copy(items = state.items.map { it.copy(selected = !it.selected) }) }
     }
 
-    @OptIn(DelicateCoroutinesApi::class)
-    fun deleteSelected() {
-        val ids = selectedErrorIds.toList()
-        val mangaIds = state.value.items.filter { it.error.errorId in ids }.map { it.error.mangaId }
-        launchIO {
-            deleteLibraryUpdateErrors.delete(ids)
-            mangaIds.forEach { SourceRadar.clearBrokenError(it) }
-            withUIContext {
-                selectedErrorIds.removeAll(ids.toSet())
-            }
-        }
-    }
+    fun deleteSelected() = deleteItems(state.value.selected)
 
-    @OptIn(DelicateCoroutinesApi::class)
-    fun delete(errorId: Long) {
-        val mangaId = state.value.items.firstOrNull { it.error.errorId == errorId }?.error?.mangaId
-        launchIO {
-            deleteLibraryUpdateErrors.delete(listOf(errorId))
-            mangaId?.let { SourceRadar.clearBrokenError(it) }
-            withUIContext {
-                selectedErrorIds.remove(errorId)
-            }
+    fun delete(errorId: Long) = deleteItems(state.value.items.filter { it.error.errorId == errorId })
+
+    private fun deleteItems(items: List<LibraryUpdateErrorItem>) {
+        if (items.isEmpty()) return
+        screenModelScope.launchIO {
+            deleteLibraryUpdateErrors.delete(items.map { it.error.errorId })
+            items.forEach { SourceRadar.clearBrokenError(it.error.mangaId) }
         }
     }
+    // KMK <--
 }
 
 @Immutable
@@ -200,6 +102,23 @@ data class LibraryUpdateErrorScreenState(
 
     val selected = items.filter { it.selected }
     val selectionMode = selected.isNotEmpty()
+
+    // KMK -->
+    internal fun withSelection(errorId: Long, select: Boolean, fromLongPress: Boolean): LibraryUpdateErrorScreenState {
+        val index = items.indexOfFirst { it.error.errorId == errorId }
+        if (index < 0 || items[index].selected == select) return this
+        val range = if (select && fromLongPress && selectionMode) {
+            val first = items.indexOfFirst { it.selected }
+            val last = items.indexOfLast { it.selected }
+            index.coerceAtMost(last)..index.coerceAtLeast(first)
+        } else {
+            index..index
+        }
+        val updated = items.toMutableList()
+        for (position in range) updated[position] = updated[position].copy(selected = select)
+        return copy(items = updated)
+    }
+    // KMK <--
 
     fun getUiModel(collapsed: Set<Long>): List<LibraryUpdateErrorUiModel> = buildList {
         val labels = messages.associate { it.id to it.message }

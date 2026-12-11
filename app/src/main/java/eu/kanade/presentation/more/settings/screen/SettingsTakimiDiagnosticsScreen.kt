@@ -35,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -159,13 +158,35 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         observations: Map<String, String>,
     ): String {
         val json = JSONObject()
-            .put("schema", 3)
+            .put("schema", 4)
             .put("app_version", BuildConfig.VERSION_NAME)
             .put("version_code", BuildConfig.VERSION_CODE)
             .put("android_api", Build.VERSION.SDK_INT)
+        // KMK -->
+        fun LibraryUpdateSummary.Latency.json() = JSONObject()
+            .put("samples", samples)
+            .put("p50_ms", p50)
+            .put("p95_ms", p95)
+            .put("p99_ms", p99)
+        // KMK <--
         fun updateJson(it: LibraryUpdateSummary): JSONObject = JSONObject()
             .put("scope", "chapter_update_phase")
             .put("elapsed_ms", it.elapsedMillis)
+            // KMK -->
+            .put("fetch_details", it.fetchDetails ?: JSONObject.NULL)
+            .put(
+                "last_30_percent",
+                it.tail?.let { tail ->
+                    JSONObject()
+                        .put("reached_70_ms", tail.reachedAtMillis)
+                        .put("remaining_titles", tail.remaining)
+                        .put("remaining_sources", tail.sources)
+                        .put("largest_queue", tail.largestQueue)
+                        .put("duration_ms", tail.durationMillis ?: JSONObject.NULL)
+                } ?: JSONObject.NULL,
+            )
+            .put("processed_per_minute", if (it.elapsedMillis > 0) (it.queued - it.unfinished) * 60_000.0 / it.elapsedMillis else JSONObject.NULL)
+            // KMK <--
             .put("prediction_preflight_ms", it.predictionMillis ?: JSONObject.NULL)
             .put("queue_selection_ms", it.selectionMillis ?: JSONObject.NULL)
             .put("queued", it.queued)
@@ -207,6 +228,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 .put("effective_concurrency", source.effectiveConcurrency)
                                 // KMK --> Older reports do not claim either completion state.
                                 .put("completed", source.completed ?: JSONObject.NULL)
+                                .put("remote_latency", source.remoteLatency?.json() ?: JSONObject.NULL)
                                 // KMK <--
                                 .put(
                                     "phases",
@@ -273,6 +295,8 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         .put("device_charge_delta_uah", sample.deviceChargeDeltaUah ?: JSONObject.NULL)
                         .put("device_energy_delta_nwh", sample.deviceEnergyDeltaNwh ?: JSONObject.NULL)
                         .put("process_cpu_delta_ms", sample.processCpuDeltaMs ?: JSONObject.NULL)
+                        .put("gc_count_delta", sample.gcCountDelta ?: JSONObject.NULL)
+                        .put("gc_time_delta_ms", sample.gcTimeDeltaMs ?: JSONObject.NULL)
                         .put("uid_rx_delta_bytes", sample.uidRxDeltaBytes ?: JSONObject.NULL)
                         .put("uid_tx_delta_bytes", sample.uidTxDeltaBytes ?: JSONObject.NULL)
                         .put("interval_ms", sample.intervalMs ?: JSONObject.NULL)
@@ -298,6 +322,12 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                     .put("metric", metric.name)
                     .put("version_code", bucket.versionCode)
                     .put("total_count", bucket.count)
+                    .put(
+                        "recent_success_latency",
+                        LibraryUpdateSummary.Latency.from(
+                            bucket.samples.filter { it.outcome == "returned" || it.outcome == "success" }.map { it.elapsedMs },
+                        )?.json() ?: JSONObject.NULL,
+                    )
                     .put("max_sampled_heap_bytes", bucket.maxSampledHeapBytes ?: JSONObject.NULL)
                     .put("max_sampled_pss_kb", bucket.maxSampledPssKb ?: JSONObject.NULL)
                     .put("recent_samples", samples),
@@ -441,9 +471,15 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Локальная проверка", style = MaterialTheme.typography.titleLarge)
-                        Text(if (enabled) "Сбор включён · Build ${BuildConfig.VERSION_CODE}" else "Сбор выключен", style = MaterialTheme.typography.titleMedium)
-                        Text("По умолчанию выключена. Автоматические замеры сохраняются между перезапусками: до 24 последних результатов каждого типа для текущей и до двух предыдущих версий каждого показателя. Ручные отметки и последние ручные замеры сохраняются для текущей версии между перезапусками. После обновления приложения они начинаются заново. Экспорт только вручную после просмотра; названия, ссылки, идентификаторы, история и сырые ошибки не собираются.")
+                        Text(
+                            if (enabled) {
+                                stringResource(KMR.strings.takimi_diagnostics_enabled, BuildConfig.VERSION_CODE)
+                            } else {
+                                stringResource(KMR.strings.takimi_diagnostics_disabled)
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(stringResource(KMR.strings.takimi_diagnostics_retention), style = MaterialTheme.typography.bodyMedium)
                         Button(onClick = {
                             LibraryUpdateSummary.setEnabled(store, !enabled)
                             diagnosticApp?.refreshDiagnosticFrames()
@@ -453,14 +489,14 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             preview = null
                             stagedExport = null
                         }) {
-                            Text(if (enabled) "Выключить и очистить" else "Включить диагностику")
+                            Text(stringResource(if (enabled) KMR.strings.takimi_diagnostics_disable else KMR.strings.takimi_diagnostics_enable))
                         }
                     }
                 }
                 if (enabled && sameSession) {
                     item {
-                        DiagnosticCard("Экспорт отчёта") {
-                            Text("Проверь сохранённые замеры и подготовь обезличенный JSON. Экспорт выполняется только по твоему действию.")
+                        DiagnosticCard(stringResource(KMR.strings.takimi_diagnostics_export)) {
+                            Text(stringResource(KMR.strings.takimi_diagnostics_export_hint))
                             Button(enabled = !preparingReport && !savingReport && stagedExport == null, onClick = {
                                 preparingReport = true
                                 scope.launch {
@@ -497,25 +533,52 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                         preparingReport = false
                                     }
                                 }
-                            }) { Text(if (preparingReport) "Подготовка отчёта…" else "Просмотреть отчёт JSON") }
+                            }) { Text(stringResource(if (preparingReport) KMR.strings.takimi_diagnostics_generating else KMR.strings.takimi_diagnostics_preview)) }
                             if (message.isNotEmpty()) Text(message)
                         }
                     }
                     item {
-                        DiagnosticCard("Последнее обновление") {
+                        DiagnosticCard(stringResource(KMR.strings.takimi_update_log_title)) {
                             Text(
                                 when {
-                                    summary == null -> "Нет сохранённого отчёта"
-                                    summary.versionCode != BuildConfig.VERSION_CODE -> "Сохранён отчёт предыдущей версии"
-                                    else -> "Отчёт текущей версии записан"
+                                    summary == null -> stringResource(KMR.strings.takimi_update_empty)
+                                    summary.versionCode != BuildConfig.VERSION_CODE -> stringResource(KMR.strings.takimi_update_old_result)
+                                    else -> stringResource(KMR.strings.takimi_update_recorded)
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                             )
                             if (summary == null) {
                                 Text("Запусти обычное обновление библиотеки.")
                             } else {
+                                // KMK -->
                                 UpdateSummaryOverview(summary)
-                                Text(summary.displayText(), style = MaterialTheme.typography.bodySmall)
+                                summary.fetchDetails?.let { details ->
+                                    Text(stringResource(if (details) KMR.strings.takimi_update_mode_full else KMR.strings.takimi_update_mode_chapters))
+                                }
+                                summary.tail?.let { tail ->
+                                    Text(stringResource(KMR.strings.takimi_tail_start, tail.reachedAtMillis / 1000))
+                                    Text(
+                                        tail.durationMillis?.let { stringResource(KMR.strings.takimi_tail_duration, it / 1000) }
+                                            ?: stringResource(KMR.strings.takimi_tail_partial),
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    Text(stringResource(KMR.strings.takimi_tail_sources, tail.remaining, tail.sources, tail.largestQueue))
+                                }
+                                TextButton(onClick = { navigator.push(SettingsTakimiLibraryScreen) }) {
+                                    Text(stringResource(KMR.strings.takimi_update_settings))
+                                }
+                                // KMK <--
+                                val seconds = summary.elapsedMillis / 1000
+                                Text(
+                                    stringResource(
+                                        KMR.strings.takimi_update_duration,
+                                        seconds / 60,
+                                        seconds % 60,
+                                        summary.newChapters,
+                                        summary.newTitles,
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
                             }
                             summary?.queueSelectionText()?.let { Text(it) }
                             Text("Время фазы обновления глав, не полное время работы фоновой задачи.")
@@ -527,7 +590,22 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 if (it.sourceTimings.isNotEmpty()) {
                                     Text("Время по источникам (от медленных к быстрым)", style = MaterialTheme.typography.titleSmall)
                                     val longest = it.sourceTimings.maxOf { source -> source.elapsedMillis }.coerceAtLeast(1L)
-                                    it.sourceTimings.forEachIndexed { index, source ->
+                                    // KMK --> Avoid composing dozens of detailed phase lists on opening the report.
+                                    var allSources by remember(summaryRaw) { mutableStateOf(false) }
+                                    val visibleSources = if (allSources) it.sourceTimings else it.sourceTimings.take(3)
+                                    if (it.sourceTimings.size > 3) {
+                                        TextButton(onClick = { allSources = !allSources }) {
+                                            Text(
+                                                if (allSources) {
+                                                    stringResource(KMR.strings.takimi_update_fewer_sources)
+                                                } else {
+                                                    stringResource(KMR.strings.takimi_update_more_sources, it.sourceTimings.size - 3)
+                                                },
+                                            )
+                                        }
+                                    }
+                                    // KMK <--
+                                    visibleSources.forEachIndexed { index, source ->
                                         val name = localSourceIds.getOrNull(index)?.let { id ->
                                             remember(id) { sourceManager.getOrStub(id).name }
                                         } ?: "Источник ${index + 1}"
@@ -556,6 +634,12 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
+                                            source.remoteLatency?.let { remote ->
+                                                Text(
+                                                    stringResource(KMR.strings.takimi_request_latency, remote.samples, remote.p50, remote.p95, remote.p99),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                )
+                                            }
                                             val phaseLabels = mapOf(
                                                 "remote_fetch_failed" to stringResource(KMR.strings.takimi_phase_remote_failed),
                                                 "remote_metadata_failed" to stringResource(KMR.strings.takimi_phase_metadata_failed),
@@ -967,6 +1051,16 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         } else {
             0f
         }
+        val status = when (summary.status) {
+            "cancelled" -> KMR.strings.takimi_update_cancelled
+            "completed" -> if (summary.failed + summary.deferred + summary.unfinished > 0) {
+                KMR.strings.takimi_update_partial
+            } else {
+                KMR.strings.takimi_update_completed
+            }
+            else -> KMR.strings.takimi_update_failed
+        }
+        Text(stringResource(status), style = MaterialTheme.typography.titleMedium)
         Text(
             text = "$accounted / ${summary.queued}",
             style = MaterialTheme.typography.headlineMedium,
@@ -1006,7 +1100,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
     @Composable
     private fun DiagnosticCard(title: String, content: @Composable () -> Unit) {
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         ) {
             Column(

@@ -43,15 +43,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import eu.kanade.presentation.more.settings.screen.SettingsTakimiLibraryScreen
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.library.LibraryUpdateLiveProgress
 import eu.kanade.tachiyomi.data.library.libraryUpdateDeferredReasonLabel
@@ -78,16 +83,18 @@ internal fun LibraryUpdateDetailsDialog(onDismissRequest: () -> Unit) {
     val context = LocalContext.current
     val navigator = LocalNavigator.currentOrThrow
     val sourceManager = remember { Injekt.get<SourceManager>() }
-    LaunchedEffect(running, result) {
-        snapshot = liveLibraryUpdate.snapshot() ?: result?.snapshot
-        completion = result?.completion
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(running, result, owner) {
         confirmStop = false
-        while (running) {
-            delay(500L)
-            // The worker may finish between UI samples. Its frozen result includes the last title.
-            val latestResult = liveLibraryUpdate.lastResult()
-            snapshot = liveLibraryUpdate.snapshot() ?: latestResult?.snapshot
-            completion = latestResult?.completion
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            do {
+                val current = liveLibraryUpdate.snapshot()
+                val latest = liveLibraryUpdate.lastResult()
+                snapshot = current ?: latest?.snapshot
+                completion = latest?.completion
+                if (!running || current == null) break
+                delay(500L)
+            } while (true)
         }
     }
 
@@ -109,7 +116,7 @@ internal fun LibraryUpdateDetailsDialog(onDismissRequest: () -> Unit) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(MR.strings.action_cancel))
                     }
                     Text(
-                        text = "Обновление библиотеки",
+                        text = stringResource(KMR.strings.takimi_update_title),
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.weight(1f),
                     )
@@ -141,6 +148,9 @@ internal fun LibraryUpdateDetailsDialog(onDismissRequest: () -> Unit) {
                                 current = current,
                                 completion = completion,
                                 canStop = running && current.phase == LibraryUpdateLiveProgress.Phase.CHAPTERS,
+                                lastSource = current.sources.singleOrNull { it.processed < it.total }?.takeIf {
+                                    running && current.sources.size > 1 && it.phase == LibraryUpdateLiveProgress.SourcePhase.ACTIVE
+                                }?.let { source -> remember(source.id) { sourceManager.getOrStub(source.id).name } },
                                 onStop = { confirmStop = true },
                                 onViewErrors = {
                                     onDismissRequest()
@@ -150,6 +160,14 @@ internal fun LibraryUpdateDetailsDialog(onDismissRequest: () -> Unit) {
                         }
                         val unfinished = ordered.filter { it.phase != LibraryUpdateLiveProgress.SourcePhase.FINISHED }
                         val finished = ordered.filter { it.phase == LibraryUpdateLiveProgress.SourcePhase.FINISHED }
+                        item(key = "settings") {
+                            TextButton(
+                                onClick = {
+                                    onDismissRequest()
+                                    navigator.push(SettingsTakimiLibraryScreen)
+                                },
+                            ) { Text(stringResource(KMR.strings.takimi_update_settings)) }
+                        }
                         if (unfinished.isNotEmpty()) {
                             item(key = "sources_heading") {
                                 Text(
@@ -164,7 +182,8 @@ internal fun LibraryUpdateDetailsDialog(onDismissRequest: () -> Unit) {
                         }
                         if (finished.isNotEmpty()) {
                             item(key = "finished_sources_heading") {
-                                TextButton(onClick = { showFinished = !showFinished }, modifier = Modifier.fillMaxWidth()) {
+                                val description = stringResource(if (showFinished) KMR.strings.backup_group_expanded else KMR.strings.backup_group_collapsed)
+                                TextButton(onClick = { showFinished = !showFinished }, modifier = Modifier.fillMaxWidth().semantics { stateDescription = description }) {
                                     Text(
                                         stringResource(KMR.strings.takimi_update_sources_finished, finished.size),
                                         modifier = Modifier.weight(1f),
@@ -190,15 +209,15 @@ internal fun LibraryUpdateDetailsDialog(onDismissRequest: () -> Unit) {
     if (confirmStop && running) {
         AlertDialog(
             onDismissRequest = { confirmStop = false },
-            title = { Text("Остановить обновление?") },
-            text = { Text("Уже полученные главы сохранятся. Оставшаяся очередь не будет продолжена автоматически с этого места.") },
+            title = { Text(stringResource(KMR.strings.takimi_update_confirm_stop)) },
+            text = { Text(stringResource(KMR.strings.takimi_update_stop_hint)) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         confirmStop = false
                         LibraryUpdateJob.stop(context)
                     },
-                ) { Text("Остановить", color = MaterialTheme.colorScheme.error) }
+                ) { Text(stringResource(KMR.strings.takimi_update_stop), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmStop = false }) {
@@ -214,6 +233,7 @@ private fun UpdateOverview(
     current: LibraryUpdateLiveProgress.Snapshot,
     completion: LibraryUpdateLiveProgress.Completion?,
     canStop: Boolean,
+    lastSource: String?,
     onStop: () -> Unit,
     onViewErrors: () -> Unit,
 ) {
@@ -242,13 +262,19 @@ private fun UpdateOverview(
                 Icon(statusIcon, contentDescription = null, tint = if (completion == LibraryUpdateLiveProgress.Completion.FAILED) colors.error else colors.primary)
                 Text(
                     text = when (completion) {
-                        LibraryUpdateLiveProgress.Completion.COMPLETED -> stringResource(KMR.strings.takimi_update_completed)
+                        LibraryUpdateLiveProgress.Completion.COMPLETED -> stringResource(
+                            if (current.failed > 0 || current.deferred > 0 || current.processed < current.total) {
+                                KMR.strings.takimi_update_partial
+                            } else {
+                                KMR.strings.takimi_update_completed
+                            },
+                        )
                         LibraryUpdateLiveProgress.Completion.CANCELLED -> stringResource(KMR.strings.takimi_update_cancelled)
                         LibraryUpdateLiveProgress.Completion.FAILED -> stringResource(KMR.strings.takimi_update_failed)
                         null -> if (current.phase == LibraryUpdateLiveProgress.Phase.FINALIZING) {
-                            "Завершение фоновой задачи"
+                            stringResource(KMR.strings.takimi_update_finishing)
                         } else {
-                            "Обновление выполняется"
+                            stringResource(KMR.strings.takimi_update_running)
                         }
                     },
                     color = colors.primary,
@@ -296,6 +322,9 @@ private fun UpdateOverview(
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
             )
+            if (lastSource != null) {
+                Text(stringResource(KMR.strings.takimi_update_single_source, lastSource), style = MaterialTheme.typography.titleSmall)
+            }
             if (current.failed > 0) {
                 TextButton(onClick = onViewErrors, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(KMR.strings.takimi_update_view_errors), color = colors.error)
@@ -305,7 +334,7 @@ private fun UpdateOverview(
                 FilledTonalButton(
                     modifier = Modifier.fillMaxWidth(),
                     onClick = onStop,
-                ) { Text("Остановить обновление") }
+                ) { Text(stringResource(KMR.strings.takimi_update_stop)) }
             }
             val scopeLabel = when (current.selectionScope) {
                 "all_library" -> "Вся библиотека"
@@ -378,7 +407,7 @@ private fun UpdateMetric(label: String, value: Int, color: Color, modifier: Modi
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.large,
-        color = Color.Transparent,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
@@ -403,7 +432,7 @@ private fun UpdateSourceRow(name: String, source: LibraryUpdateLiveProgress.Sour
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = Color.Transparent,
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -425,12 +454,17 @@ private fun UpdateSourceRow(name: String, source: LibraryUpdateLiveProgress.Sour
             } else {
                 when (source.phase) {
                     LibraryUpdateLiveProgress.SourcePhase.WAITING -> "Ожидает очереди"
-                    LibraryUpdateLiveProgress.SourcePhase.ACTIVE -> "В работе: ${source.active}"
+                    LibraryUpdateLiveProgress.SourcePhase.ACTIVE -> stringResource(
+                        KMR.strings.takimi_update_remaining,
+                        source.total - source.processed,
+                        source.total,
+                        source.active,
+                    )
                     LibraryUpdateLiveProgress.SourcePhase.FINISHED -> "Обработка завершена"
                 }
             }
             Text(
-                text = "${source.processed} из ${source.total} · $state",
+                text = if (running && source.phase == LibraryUpdateLiveProgress.SourcePhase.ACTIVE) state else "${source.processed} из ${source.total} · $state",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
             )

@@ -937,13 +937,16 @@ object SettingsTakimiLibraryScreen : Screen() {
                                 TakimiUpdateAccelerator.ADAPTIVE_SOURCE_CONCURRENCY,
                             ),
                             entries = persistentMapOf(
-                                TakimiUpdateAccelerator.ADAPTIVE_SOURCE_CONCURRENCY to "Адаптивно: 2 потока, до 3 в конце",
+                                TakimiUpdateAccelerator.ADAPTIVE_SOURCE_CONCURRENCY to stringResource(KMR.strings.takimi_source_adaptive),
                                 1 to "1 поток (бережно)",
                                 2 to "2 потока",
                                 3 to "3 потока",
                                 4 to "4 потока",
                             ),
                             title = TakimiSetting.LIBRARY_SOURCE_THREADS.title,
+                            subtitleProvider = { value, entries ->
+                                "${entries[value]}\n${stringResource(KMR.strings.takimi_source_limit_explained)}"
+                            },
                         ),
                         Preference.PreferenceItem.ListPreference(
                             preference = prefStore.getInt(TakimiUpdateAccelerator.MANGA_TIMEOUT_SEC_KEY, 20),

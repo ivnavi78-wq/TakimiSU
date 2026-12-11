@@ -33,7 +33,7 @@ internal enum class TakimiSetting(val group: String, val title: String, val alia
     RADAR_CLEAR_IGNORED_TITLES(TakimiSettingsGroup.RADAR_CACHE, "Сбросить игнор-лист тайтлов"),
     RADAR_CLEAR_IGNORED_SOURCES(TakimiSettingsGroup.RADAR_CACHE, "Сбросить чёрный список источников"),
     LIBRARY_PARALLEL_SOURCES(TakimiSettingsGroup.LIBRARY_UPDATE, "Параллельных источников", "скорость обновления одновременно очередь"),
-    LIBRARY_SOURCE_THREADS(TakimiSettingsGroup.LIBRARY_UPDATE, "Потоков на один источник", "скорость обновления параллельные запросы"),
+    LIBRARY_SOURCE_THREADS(TakimiSettingsGroup.LIBRARY_UPDATE, "Потоков на один источник", "скорость обновления параллельные запросы адаптивный режим потоки медленно последние 30% хвост"),
     LIBRARY_TITLE_TIMEOUT(TakimiSettingsGroup.LIBRARY_UPDATE, "Таймаут на один тайтл"),
     LIBRARY_CIRCUIT_BREAKER(TakimiSettingsGroup.LIBRARY_UPDATE, "Предохранитель источников (Circuit Breaker)"),
     LIBRARY_SILENT_RULES(TakimiSettingsGroup.LIBRARY_RULES, "Тихое добавление по автоправилам"),
