@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
@@ -131,13 +130,15 @@ class DownloadManager(
         return queueState.value.find { it.chapter.id == chapterId }
     }
 
-    fun startDownloadNow(chapterId: Long) {
-        val existingDownload = getQueuedDownloadOrNull(chapterId)
-        // If not in queue try to start a new download
-        val toAdd = existingDownload ?: runBlocking { Download.fromChapterId(chapterId) } ?: return
-        downloader.prioritizeDownloads(listOf(toAdd))
-        startDownloads()
+    // KMK -->
+    suspend fun startDownloadNow(chapterId: Long) {
+        withIOContext {
+            val download = getQueuedDownloadOrNull(chapterId) ?: Download.fromChapterId(chapterId) ?: return@withIOContext
+            if (!downloader.prioritizeDownloads(listOf(download))) return@withIOContext
+            startDownloads()
+        }
     }
+    // KMK <--
 
     /**
      * Reorders the download queue.
@@ -170,8 +171,9 @@ class DownloadManager(
      * @param downloads the list of downloads to enqueue.
      */
     fun addDownloadsToStartOfQueue(downloads: List<Download>) {
-        if (downloads.isEmpty()) return
-        downloader.prioritizeDownloads(downloads)
+        // KMK -->
+        if (!downloader.prioritizeDownloads(downloads)) return
+        // KMK <--
         if (!DownloadJob.isRunning(context)) startDownloads()
     }
 

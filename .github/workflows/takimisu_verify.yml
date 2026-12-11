@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: event-driven progress in the chapter download queue
+# Control checkpoint: manual priority download across manga, reader and updates
 
 on:
   push:

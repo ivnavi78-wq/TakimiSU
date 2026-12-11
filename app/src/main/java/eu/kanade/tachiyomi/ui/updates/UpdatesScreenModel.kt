@@ -301,7 +301,9 @@ class UpdatesScreenModel(
                 }
                 ChapterDownloadAction.START_NOW -> {
                     val chapterId = items.singleOrNull()?.update?.chapterId ?: return@launch
-                    startDownloadingNow(chapterId)
+                    // KMK -->
+                    downloadManager.startDownloadNow(chapterId)
+                    // KMK <--
                 }
                 ChapterDownloadAction.CANCEL -> {
                     val chapterId = items.singleOrNull()?.update?.chapterId ?: return@launch
@@ -313,10 +315,6 @@ class UpdatesScreenModel(
             }
             toggleAllSelection(false)
         }
-    }
-
-    private fun startDownloadingNow(chapterId: Long) {
-        downloadManager.startDownloadNow(chapterId)
     }
 
     private fun cancelDownload(chapterId: Long) {

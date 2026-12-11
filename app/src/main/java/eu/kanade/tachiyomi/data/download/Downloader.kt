@@ -917,7 +917,8 @@ class Downloader(
 
     /** Explicitly enqueue or promote downloads, rather than treating a UI snapshot as new work. */
     @Synchronized
-    fun prioritizeDownloads(downloads: List<Download>) {
+    fun prioritizeDownloads(downloads: List<Download>): Boolean {
+        if (downloads.isEmpty()) return false
         val current = queueState.value
         val byId = current.associateBy { it.chapter.id }
         val promoted = downloads.filter { it.chapter.mangaId == it.manga.id && it.source.id == it.manga.source }
@@ -930,11 +931,12 @@ class Downloader(
                     live.takeIf { it.manga.id == requested.manga.id && it.chapter.url == requested.chapter.url }
                 }
             }
-        if (promoted.isEmpty()) return
+        if (promoted.isEmpty()) return false
         promoted.forEach { it.smartAheadOrigin = false }
         SmartAheadDownloadPlanner.unmarkAutoDownloaded(promoted.map { it.chapter.id })
         val ids = promoted.map { it.chapter.id }.toSet()
         replaceQueue(current, promoted + current.filter { it.chapter.id !in ids })
+        return true
     }
 
     private fun replaceQueue(current: List<Download>, next: List<Download>) {
