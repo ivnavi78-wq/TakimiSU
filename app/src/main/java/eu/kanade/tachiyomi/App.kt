@@ -179,6 +179,15 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
         if (initialization != null) {
             scope.launch(Dispatchers.IO) {
+                try {
+                    eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob.pruneStagedInputs(this@App)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    logcat(LogPriority.WARN) { "Deferred restore input cleanup" }
+                }
+            }
+            scope.launch(Dispatchers.IO) {
                 // Historical records also work if the completion callback was missed.
                 // Match only this live process; never reuse a previous process's result.
                 var outcome = "record_unavailable"

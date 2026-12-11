@@ -346,6 +346,7 @@ dependencies {
 
     // Tests
     androidTestImplementation(androidx.test.ext)
+    androidTestImplementation(androidx.test.runner)
     testImplementation(libs.bundles.test)
     testImplementation(libs.okhttp.mockwebserver)
     testRuntimeOnly(libs.junit.platform.launcher)

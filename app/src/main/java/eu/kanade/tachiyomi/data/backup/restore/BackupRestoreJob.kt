@@ -141,6 +141,12 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
     companion object {
         private val admission = Mutex()
 
+        internal suspend fun pruneStagedInputs(context: Context) {
+            admission.withLock {
+                RestoreInputStore(context).prune { context.workManager.getWorkInfoById(it).await()?.state }
+            }
+        }
+
         internal fun restoreWork(context: Context) = context.workManager.unfinishedWork(TAG)
 
         internal suspend fun isRunningAwait(context: Context): Boolean =

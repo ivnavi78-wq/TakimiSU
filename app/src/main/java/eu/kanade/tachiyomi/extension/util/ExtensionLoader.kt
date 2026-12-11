@@ -93,7 +93,8 @@ internal object ExtensionLoader {
                 return false
             }
 
-            if (!extensionSignatures.containsAll(getSignatures(currentExtension)!!)) {
+            val installedSignatures = getSignatures(currentExtension)
+            if (installedSignatures.isNullOrEmpty() || !extensionSignatures.containsAll(installedSignatures)) {
                 logcat(LogPriority.ERROR) { "Installed extension signature is not matched." }
                 return false
             }
@@ -129,9 +130,10 @@ internal object ExtensionLoader {
             ?: return true
         val currentExtension = getExtensionPackageInfoFromPkgName(context, extension.packageName)
             ?: return true
-        val extensionSignatures = getSignatures(extension) ?: return true
-        val currentSignatures = getSignatures(currentExtension) ?: return true
-        return extensionSignatures.containsAll(currentSignatures)
+        val extensionSignatures = getSignatures(extension)
+        val currentSignatures = getSignatures(currentExtension)
+        return !extensionSignatures.isNullOrEmpty() && !currentSignatures.isNullOrEmpty() &&
+            extensionSignatures.containsAll(currentSignatures)
     }
     // KMK <--
 

@@ -92,6 +92,8 @@ class DownloadManager(
     fun downloaderStart() = downloader.start()
     fun downloaderStop(reason: String? = null) = downloader.stop(reason)
 
+    internal fun stopWorkerDownloads() = downloader.stop(cancelWork = false)
+
     val isDownloaderRunning
         get() = DownloadJob.isRunningFlow(context)
 

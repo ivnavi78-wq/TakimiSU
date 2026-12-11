@@ -4,9 +4,11 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.asFlow
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -22,8 +24,7 @@ import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.combineTransform
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -67,52 +68,51 @@ class DownloadJob(private val context: Context, workerParams: WorkerParameters) 
             // WorkManager can resume before DownloadStore finishes restoring the persisted queue.
             downloadManager.awaitQueueRestoration()
             // KMK <--
-            if (!checkNetworkState(applicationContext.activeNetworkState(), downloadPreferences.downloadOnlyOverWifi().get())) {
-                return Result.failure()
+            if (downloadManager.queueState.value.isEmpty()) return Result.success()
+            val blocked = networkWarning(applicationContext.activeNetworkState(), downloadPreferences.downloadOnlyOverWifi().get())
+            if (blocked != null) {
+                downloadManager.downloaderStop(applicationContext.getString(blocked))
+                return Result.retry()
             }
             if (!downloadManager.downloaderStart()) return Result.failure()
 
-            try {
+            return try {
                 setForegroundSafely()
                 coroutineScope {
-                    val networkCheck = java.util.concurrent.atomic.AtomicBoolean(true)
+                    val warning = java.util.concurrent.atomic.AtomicReference<Int?>(null)
                     val observer = launch {
-                        combineTransform(
+                        combine(
                             applicationContext.networkStateFlow(),
                             downloadPreferences.downloadOnlyOverWifi().changes(),
-                            transform = { a, b -> emit(checkNetworkState(a, b)) },
-                        ).collect { networkCheck.set(it) }
+                            ::networkWarning,
+                        ).collect { warning.set(it) }
                     }
                     try {
-                        while (isActive && !isStopped && downloadManager.isRunning && networkCheck.get()) {
-                            delay(250L)
+                        while (isActive && !isStopped && downloadManager.isRunning && warning.get() == null) delay(250L)
+                        val reason = warning.get()
+                        if (reason != null) {
+                            downloadManager.downloaderStop(applicationContext.getString(reason))
+                            Result.retry()
+                        } else {
+                            Result.success()
                         }
                     } finally {
                         observer.cancel()
                     }
                 }
-                return Result.success()
             } finally {
-                if (downloadManager.isRunning) downloadManager.downloaderStop()
+                // WorkManager owns retries after a system constraint change. The user's pause cancels unique work.
+                if (downloadManager.isRunning) downloadManager.stopWorkerDownloads()
             }
         } finally {
             workerMutex.unlock()
         }
     }
 
-    private fun checkNetworkState(state: NetworkState, requireWifi: Boolean): Boolean {
-        return if (state.isOnline) {
-            val noWifi = requireWifi && !state.isWifi
-            if (noWifi) {
-                downloadManager.downloaderStop(
-                    applicationContext.getString(R.string.download_notifier_text_only_wifi),
-                )
-            }
-            !noWifi
-        } else {
-            downloadManager.downloaderStop(applicationContext.getString(R.string.download_notifier_no_network))
-            false
-        }
+    private fun networkWarning(state: NetworkState, requireWifi: Boolean): Int? = when {
+        !state.isOnline -> R.string.download_notifier_no_network
+        requireWifi && !state.isWifi -> R.string.download_notifier_text_only_wifi
+        else -> null
     }
 
     companion object {
@@ -122,6 +122,7 @@ class DownloadJob(private val context: Context, workerParams: WorkerParameters) 
         // KMK -->
         fun start(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE) {
             val request = OneTimeWorkRequestBuilder<DownloadJob>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .addTag(TAG)
                 .build()
             WorkManager.getInstance(context)

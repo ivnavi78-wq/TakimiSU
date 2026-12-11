@@ -10,19 +10,26 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.work.WorkInfo
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
+import eu.kanade.tachiyomi.data.download.DownloadJob
 import eu.kanade.tachiyomi.data.download.DownloadStore
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.saver.Image
 import eu.kanade.tachiyomi.data.saver.ImageSaver
 import eu.kanade.tachiyomi.data.saver.Location
+import eu.kanade.tachiyomi.extension.model.LoadResult
+import eu.kanade.tachiyomi.extension.util.ExtensionLoader
+import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.workManager
@@ -68,6 +75,67 @@ class PlatformContractsTest {
             override fun get(sourceKey: Long) = if (sourceKey == fixtureSource.id) fixtureSource else installed.get(sourceKey)
         }
         return DownloadStore(context, sourceManager = sources)
+    }
+
+    @Test
+    fun rotatedExtensionLoadsAcrossGenerations() = runBlocking {
+        val pkg = "dev.takimisu.fixture.r7a"
+        try {
+            for (version in listOf("1.4", "1.6")) {
+                val apk = File.createTempFile("r7a-extension", ".apk", context.cacheDir)
+                try {
+                    assets.open("r7a/generated/ext-$version.apk").use { source -> apk.outputStream().use { source.copyTo(it) } }
+                    assertTrue(ExtensionLoader.isSignedLikeInstalled(context, apk))
+                    assertTrue(ExtensionLoader.installPrivateExtensionFile(context, apk))
+                    val loaded = ExtensionLoader.loadExtensionFromPkgName(context, pkg)
+                    check(loaded is LoadResult.Success) { "Couldn't load fixture $version: $loaded" }
+                    assertEquals(version.toDouble(), loaded.extension.libVersion, 0.0)
+                    assertEquals("R7A fixture", loaded.extension.sources.single().name)
+                } finally {
+                    apk.delete()
+                }
+            }
+            val info = checkNotNull(ExtensionLoader.getExtensionPackageInfoFromPkgName(context, pkg))
+            assertEquals(2, info.signingInfo!!.signingCertificateHistory.size)
+        } finally {
+            ExtensionLoader.uninstallPrivateExtension(context, pkg)
+        }
+    }
+
+    @Test
+    fun tlsToLocalSource() {
+        val password = "android".toCharArray()
+        val store = java.security.KeyStore.getInstance("PKCS12")
+        assets.open("r7a/generated/loopback.p12").use { store.load(it, password) }
+        val keys = javax.net.ssl.KeyManagerFactory.getInstance(javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm())
+        keys.init(store, password)
+        val trust = javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm())
+        trust.init(store)
+        val tls = javax.net.ssl.SSLContext.getInstance("TLS")
+        tls.init(keys.keyManagers, trust.trustManagers, null)
+        val listener = tls.serverSocketFactory.createServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())
+        listener.soTimeout = 10000
+        listener.use {
+            val server = java.util.concurrent.FutureTask {
+                listener.accept().use { peer ->
+                    peer.soTimeout = 10000
+                    val reader = peer.getInputStream().bufferedReader()
+                    while (!reader.readLine().isNullOrEmpty()) Unit
+                    peer.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nR7A".toByteArray())
+                }
+            }
+            Thread(server).apply { isDaemon = true }.start()
+            val secureClient = Injekt.get<NetworkHelper>().client.newBuilder()
+                .sslSocketFactory(tls.socketFactory, trust.trustManagers.filterIsInstance<javax.net.ssl.X509TrustManager>().single())
+                .build()
+            val request = okhttp3.Request.Builder().url("https://localhost:${listener.localPort}/chapter").build()
+            secureClient.newCall(request).execute().use { response ->
+                assertTrue(response.isSuccessful)
+                assertTrue(response.handshake != null)
+                assertEquals("R7A", response.body.string())
+            }
+            server.get(10, java.util.concurrent.TimeUnit.SECONDS)
+        }
     }
 
     @Test
@@ -150,6 +218,76 @@ class PlatformContractsTest {
     }
 
     @Test
+    @Suppress("DEPRECATION")
+    fun cancelForegroundRestore() = runBlocking {
+        val activityManager = checkNotNull(context.getSystemService(android.app.ActivityManager::class.java))
+        fun active() = activityManager.getRunningServices(Int.MAX_VALUE).any {
+            it.foreground && it.service.className == "androidx.work.impl.foreground.SystemForegroundService"
+        }
+        val original = File.createTempFile("r7a-cancel", ".tachibk", context.cacheDir)
+        try {
+            val rows = List(3000) { BackupManga(0, "cancel-$it", "cancel-$it") }
+            GZIPOutputStream(original.outputStream()).use {
+                it.write(Injekt.get<ProtoBuf>().encodeToByteArray(Backup.serializer(), Backup(rows)))
+            }
+            assertTrue(BackupRestoreJob.start(context, original.getUriCompat(context), RestoreOptions(true, false, false, false, false, false)))
+            withTimeout(30_000) { while (!active()) delay(25) }
+            val work = context.workManager.getWorkInfosForUniqueWork("BackupRestore").await().single { !it.state.isFinished }
+            BackupRestoreJob.stop(context)
+            withTimeout(30_000) {
+                while (context.workManager.getWorkInfoById(work.id).await()?.state != WorkInfo.State.CANCELLED || active()) delay(50)
+            }
+        } finally {
+            original.delete()
+        }
+    }
+
+    @Test
+    fun loseAndRegainDownloadNetwork() = runBlocking {
+        fun cmd(value: String) {
+            instrumentation.uiAutomation.executeShellCommand(value).use { descriptor ->
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
+            }
+        }
+        suspend fun network(enabled: Boolean) = withTimeout(45_000) {
+            val manager = checkNotNull(context.getSystemService(android.net.ConnectivityManager::class.java))
+            while ((manager.activeNetwork != null) != enabled) delay(100)
+        }
+        suspend fun pending() = withTimeout(20_000) {
+            var info = context.workManager.getWorkInfosForUniqueWork("Downloader").await().firstOrNull { !it.state.isFinished }
+            while (info == null) {
+                delay(50)
+                info = context.workManager.getWorkInfosForUniqueWork("Downloader").await().firstOrNull { !it.state.isFinished }
+            }
+            info.id
+        }
+        try {
+            cmd("svc wifi disable")
+            cmd("svc data disable")
+            network(false)
+            DownloadJob.start(context)
+            val cancelled = pending()
+            assertEquals(WorkInfo.State.ENQUEUED, context.workManager.getWorkInfoById(cancelled).await()?.state)
+            DownloadJob.stop(context)
+            withTimeout(15_000) {
+                while (context.workManager.getWorkInfoById(cancelled).await()?.state != WorkInfo.State.CANCELLED) delay(100)
+            }
+            DownloadJob.start(context)
+            val resume = pending()
+            cmd("svc wifi enable")
+            cmd("svc data enable")
+            network(true)
+            withTimeout(60_000) {
+                while (context.workManager.getWorkInfoById(resume).await()?.state != WorkInfo.State.SUCCEEDED) delay(150)
+            }
+            assertEquals(WorkInfo.State.CANCELLED, context.workManager.getWorkInfoById(cancelled).await()?.state)
+        } finally {
+            cmd("svc wifi enable")
+            cmd("svc data enable")
+        }
+    }
+
+    @Test
     fun seedQueue() = runBlocking {
         restore(fixtureSource.id, "R7A queue")
         val manga = checkNotNull(Injekt.get<GetMangaByUrlAndSourceId>().await("R7A queue", fixtureSource.id))
@@ -187,22 +325,45 @@ class PlatformContractsTest {
         val manga = checkNotNull(Injekt.get<GetMangaByUrlAndSourceId>().await("R7A reader", 0L))
         val chapter = Injekt.get<GetChaptersByMangaId>().awaitStrict(manga.id).single()
         val intent = ReaderActivity.newIntent(context, manga.id, chapter.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val activity = instrumentation.startActivitySync(intent)
+        var activity = instrumentation.startActivitySync(intent) as ReaderActivity
+        fun resumedReader() = ActivityLifecycleMonitorRegistry.getInstance()
+            .getActivitiesInStage(Stage.RESUMED).filterIsInstance<ReaderActivity>().singleOrNull()
+        fun pageReady(view: View): Boolean = when (view) {
+            is ReaderPageImageView -> view.diagnosticImageReady
+            is ViewGroup -> (0 until view.childCount).any { pageReady(view.getChildAt(it)) }
+            else -> false
+        }
         try {
             for (orientation in listOf(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)) {
                 instrumentation.runOnMainSync { activity.requestedOrientation = orientation }
-                withTimeout(12_000) {
+                withTimeout(25_000) {
                     while (true) {
                         var ready = false
                         instrumentation.runOnMainSync {
-                            val view = activity.window.decorView
-                            ready = view.width > 0 && view.height > 0 && view.rootWindowInsets != null &&
-                                (view.width > view.height) == (orientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) &&
-                                !activity.isFinishing && activity.hasWindowFocus()
+                            resumedReader()?.let { reader ->
+                                activity = reader
+                                val view = reader.window.decorView
+                                ready = view.width > 0 && view.height > 0 && view.rootWindowInsets != null &&
+                                    (view.width > view.height) == (orientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) &&
+                                    pageReady(view)
+                            }
                         }
                         if (ready) break
                         delay(100)
                     }
+                }
+            }
+            val height = activity.window.decorView.height / 2
+            val width = activity.window.decorView.width
+            instrumentation.uiAutomation.executeShellCommand("input swipe 1 $height ${width / 2} $height 260").use {
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { stream -> stream.readBytes() }
+            }
+            withTimeout(10_000) {
+                while (true) {
+                    var exited = false
+                    instrumentation.runOnMainSync { exited = resumedReader() == null && activity.isFinishing }
+                    if (exited) break
+                    delay(100)
                 }
             }
         } finally {
