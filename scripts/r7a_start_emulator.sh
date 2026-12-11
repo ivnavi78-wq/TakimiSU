@@ -17,9 +17,15 @@ sed -i '/^disk.dataPartition.size[[:space:]]*=/d' "$config"
 echo 'disk.dataPartition.size=6G' >> "$config"
 df -h "$ANDROID_AVD_HOME"
 "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx r7a
+graphics=()
+if [[ "$R7A_IMAGE" == *"android-37."* ]]; then
+  # The API 37 ranchu mapper reads display buffers through the host DMA extension.
+  # gfxstream advertises it when both direct memory and the shared-slot allocator are enabled.
+  graphics=(-feature GLDirectMem,HasSharedSlotsHostMemoryAllocator)
+fi
 adb start-server
 adb devices -l
-"$ANDROID_HOME/emulator/emulator" -avd r7a -port 5554 -memory 4096 -cores 2 -partition-size 6144 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -accel on > evidence/emulator.txt 2>&1 &
+"$ANDROID_HOME/emulator/emulator" -avd r7a -port 5554 -memory 4096 -cores 2 -partition-size 6144 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader "${graphics[@]}" -accel on > evidence/emulator.txt 2>&1 &
 emulator_pid=$!
 deadline=$((SECONDS + 420))
 next_reconnect=$((SECONDS + 30))
@@ -44,7 +50,7 @@ limit=$((SECONDS + 180))
 while (( SECONDS < limit )); do
   pid=$(adb shell pidof system_server 2>/dev/null | tr -d '\r' || true)
   if [[ -z "$pid" || "$pid" != "$last_pid" ]] || ! adb shell pm path android 2>/dev/null | grep -q '^package:' ||
-     ! adb shell cmd user is-user-unlocked 0 2>/dev/null | grep -q true; then
+     ! adb shell am get-started-user-state 0 2>/dev/null | grep -q RUNNING_UNLOCKED; then
     stable_since=$SECONDS
   elif (( SECONDS - stable_since >= 15 )); then
     break
@@ -53,6 +59,11 @@ while (( SECONDS < limit )); do
   sleep 2
 done
 adb logcat -d -b crash > evidence/boot-crashes.txt
+if (( SECONDS - stable_since < 15 )); then
+  adb shell am get-started-user-state 0
+  tail -30 evidence/boot-crashes.txt
+  exit 1
+fi
 adb shell pm path android | grep -q '^package:'
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard

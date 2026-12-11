@@ -109,7 +109,15 @@ def main():
         if version != int(build) or (installation is not None and installed != installation):
             raise RuntimeError("Package version or original installation time differs")
         installation = installed
-        results["builds"][build] = measure(build)
+        try:
+            results["builds"][build] = measure(build)
+        except (RuntimeError, subprocess.SubprocessError) as err:
+            detail = getattr(err, "output", None) or str(err)
+            print(f"Startup check for build {build}: {detail}", flush=True)
+            (EVIDENCE / f"runtime-{build}-logcat.txt").write_text(adb("logcat", "-d", "-t", "1000"))
+            if build != base:
+                raise
+            results["baseline_measurement_error"] = str(detail)[-1500:]
         (EVIDENCE / "measurements.json").write_text(json.dumps(results, indent=2))
     for action in ["SHOW_LIBRARY", "SHOW_RECENTLY_UPDATED", "SHOW_RECENTLY_READ", "SHOW_CATALOGUES"]:
         start("eu.kanade.tachiyomi." + action)
@@ -146,4 +154,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except subprocess.CalledProcessError as err:
+        print(err.output, flush=True)
+        raise
