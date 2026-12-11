@@ -168,10 +168,12 @@ jobs:
             echo "=== $(basename "$apk") ==="
             "$APKSIGNER" verify --print-certs "$apk" 2>&1 || exit 1
             case "$(basename "$apk")" in
-              *arm64-v8a*|*x86_64*|*universal*)
-                python3 scripts/check_android_native_alignment.py "$apk" || exit 1
-                ;;
+              *arm64-v8a*) abis=(--expect-abi arm64-v8a) ;;
+              *x86_64*) abis=(--expect-abi x86_64) ;;
+              *universal*) abis=(--expect-abi arm64-v8a --expect-abi x86_64) ;;
+              *) continue ;;
             esac
+            python3 scripts/check_android_native_alignment.py "${abis[@]}" "$apk" || exit 1
           done
 
       - name: Upload APK
