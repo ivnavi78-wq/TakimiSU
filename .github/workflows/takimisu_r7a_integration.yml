@@ -10,10 +10,6 @@ on:
       - 'scripts/r7a_debug_metadata.sh'
       - 'app/src/androidTest/**'
 
-concurrency:
-  group: r7a-contracts-${{ github.ref }}
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
@@ -50,6 +46,10 @@ jobs:
           if-no-files-found: error
           retention-days: 3
   device:
+    # Build the next test APK while the previous run finishes its long device checks.
+    concurrency:
+      group: r7a-contracts-${{ github.ref }}-${{ matrix.api }}-${{ matrix.page }}
+      cancel-in-progress: false
     needs: assemble
     runs-on: ubuntu-24.04
     timeout-minutes: 35

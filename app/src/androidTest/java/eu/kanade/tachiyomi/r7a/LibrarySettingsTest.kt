@@ -32,16 +32,30 @@ class LibrarySettingsTest {
     private fun visible(label: String): AccessibilityNodeInfo {
         val deadline = SystemClock.elapsedRealtime() + 20_000
         val automation = instrumentation.uiAutomation
+        val observed = mutableListOf<String>()
+        // Compose exposes virtual descendants. Platform text lookup can stop at the ComposeView.
         while (SystemClock.elapsedRealtime() < deadline) {
-            val root = automation.rootInActiveWindow
-            root?.findAccessibilityNodeInfosByText(label)?.firstOrNull { it.isVisibleToUser }?.let { return it }
-            SystemClock.sleep(150)
+            val nodes = ArrayDeque<AccessibilityNodeInfo>()
+            automation.rootInActiveWindow?.let(nodes::addLast)
+            observed.clear()
+            while (nodes.isNotEmpty()) {
+                val node = nodes.removeFirst()
+                if (node.isVisibleToUser) {
+                    val value = listOfNotNull(node.text, node.contentDescription).joinToString(" ")
+                    if (label in value) return node
+                    if (value.isNotBlank()) observed.add(value.take(60))
+                }
+                repeat(node.childCount) { index -> node.getChild(index)?.let(nodes::addLast) }
+            }
+            SystemClock.sleep(200)
         }
-        error("Missing accessible control: $label")
+        error("Missing accessible control: $label. Fixture labels: ${observed.take(16)}")
     }
 
     private fun tap(label: String) {
-        val node = generateSequence(visible(label)) { it.parent }.first { it.isClickable && it.isEnabled }
+        val node = generateSequence(visible(label)) { it.parent }.first {
+            it.isEnabled && it.actionList.any { action -> action.id == AccessibilityNodeInfo.ACTION_CLICK }
+        }
         assertTrue(label, node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         instrumentation.waitForIdleSync()
     }
@@ -71,10 +85,12 @@ class LibrarySettingsTest {
             assertTrue(LibraryUpdateSummary.consentPreference(store).get().isNotEmpty())
             instrumentation.runOnMainSync { navigator.push(SettingsTakimiLibraryScreen) }
             tap("Потоков на один источник")
-            visible("4 потока")
+            visible("1 поток (бережно)")
             assertEquals(2, mode.get())
             tap("Адаптивно")
             visible("Потоков на один источник")
+            val deadline = SystemClock.elapsedRealtime() + 5000
+            while (mode.get() != 0 && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100)
             assertEquals(0, mode.get())
             instrumentation.runOnMainSync { navigator.pop() }
             val missing = android.net.Uri.fromFile(java.io.File(context.cacheDir, "removed-copy.tachibk"))
