@@ -81,6 +81,7 @@ jobs:
           mkdir -p evidence
           bash scripts/r7a_start_emulator.sh
       - name: Run isolated application contracts
+        id: smoke
         run: |
           set -euo pipefail
           test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "${{ matrix.api }}"
@@ -133,6 +134,19 @@ jobs:
               failed=1
             fi
           done
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.smoke.outcome == 'failure'
+        with:
+          name: r3-failures-api-${{ matrix.api }}-page-${{ matrix.page }}
+          path: evidence
+          retention-days: 3
+      - name: Check whole-library selection and the final 30 percent
+        if: "!cancelled() && (steps.smoke.outcome == 'success' || steps.smoke.outcome == 'failure')"
+        run: |
+          set -euo pipefail
+          package=app.takimisu.dev
+          failed=0
           adb shell am force-stop "$package"
           adb shell pm clear "$package"
           adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS

@@ -5,10 +5,16 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import cafe.adriel.voyager.navigator.Navigator
+import eu.kanade.presentation.more.settings.screen.SettingsTakimiBackupScreen
 import eu.kanade.presentation.more.settings.screen.SettingsTakimiDiagnosticsScreen
 import eu.kanade.presentation.more.settings.screen.SettingsTakimiLibraryScreen
+import eu.kanade.presentation.more.settings.screen.SettingsTakimiNetworkScreen
+import eu.kanade.presentation.more.settings.screen.SettingsTakimiRadarScreen
+import eu.kanade.presentation.more.settings.screen.SettingsTakimiReaderScreen
+import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
+import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import org.junit.Assert.assertEquals
@@ -55,7 +61,8 @@ class LibrarySettingsTest {
                 activity.setComposeContent {
                     Navigator(SettingsTakimiDiagnosticsScreen) {
                         navigator = it
-                        it.lastItem.Content()
+                        val screen = it.lastItem
+                        it.saveableState("transition", screen) { screen.Content() }
                     }
                 }
             }
@@ -70,6 +77,21 @@ class LibrarySettingsTest {
             visible("Потоков на один источник")
             assertEquals(0, mode.get())
             instrumentation.runOnMainSync { navigator.pop() }
+            val missing = android.net.Uri.fromFile(java.io.File(context.cacheDir, "removed-copy.tachibk"))
+            val screens = listOf(
+                SettingsTakimiRadarScreen to "Радар и источники",
+                SettingsTakimiReaderScreen to "Читалка, 144 Гц и сканы",
+                SettingsTakimiNetworkScreen to "Сеть и автоочистка",
+                SettingsTakimiBackupScreen to "Перенос данных TakimiSU",
+                LibraryUpdateErrorScreen() to "Ошибки обновления",
+                RestoreBackupScreen(missing.toString()) to "Доступ к копии потерян",
+            )
+            for ((screen, label) in screens) {
+                visible("Диагностика включена")
+                instrumentation.runOnMainSync { navigator.push(screen) }
+                visible(label)
+                instrumentation.runOnMainSync { navigator.pop() }
+            }
             tap("Выключить и очистить")
             visible("Диагностика выключена")
             assertTrue(LibraryUpdateSummary.consentPreference(store).get().isEmpty())

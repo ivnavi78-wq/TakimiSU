@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.workDataOf
+import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
@@ -38,7 +39,6 @@ import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrorWithRelations
 import tachiyomi.domain.manga.interactor.GetLibraryManga
-import tachiyomi.domain.manga.interactor.UpdateManga
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -143,6 +143,7 @@ class LibraryWorkloadTest {
                 assertEquals(1805, summary.librarySize)
                 assertEquals(ids.size, summary.queued)
                 assertEquals(ids.size, summary.successful)
+                assertEquals(ids.size, summary.attempted)
                 assertEquals(ids.size, result.processed)
                 assertEquals(0, summary.unfinished)
                 assertEquals(sizes, sources.map { it.seen.size })
@@ -183,6 +184,7 @@ class LibraryWorkloadTest {
         assertEquals(true, summary.fetchDetails)
         assertEquals(1805, summary.queued)
         assertEquals(1805, summary.successful)
+        assertEquals(1805, summary.attempted)
         assertEquals(0, summary.unfinished)
         assertEquals(541, tail.remaining)
         assertTrue(checkNotNull(tail.durationMillis) > 0L)
@@ -238,6 +240,7 @@ class LibraryWorkloadTest {
         source.resume.complete(Unit)
         waitForWork(manual)
         assertEquals(1, summary().skipped)
+        assertEquals(1, summary().attempted)
         assertEquals(0, summary().failed)
         assertTrue(change.awaitUpdateFavorite(ids.first(), true))
 
