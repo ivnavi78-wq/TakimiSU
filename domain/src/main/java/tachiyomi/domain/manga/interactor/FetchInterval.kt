@@ -5,9 +5,11 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
+import java.util.TreeSet
 import kotlin.math.absoluteValue
 
 class FetchInterval(
@@ -53,14 +55,22 @@ class FetchInterval(
     ): Int {
         val chapterWindow = if (chapters.size <= 8) 3 else 10
 
-        fun recentDates(timestamp: (Chapter) -> Long) = chapters.asSequence()
-            .map(timestamp)
-            .filter { it in 1L..nowMillis }
-            .sortedDescending()
-            .map { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
-            .distinct()
-            .take(chapterWindow)
-            .toList()
+        // KMK --> Only the latest distinct release days affect the median.
+        fun recentDates(timestamp: (Chapter) -> Long): List<LocalDate> {
+            val recent = TreeSet<LocalDate>()
+            var oldestRetainedMidnight = 1L
+            for (chapter in chapters) {
+                val millis = timestamp(chapter)
+                if (millis !in oldestRetainedMidnight..nowMillis) continue
+                val day = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+                if (recent.add(day) && recent.size >= chapterWindow) {
+                    if (recent.size > chapterWindow) recent.pollFirst()
+                    oldestRetainedMidnight = recent.first().atStartOfDay(zone).toInstant().toEpochMilli().coerceAtLeast(1L)
+                }
+            }
+            return recent.descendingSet().toList()
+        }
+        // KMK <--
 
         // Client fetch dates are only a fallback when source dates are insufficient.
         val dates = recentDates { it.dateUpload }.takeIf { it.size >= 3 }
@@ -84,20 +94,21 @@ class FetchInterval(
         latestRelease: Long? = null,
         // KMK <--
     ): Long {
-        // A restored disabled entry may still have an old near-term nextUpdate.
-        // Do not preserve that date as though it were a normal scheduling window.
-        if (interval != -MANUAL_DISABLE && manga.nextUpdate > 0L && manga.nextUpdate in window.first..window.second) {
-            // KMK -->
-            if (interval > 0 && latestRelease != null && latestRelease in 1L..dateTime.toInstant().toEpochMilli()) {
-                val releaseDay = Instant.ofEpochMilli(latestRelease).atZone(dateTime.zone).toLocalDate()
-                val expectedDay = Instant.ofEpochMilli(manga.nextUpdate).atZone(dateTime.zone).toLocalDate()
-                if (releaseDay >= expectedDay) {
-                    val elapsed = ChronoUnit.DAYS.between(releaseDay, dateTime.toLocalDate())
-                    val next = releaseDay.plusDays((elapsed / interval + 1) * interval)
-                    return next.atStartOfDay(dateTime.zone).toInstant().toEpochMilli()
-                }
+        // KMK --> A confirmed release can arrive after the entire grace window passed.
+        if (interval > 0 && manga.nextUpdate in 1L..window.second &&
+            latestRelease != null && latestRelease in 1L..dateTime.toInstant().toEpochMilli()
+        ) {
+            val releaseDay = Instant.ofEpochMilli(latestRelease).atZone(dateTime.zone).toLocalDate()
+            val expectedDay = Instant.ofEpochMilli(manga.nextUpdate).atZone(dateTime.zone).toLocalDate()
+            if (releaseDay >= expectedDay) {
+                val elapsed = ChronoUnit.DAYS.between(releaseDay, dateTime.toLocalDate())
+                val step = increaseInterval(interval, elapsed.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), increaseWhenOver = 10)
+                val next = releaseDay.plusDays((elapsed / step + 1) * step)
+                return next.atStartOfDay(dateTime.zone).toInstant().toEpochMilli()
             }
-            // KMK <--
+        }
+        // KMK <--
+        if (interval != -MANUAL_DISABLE && manga.nextUpdate > 0L && manga.nextUpdate in window.first..window.second) {
             return manga.nextUpdate
         }
 

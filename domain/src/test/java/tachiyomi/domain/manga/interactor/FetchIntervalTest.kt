@@ -214,6 +214,20 @@ class FetchIntervalTest {
     }
     // KMK <--
 
+    // KMK -->
+    @Test
+    fun `late release after missed checks starts the next cycle on its release day`() {
+        val now = testTime.plusDays(100)
+        val manga = Manga.create().copy(
+            lastUpdate = testTime.toInstant().toEpochMilli(),
+            nextUpdate = testTime.plusDays(7).toInstant().toEpochMilli(),
+        )
+        val release = now.minusDays(2)
+        fetchInterval.calculateNextUpdate(manga, 7, now, fetchInterval.getWindow(now), release.toInstant().toEpochMilli()) shouldBe
+            release.plusDays(7).toInstant().toEpochMilli()
+    }
+    // KMK <--
+
     private fun chapterWithTime(chapter: Chapter, duration: Duration): Chapter {
         val newTime = testTime.plus(duration.toJavaDuration()).toEpochSecond() * 1000
         return chapter.copy(dateFetch = newTime, dateUpload = newTime)
