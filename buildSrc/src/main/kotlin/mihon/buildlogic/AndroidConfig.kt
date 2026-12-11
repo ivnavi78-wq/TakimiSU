@@ -6,6 +6,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget as KotlinJvmTarget
 object AndroidConfig {
     // The 16 KiB-aligned image decoder AAR requires SDK 37 at compile time.
     const val COMPILE_SDK = 37
+    const val COMPILE_SDK_MINOR = 0
     const val TARGET_SDK = 36
     // Personal fork baseline: Android 16 (API 36).
     const val MIN_SDK = 36

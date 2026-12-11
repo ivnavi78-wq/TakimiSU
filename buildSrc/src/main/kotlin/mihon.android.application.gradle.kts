@@ -4,10 +4,12 @@ import mihon.buildlogic.configureTest
 
 plugins {
     id("com.android.application")
-    kotlin("android")
 
     id("mihon.code.lint")
 }
+
+// Apply after the project AGP compatibility properties are available.
+apply(plugin = "org.jetbrains.kotlin.android")
 
 android {
     defaultConfig {
