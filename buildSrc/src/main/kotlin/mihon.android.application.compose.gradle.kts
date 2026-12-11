@@ -1,3 +1,4 @@
+import com.android.build.api.dsl.ApplicationExtension
 import mihon.buildlogic.configureCompose
 
 plugins {
@@ -9,6 +10,6 @@ plugins {
 // Apply after the project AGP compatibility properties are available.
 apply(plugin = "org.jetbrains.kotlin.android")
 
-android {
+extensions.configure<ApplicationExtension> {
     configureCompose(this)
 }

@@ -1,3 +1,4 @@
+import com.android.build.api.dsl.LibraryExtension
 import mihon.buildlogic.configureAndroid
 import mihon.buildlogic.configureTest
 
@@ -7,7 +8,7 @@ plugins {
     id("mihon.code.lint")
 }
 
-android {
+extensions.configure<LibraryExtension> {
     configureAndroid(this)
     configureTest()
 }
