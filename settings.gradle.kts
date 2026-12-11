@@ -32,7 +32,12 @@ dependencyResolutionManagement {
     }
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        mavenCentral()
+        mavenCentral {
+            content {
+                // AndroidX is published by Google Maven.
+                excludeGroupByRegex("""androidx\..*""")
+            }
+        }
         google()
         maven(url = "https://www.jitpack.io")
     }
