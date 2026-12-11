@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.r7a
 
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
@@ -254,26 +253,48 @@ class PlatformContractsTest {
     }
 
     @Test
+    fun cancelForegroundRestore() = runBlocking { foregroundRestore(false) }
+
+    @Test
+    fun systemTimeoutForegroundRestore() = runBlocking { foregroundRestore(true) }
+
     @Suppress("DEPRECATION")
-    fun cancelForegroundRestore() = runBlocking {
+    private suspend fun foregroundRestore(timeout: Boolean) {
         val activityManager = checkNotNull(context.getSystemService(android.app.ActivityManager::class.java))
         fun active() = activityManager.getRunningServices(Int.MAX_VALUE).any {
             it.foreground && it.service.className == "androidx.work.impl.foreground.SystemForegroundService"
         }
+        val key = "activity_manager data_sync_fgs_timeout_duration"
+        val previousLimit = if (timeout) shell("device_config get $key").trim().toLongOrNull() else null
         val original = File.createTempFile("r7a-cancel", ".tachibk", context.cacheDir)
         try {
-            val rows = List(3000) { BackupManga(0, "cancel-$it", "cancel-$it") }
+            val rows = List(3000) { BackupManga(0, "cancel-$timeout-$it", "cancel-$it") }
             GZIPOutputStream(original.outputStream()).use {
                 it.write(Injekt.get<ProtoBuf>().encodeToByteArray(Backup.serializer(), Backup(rows)))
+            }
+            if (timeout) {
+                shell("device_config put $key 1500")
+                assertEquals("1500", shell("device_config get $key").trim())
+                shell("input keyevent KEYCODE_HOME")
             }
             assertTrue(BackupRestoreJob.start(context, original.getUriCompat(context), RestoreOptions(true, false, false, false, false, false)))
             withTimeout(30_000) { while (!active()) delay(25) }
             val work = context.workManager.getWorkInfosForUniqueWork("BackupRestore").await().single { !it.state.isFinished }
-            BackupRestoreJob.stop(context)
-            withTimeout(30_000) {
-                while (context.workManager.getWorkInfoById(work.id).await()?.state != WorkInfo.State.CANCELLED || active()) delay(50)
+            if (timeout) {
+                withTimeout(30_000) {
+                    while (context.workManager.getWorkInfoById(work.id).await()?.stopReason != WorkInfo.STOP_REASON_FOREGROUND_SERVICE_TIMEOUT) delay(50)
+                }
+            } else {
+                BackupRestoreJob.stop(context)
+                withTimeout(30_000) {
+                    while (context.workManager.getWorkInfoById(work.id).await()?.state != WorkInfo.State.CANCELLED || active()) delay(50)
+                }
             }
         } finally {
+            if (timeout) {
+                BackupRestoreJob.stop(context)
+                if (previousLimit == null) shell("device_config delete $key") else shell("device_config put $key $previousLimit")
+            }
             original.delete()
         }
     }
@@ -356,11 +377,18 @@ class PlatformContractsTest {
             checkNotNull(manager.getLocalSourceDirectory())
         }
         val pages = checkNotNull(checkNotNull(local.createDirectory("R7A reader")).createDirectory("Chapter"))
-        assets.open("r7a/page.jpg").use { src -> checkNotNull(pages.createFile("001.jpg")).openOutputStream().use { src.copyTo(it) } }
+        val prefs = Injekt.get<eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences>()
+        prefs.defaultReadingMode().set(eu.kanade.tachiyomi.ui.reader.setting.ReadingMode.LEFT_TO_RIGHT.flagValue)
+        for (index in 1..8) {
+            assets.open("r7a/page.jpg").use { source ->
+                checkNotNull(pages.createFile("00$index.jpg")).openOutputStream().use { source.copyTo(it) }
+            }
+        }
         restore(0L, "R7A reader")
         val manga = checkNotNull(Injekt.get<GetMangaByUrlAndSourceId>().await("R7A reader", 0L))
         val chapter = Injekt.get<GetChaptersByMangaId>().awaitStrict(manga.id).single()
         val intent = ReaderActivity.newIntent(context, manga.id, chapter.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        shell("am start -W -a android.settings.SETTINGS")
         var activity = instrumentation.startActivitySync(intent) as ReaderActivity
         fun resumedReader() = ActivityLifecycleMonitorRegistry.getInstance()
             .getActivitiesInStage(Stage.RESUMED).filterIsInstance<ReaderActivity>().singleOrNull()
@@ -370,30 +398,80 @@ class PlatformContractsTest {
             else -> false
         }
         try {
-            for (orientation in listOf(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)) {
-                instrumentation.runOnMainSync { activity.requestedOrientation = orientation }
-                withTimeout(25_000) {
+            prefs.defaultOrientationType().set(eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation.FREE.flagValue)
+            for (rotation in listOf(1, 0)) {
+                // Rotate the system display. ReaderActivity reapplies the user's rotation policy after recreation.
+                prefs.fullscreen().set(rotation == 1)
+                shell("wm user-rotation lock $rotation")
+                var observed = "reader has not resumed"
+                val readyInTime = kotlinx.coroutines.withTimeoutOrNull(30_000) {
                     while (true) {
                         var ready = false
                         instrumentation.runOnMainSync {
                             resumedReader()?.let { reader ->
                                 activity = reader
                                 val view = reader.window.decorView
+                                val imageReady = pageReady(view)
+                                observed = "window=${view.width}x${view.height}, insets=${view.rootWindowInsets != null}, imageReady=$imageReady"
                                 ready = view.width > 0 && view.height > 0 && view.rootWindowInsets != null &&
-                                    (view.width > view.height) == (orientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) &&
-                                    pageReady(view)
+                                    (view.width > view.height) == (rotation == 1) && imageReady
+                            }
+                        }
+                        if (ready) break
+                        delay(100)
+                    }
+                    true
+                }
+                assertTrue("rotation $rotation: $observed", readyInTime == true)
+            }
+            val viewport = activity.window.decorView
+            shell("dumpsys gfxinfo ${context.packageName} reset")
+            repeat(6) {
+                shell("input swipe ${viewport.width * 3 / 4} ${viewport.height / 2} ${viewport.width / 4} ${viewport.height / 2} 220")
+                delay(350)
+            }
+            val frameStats = shell("dumpsys gfxinfo ${context.packageName} framestats")
+            val frameLines = frameStats.lineSequence().filter {
+                it.contains("Total frames rendered:") || it.contains("Janky frames:")
+            }.joinToString()
+            assertTrue("reader frame counters unavailable", frameLines.contains("Total frames rendered:"))
+            android.util.Log.i("R7A-frames", frameLines)
+            val task = activity.taskId
+            val split = "dumpsys activity service SystemUIService WMShell splitscreen"
+            shell("$split moveToSideStage $task 1")
+            try {
+                withTimeout(15_000) {
+                    while (true) {
+                        var ready = false
+                        instrumentation.runOnMainSync {
+                            resumedReader()?.let { reader ->
+                                activity = reader
+                                ready = reader.isInMultiWindowMode && pageReady(reader.window.decorView) && reader.window.decorView.rootWindowInsets != null
                             }
                         }
                         if (ready) break
                         delay(100)
                     }
                 }
+            } finally {
+                shell("$split exitSplitScreen $task")
+            }
+            withTimeout(15_000) {
+                while (true) {
+                    var fullscreen = false
+                    instrumentation.runOnMainSync {
+                        resumedReader()?.let {
+                            activity = it
+                            fullscreen = !it.isInMultiWindowMode && it.hasWindowFocus()
+                        }
+                    }
+                    if (fullscreen) break
+                    delay(100)
+                }
             }
             val height = activity.window.decorView.height / 2
             val width = activity.window.decorView.width
-            instrumentation.uiAutomation.executeShellCommand("input swipe 1 $height ${width / 2} $height 260").use {
-                android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { stream -> stream.readBytes() }
-            }
+            shell("input swipe 1 $height ${width / 2} $height 260")
             withTimeout(10_000) {
                 while (true) {
                     var exited = false
@@ -404,8 +482,12 @@ class PlatformContractsTest {
             }
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
+            shell("wm user-rotation free")
         }
     }
+
+    private fun shell(command: String): String =
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).bufferedReader().use { it.readText() }
 
     private fun findWebView(view: View): WebView? {
         if (view is WebView) return view

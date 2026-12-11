@@ -11,7 +11,7 @@ on:
       - 'app/src/androidTest/**'
 
 concurrency:
-  group: r7a-integration-${{ github.ref }}
+  group: r7a-contracts-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -95,7 +95,7 @@ jobs:
           package=app.takimisu.dev
           test_class=eu.kanade.tachiyomi.r7a.PlatformContractsTest
           failed=0
-          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats galleryReplacementSurvivesSourceFailure rotateLocalReader webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission; do
+          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats galleryReplacementSurvivesSourceFailure rotateLocalReader webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore; do
             adb shell am force-stop "$package"
             if timeout 180 adb shell am instrument -w -r -e class "$test_class#$method" "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "evidence/$method.txt" &&
               grep -Eq '^OK \(1 test\)' "evidence/$method.txt"; then
@@ -106,6 +106,7 @@ jobs:
               failed=1
             fi
           done
+          adb logcat -d -s R7A-frames:I > evidence/reader-frames.txt
           exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()
