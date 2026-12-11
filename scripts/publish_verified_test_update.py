@@ -10,6 +10,7 @@ import time
 
 REPO = os.environ["GH_REPO"]
 SHA = os.environ["GITHUB_SHA"]
+BRANCH = os.environ["GITHUB_REF_NAME"]
 TAG = sys.argv[1]
 FILES = {p.name: p for p in Path("release-apks").glob("*.apk")}
 EXPECTED_NAMES = {
@@ -99,7 +100,7 @@ def main():
                     "-f", f"tag_name={TAG}", "-f", f"target_commitish={SHA}",
                     "-F", "draft=true", "-F", "prerelease=true",
                     "-f", f"name=TakimiSU test build {TAG.rsplit('-', 1)[-1]}",
-                    "-f", f"body=Test channel fix/full-audit. Commit: {SHA}. Android versionCode: {TAG.rsplit('-', 1)[-1]}. Not a final stable release.")
+                    "-f", f"body=Test channel. Branch: {BRANCH}. Commit: {SHA}. Android versionCode: {TAG.rsplit('-', 1)[-1]}. Not a final stable release.")
         except subprocess.CalledProcessError:
             print("Uncertain draft creation; polling without another POST", flush=True)
         for attempt in range(5):
