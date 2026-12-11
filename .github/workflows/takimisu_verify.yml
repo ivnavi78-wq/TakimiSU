@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: compressed native backup batches and exact provider readback
+# Control checkpoint: native backup, release scheduling and download folder rename recovery
 
 on:
   push:

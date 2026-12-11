@@ -574,18 +574,11 @@ class DownloadManager(
         if (oldFolder.name == newName) return
         SmartAheadDownloadPlanner.revokeSourceOwnership(oldSource.id)
 
-        val capitalizationChanged = oldFolder.name.equals(newName, ignoreCase = true)
-        if (capitalizationChanged) {
-            val tempName = newName + Downloader.TMP_DIR_SUFFIX
-            if (!oldFolder.renameTo(tempName)) {
-                logcat(LogPriority.ERROR) { "Failed to rename source download folder: ${oldFolder.name}" }
-                return
-            }
-        }
-
-        if (!oldFolder.renameTo(newName)) {
+        // KMK -->
+        if (!renameDownloadFolder(oldFolder, newName)) {
             logcat(LogPriority.ERROR) { "Failed to rename source download folder: ${oldFolder.name}" }
         }
+        // KMK <--
     }
 
     /**
@@ -605,21 +598,34 @@ class DownloadManager(
         // just to be safe, don't allow downloads for this manga while renaming it
         downloader.removeFromQueue(manga)
 
-        val capitalizationChanged = oldFolder.name.equals(newName, ignoreCase = true)
-        if (capitalizationChanged) {
-            val tempName = newName + Downloader.TMP_DIR_SUFFIX
-            if (!oldFolder.renameTo(tempName)) {
-                logcat(LogPriority.ERROR) { "Failed to rename manga download folder: ${oldFolder.name}" }
-                return
-            }
-        }
-
-        if (oldFolder.renameTo(newName)) {
+        // KMK -->
+        if (renameDownloadFolder(oldFolder, newName)) {
             cache.renameManga(manga, oldFolder, newTitle)
         } else {
             logcat(LogPriority.ERROR) { "Failed to rename manga download folder: ${oldFolder.name}" }
         }
+        // KMK <--
     }
+
+    // KMK -->
+    private fun renameDownloadFolder(folder: UniFile, newName: String): Boolean {
+        val originalName = folder.name ?: return false
+        if (originalName == newName) return true
+        if (!originalName.equals(newName, ignoreCase = true)) return folder.renameTo(newName)
+
+        val parent = folder.parentFile ?: return false
+        val temporaryName = newName + Downloader.TMP_DIR_SUFFIX
+        if (parent.findFile(temporaryName) != null || !folder.renameTo(temporaryName)) return false
+
+        // Once the original is out of the way, a remaining target belongs to another folder.
+        if (parent.findFile(newName) == null && folder.renameTo(newName) && folder.name == newName) return true
+        if (parent.findFile(originalName) == null && folder.renameTo(originalName) && folder.name == originalName) {
+            return false
+        }
+        logcat(LogPriority.ERROR) { "Could not restore download folder '$originalName'; current name: ${folder.name}" }
+        return false
+    }
+    // KMK <--
 
     /**
      * Renames an already downloaded chapter
