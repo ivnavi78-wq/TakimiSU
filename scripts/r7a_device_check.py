@@ -1,0 +1,108 @@
+"""Exercise the shipped builds on a disposable Android emulator. Store only fixture data."""
+import json
+import os
+import re
+import statistics
+import subprocess
+import time
+from pathlib import Path
+
+PACKAGE = "app.takimisu.dev"
+ACTIVITY = f"{PACKAGE}/eu.kanade.tachiyomi.ui.main.MainActivity"
+EVIDENCE = Path("evidence")
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", *map(str, args)], text=True, timeout=90).strip()
+
+
+def shell(*args):
+    return adb("shell", *args)
+
+
+def captured(pattern, output):
+    match = re.search(pattern, output, re.M)
+    if not match:
+        raise RuntimeError(f"Android output lacks {pattern!r}: {output[-700:]}")
+    return match.group(1)
+
+
+def start(action="android.intent.action.MAIN"):
+    result = shell("am", "start", "-W", "-n", ACTIVITY, "-a", action)
+    if "Status: ok" not in result or "Error:" in result:
+        raise RuntimeError(result)
+    return result
+
+
+def foreground():
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        state = shell("dumpsys", "activity", "activities")
+        if any(PACKAGE + "/" in line and "ResumedActivity" in line for line in state.splitlines()):
+            return
+        time.sleep(0.4)
+    raise RuntimeError("Application did not reach resumed state")
+
+
+def measure(build):
+    start()
+    foreground()
+    time.sleep(2)
+    samples = []
+    for _ in range(5):
+        shell("am", "force-stop", PACKAGE)
+        elapsed = int(captured(r"^TotalTime:\s*(\d+)", start()))
+        foreground()
+        time.sleep(1)
+        memory = shell("dumpsys", "meminfo", PACKAGE)
+        pss = int(captured(r"TOTAL PSS:\s*([\d,]+)", memory).replace(",", ""))
+        samples.append({"cold_activity_ms": elapsed, "pss_kib": pss})
+    (EVIDENCE / f"gfx-{build}.txt").write_text(shell("dumpsys", "gfxinfo", PACKAGE, "framestats"))
+    return {"samples": samples, "median_cold_activity_ms": statistics.median(s["cold_activity_ms"] for s in samples),
+            "median_pss_kib": statistics.median(s["pss_kib"] for s in samples)}
+
+
+def main():
+    if shell("getprop", "ro.kernel.qemu") != "1" and shell("getprop", "ro.boot.qemu") != "1":
+        raise RuntimeError("Requires an emulator created for this test")
+    api = int(shell("getprop", "ro.build.version.sdk"))
+    page = int(shell("getconf", "PAGE_SIZE"))
+    if api != int(os.environ["R7A_API"]) or page != int(os.environ["R7A_PAGE"]):
+        raise RuntimeError(f"Unexpected runtime API {api}, page size {page}")
+    results = {"api": api, "page_size": page, "fingerprint": shell("getprop", "ro.build.fingerprint"), "builds": {}}
+    installation = None
+    for build in [os.environ["R7A_BASE"], os.environ["R7A_CANDIDATE"]]:
+        report = adb("install", "-r", Path(os.environ["RUNNER_TEMP"]) / f"{build}.apk")
+        if "Success" not in report:
+            raise RuntimeError(report)
+        package = shell("dumpsys", "package", PACKAGE)
+        version = int(captured(r"versionCode=(\d+)", package))
+        installed = captured(r"firstInstallTime=([^\n]+)", package).strip()
+        if version != int(build) or (installation is not None and installed != installation):
+            raise RuntimeError("Package version or original installation time differs")
+        installation = installed
+        results["builds"][build] = measure(build)
+        (EVIDENCE / "measurements.json").write_text(json.dumps(results, indent=2))
+    for action in ["SHOW_LIBRARY", "SHOW_RECENTLY_UPDATED", "SHOW_RECENTLY_READ", "SHOW_CATALOGUES"]:
+        start("eu.kanade.tachiyomi." + action)
+        foreground()
+    shortcuts = shell("dumpsys", "shortcut")
+    (EVIDENCE / "shortcuts.txt").write_text(shortcuts)
+    for orientation in (1, 0):
+        shell("settings", "put", "system", "accelerometer_rotation", "0")
+        shell("settings", "put", "system", "user_rotation", str(orientation))
+        time.sleep(2)
+        foreground()
+    shell("input", "keyevent", "KEYCODE_HOME")
+    shell("am", "kill", PACKAGE)
+    start()
+    foreground()
+    crashes = adb("logcat", "-d", "-b", "crash")
+    if re.search(r"Process: " + re.escape(PACKAGE) + r"\b|>>> " + re.escape(PACKAGE) + r" <<<", crashes):
+        (EVIDENCE / "crash.txt").write_text(crashes)
+        raise RuntimeError("A tested build crashed")
+    print(json.dumps(results))
+
+
+if __name__ == "__main__":
+    main()
