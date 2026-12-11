@@ -66,7 +66,7 @@ class DownloadJob(private val context: Context, workerParams: WorkerParameters) 
         try {
             // KMK -->
             // WorkManager can resume before DownloadStore finishes restoring the persisted queue.
-            downloadManager.awaitQueueRestoration()
+            if (!downloadManager.awaitQueueRestoration()) return Result.failure()
             // KMK <--
             if (downloadManager.queueState.value.isEmpty()) return Result.success()
             val blocked = networkWarning(applicationContext.activeNetworkState(), downloadPreferences.downloadOnlyOverWifi().get())

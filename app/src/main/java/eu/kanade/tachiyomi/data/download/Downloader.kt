@@ -118,9 +118,8 @@ class Downloader(
 
     private val queueRestoration = MutableStateFlow(QueueRestoration.Loading)
 
-    suspend fun awaitQueueRestoration() {
-        queueRestoration.first { it != QueueRestoration.Loading }
-    }
+    suspend fun awaitQueueRestoration(): Boolean =
+        queueRestoration.first { it != QueueRestoration.Loading } == QueueRestoration.Ready
     // KMK <--
     private var downloadGeneration = 0L
     private val retiringJobs = mutableListOf<Job>()
@@ -198,15 +197,17 @@ class Downloader(
      */
     @Synchronized
     fun stop(reason: String? = null) {
+        // KMK --> A network restriction leaves active chapters queued for WorkManager.
+        if (reason != null) {
+            pause()
+            notifier.onWarning(reason)
+            return
+        }
+        // KMK <--
         cancelDownloaderJob()
         queueState.value
             .filter { it.status == Download.State.DOWNLOADING }
             .forEach { it.status = Download.State.ERROR }
-
-        if (reason != null) {
-            notifier.onWarning(reason)
-            return
-        }
 
         if (isPaused && queueState.value.isNotEmpty()) {
             notifier.onPaused()
