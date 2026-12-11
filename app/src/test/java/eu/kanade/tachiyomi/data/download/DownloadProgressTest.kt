@@ -24,6 +24,22 @@ class DownloadProgressTest {
         }
     }
 
+    @Test
+    fun `final inventory requires each page and contiguous split segments`() {
+        val split = listOf("001__002.jpg", "002.png", "001__001.jpg", "ComicInfo.xml")
+        assertEquals(true, Downloader.hasCompletePages(split, 2))
+        for (names in listOf(
+            split - "001__001.jpg",
+            split + "001.png",
+            split + "002.gif",
+            split + "002.tmp",
+            listOf("001.jpg", "003.jpg"),
+            listOf("001__001.jpg", "001__003.jpg", "002.jpg"),
+        )) {
+            assertEquals(false, Downloader.hasCompletePages(names, 2))
+        }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun `progress follows the current page list through replacement and reset`() = runTest {

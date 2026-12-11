@@ -27,6 +27,8 @@ import eu.kanade.tachiyomi.util.system.GLUtil
 import logcat.LogPriority
 import okio.Buffer
 import okio.BufferedSource
+import okio.buffer
+import okio.source
 import tachiyomi.decoder.Format
 import tachiyomi.decoder.ImageDecoder
 import java.io.File
@@ -277,46 +279,25 @@ object ImageUtil {
     // SY <--
 
     /**
-     * Check whether the image is considered a tall image.
-     *
-     * @return true if the height:width ratio is greater than 3.
-     */
-    private fun isTallImage(imageSource: BufferedSource): Boolean {
-        val options = extractImageOptions(imageSource)
-
-        return options.outWidth > 0 && options.outHeight > 0 &&
-            options.outHeight.toLong() > 3L * options.outWidth
-    }
-
-    /**
      * Splits tall images to improve performance of reader
      */
     fun splitTallImage(
         tmpDir: UniFile,
         imageFile: UniFile,
         filenamePrefix: String,
-    ): Boolean {
-        val imageSource = imageFile.openInputStream().use { Buffer().readFrom(it) }
-        if (isAnimatedAndSupported(imageSource) || !isTallImage(imageSource)) {
-            return true
-        }
+    ): UniFile = imageFile.openInputStream().source().buffer().use { imageSource ->
+        if (isAnimatedAndSupported(imageSource)) return@use imageFile
+        val options = extractImageOptions(imageSource)
+        if (options.outWidth <= 0 || options.outHeight.toLong() <= 3L * options.outWidth) return@use imageFile
+        options.inJustDecodeBounds = false
 
-        val bitmapRegionDecoder = getBitmapRegionDecoder(imageSource.peek().inputStream())
-        if (bitmapRegionDecoder == null) {
-            logcat { "Failed to create new instance of BitmapRegionDecoder" }
-            return false
-        }
-
-        val options = extractImageOptions(imageSource).apply {
-            inJustDecodeBounds = false
-        }
-
+        val bitmapRegionDecoder = getBitmapRegionDecoder(imageSource.inputStream()) ?: return@use imageFile
         val createdFiles = mutableListOf<UniFile>()
-        return try {
+        try {
             val splitDataList = options.splitData
-            if (splitDataList.size <= 1) return true
+            if (splitDataList.size <= 1) return@use imageFile
             val names = splitDataList.map { splitImageName(filenamePrefix, it.index) }
-            if (names.any { tmpDir.findFile(it) != null }) return false
+            if (names.any { tmpDir.findFile(it) != null }) return@use imageFile
 
             for ((index, splitData) in splitDataList.withIndex()) {
                 val splitFile = checkNotNull(tmpDir.createFile(names[index]))
@@ -333,17 +314,17 @@ object ImageUtil {
                     splitBitmap.recycle()
                 }
             }
+            imageSource.close()
             check(imageFile.delete()) { "Failed to remove original image after splitting" }
-            true
+            createdFiles.first()
         } catch (e: Throwable) {
             createdFiles.forEach { runCatching { it.delete() } }
             if (e is kotlinx.coroutines.CancellationException) throw e
             if (e !is Exception && e !is OutOfMemoryError) throw e
             logcat(LogPriority.ERROR, e)
-            false
+            imageFile
         } finally {
             bitmapRegionDecoder.recycle()
-            imageSource.close()
         }
     }
 

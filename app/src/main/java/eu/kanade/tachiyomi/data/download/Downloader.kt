@@ -553,7 +553,7 @@ class Downloader(
 
             // Do after download completes
 
-            if (!isDownloadSuccessful(download, tmpDir)) {
+            if (download.downloadedImages != pageList.size) {
                 download.status = Download.State.ERROR
                 return
             }
@@ -565,13 +565,19 @@ class Downloader(
                 download.source,
             )
 
+            val files = checkNotNull(tmpDir.listFiles()) { "Unable to verify downloaded pages" }.asList()
+            val names = files.map { file ->
+                check(file.isFile) { "Unexpected directory in downloaded chapter" }
+                checkNotNull(file.name)
+            }
+            check(hasCompletePages(names, pageList.size)) { "Incomplete downloaded chapter" }
             currentCoroutineContext().ensureActive()
             // Only rename the directory if it's downloaded
             val archive = downloadPreferences.saveChaptersAsCBZ().get()
             val finalName = if (archive) "$chapterDirname.cbz" else chapterDirname
             check(mangaDir.findFile(finalName) == null) { "Download target already exists" }
             if (archive) {
-                archiveChapter(mangaDir, chapterDirname, tmpDir)
+                archiveChapter(mangaDir, chapterDirname, tmpDir, files)
             } else {
                 DiskUtil.createNoMediaFile(tmpDir, context)
                 check(tmpDir.renameTo(chapterDirname)) { "Failed to finalize downloaded chapter directory" }
@@ -638,9 +644,7 @@ class Downloader(
             }
 
             // When the page is ready, set page path, progress (just in case) and status
-            splitTallImageIfNeeded(tmpDir, file, filename)
-
-            page.uri = file.uri
+            page.uri = splitTallImageIfNeeded(tmpDir, file, filename).uri
             page.progress = 100
             page.status = Page.State.Ready
         } catch (e: Throwable) {
@@ -745,51 +749,21 @@ class Downloader(
         return ImageUtil.getExtensionFromMimeType(mime) { file.openInputStream() }
     }
 
-    private fun splitTallImageIfNeeded(tmpDir: UniFile, imageFile: UniFile, filenamePrefix: String) {
-        if (!downloadPreferences.splitTallImages().get()) return
-        if (imageFile.name == "${filenamePrefix}__001.jpg") return
+    private fun splitTallImageIfNeeded(tmpDir: UniFile, imageFile: UniFile, filenamePrefix: String): UniFile {
+        if (!downloadPreferences.splitTallImages().get()) return imageFile
+        if (imageFile.name == "${filenamePrefix}__001.jpg") return imageFile
 
-        try {
+        return try {
             ImageUtil.splitTallImage(
                 tmpDir,
                 imageFile,
                 filenamePrefix,
             )
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             logcat(LogPriority.ERROR, e) { "Failed to split downloaded image" }
+            imageFile
         }
-    }
-
-    /**
-     * Checks if the download was successful.
-     *
-     * @param download the download to check.
-     * @param tmpDir the directory where the download is currently stored.
-     */
-    private fun isDownloadSuccessful(
-        download: Download,
-        tmpDir: UniFile,
-    ): Boolean {
-        // Page list hasn't been initialized
-        val downloadPageCount = download.pages?.size ?: return false
-
-        // Ensure that all pages have been downloaded
-        if (download.downloadedImages != downloadPageCount) {
-            return false
-        }
-
-        // Ensure that the chapter folder has all the pages
-        val downloadedImagesCount = tmpDir.listFiles().orEmpty().count {
-            val fileName = it.name.orEmpty()
-            when {
-                fileName in listOf(COMIC_INFO_FILE, NOMEDIA_FILE) -> false
-                fileName.endsWith(".tmp") -> false
-                // Only count the first split page and not the others
-                fileName.contains("__") && !fileName.endsWith("__001.jpg") -> false
-                else -> true
-            }
-        }
-        return downloadedImagesCount == downloadPageCount
     }
 
     /**
@@ -799,6 +773,7 @@ class Downloader(
         mangaDir: UniFile,
         dirname: String,
         tmpDir: UniFile,
+        files: List<UniFile>,
     ) {
         // SY -->
         val encrypt = CbzCrypto.getPasswordProtectDlPref() && CbzCrypto.isPasswordSet()
@@ -807,7 +782,7 @@ class Downloader(
         val zip = mangaDir.createFile("$dirname.cbz$TMP_DIR_SUFFIX")
         if (zip?.isFile != true) throw Exception("Failed to create CBZ file for downloaded chapter")
         ZipWriter(context, zip, /* SY --> */ encrypt /* SY <-- */).use { writer ->
-            tmpDir.listFiles()?.forEach { file ->
+            files.forEach { file ->
                 writer.write(file)
             }
         }
@@ -998,6 +973,34 @@ class Downloader(
 
     companion object {
         // KMK -->
+        internal fun hasCompletePages(names: List<String>, pageCount: Int): Boolean {
+            if (pageCount <= 0) return false
+            val digits = pageCount.toString().length.coerceAtLeast(3)
+            val parts = mutableMapOf<Int, MutableSet<Int>>()
+            for (name in names) {
+                if (name == COMIC_INFO_FILE || name == NOMEDIA_FILE) continue
+                val prefix = name.take(digits)
+                if (prefix.length != digits || !prefix.all { it in '0'..'9' }) return false
+                val page = prefix.toIntOrNull() ?: return false
+                if (page !in 1..pageCount) return false
+                val suffix = name.substring(digits)
+                val part = when {
+                    suffix.startsWith("__") && suffix.endsWith(".jpg") -> {
+                        val number = suffix.removePrefix("__").removeSuffix(".jpg")
+                        val index = number.toIntOrNull() ?: return false
+                        if (index <= 0 || number != index.toString().padStart(3, '0')) return false
+                        index
+                    }
+                    suffix.startsWith('.') && suffix.length > 1 && suffix != ".tmp" -> 0
+                    else -> return false
+                }
+                if (!parts.getOrPut(page) { mutableSetOf() }.add(part)) return false
+            }
+            return parts.size == pageCount && parts.values.all { segments ->
+                if (0 in segments) segments.size == 1 else segments.max() == segments.size
+            }
+        }
+
         internal fun existingPageKey(name: String): String? {
             val stem = when {
                 name.endsWith("__001.jpg") -> name.removeSuffix("__001.jpg")

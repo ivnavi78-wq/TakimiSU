@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: resume chapter pages from a single directory inventory
+# Control checkpoint: split page output and final chapter inventory
 
 on:
   push:
