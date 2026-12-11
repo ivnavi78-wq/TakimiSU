@@ -185,7 +185,13 @@ class PlatformContractsTest {
                 val server = java.util.concurrent.FutureTask {
                     listener.accept().use { peer ->
                         peer.soTimeout = 10000
-                        assertEquals(-1, peer.getInputStream().read())
+                        val firstByte = try {
+                            peer.getInputStream().read()
+                        } catch (_: java.net.SocketException) {
+                            // A peer can also reset the socket without an HTTP request.
+                            -1
+                        }
+                        assertEquals(-1, firstByte)
                     }
                 }
                 Thread(server).apply { isDaemon = true }.start()
@@ -199,6 +205,7 @@ class PlatformContractsTest {
                 assertEquals("host_cooldown", cooldown.reason)
                 assertTrue(cooldown.remainingMillis in 1L..retryAfter * 1000L)
                 assertEquals(0L, SourceRateLimiter.remainingCooldownMillis(fixtureSource.id))
+                otherClient.connectionPool.evictAll()
                 server.get(10, java.util.concurrent.TimeUnit.SECONDS)
                 checkNotNull(cooldown.hostDeadlineMillis)
             }

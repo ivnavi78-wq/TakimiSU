@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.library.LibraryUpdateLiveProgress
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSelectionStore
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
+import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
 import eu.kanade.tachiyomi.data.library.liveLibraryUpdate
 import eu.kanade.tachiyomi.source.Source
@@ -35,7 +36,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.library.service.LibraryPreferences
+import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrorWithRelations
 import tachiyomi.domain.manga.interactor.GetLibraryManga
+import tachiyomi.domain.manga.interactor.UpdateManga
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -48,10 +51,16 @@ import java.util.zip.GZIPOutputStream
 class LibraryWorkloadTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val store = Injekt.get<PreferenceStore>()
-    private val sizes = listOf(40, 20, 12, 8)
+    private val full = InstrumentationRegistry.getArguments().getString("fullQueue") == "true"
+    // Only aggregate queue sizes, no account, source or title identifiers.
+    private val sizes = if (full) {
+        listOf(880, 404, 212, 120, 61, 36, 31, 21, 11, 7, 3, 3, 3, 2, 2, 2, 2, 2, 1, 1, 1)
+    } else {
+        listOf(40, 20, 12, 8)
+    }
     private val sources = sizes.indices.map { DelayedSource(it) }
 
-    private enum class Scenario { TIMED, HOLD, HEALTHY, AUTH, TIMEOUT, OFFLINE }
+    private enum class Scenario { TIMED, HOLD, HEALTHY, AUTH, TIMEOUT, OFFLINE, REMOVED, FULL }
 
     private class DelayedSource(val index: Int) : HttpSource() {
         override val name = "Queue fixture $index"
@@ -61,6 +70,7 @@ class LibraryWorkloadTest {
 
         @Volatile
         var scenario = Scenario.TIMED
+        val resume = kotlinx.coroutines.CompletableDeferred<Unit>()
         val seen = ConcurrentHashMap.newKeySet<String>()
 
         override suspend fun getMangaUpdate(
@@ -69,9 +79,21 @@ class LibraryWorkloadTest {
             fetchDetails: Boolean,
             fetchChapters: Boolean,
         ): SMangaUpdate {
-            check(!fetchDetails && fetchChapters && chapters.size == 1)
+            check(fetchDetails == (scenario == Scenario.FULL) && fetchChapters && chapters.size == 1)
             if (!seen.add(manga.url)) check(scenario == Scenario.OFFLINE || scenario == Scenario.TIMEOUT)
             when (scenario) {
+                Scenario.REMOVED -> resume.await()
+                Scenario.FULL -> {
+                    // Scaled latencies to finish within the worker budget. Chapter and metadata requests are combined.
+                    val ordinal = manga.url.substringAfterLast('/').toInt()
+                    delay(
+                        when (index) {
+                            0 -> listOf(200L, 1350L, 300L, 1550L, 850L)[ordinal % 5]
+                            5 -> 4000L
+                            else -> 300L
+                        },
+                    )
+                }
                 Scenario.HOLD -> kotlinx.coroutines.awaitCancellation()
                 Scenario.OFFLINE -> throw java.net.UnknownHostException()
                 Scenario.TIMEOUT -> delay(60_000)
@@ -105,10 +127,15 @@ class LibraryWorkloadTest {
             registry.value = original + sources.associateBy { it.id }
             val ids = restoreLibrary()
             LibraryUpdateSummary.setEnabled(store, true)
-            Injekt.get<LibraryPreferences>().autoUpdateMetadata().set(false)
+            Injekt.get<LibraryPreferences>().autoUpdateMetadata().set(full)
+            if (full) {
+                fullQueue()
+                return@runBlocking
+            }
             for (mode in listOf(2, 0)) {
                 sources.forEach { it.seen.clear() }
                 store.getInt(TakimiUpdateAccelerator.PER_SOURCE_CONCURRENCY_KEY, 0).set(mode)
+                TakimiTimings.recordMemory(context)
                 assertTrue(LibraryUpdateJob.startNow(context, mangaIds = ids))
                 waitForWork("LibraryUpdate-manual")
                 val summary = checkNotNull(LibraryUpdateSummary.decode(LibraryUpdateSummary.preference(store).get()))
@@ -123,12 +150,46 @@ class LibraryWorkloadTest {
                 assertTrue(checkNotNull(summary.tail?.durationMillis) > 0L)
                 assertTrue(summary.sourceTimings.all { it.remoteLatency != null })
                 android.util.Log.i("R3-queue", "mode=$mode " + LibraryUpdateSummary.preference(store).get())
+                measureMemory()
             }
             checkRecovery(ids.take(6))
         } finally {
             LibraryUpdateSummary.setEnabled(store, false)
             registry.value = original
         }
+    }
+
+    private suspend fun measureMemory() {
+        TakimiTimings.recordMemory(context)
+        TakimiTimings.flushPending()
+        val token = LibraryUpdateSummary.consentPreference(store).get()
+        val metrics = checkNotNull(TakimiTimings.exportSnapshot(store, token))
+        val samples = metrics.current.values.flatMap { it.samples }.filter { it.pssKb != null }
+        val sample = samples.last { it.gcCountDelta != null && it.gcTimeDeltaMs != null }
+        android.util.Log.i("R3-queue", "pss_kb=${sample.pssKb} gc_count=${sample.gcCountDelta} gc_ms=${sample.gcTimeDeltaMs} interval_ms=${sample.intervalMs}")
+    }
+
+    private suspend fun fullQueue() {
+        val mode = InstrumentationRegistry.getArguments().getString("concurrency")!!.toInt()
+        sources.forEach { it.scenario = Scenario.FULL }
+        store.getInt(TakimiUpdateAccelerator.PER_SOURCE_CONCURRENCY_KEY, 0).set(mode)
+        assertTrue(LibraryUpdateJob.startNow(context))
+        waitForWork("LibraryUpdate-manual")
+        val summary = checkNotNull(LibraryUpdateSummary.decode(LibraryUpdateSummary.preference(store).get()))
+        val main = summary.sourceTimings.single { it.queued == 880 }
+        val tail = checkNotNull(summary.tail)
+        android.util.Log.i("R3-queue", "full mode=$mode ms=${summary.elapsedMillis} ok=${summary.successful} queued=${summary.queued} tail=$tail main=$main")
+        assertEquals("all_library", summary.selectionScope)
+        assertEquals(true, summary.fetchDetails)
+        assertEquals(1805, summary.queued)
+        assertEquals(1805, summary.successful)
+        assertEquals(0, summary.unfinished)
+        assertEquals(541, tail.remaining)
+        assertTrue(checkNotNull(tail.durationMillis) > 0L)
+        assertEquals(21, summary.sourceCount)
+        assertEquals(880, main.remoteLatency?.samples)
+        assertEquals(if (mode == 0) 3 else 2, main.effectiveConcurrency)
+        assertEquals(sizes, sources.map { it.seen.size })
     }
 
     private suspend fun checkRecovery(ids: List<Long>) {
@@ -164,7 +225,21 @@ class LibraryWorkloadTest {
         assertEquals(3, auth.authenticationReasons["http_404"])
         assertEquals(3, auth.successful)
         assertEquals(0, auth.deferred)
+        val errors = Injekt.get<GetLibraryUpdateErrorWithRelations>()
+        assertEquals(3, errors.subscribeAll().first().count { it.mangaId in ids })
         assertEquals(ids.size, run(Scenario.HEALTHY).successful)
+        assertTrue(errors.subscribeAll().first().none { it.mangaId in ids })
+        source.seen.clear()
+        source.scenario = Scenario.REMOVED
+        val change = Injekt.get<UpdateManga>()
+        assertTrue(LibraryUpdateJob.startNow(context, mangaIds = ids.take(1)))
+        withTimeout(30_000) { while (source.seen.isEmpty()) delay(50) }
+        assertTrue(change.awaitUpdateFavorite(ids.first(), false))
+        source.resume.complete(Unit)
+        waitForWork(manual)
+        assertEquals(1, summary().skipped)
+        assertEquals(0, summary().failed)
+        assertTrue(change.awaitUpdateFavorite(ids.first(), true))
 
         prefs.autoUpdateInterval().set(12)
         prefs.lastUpdatedTimestamp().set(0L)
@@ -212,9 +287,14 @@ class LibraryWorkloadTest {
 
     private suspend fun restoreLibrary(): List<Long> {
         val file = File(context.cacheDir, "queue.tachibk")
-        val rows = List(1805) { index ->
-            val source = sources[index % sources.size]
-            val url = "/fixture/${index / sources.size}"
+        val assignment = if (full) {
+            sources.flatMap { source -> List(sizes[source.index]) { ordinal -> source to ordinal } }
+        } else {
+            List(1805) { index -> sources[index % sources.size] to (index / sources.size) }
+        }
+        assertEquals(1805, assignment.size)
+        val rows = assignment.mapIndexed { index, (source, ordinal) ->
+            val url = "/fixture/$ordinal"
             val chapter = BackupChapter("$url/1", "Chapter 1", chapterNumber = 1F, read = true, bookmark = true)
             BackupManga(source.id, url, "Queue $index", chapters = listOf(chapter), initialized = true)
         }
@@ -234,7 +314,7 @@ class LibraryWorkloadTest {
 
     private suspend fun waitForWork(name: String) {
         val work = context.workManager
-        val result = withTimeout(240_000) {
+        val result = withTimeout(if (full) 570_000L else 240_000L) {
             var info = work.getWorkInfosForUniqueWork(name).await().single()
             while (!info.state.isFinished) {
                 delay(250)
