@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-11",
-  "snapshot": "R7: точная база Komikku, граф Gradle, пять сравнений, адаптация кэша, каталога и рекомендаций. audit/r7-architecture.md. Приёмка Android открыта. UP-003 overdue release handling and bounded estimator tested in isolation; grouped Android Gradle open. UP-002 stored metadata export/atomic restore: 0b9eaac, 40 SQLite checks passed. Joint verification run 48718010518 blocked on Maven HTTP 429. UP-001 compressed batches at 1caa661: local 14 JVM checks and synthetic 64 MiB roundtrip passed. Full CI blocked before compilation by Maven HTTP 429, Android heap and SAF acceptance open. Merged donor refresh/cancellation and release planning verified by Verify #46 at 4a40fc5; device acceptance open. Release calendar/queue preflight implementation and local SQL evidence: AUDIT_PROGRESS.md#release-date-batches. Branch previously reconciled through 1ea468b. Verify #42 covers bc3a5c5. Those subsequent application commits are included in Verify #46. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
+  "snapshot": "R7 проверен Verification Only 48768990555, job 149928127028, SHA 46217d23d69f50254ef81e9bf3a0a792aa56fe93: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48768990555. Приёмка Android открыта. R7: точная база Komikku, граф Gradle, пять сравнений, адаптация кэша, каталога и рекомендаций. audit/r7-architecture.md. Приёмка Android открыта. UP-003 overdue release handling and bounded estimator tested in isolation; grouped Android Gradle open. UP-002 stored metadata export/atomic restore: 0b9eaac, 40 SQLite checks passed. Joint verification run 48718010518 blocked on Maven HTTP 429. UP-001 compressed batches at 1caa661: local 14 JVM checks and synthetic 64 MiB roundtrip passed. Full CI blocked before compilation by Maven HTTP 429, Android heap and SAF acceptance open. Merged donor refresh/cancellation and release planning verified by Verify #46 at 4a40fc5; device acceptance open. Release calendar/queue preflight implementation and local SQL evidence: AUDIT_PROGRESS.md#release-date-batches. Branch previously reconciled through 1ea468b. Verify #42 covers bc3a5c5. Those subsequent application commits are included in Verify #46. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
   "phases": [
     "audit",
     "implementation",
@@ -5135,7 +5135,7 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
       "detail": "specific_tasks",
@@ -5164,7 +5164,8 @@
         "ci": [
           {
             "task": "Подтвердить релевантные проверки Verification Only",
-            "state": "open"
+            "state": "done",
+            "evidence": "Verification Only 48768990555, job 149928127028, SHA 46217d23d69f50254ef81e9bf3a0a792aa56fe93: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48768990555"
           }
         ],
         "integration": [
@@ -5225,7 +5226,8 @@
         "ci": [
           {
             "task": "Подтвердить релевантные проверки Verification Only",
-            "state": "open"
+            "state": "done",
+            "evidence": "Verification Only 48768990555, job 149928127028, SHA 46217d23d69f50254ef81e9bf3a0a792aa56fe93: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48768990555"
           }
         ],
         "integration": [
@@ -5286,7 +5288,8 @@
         "ci": [
           {
             "task": "Подтвердить релевантные проверки Verification Only",
-            "state": "open"
+            "state": "done",
+            "evidence": "Verification Only 48768990555, job 149928127028, SHA 46217d23d69f50254ef81e9bf3a0a792aa56fe93: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48768990555"
           }
         ],
         "integration": [
@@ -5347,7 +5350,8 @@
         "ci": [
           {
             "task": "Подтвердить релевантные проверки Verification Only",
-            "state": "open"
+            "state": "done",
+            "evidence": "Verification Only 48768990555, job 149928127028, SHA 46217d23d69f50254ef81e9bf3a0a792aa56fe93: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48768990555"
           }
         ],
         "integration": [

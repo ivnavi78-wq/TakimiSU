@@ -8,6 +8,8 @@
 
 С TachiyomiSY c66aa229 Git находит общего предка 7e151ddb83d5d7e0ea553eca686a8c4aa3a1fa8c от января 2024. Для Mihon f7f29451 общий предок в загруженной истории не найден. Происхождение компонентов Mihon и Tachiyomi сверено по исходникам, маркерам и журналу cherry-pick. [README базы](https://github.com/komikku-app/komikku/blob/15610e67e4a13e20f104bc515923ddcdc6a92fdc/README.md) · [Маркеры наследования](../AGENTS.md#upstreams) · [Журнал переносов](../cherrypick_log.md)
 
+Три примера сверены по обеим сторонам истории. Параметр копирования прочитанных тайтлов вне библиотеки пришёл из Mihon de36357da8 в Komikku f839334c1c. Ошибки загрузки изображения в читалке прошли из Mihon fefa8f8498 в Komikku 6e966746db. Сетевой контракт extensions-lib 1.6 пришёл из Mihon 430b13bb81 в Komikku 87a173929b. [Сопоставление в журнале](../cherrypick_log.md)
+
 | Граница | Что сохраняем и проверяем |
 |---|---|
 | APK расширений | В Komikku уже есть suspend-контракт и прежние методы совместимости. d972c02ce адаптировал контракт к extensions-lib 1.6. Правка разрешения заглушек сделана во внутреннем domain. На Android проверить снятие и повторную установку расширения при сохранённых тайтлах и загрузках. [API базы](https://github.com/komikku-app/komikku/blob/15610e67e4a13e20f104bc515923ddcdc6a92fdc/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/Source.kt) · [Адаптация 1.6](https://github.com/komikku-app/komikku/commit/d972c02ce24938dfb9cf703921d572abdee9fa36) |
@@ -34,6 +36,8 @@
 | Читалка | Загрузчик главы владеет сетевой очередью. ChapterCache владеет записью списка страниц после закрытия, размер дискового кэша меняется на IO. Core archive отвечает за потоки из архивов. |
 | Сборка | app → data → domain → source-api. App также использует source-local, presentation и core. Source-local использует source-api, domain, core archive и core metadata. Переход на другой DI в этом графе затронул бы Worker, расширения и резервное копирование. |
 
+В runtime есть обратная связь между менеджером источников и DownloadManager. DownloadManager получает SourceManager в конструкторе. AndroidSourceManager получает DownloadManager лениво для переименования при обновлении сохранённого источника. Регистрация источников идёт в фоновой области, без ожидания переименования в конструкторе. Смена DI должна сохранить это разделение. [AndroidSourceManager](../app/src/main/java/eu/kanade/tachiyomi/source/AndroidSourceManager.kt) · [DownloadManager](../app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadManager.kt)
+
 ## P-042 · Решения по пяти проектам
 
 | Проект и лицензия | Проверенная подсистема и решение |
@@ -47,5 +51,5 @@
 ## Проверки
 
 - Предыдущая версия 89fa1ed7 прошла [Verification Only 48765153369](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48765153369).
-- Локально прошли ktlint, git diff --check и 43 проверки SQLite. Gradle, JVM и SQLDelight проверяются одним Verification Only.
+- Локально прошли ktlint, git diff --check и 43 проверки SQLite. [Verification Only 48768990555](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48768990555) на `46217d23d69f50254ef81e9bf3a0a792aa56fe93` прошёл реестр, SQLite, синтетический замер БД, Spotless и JVM-задачи с компиляцией. Интерфейс SQLDelight восстановлен из CI-кэша. Прошли NativeBackupBatchEncodingTest, PreparedBackupArchiveTest, PageListCacheSessionsTest и PageRequestQueueTest.
 - На устройстве остаются смена фильтра во время загрузки, обновление рекомендаций, переустановка расширения, быстрый выход и возврат в читалку, большая копия через SAF и восстановление старой копии. Замеры скорости всего приложения для этого блока остаются открыты.
