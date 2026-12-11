@@ -56,8 +56,11 @@ def measure(build):
         time.sleep(1)
         memory = shell("dumpsys", "meminfo", PACKAGE)
         pss = int(captured(r"TOTAL PSS:\s*([\d,]+)", memory).replace(",", ""))
-        samples.append({"cold_activity_ms": elapsed, "pss_kib": pss})
-    (EVIDENCE / f"gfx-{build}.txt").write_text(shell("dumpsys", "gfxinfo", PACKAGE, "framestats"))
+        stats = shell("dumpsys", "gfxinfo", PACKAGE, "framestats")
+        (EVIDENCE / f"gfx-{build}-{len(samples) + 1}.txt").write_text(stats)
+        frames = int(captured(r"Total frames rendered:\s*(\d+)", stats))
+        missed = int(captured(r"Janky frames:\s*(\d+)", stats))
+        samples.append({"cold_activity_ms": elapsed, "pss_kib": pss, "rendered_frames": frames, "janky_frames": missed})
     return {"samples": samples, "median_cold_activity_ms": statistics.median(s["cold_activity_ms"] for s in samples),
             "median_pss_kib": statistics.median(s["pss_kib"] for s in samples)}
 
@@ -88,11 +91,20 @@ def main():
         foreground()
     shortcuts = shell("dumpsys", "shortcut")
     (EVIDENCE / "shortcuts.txt").write_text(shortcuts)
+    for shortcut in ("show_library", "show_recently_updated", "show_recently_read", "show_catalogues"):
+        if not re.search(r"\bid=" + shortcut + r"\b", shortcuts):
+            raise RuntimeError(f"Launcher has no registered shortcut {shortcut}")
     for orientation in (1, 0):
         shell("settings", "put", "system", "accelerometer_rotation", "0")
         shell("settings", "put", "system", "user_rotation", str(orientation))
         time.sleep(2)
         foreground()
+    shell("input", "keyevent", "KEYCODE_HOME")
+    trim_result = shell("am", "send-trim-memory", PACKAGE, "RUNNING_CRITICAL")
+    if "Error" in trim_result:
+        raise RuntimeError(trim_result)
+    start()
+    foreground()
     shell("input", "keyevent", "KEYCODE_HOME")
     shell("am", "kill", PACKAGE)
     start()
