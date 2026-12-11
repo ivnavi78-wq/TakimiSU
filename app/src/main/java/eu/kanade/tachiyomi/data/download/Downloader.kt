@@ -769,7 +769,7 @@ class Downloader(
     /**
      * Archive the chapter pages as a CBZ.
      */
-    private fun archiveChapter(
+    private suspend fun archiveChapter(
         mangaDir: UniFile,
         dirname: String,
         tmpDir: UniFile,
@@ -783,11 +783,15 @@ class Downloader(
         if (zip?.isFile != true) throw Exception("Failed to create CBZ file for downloaded chapter")
         ZipWriter(context, zip, /* SY --> */ encrypt /* SY <-- */).use { writer ->
             files.forEach { file ->
+                currentCoroutineContext().ensureActive()
                 writer.write(file)
             }
         }
+        currentCoroutineContext().ensureActive()
+        check(mangaDir.findFile("$dirname.cbz") == null) { "Download target already exists" }
         check(zip.renameTo("$dirname.cbz")) { "Failed to finalize CBZ archive" }
-        check(mangaDir.findFile("$dirname.cbz")?.isFile == true) { "Finalized CBZ not found" }
+        val published = mangaDir.findFile("$dirname.cbz")
+        check(published?.isFile == true && published.uri == zip.uri) { "Finalized CBZ not found" }
         tmpDir.delete()
     }
 

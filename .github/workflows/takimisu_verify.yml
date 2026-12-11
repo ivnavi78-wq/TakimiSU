@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: split page output and final chapter inventory
+# Control checkpoint: archive entry writes and CBZ finalization
 
 on:
   push:

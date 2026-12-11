@@ -7,8 +7,8 @@ import com.hippo.unifile.UniFile
 import me.zhanghai.android.libarchive.Archive
 import me.zhanghai.android.libarchive.ArchiveEntry
 import me.zhanghai.android.libarchive.ArchiveEntry.AE_IFREG
-import me.zhanghai.android.libarchive.ArchiveException
 import java.io.Closeable
+import java.io.IOException
 import java.nio.ByteBuffer
 
 class ZipWriter(
@@ -27,6 +27,9 @@ class ZipWriter(
         // SY <--
     )
 
+    private var opened = false
+    private var closed = false
+
     init {
         try {
             Archive.setCharset(archive, Charsets.UTF_8.name().toByteArray())
@@ -39,8 +42,9 @@ class ZipWriter(
             }
             // SY <--
             Archive.writeOpenFd(archive, pfd.fd)
-        } catch (e: ArchiveException) {
-            close()
+            opened = true
+        } catch (e: Throwable) {
+            runCatching { close() }.exceptionOrNull()?.let(e::addSuppressed)
             throw e
         }
     }
@@ -53,13 +57,17 @@ class ZipWriter(
             val stat = Os.fstat(fd)
             ArchiveEntry.setStat(entry, stat.toArchiveStat())
             Archive.writeHeader(archive, entry)
+            var remaining = stat.st_size
             while (true) {
                 buffer.clear()
-                Os.read(fd, buffer)
-                if (buffer.position() == 0) break
+                val read = Os.read(fd, buffer)
+                if (read == 0) break
+                if (read > remaining) throw IOException("Archive entry exceeds its declared size")
+                remaining -= read
                 buffer.flip()
-                Archive.writeData(archive, buffer)
+                writeBuffer()
             }
+            if (remaining != 0L) throw IOException("Archive entry ended before its declared size")
             Archive.writeFinishEntry(archive)
         }
     }
@@ -78,18 +86,35 @@ class ZipWriter(
             buffer.clear()
             buffer.put(fileData, position, lengthToRead)
             buffer.flip()
-            Archive.writeData(archive, buffer)
+            writeBuffer()
             position += lengthToRead
         }
         Archive.writeFinishEntry(archive)
     }
     // SY <--
 
-    override fun close() {
-        ArchiveEntry.free(entry)
-        Archive.writeFree(archive)
-        pfd.close()
+    // KMK -->
+    private fun writeBuffer() {
+        while (buffer.hasRemaining()) {
+            val before = buffer.position()
+            Archive.writeData(archive, buffer)
+            if (buffer.position() <= before) throw IOException("Archive writer accepted no data")
+        }
     }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        pfd.use {
+            try {
+                if (opened) Archive.writeClose(archive)
+            } finally {
+                ArchiveEntry.free(entry)
+                Archive.writeFree(archive)
+            }
+        }
+    }
+    // KMK <--
 
     // SY -->
     companion object {
