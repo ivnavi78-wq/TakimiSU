@@ -26,6 +26,8 @@ import eu.kanade.tachiyomi.data.saver.Location
 import eu.kanade.tachiyomi.extension.model.LoadResult
 import eu.kanade.tachiyomi.extension.util.ExtensionLoader
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.network.SourceRateLimiter
+import eu.kanade.tachiyomi.network.SourceRequestPriority
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
@@ -155,25 +157,56 @@ class PlatformContractsTest {
         val listener = tls.serverSocketFactory.createServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
         listener.soTimeout = 10000
         listener.use {
-            val server = java.util.concurrent.FutureTask {
-                listener.accept().use { peer ->
-                    peer.soTimeout = 10000
-                    val reader = peer.getInputStream().bufferedReader()
-                    while (!reader.readLine().isNullOrEmpty()) Unit
-                    peer.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nR7A".toByteArray())
-                }
-            }
-            Thread(server).apply { isDaemon = true }.start()
             val secureClient = Injekt.get<NetworkHelper>().client.newBuilder()
                 .sslSocketFactory(tls.socketFactory, trust.trustManagers.filterIsInstance<javax.net.ssl.X509TrustManager>().single())
                 .build()
             val request = okhttp3.Request.Builder().url("https://127.0.0.1:${listener.localPort}/chapter").build()
-            secureClient.newCall(request).execute().use { response ->
-                assertTrue(response.isSuccessful)
-                assertTrue(response.handshake != null)
-                assertEquals("R7A", response.body.string())
+            fun exchange(code: Int, retryAfter: Int = 0) {
+                val server = java.util.concurrent.FutureTask {
+                    listener.accept().use { peer ->
+                        peer.soTimeout = 10000
+                        val reader = peer.getInputStream().bufferedReader()
+                        check(reader.readLine()?.startsWith("GET ") == true)
+                        while (!reader.readLine().isNullOrEmpty()) Unit
+                        val retry = if (retryAfter > 0) "Retry-After: $retryAfter\r\n" else ""
+                        peer.getOutputStream().write("HTTP/1.1 $code Test\r\n${retry}Content-Length: 3\r\nConnection: close\r\n\r\nR7A".toByteArray())
+                    }
+                }
+                Thread(server).apply { isDaemon = true }.start()
+                secureClient.newCall(request).execute().use { response ->
+                    assertEquals(code, response.code)
+                    assertTrue(response.handshake != null)
+                    assertEquals("R7A", response.body.string())
+                }
+                server.get(10, java.util.concurrent.TimeUnit.SECONDS)
             }
-            server.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            fun verifyBlocked(retryAfter: Int) = runBlocking {
+                // Network interceptors run after TLS. No HTTP bytes should reach the peer.
+                val server = java.util.concurrent.FutureTask {
+                    listener.accept().use { peer ->
+                        peer.soTimeout = 10000
+                        assertEquals(-1, peer.getInputStream().read())
+                    }
+                }
+                Thread(server).apply { isDaemon = true }.start()
+                val otherClient = secureClient.newBuilder().build()
+                val failure = runCatching {
+                    SourceRateLimiter.withPermitOrDefer(fixtureSource.id, SourceRequestPriority.READER) {
+                        otherClient.newCall(request).execute().use { error("Unexpected HTTP ${it.code}") }
+                    }
+                }.exceptionOrNull()
+                val cooldown = failure as? SourceRateLimiter.SourceCooldownException ?: throw AssertionError("Missing host deadline", failure)
+                assertEquals("host_cooldown", cooldown.reason)
+                assertTrue(cooldown.remainingMillis in 1L..retryAfter * 1000L)
+                assertEquals(0L, SourceRateLimiter.remainingCooldownMillis(fixtureSource.id))
+                server.get(10, java.util.concurrent.TimeUnit.SECONDS)
+                checkNotNull(cooldown.hostDeadlineMillis)
+            }
+            exchange(200)
+            exchange(503, 5)
+            SystemClock.sleep((verifyBlocked(5) - SystemClock.elapsedRealtime()).coerceAtLeast(0L) + 120L)
+            exchange(429, 120)
+            assertTrue(verifyBlocked(120) - SystemClock.elapsedRealtime() >= 110_000L)
         }
     }
 

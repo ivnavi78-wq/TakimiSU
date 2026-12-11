@@ -1,0 +1,82 @@
+package eu.kanade.tachiyomi.r7a
+
+import android.content.Intent
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.test.platform.app.InstrumentationRegistry
+import cafe.adriel.voyager.navigator.Navigator
+import eu.kanade.presentation.more.settings.screen.SettingsTakimiDiagnosticsScreen
+import eu.kanade.presentation.more.settings.screen.SettingsTakimiLibraryScreen
+import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
+import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
+import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.util.view.setComposeContent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import tachiyomi.core.common.preference.PreferenceStore
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
+// KMK -->
+class LibrarySettingsTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+
+    private fun visible(label: String): AccessibilityNodeInfo {
+        val deadline = SystemClock.elapsedRealtime() + 20_000
+        val automation = instrumentation.uiAutomation
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val root = automation.rootInActiveWindow
+            root?.findAccessibilityNodeInfosByText(label)?.firstOrNull { it.isVisibleToUser }?.let { return it }
+            SystemClock.sleep(150)
+        }
+        error("Missing accessible control: $label")
+    }
+
+    private fun tap(label: String) {
+        val node = generateSequence(visible(label)) { it.parent }.first { it.isClickable && it.isEnabled }
+        assertTrue(label, node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        instrumentation.waitForIdleSync()
+    }
+
+    @Test
+    fun diagnosticsAndConcurrency() {
+        check(android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.MODEL.contains("sdk"))
+        val store = Injekt.get<PreferenceStore>()
+        val mode = store.getInt(TakimiUpdateAccelerator.PER_SOURCE_CONCURRENCY_KEY, 0)
+        mode.set(2)
+        LibraryUpdateSummary.setEnabled(store, false)
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        val activity = instrumentation.startActivitySync(intent) as MainActivity
+        try {
+            lateinit var navigator: Navigator
+            instrumentation.runOnMainSync {
+                activity.setComposeContent {
+                    Navigator(SettingsTakimiDiagnosticsScreen) {
+                        navigator = it
+                        it.lastItem.Content()
+                    }
+                }
+            }
+            tap("Включить диагностику")
+            visible("Диагностика включена")
+            assertTrue(LibraryUpdateSummary.consentPreference(store).get().isNotEmpty())
+            instrumentation.runOnMainSync { navigator.push(SettingsTakimiLibraryScreen) }
+            tap("Потоков на один источник")
+            visible("4 потока")
+            assertEquals(2, mode.get())
+            tap("Адаптивно")
+            visible("Потоков на один источник")
+            assertEquals(0, mode.get())
+            instrumentation.runOnMainSync { navigator.pop() }
+            tap("Выключить и очистить")
+            visible("Диагностика выключена")
+            assertTrue(LibraryUpdateSummary.consentPreference(store).get().isEmpty())
+            assertTrue(LibraryUpdateSummary.preference(store).get().isEmpty())
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+}
+// KMK <--

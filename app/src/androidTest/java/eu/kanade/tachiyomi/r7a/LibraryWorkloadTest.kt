@@ -2,13 +2,17 @@ package eu.kanade.tachiyomi.r7a
 
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
+import androidx.work.workDataOf
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
+import eu.kanade.tachiyomi.data.library.LibraryUpdateLiveProgress
+import eu.kanade.tachiyomi.data.library.LibraryUpdateSelectionStore
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
 import eu.kanade.tachiyomi.data.library.liveLibraryUpdate
@@ -47,11 +51,16 @@ class LibraryWorkloadTest {
     private val sizes = listOf(40, 20, 12, 8)
     private val sources = sizes.indices.map { DelayedSource(it) }
 
+    private enum class Scenario { TIMED, HOLD, HEALTHY, AUTH, TIMEOUT, OFFLINE }
+
     private class DelayedSource(val index: Int) : HttpSource() {
         override val name = "Queue fixture $index"
         override val lang = "en"
         override val baseUrl = "https://fixture.invalid"
         override val supportsLatest = false
+
+        @Volatile
+        var scenario = Scenario.TIMED
         val seen = ConcurrentHashMap.newKeySet<String>()
 
         override suspend fun getMangaUpdate(
@@ -61,14 +70,21 @@ class LibraryWorkloadTest {
             fetchChapters: Boolean,
         ): SMangaUpdate {
             check(!fetchDetails && fetchChapters && chapters.size == 1)
-            check(seen.add(manga.url))
+            if (!seen.add(manga.url)) check(scenario == Scenario.OFFLINE || scenario == Scenario.TIMEOUT)
+            when (scenario) {
+                Scenario.HOLD -> kotlinx.coroutines.awaitCancellation()
+                Scenario.OFFLINE -> throw java.net.UnknownHostException()
+                Scenario.TIMEOUT -> delay(60_000)
+                Scenario.AUTH -> if (seen.size <= 3) throw java.io.IOException("HTTP 404 login required")
+                Scenario.HEALTHY, Scenario.TIMED -> Unit
+            }
             val number = manga.url.substringAfterLast('/').toInt()
             val latency = when (index) {
                 0 -> listOf(250L, 1750L, 450L, 2050L, 1100L)[number % 5]
                 1 -> 1700L
                 else -> 350L
             }
-            delay(latency)
+            if (scenario == Scenario.TIMED) delay(latency)
             return SMangaUpdate(manga, chapters)
         }
     }
@@ -103,12 +119,95 @@ class LibraryWorkloadTest {
                 assertEquals(ids.size, result.processed)
                 assertEquals(0, summary.unfinished)
                 assertEquals(sizes, sources.map { it.seen.size })
+                assertEquals(24, checkNotNull(summary.tail).remaining)
+                assertTrue(checkNotNull(summary.tail?.durationMillis) > 0L)
+                assertTrue(summary.sourceTimings.all { it.remoteLatency != null })
                 android.util.Log.i("R3-queue", "mode=$mode " + LibraryUpdateSummary.preference(store).get())
             }
+            checkRecovery(ids.take(6))
         } finally {
             LibraryUpdateSummary.setEnabled(store, false)
             registry.value = original
         }
+    }
+
+    private suspend fun checkRecovery(ids: List<Long>) {
+        val source = sources.first()
+        val manual = "LibraryUpdate-manual"
+        val auto = "LibraryUpdate-auto"
+        val prefs = Injekt.get<LibraryPreferences>()
+        fun summary() = checkNotNull(LibraryUpdateSummary.decode(LibraryUpdateSummary.preference(store).get()))
+        suspend fun run(scenario: Scenario, limit: Int = ids.size): LibraryUpdateSummary {
+            source.seen.clear()
+            source.scenario = scenario
+            assertTrue(LibraryUpdateJob.startNow(context, mangaIds = ids.take(limit)))
+            waitForWork(manual)
+            return summary().also {
+                android.util.Log.i("R3-queue", "$scenario ok=${it.successful} deferred=${it.deferredReasons} failed=${it.failureReasons}")
+                assertEquals(limit, it.queued)
+                assertEquals(0, it.unfinished)
+            }
+        }
+        source.seen.clear()
+        source.scenario = Scenario.HOLD
+        assertTrue(LibraryUpdateJob.startNow(context, mangaIds = ids))
+        withTimeout(30_000) { while (source.seen.isEmpty()) delay(50) }
+        assertTrue(!LibraryUpdateJob.startNow(context, mangaIds = ids))
+        context.workManager.cancelUniqueWork(manual).result.await()
+        withTimeout(30_000) {
+            liveLibraryUpdate.result.first { it?.completion == LibraryUpdateLiveProgress.Completion.CANCELLED }
+        }
+        assertEquals(0, checkNotNull(liveLibraryUpdate.lastResult()).snapshot.processed)
+        assertEquals(ids.size, run(Scenario.HEALTHY).successful)
+        val auth = run(Scenario.AUTH)
+        assertEquals(3, auth.failureReasons["authentication"])
+        assertEquals(3, auth.authenticationReasons["http_404"])
+        assertEquals(3, auth.successful)
+        assertEquals(0, auth.deferred)
+        assertEquals(ids.size, run(Scenario.HEALTHY).successful)
+
+        prefs.autoUpdateInterval().set(12)
+        prefs.lastUpdatedTimestamp().set(0L)
+        prefs.autoUpdateMangaRestrictions().set(emptySet())
+        store.getBoolean(TakimiUpdateAccelerator.SMART_WINDOW_ENABLED_KEY, false).set(false)
+        try {
+            source.seen.clear()
+            val requestId = java.util.UUID.randomUUID()
+            LibraryUpdateSelectionStore(context.filesDir).write(requestId, ids)
+            val request = OneTimeWorkRequestBuilder<LibraryUpdateJob>()
+                .setId(requestId)
+                .addTag(auto)
+                .setInputData(workDataOf(LibraryUpdateSelectionStore.REQUEST_ID_KEY to requestId.toString()))
+                .build()
+            context.workManager.enqueueUniqueWork(auto, androidx.work.ExistingWorkPolicy.KEEP, request).result.await()
+            waitForWork(auto)
+            assertEquals(true, summary().automatic)
+            assertEquals(ids.size, summary().successful)
+            assertEquals(ids.size, source.seen.size)
+        } finally {
+            prefs.autoUpdateInterval().set(0)
+        }
+        android.util.Log.i("R3-queue", "cancel/restart, duplicate admission, automatic worker and auth recovery passed")
+        store.getInt(TakimiUpdateAccelerator.MANGA_TIMEOUT_SEC_KEY, 20).set(8)
+        assertEquals(1, run(Scenario.TIMEOUT, 1).failureReasons["timeout"])
+        suspend fun network(enabled: Boolean) {
+            val action = if (enabled) "enable" else "disable"
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            for (service in listOf("wifi", "data")) {
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("svc $service $action")).use { it.readBytes() }
+            }
+            val cm = checkNotNull(context.getSystemService(android.net.ConnectivityManager::class.java))
+            withTimeout(45_000) { while ((cm.activeNetwork != null) != enabled) delay(100) }
+        }
+        try {
+            network(false)
+            val offline = run(Scenario.OFFLINE, 2)
+            assertEquals(2, offline.deferredReasons["offline"])
+            assertEquals(0, offline.failed)
+        } finally {
+            network(true)
+        }
+        assertEquals(ids.size, run(Scenario.HEALTHY).successful)
     }
 
     private suspend fun restoreLibrary(): List<Long> {
