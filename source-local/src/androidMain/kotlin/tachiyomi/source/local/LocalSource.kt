@@ -326,7 +326,7 @@ class LocalSource(
             val comicInfoArchiveFile = folder.createFile(COMIC_INFO_ARCHIVE)
             comicInfoArchiveFile?.let { archive ->
                 ZipWriter(context, archive, encrypt = true).use { writer ->
-                    writer.write(comicInfoFileStream.use { it.readBytes() }, COMIC_INFO_FILE)
+                    comicInfoFileStream.use { writer.write(it, COMIC_INFO_FILE) }
                 }
             }
             return comicInfoArchiveFile

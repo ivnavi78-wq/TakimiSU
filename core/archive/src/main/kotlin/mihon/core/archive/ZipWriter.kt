@@ -9,7 +9,9 @@ import me.zhanghai.android.libarchive.ArchiveEntry
 import me.zhanghai.android.libarchive.ArchiveEntry.AE_IFREG
 import java.io.Closeable
 import java.io.IOException
+import java.io.InputStream
 import java.nio.ByteBuffer
+import java.nio.channels.Channels
 
 class ZipWriter(
     val context: Context,
@@ -72,28 +74,27 @@ class ZipWriter(
         }
     }
 
-    // SY -->
-    fun write(fileData: ByteArray, fileName: String) {
+    // KMK -->
+    fun write(input: InputStream, fileName: String) {
         ArchiveEntry.clear(entry)
         ArchiveEntry.setPathnameUtf8(entry, fileName)
-        ArchiveEntry.setSize(entry, fileData.size.toLong())
         ArchiveEntry.setFiletype(entry, AE_IFREG)
         Archive.writeHeader(archive, entry)
-
-        var position = 0
-        while (position < fileData.size) {
-            val lengthToRead = minOf(BUFFER_SIZE, fileData.size - position)
+        val channel = Channels.newChannel(input)
+        var hasData = false
+        while (true) {
             buffer.clear()
-            buffer.put(fileData, position, lengthToRead)
+            val count = channel.read(buffer)
+            if (count < 0) break
+            if (count == 0) throw IOException("Archive input made no progress")
+            hasData = true
             buffer.flip()
             writeBuffer()
-            position += lengthToRead
         }
+        if (!hasData) throw IOException("Empty local archive entry")
         Archive.writeFinishEntry(archive)
     }
-    // SY <--
 
-    // KMK -->
     private fun writeBuffer() {
         while (buffer.hasRemaining()) {
             val before = buffer.position()

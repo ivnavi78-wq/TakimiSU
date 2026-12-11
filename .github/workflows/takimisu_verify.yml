@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: CBZ finalization and local metadata and cover reader lifetime
+# Control checkpoint: local cover replacement and streaming encrypted entries
 
 on:
   push:
