@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: download queue mutations and final file names for chapter pages
+# Control checkpoint: resume chapter pages from a single directory inventory
 
 on:
   push:

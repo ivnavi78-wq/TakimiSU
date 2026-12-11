@@ -15,6 +15,15 @@ import tachiyomi.domain.manga.model.Manga
 
 // KMK -->
 class DownloadProgressTest {
+    @Test
+    fun `resume index uses original pages and the first split segment only`() {
+        assertEquals("001", Downloader.existingPageKey("001.png"))
+        assertEquals("1000", Downloader.existingPageKey("1000__001.jpg"))
+        for (name in listOf("001.tmp", "1000__002.jpg", "ComicInfo.xml", ".nomedia", "001")) {
+            assertEquals(null, Downloader.existingPageKey(name))
+        }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun `progress follows the current page list through replacement and reset`() = runTest {

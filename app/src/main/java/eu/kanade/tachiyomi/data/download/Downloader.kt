@@ -53,7 +53,6 @@ import mihon.core.archive.ZipWriter
 import nl.adaptivity.xmlutil.serialization.XML
 import okhttp3.Response
 import tachiyomi.core.common.i18n.stringResource
-import tachiyomi.core.common.storage.extension
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.ImageUtil
@@ -511,18 +510,28 @@ class Downloader(
                 DataSaver.NoOp
             }
 
-            // Delete all temporary (unfinished) files
-            tmpDir.listFiles()
-                ?.filter { it.extension == "tmp" }
-                ?.forEach { it.delete() }
+            // KMK -->
+            val existingPages = mutableMapOf<String, UniFile>()
+            for (file in checkNotNull(tmpDir.listFiles()) { "Unable to read chapter directory" }) {
+                val name = file.name ?: continue
+                if (name.endsWith(".tmp")) {
+                    check(file.delete()) { "Unable to remove unfinished page: $name" }
+                    continue
+                }
+                val key = existingPageKey(name) ?: continue
+                if (file.isFile) existingPages.putIfAbsent(key, file)
+            }
+            val digits = pageList.size.toString().length.coerceAtLeast(3)
+            // KMK <--
 
             download.status = Download.State.DOWNLOADING
 
             // Start downloading images, consider we can have downloaded images already
             pageList.asFlow().flatMapMerge(concurrency = downloadPreferences.parallelPageLimit().get()) { page ->
                 flow {
-                    // Fetch image URL if necessary
-                    if (page.imageUrl.isNullOrEmpty()) {
+                    val filename = "%0${digits}d".format(Locale.ENGLISH, page.number)
+                    val existing = existingPages[filename]?.takeIf { it.isFile }
+                    if (existing == null && page.imageUrl.isNullOrEmpty()) {
                         page.status = Page.State.LoadPage
                         try {
                             page.imageUrl = downloadRequest(download.source.id) { download.source.getImageUrl(page) }
@@ -532,7 +541,7 @@ class Downloader(
                         }
                     }
 
-                    withIOContext { getOrDownloadImage(page, download, tmpDir, dataSaver) }
+                    withIOContext { getOrDownloadImage(page, download, tmpDir, dataSaver, filename, existing) }
                     emit(page)
                 }
                     .flowOn(Dispatchers.IO)
@@ -609,25 +618,15 @@ class Downloader(
      * @param download the download of the page.
      * @param tmpDir the temporary directory of the download.
      */
-    private suspend fun getOrDownloadImage(page: Page, download: Download, tmpDir: UniFile, dataSaver: DataSaver) {
-        // If the image URL is empty, do nothing
-        if (page.imageUrl == null) {
-            return
-        }
-
-        val digitCount = (download.pages?.size ?: 0).toString().length.coerceAtLeast(3)
-        val filename = "%0${digitCount}d".format(Locale.ENGLISH, page.number)
-        val tmpFile = tmpDir.findFile("$filename.tmp")
-
-        // Delete temp file if it exists
-        tmpFile?.delete()
-
-        // Try to find the image file
-        val imageFile = tmpDir.listFiles()?.firstOrNull {
-            val name = it.name.orEmpty()
-            it.isFile && name != "$filename.tmp" && (name.startsWith("$filename.") || name == "${filename}__001.jpg")
-        }
-
+    private suspend fun getOrDownloadImage(
+        page: Page,
+        download: Download,
+        tmpDir: UniFile,
+        dataSaver: DataSaver,
+        filename: String,
+        imageFile: UniFile?,
+    ) {
+        if (imageFile == null && page.imageUrl.isNullOrEmpty()) return
         try {
             // If the image is already downloaded, do nothing. Otherwise download from network
             val file = when {
@@ -998,6 +997,16 @@ class Downloader(
     }
 
     companion object {
+        // KMK -->
+        internal fun existingPageKey(name: String): String? {
+            val stem = when {
+                name.endsWith("__001.jpg") -> name.removeSuffix("__001.jpg")
+                name.endsWith(".tmp") || '.' !in name -> return null
+                else -> name.substringBefore('.')
+            }
+            return stem.takeIf { it.isNotEmpty() && it.all { char -> char in '0'..'9' } }
+        }
+        // KMK <--
         const val TMP_DIR_SUFFIX = "_tmp"
         const val WARNING_NOTIF_TIMEOUT_MS = 30_000L
         const val CHAPTERS_PER_SOURCE_QUEUE_WARNING_THRESHOLD = 15
