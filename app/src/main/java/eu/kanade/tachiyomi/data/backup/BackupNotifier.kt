@@ -32,14 +32,12 @@ class BackupNotifier(private val context: Context) {
     private val syncStatus: SyncStatus by injectLazy()
     // KMK <--
 
-    private val progressNotificationBuilder by lazy {
+    private fun progressNotificationBuilder() =
         context.notificationBuilder(Notifications.CHANNEL_BACKUP_RESTORE_PROGRESS) {
-
             setAutoCancel(false)
             setOngoing(true)
             setOnlyAlertOnce(true)
         }
-    }
 
     private val completeNotificationBuilder = context.notificationBuilder(
         Notifications.CHANNEL_BACKUP_RESTORE_COMPLETE,
@@ -53,7 +51,7 @@ class BackupNotifier(private val context: Context) {
     }
 
     fun showBackupProgress(automatic: Boolean? = null): NotificationCompat.Builder {
-        val builder = with(progressNotificationBuilder) {
+        val builder = with(progressNotificationBuilder()) {
             setContentTitle(context.stringResource(MR.strings.creating_backup))
             automatic?.let { setContentText(if (it) "Автоматически · по расписанию" else "Вручную") }
 
@@ -123,7 +121,7 @@ class BackupNotifier(private val context: Context) {
         sync: Boolean = false,
         notificationId: Int = Notifications.ID_RESTORE_PROGRESS,
     ): NotificationCompat.Builder {
-        val builder = with(progressNotificationBuilder) {
+        val builder = with(progressNotificationBuilder()) {
             val contentTitle = if (sync) {
                 context.stringResource(MR.strings.syncing_library)
             } else {

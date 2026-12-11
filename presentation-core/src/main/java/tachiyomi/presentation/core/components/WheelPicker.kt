@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.util.clearFocusOnSoftKeyboardHide
@@ -124,8 +124,8 @@ private fun <T> WheelPicker(
     }
 
     LaunchedEffect(lazyListState, onSelectionChanged) {
-        snapshotFlow { lazyListState.firstVisibleItemScrollOffset }
-            .map { calculateSnappedItemIndex(lazyListState) }
+        snapshotFlow { calculateSnappedItemIndex(lazyListState) }
+            .filterNotNull()
             .distinctUntilChanged()
             .collectLatest {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -142,7 +142,7 @@ private fun <T> WheelPicker(
         backgroundContent?.invoke(size)
 
         var showManualInput by remember { mutableStateOf(false) }
-        if (showManualInput) {
+        if (showManualInput && internalIndex in items.indices) {
             val value = rememberSaveable(saver = TextFieldState.Saver) {
                 val currentString = items[internalIndex].toString()
                 TextFieldState(initialText = currentString, initialSelection = TextRange(currentString.length))
@@ -188,7 +188,7 @@ private fun <T> WheelPicker(
             LazyColumn(
                 modifier = Modifier
                     .let {
-                        if (manualInputType != null) {
+                        if (manualInputType != null && internalIndex in items.indices) {
                             it.clickableNoIndication { showManualInput = true }
                         } else {
                             it
@@ -247,10 +247,10 @@ private fun calculateAnimatedAlpha(
     }
 }
 
-private fun calculateSnappedItemIndex(lazyListState: LazyListState): Int {
+private fun calculateSnappedItemIndex(lazyListState: LazyListState): Int? {
     return lazyListState.layoutInfo.visibleItemsInfo
-        .maxBy { calculateAnimatedAlpha(lazyListState, it.index) }
-        .index
+        .maxByOrNull { calculateAnimatedAlpha(lazyListState, it.index) }
+        ?.index
 }
 
 object WheelPickerDefaults {

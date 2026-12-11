@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.track.shikimori.dto
 
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -10,11 +11,12 @@ data class SMOAuth(
     @SerialName("token_type")
     val tokenType: String,
     @SerialName("created_at")
-    val createdAt: Long,
+    @EncodeDefault
+    val createdAt: Long = System.currentTimeMillis() / 1000L,
     @SerialName("expires_in")
     val expiresIn: Long,
     @SerialName("refresh_token")
-    val refreshToken: String?,
+    val refreshToken: String? = null,
 )
 
 // Access token lives 1 day

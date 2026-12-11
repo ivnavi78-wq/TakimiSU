@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.Interceptor
 import okhttp3.Response
 import uy.kohesive.injekt.injectLazy
+import java.io.IOException
 
 class ShikimoriInterceptor(private val shikimori: Shikimori) : Interceptor {
 
@@ -20,22 +21,22 @@ class ShikimoriInterceptor(private val shikimori: Shikimori) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val originalRequest = chain.request()
 
-        val currAuth = oauth ?: throw Exception("Not authenticated with Shikimori")
-
-        val refreshToken = currAuth.refreshToken!!
+        val currAuth = oauth ?: throw IOException("Not authenticated with Shikimori")
 
         // Refresh access token if expired.
         if (currAuth.isExpired()) {
+            val refreshToken = currAuth.refreshToken ?: throw IOException("Missing Shikimori refresh token")
             val response = chain.proceed(ShikimoriApi.refreshTokenRequest(refreshToken))
             if (response.isSuccessful) {
-                newAuth(json.decodeFromString<SMOAuth>(response.body.string()))
+                response.use { newAuth(json.decodeFromString<SMOAuth>(it.body.string())) }
             } else {
                 response.close()
             }
         }
         // Add the authorization header to the original request.
+        val accessToken = oauth?.accessToken ?: throw IOException("Not authenticated with Shikimori")
         val authRequest = originalRequest.newBuilder()
-            .addHeader("Authorization", "Bearer ${oauth!!.accessToken}")
+            .addHeader("Authorization", "Bearer $accessToken")
             .header("User-Agent", "Komikku v${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})")
             .build()
 

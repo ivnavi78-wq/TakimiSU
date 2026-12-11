@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: catalogue retries, feed migration, gallery snapshot and batched library operations
+# Control checkpoint: upstream search, archives, trackers and reader controls (81–280)
 
 on:
   push:

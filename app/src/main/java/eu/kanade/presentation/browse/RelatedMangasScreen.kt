@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.capitalize
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.unit.dp
@@ -152,7 +153,7 @@ fun RelatedMangaTitle(
             ),
         ) {
             Text(
-                text = title.capitalize(Locale.current),
+                text = title.capitalize(Locale(LocalConfiguration.current.locales[0].toLanguageTag())),
                 style = MaterialTheme.typography.titleMedium,
             )
             if (subtitle != null) {
