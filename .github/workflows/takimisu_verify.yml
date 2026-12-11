@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: archive entry writes and CBZ finalization
+# Control checkpoint: CBZ finalization and local metadata and cover reader lifetime
 
 on:
   push:

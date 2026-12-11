@@ -35,34 +35,36 @@ class TachiyomiImageDecoder(private val resources: ImageSource, private val opti
             if (resources.source().peek().use { ImageUtil.findImageType(it.inputStream()) == null }) {
                 coverStream = UniFile.fromFile(resources.file().toFile())
                     ?.archiveReader(context = context)
-                    ?.getCoverStream()
+                    ?.use { it.getCoverStream() }
             }
         }
-        val decoder = resources.sourceOrNull()?.use {
-            coverStream.use { coverStream ->
-                ImageDecoder.newInstance(coverStream ?: it.inputStream(), options.cropBorders, displayProfile)
+        // KMK -->
+        val decoder = if (coverStream != null) {
+            coverStream.use { ImageDecoder.newInstance(it, options.cropBorders, displayProfile) }
+        } else {
+            resources.sourceOrNull()?.use {
+                ImageDecoder.newInstance(it.inputStream(), options.cropBorders, displayProfile)
             }
         }
+        checkNotNull(decoder) { "Failed to initialize decoder" }
+        val sampleSize: Int
+        var bitmap = try {
+            val width = decoder.width
+            val height = decoder.height
+            check(width > 0 && height > 0) { "Invalid decoder dimensions" }
+            sampleSize = DecodeUtils.calculateInSampleSize(
+                srcWidth = width,
+                srcHeight = height,
+                dstWidth = options.size.widthPx(options.scale) { width },
+                dstHeight = options.size.heightPx(options.scale) { height },
+                scale = options.scale,
+            )
+            decoder.decode(sampleSize = sampleSize)
+        } finally {
+            decoder.recycle()
+        }
+        // KMK <--
         // SY <--
-
-        check(decoder != null && decoder.width > 0 && decoder.height > 0) { "Failed to initialize decoder" }
-
-        val srcWidth = decoder.width
-        val srcHeight = decoder.height
-
-        val dstWidth = options.size.widthPx(options.scale) { srcWidth }
-        val dstHeight = options.size.heightPx(options.scale) { srcHeight }
-
-        val sampleSize = DecodeUtils.calculateInSampleSize(
-            srcWidth = srcWidth,
-            srcHeight = srcHeight,
-            dstWidth = dstWidth,
-            dstHeight = dstHeight,
-            scale = options.scale,
-        )
-
-        var bitmap = decoder.decode(sampleSize = sampleSize)
-        decoder.recycle()
 
         check(bitmap != null) { "Failed to decode image" }
 

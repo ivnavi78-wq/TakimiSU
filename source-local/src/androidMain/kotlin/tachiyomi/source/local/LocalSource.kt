@@ -162,13 +162,12 @@ class LocalSource(
         val existingFile = mangaDirFiles
             .firstOrNull { it.name == COMIC_INFO_FILE }
         val comicInfoArchiveFile = mangaDirFiles.firstOrNull { it.name == COMIC_INFO_ARCHIVE }
-        val comicInfoArchiveReader = comicInfoArchiveFile?.archiveReader(context)
-        val existingComicInfo =
-            (existingFile?.openInputStream() ?: comicInfoArchiveReader?.getInputStream(COMIC_INFO_FILE))?.use {
-                AndroidXmlReader(it, StandardCharsets.UTF_8.name()).use { xmlReader ->
-                    xml.decodeFromReader<ComicInfo>(xmlReader)
-                }
-            }
+        // KMK -->
+        val (existingComicInfo, encrypted) = comicInfoArchiveFile?.archiveReader(context).use { reader ->
+            val info = (existingFile?.openInputStream() ?: reader?.getInputStream(COMIC_INFO_FILE))?.use(::parseComicInfo)
+            info to (reader?.encrypted == true)
+        }
+        // KMK <--
         val newComicInfo = if (existingComicInfo != null) {
             manga.run {
                 existingComicInfo.copy(
@@ -190,7 +189,7 @@ class LocalSource(
             copyComicInfoFile(
                 xml.encodeToString(ComicInfo.serializer(), newComicInfo).byteInputStream(),
                 it,
-                comicInfoArchiveReader?.encrypted ?: false,
+                encrypted,
             )
         }
     }
@@ -235,14 +234,13 @@ class LocalSource(
                 // Top level ComicInfo.xml
                 comicInfoFile != null -> {
                     noXmlFile?.delete()
-                    setMangaDetailsFromComicInfoFile(comicInfoFile.openInputStream(), manga)
+                    comicInfoFile.openInputStream().use { setMangaDetailsFromComicInfoFile(it, manga) }
                 }
                 // SY -->
                 comicInfoArchiveFile != null -> {
                     noXmlFile?.delete()
 
-                    comicInfoArchiveFile.archiveReader(context).getInputStream(COMIC_INFO_FILE)
-                        ?.let { setMangaDetailsFromComicInfoFile(it, manga) }
+                    getComicInfoForChapter(comicInfoArchiveFile) { stream, _ -> setMangaDetailsFromComicInfoFile(stream, manga) }
                 }
 
                 // SY <--
@@ -250,7 +248,7 @@ class LocalSource(
                 // Old custom JSON format
                 // TODO: remove support for this entirely after a while
                 legacyJsonDetailsFile != null -> {
-                    json.decodeFromStream<MangaDetails>(legacyJsonDetailsFile.openInputStream()).run {
+                    legacyJsonDetailsFile.openInputStream().use { json.decodeFromStream<MangaDetails>(it) }.run {
                         title?.let { manga.title = it }
                         author?.let { manga.author = it }
                         artist?.let { manga.artist = it }
@@ -260,14 +258,13 @@ class LocalSource(
                     }
                     // Replace with ComicInfo.xml file
                     val comicInfo = manga.getComicInfo()
-                    mangaDir
-                        .createFile(COMIC_INFO_FILE)
-                        ?.openOutputStream()
-                        ?.use {
+                    mangaDir.createFile(COMIC_INFO_FILE)?.let { target ->
+                        target.openOutputStream().use { output ->
                             val comicInfoString = xml.encodeToString(ComicInfo.serializer(), comicInfo)
-                            it.write(comicInfoString.toByteArray())
-                            legacyJsonDetailsFile.delete()
+                            output.write(comicInfoString.toByteArray())
                         }
+                        legacyJsonDetailsFile.delete()
+                    }
                 }
 
                 // Copy ComicInfo.xml from chapter archive to top level if found
@@ -278,10 +275,9 @@ class LocalSource(
 
                     // SY -->
                     if (copiedFile != null && copiedFile.name != COMIC_INFO_ARCHIVE) {
-                        setMangaDetailsFromComicInfoFile(copiedFile.openInputStream(), manga)
+                        copiedFile.openInputStream().use { setMangaDetailsFromComicInfoFile(it, manga) }
                     } else if (copiedFile != null && copiedFile.name == COMIC_INFO_ARCHIVE) {
-                        copiedFile.archiveReader(context).getInputStream(COMIC_INFO_FILE)
-                            ?.let { setMangaDetailsFromComicInfoFile(it, manga) }
+                        getComicInfoForChapter(copiedFile) { stream, _ -> setMangaDetailsFromComicInfoFile(stream, manga) }
                     } // SY <--
                     else {
                         // Avoid re-scanning

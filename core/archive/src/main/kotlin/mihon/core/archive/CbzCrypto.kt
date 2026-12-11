@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import tachiyomi.core.common.util.system.ImageUtil
 import uy.kohesive.injekt.injectLazy
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
@@ -199,14 +198,9 @@ object CbzCrypto {
         return String(bytes).contains(DEFAULT_COVER_NAME, ignoreCase = true)
     }
 
-    fun ArchiveReader.getCoverStream(): BufferedInputStream? {
-        this.getInputStream(DEFAULT_COVER_NAME)?.let { stream ->
-            if (ImageUtil.isImage(DEFAULT_COVER_NAME) { stream }) {
-                return this.getInputStream(DEFAULT_COVER_NAME)?.buffered()
-            }
-        }
-        return null
-    }
+    // KMK -->
+    fun ArchiveReader.getCoverStream(): BufferedInputStream? = getInputStream(DEFAULT_COVER_NAME)?.buffered()
+    // KMK <--
 }
 
 private const val BufferSize = 2048
