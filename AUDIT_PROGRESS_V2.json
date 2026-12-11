@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-11",
-  "snapshot": "R7 проверен Verification Only 48768990555, job 149928127028, SHA 46217d23d69f50254ef81e9bf3a0a792aa56fe93: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48768990555. Приёмка Android открыта. R7: точная база Komikku, граф Gradle, пять сравнений, адаптация кэша, каталога и рекомендаций. audit/r7-architecture.md. Приёмка Android открыта. UP-003 overdue release handling and bounded estimator tested in isolation; grouped Android Gradle open. UP-002 stored metadata export/atomic restore: 0b9eaac, 40 SQLite checks passed. Joint verification run 48718010518 blocked on Maven HTTP 429. UP-001 compressed batches at 1caa661: local 14 JVM checks and synthetic 64 MiB roundtrip passed. Full CI blocked before compilation by Maven HTTP 429, Android heap and SAF acceptance open. Merged donor refresh/cancellation and release planning verified by Verify #46 at 4a40fc5; device acceptance open. Release calendar/queue preflight implementation and local SQL evidence: AUDIT_PROGRESS.md#release-date-batches. Branch previously reconciled through 1ea468b. Verify #42 covers bc3a5c5. Those subsequent application commits are included in Verify #46. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
+  "snapshot": "R7A: Verification Only прошёл без APK. Gradle/SQLDelight, Spotless, 43 SQLite-проверки и 632 JVM-теста успешны. Один опциональный замер памяти пропущен. Lint: 0 ошибок, 173 предупреждения и 6 подсказок, без NewApi и InlinedApi. Проверка 16 объединённых нативных библиотек ARM64 и x86_64 на выравнивание ELF 16 КБ прошла. https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 R7 проверен Verification Only 48768990555, job 149928127028, SHA 46217d23d69f50254ef81e9bf3a0a792aa56fe93: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48768990555. Приёмка Android открыта. R7: точная база Komikku, граф Gradle, пять сравнений, адаптация кэша, каталога и рекомендаций. audit/r7-architecture.md. Приёмка Android открыта. UP-003 overdue release handling and bounded estimator tested in isolation; grouped Android Gradle open. UP-002 stored metadata export/atomic restore: 0b9eaac, 40 SQLite checks passed. Joint verification run 48718010518 blocked on Maven HTTP 429. UP-001 compressed batches at 1caa661: local 14 JVM checks and synthetic 64 MiB roundtrip passed. Full CI blocked before compilation by Maven HTTP 429, Android heap and SAF acceptance open. Merged donor refresh/cancellation and release planning verified by Verify #46 at 4a40fc5; device acceptance open. Release calendar/queue preflight implementation and local SQL evidence: AUDIT_PROGRESS.md#release-date-batches. Branch previously reconciled through 1ea468b. Verify #42 covers bc3a5c5. Those subsequent application commits are included in Verify #46. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
   "phases": [
     "audit",
     "implementation",
@@ -5386,44 +5386,45 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: ARCH-02, v1 A=1; [FIX_QUEUE:35](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L35); Partial API36 cleanup; new ReaderActivity changes pending CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): API36 cleanup compiles and APK builds after SplashScreen correction; no device/lint proof; new checkpoint pending CI: [ead0ce7](https://github.com/ivnavi78-wq/TakimiSU/commit/ead0ce7); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): legacy DownloadJob cleanup compiles; real device/lint open; https://github.com/ivnavi78-wq/TakimiSU/compare/97e37c3a5441bf62184e9ab1312977dbe7a9e549...7873eed7f202a9ea9da41e6fd42cecf907215a8e API36 six-file local cleanup authored, Gradle and device pending.; https://github.com/ivnavi78-wq/TakimiSU/compare/ab89fbc57b8b66e7f0054a86c6245683c197f94e...9bab9e7fea4a95e0828492ad714d0f4888b63fec API36 installer/FGS/Wi-Fi lock/activity transitions cleanup and size-before-createSession fix authored; device, CI pending.; Verification Only #20 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48373987972, job 148553605756, checkout 95177688950c351bc1e7883171d41b5f8c8ba955: all stages successful, 506 JVM PASSED, SQLite 36/36, Spotless, ledger and synthetic benchmark passed. Both R7A legacy blocks and installer sizing compile; device/lint/integration remain open. Spotless 1m46s, JVM Gradle 4m11s. No APK. Does not include settings search or title changes. https://github.com/ivnavi78-wq/TakimiSU/compare/4bf8bc9c28c8960b67f539236e5444012edd9514...16932fb8648e69c42f0000827fd0334f3d3ebe27 API36 decoder/unlock simplification; CI/device pending, no new completed task."
+            "task": "Инвентаризация SDK-проверок и совместимости API 36",
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: ARCH-02, v1 I=1; [FIX_QUEUE:35](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L35); Partial API36 cleanup; new ReaderActivity changes pending CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): API36 cleanup compiles and APK builds after SplashScreen correction; no device/lint proof; new checkpoint pending CI: [ead0ce7](https://github.com/ivnavi78-wq/TakimiSU/commit/ead0ce7); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): legacy DownloadJob cleanup compiles; real device/lint open; https://github.com/ivnavi78-wq/TakimiSU/compare/97e37c3a5441bf62184e9ab1312977dbe7a9e549...7873eed7f202a9ea9da41e6fd42cecf907215a8e API36 six-file local cleanup authored, Gradle and device pending.; https://github.com/ivnavi78-wq/TakimiSU/compare/ab89fbc57b8b66e7f0054a86c6245683c197f94e...9bab9e7fea4a95e0828492ad714d0f4888b63fec API36 installer/FGS/Wi-Fi lock/activity transitions cleanup and size-before-createSession fix authored; device, CI pending.; Verification Only #20 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48373987972, job 148553605756, checkout 95177688950c351bc1e7883171d41b5f8c8ba955: all stages successful, 506 JVM PASSED, SQLite 36/36, Spotless, ledger and synthetic benchmark passed. Both R7A legacy blocks and installer sizing compile; device/lint/integration remain open. Spotless 1m46s, JVM Gradle 4m11s. No APK. Does not include settings search or title changes. https://github.com/ivnavi78-wq/TakimiSU/compare/4bf8bc9c28c8960b67f539236e5444012edd9514...16932fb8648e69c42f0000827fd0334f3d3ebe27 API36 decoder/unlock simplification; CI/device pending, no new completed task."
+            "task": "Удалить недостижимые разрешения и ветки PackageManager",
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Сверить проверяемые сценарии Android",
+            "state": "partial",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: ARCH-02, historical V=1; [FIX_QUEUE:35](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L35); Partial API36 cleanup; new ReaderActivity changes pending CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): API36 cleanup compiles and APK builds after SplashScreen correction; no device/lint proof; new checkpoint pending CI: [ead0ce7](https://github.com/ivnavi78-wq/TakimiSU/commit/ead0ce7); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): legacy DownloadJob cleanup compiles; real device/lint open; Verification Only #20 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48373987972, job 148553605756, checkout 95177688950c351bc1e7883171d41b5f8c8ba955: all stages successful, 506 JVM PASSED, SQLite 36/36, Spotless, ledger and synthetic benchmark passed. Both R7A legacy blocks and installer sizing compile; device/lint/integration remain open. Spotless 1m46s, JVM Gradle 4m11s. No APK. Does not include settings search or title changes."
+            "task": "Пройти компиляцию и проверки платформы",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 · b6f421c127af97a8a2f08cbf820a3493de50e866 · audit/r7a-android-16-17.md"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: CI, Android 17 smoke test",
+            "task": "Проверить расширения поколения 1.4/1.6 и сохранение обложки",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: CI, Android 17 smoke test",
+            "task": "Подтвердить работу на Android 16/17 и закрыть критерии",
             "state": "open"
           }
         ]
@@ -5447,43 +5448,45 @@
         "V": 0,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-043, v1 A=1; [TODO:422](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L422); new checkpoint pending CI: [ead0ce7](https://github.com/ivnavi78-wq/TakimiSU/commit/ead0ce7); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): DownloadJob compile verified; no direct FGS lifecycle test, V stays 0 https://github.com/ivnavi78-wq/TakimiSU/commit/10062eaed8682fffff2def8f9741a742cd6639ae active library progress notification channel no longer deleted; pinned three-fork comparison, CI/device pending."
+            "task": "Проверить остановку foreground и восстановление очереди",
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-043, v1 I=1; [TODO:422](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L422); new checkpoint pending CI: [ead0ce7](https://github.com/ivnavi78-wq/TakimiSU/commit/ead0ce7); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): DownloadJob compile verified; no direct FGS lifecycle test, V stays 0 https://github.com/ivnavi78-wq/TakimiSU/commit/10062eaed8682fffff2def8f9741a742cd6639ae active library progress notification channel no longer deleted; pinned three-fork comparison, CI/device pending."
+            "task": "Пробросить отмену и дождаться восстановления очереди",
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Сверить проверяемые сценарии Android",
+            "state": "partial",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Пройти компиляцию и проверки платформы",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 · b6f421c127af97a8a2f08cbf820a3493de50e866 · audit/r7a-android-16-17.md"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: API36/17 foreground timeout, resume/cancel, battery, network constraints",
+            "task": "Проверить остановку процесса, ограничения фона, потерю сети и возврат загрузки",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: API36/17 foreground timeout, resume/cancel, battery, network constraints",
+            "task": "Подтвердить работу на Android 16/17 и закрыть критерии",
             "state": "open"
           }
         ]
@@ -5507,44 +5510,45 @@
         "V": 0,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-044, v1 A=1; [TODO:422](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L422); https://github.com/ivnavi78-wq/TakimiSU/compare/ab89fbc57b8b66e7f0054a86c6245683c197f94e...9bab9e7fea4a95e0828492ad714d0f4888b63fec API36 installer/FGS/Wi-Fi lock/activity transitions cleanup and size-before-createSession fix authored; device, CI pending.; Verification Only #20 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48373987972, job 148553605756, checkout 95177688950c351bc1e7883171d41b5f8c8ba955: all stages successful, 506 JVM PASSED, SQLite 36/36, Spotless, ledger and synthetic benchmark passed. Both R7A legacy blocks and installer sizing compile; device/lint/integration remain open. Spotless 1m46s, JVM Gradle 4m11s. No APK. Does not include settings search or title changes."
+            "task": "Проверить жизненный цикл доступа к документу и MediaStore",
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-044, v1 I=1; [TODO:422](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L422); https://github.com/ivnavi78-wq/TakimiSU/compare/ab89fbc57b8b66e7f0054a86c6245683c197f94e...9bab9e7fea4a95e0828492ad714d0f4888b63fec API36 installer/FGS/Wi-Fi lock/activity transitions cleanup and size-before-createSession fix authored; device, CI pending.; Verification Only #20 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48373987972, job 148553605756, checkout 95177688950c351bc1e7883171d41b5f8c8ba955: all stages successful, 506 JVM PASSED, SQLite 36/36, Spotless, ledger and synthetic benchmark passed. Both R7A legacy blocks and installer sizing compile; device/lint/integration remain open. Spotless 1m46s, JVM Gradle 4m11s. No APK. Does not include settings search or title changes."
+            "task": "Закреплять разрешение файла и публиковать только записанные новые изображения",
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Сверить проверяемые сценарии Android",
+            "state": "partial",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "partial",
-            "evidence": "; Verification Only #20 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48373987972, job 148553605756, checkout 95177688950c351bc1e7883171d41b5f8c8ba955: all stages successful, 506 JVM PASSED, SQLite 36/36, Spotless, ledger and synthetic benchmark passed. Both R7A legacy blocks and installer sizing compile; device/lint/integration remain open. Spotless 1m46s, JVM Gradle 4m11s. No APK. Does not include settings search or title changes."
+            "task": "Пройти компиляцию и проверки платформы",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 · b6f421c127af97a8a2f08cbf820a3493de50e866 · audit/r7a-android-16-17.md"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: MediaStore, SAF, install/update, permissions, downloads and backups",
+            "task": "Проверить провайдеры SAF, отзыв разрешения, обновление поверх 190 и экспорт",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: MediaStore, SAF, install/update, permissions, downloads and backups",
+            "task": "Подтвердить работу на Android 16/17 и закрыть критерии",
             "state": "open"
           }
         ]
@@ -5568,43 +5572,45 @@
         "V": 0,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-045, v1 A=1; [TODO:422](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L422) https://github.com/ivnavi78-wq/TakimiSU/commit/cb4680eb158219fa66d3460c6bbde89233c41c50 default UA via WebSettings without temporary WebView or mutation; pinned three-fork comparison, CI/device pending. https://github.com/ivnavi78-wq/TakimiSU/compare/2b416f66bbc43663868bb91c702c8cba87ab1f3d...0179784a35b11838d44aa02810f750b0c7f83e07 cache/response ownership and UTF-8 allocation cleanup, pinned upstream review; device/CI pending."
+            "task": "Проверить современный WebView, подписи и TLS",
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-045, v1 I=1; [TODO:422](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L422) https://github.com/ivnavi78-wq/TakimiSU/commit/cb4680eb158219fa66d3460c6bbde89233c41c50 default UA via WebSettings without temporary WebView or mutation; pinned three-fork comparison, CI/device pending. https://github.com/ivnavi78-wq/TakimiSU/compare/2b416f66bbc43663868bb91c702c8cba87ab1f3d...0179784a35b11838d44aa02810f750b0c7f83e07 cache/response ownership and UTF-8 allocation cleanup, pinned upstream review; device/CI pending."
+            "task": "Фильтровать запоздавший результат WebView и читать SigningInfo",
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Сверить проверяемые сценарии Android",
+            "state": "partial",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Пройти компиляцию и проверки платформы",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 · b6f421c127af97a8a2f08cbf820a3493de50e866 · audit/r7a-android-16-17.md"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Проверить все consumers и extension compatibility; сохранить hardware/OEM fallback",
+            "task": "Проверить WebView, смену renderer, расширения с ротацией подписи и TLS",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Проверить все consumers и extension compatibility; сохранить hardware/OEM fallback",
+            "task": "Подтвердить работу на Android 16/17 и закрыть критерии",
             "state": "open"
           }
         ]
@@ -5623,46 +5629,50 @@
         "C": 0
       },
       "coverage": {
-        "A": 0,
-        "I": 0,
+        "A": 1,
+        "I": 1,
         "V": 0,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "open"
+            "task": "Проверить обработку системных отступов и жеста Назад",
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
-            "state": "open"
+            "task": "Объединить insets с учётом режима и выреза",
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Сверить проверяемые сценарии Android",
+            "state": "partial",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Пройти компиляцию и проверки платформы",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 · b6f421c127af97a8a2f08cbf820a3493de50e866 · audit/r7a-android-16-17.md"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Android 16/17 UI, rotations, gesture and transition matrix",
+            "task": "Проверить полноэкранный режим, поворот, жест Назад и низкую яркость",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Android 16/17 UI, rotations, gesture and transition matrix",
+            "task": "Подтвердить работу на Android 16/17 и закрыть критерии",
             "state": "open"
           }
         ]
@@ -5681,46 +5691,50 @@
         "C": 0
       },
       "coverage": {
-        "A": 0,
-        "I": 0,
-        "V": 0,
+        "A": 1,
+        "I": 1,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "open"
+            "task": "Проверить жизненный цикл bitmap и ELF в APK 190",
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
-            "state": "open"
+            "task": "Обновить декодер с 16 КБ и освободить bitmap при отмене",
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Сверить проверяемые сценарии Android",
+            "state": "partial",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Пройти компиляцию и проверки платформы",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 · b6f421c127af97a8a2f08cbf820a3493de50e866 · audit/r7a-android-16-17.md"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Проверить capability, память и качество, затем выбрать современные API",
+            "task": "Проверить форматы читалки и 16 КБ на Android",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Проверить capability, память и качество, затем выбрать современные API",
+            "task": "Подтвердить работу на Android 16/17 и закрыть критерии",
             "state": "open"
           }
         ]
@@ -5739,46 +5753,50 @@
         "C": 0
       },
       "coverage": {
-        "A": 0,
-        "I": 0,
-        "V": 0,
+        "A": 1,
+        "I": 1,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "open"
+            "task": "Сверить поведение Android 17 и поддерживаемую связку SDK/AGP",
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
-            "state": "open"
+            "task": "Использовать compileSdk 37 для AAR, сохранить целевой API 36",
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Сверить проверяемые сценарии Android",
+            "state": "partial",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Пройти компиляцию и проверки платформы",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 · b6f421c127af97a8a2f08cbf820a3493de50e866 · audit/r7a-android-16-17.md"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Проверить официальные SDK/toolchain и compatibility; compile/target bump только по решению",
+            "task": "Сверить работу на Android 16 и 17, включая ограничения памяти",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Проверить официальные SDK/toolchain и compatibility; compile/target bump только по решению",
+            "task": "Подтвердить работу на Android 16/17 и закрыть критерии",
             "state": "open"
           }
         ]
@@ -5797,46 +5815,50 @@
         "C": 0
       },
       "coverage": {
-        "A": 0,
-        "I": 0,
-        "V": 0,
+        "A": 1,
+        "I": 1,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "open"
+            "task": "Зафиксировать исходные APK и методику измерений",
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
-            "state": "open"
+            "task": "Проверять ELF, lint и manifest в CI",
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Сверить проверяемые сценарии Android",
+            "state": "partial",
+            "evidence": "audit/r7a-android-16-17.md"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Пройти компиляцию и проверки платформы",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 · b6f421c127af97a8a2f08cbf820a3493de50e866 · audit/r7a-android-16-17.md"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Повторяемые замеры API36/17, lint, merged manifest, extension/upgrade matrix",
+            "task": "Измерить startup, память, кадры, расход батареи и готовый APK по одной методике",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Повторяемые замеры API36/17, lint, merged manifest, extension/upgrade matrix",
+            "task": "Подтвердить работу на Android 16/17 и закрыть критерии",
             "state": "open"
           }
         ]

@@ -206,6 +206,8 @@ Acceptance: on Android 16/17 verify old notification icon replaced on actual OEM
 
 Цель: не просто minSdk 36, а реальное упрощение и улучшение приложения для Android 16/17. Android 17 — основной телефон пользователя; Android 16 — поддерживаемый минимум. Не повышать compile/target автоматически, не удалять работающие фолбэки. Выполнять безопасные локальные улучшения в ходе соответствующих этапов R1–R8; закончить до R9.
 
+Актуальная реализация и проверки всех восьми пакетов собраны в [отчёте R7A](audit/r7a-android-16-17.md). Compile SDK 37 нужен опубликованному декодеру с выравниванием 16 КБ. Min SDK и target SDK остаются 36. В таблице приёмки перечислены сценарии, которые требуют установленного приложения.
+
 Уже реализованные изменения (по TODO; исторические статусы отдельных тестов требуют актуальной проверки):
 - [c5468a6](https://github.com/ivnavi78-wq/TakimiSU/commit/c5468a6): minSdk 36; compile/target остаются 36.
 - [0982837](https://github.com/ivnavi78-wq/TakimiSU/commit/0982837): удалены старые ветки TLS и WebView на startup; per-process WebView setup сохранён. Conscrypt dependency пока сохранена.
