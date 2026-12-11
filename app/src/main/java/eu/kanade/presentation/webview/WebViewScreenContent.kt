@@ -129,8 +129,14 @@ fun WebViewScreenContent(
 
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
+                // KMK -->
+                if (!isActive || isRendererGone) return
+                // KMK <--
                 scope.launch {
                     val html = view.getHtml()
+                    // KMK -->
+                    if (!isActive || isRendererGone || url != view.url) return@launch
+                    // KMK <--
                     showCloudflareHelp = "window._cf_chl_opt" in html || "Ray ID is" in html
                 }
             }
@@ -180,7 +186,7 @@ fun WebViewScreenContent(
                 // Not handling it kills the app along with the page
                 logcat(LogPriority.ERROR) {
                     "WebView renderer gone: crashed=${detail.didCrash()}, " +
-                        "priority=${detail.rendererPriorityAtExit()}, url=$currentUrl"
+                        "priority=${detail.rendererPriorityAtExit()}"
                 }
                 view.context.toast(MR.strings.information_webview_crashed, Toast.LENGTH_LONG)
                 onNavigateUp()

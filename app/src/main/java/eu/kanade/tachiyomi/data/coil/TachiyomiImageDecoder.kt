@@ -12,6 +12,8 @@ import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import coil3.request.bitmapConfig
 import com.hippo.unifile.UniFile
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import mihon.core.archive.CbzCrypto
 import mihon.core.archive.CbzCrypto.getCoverStream
 import mihon.core.archive.archiveReader
@@ -48,7 +50,7 @@ class TachiyomiImageDecoder(private val resources: ImageSource, private val opti
         }
         checkNotNull(decoder) { "Failed to initialize decoder" }
         val sampleSize: Int
-        var bitmap = try {
+        val decoded = try {
             val width = decoder.width
             val height = decoder.height
             check(width > 0 && height > 0) { "Invalid decoder dimensions" }
@@ -66,23 +68,24 @@ class TachiyomiImageDecoder(private val resources: ImageSource, private val opti
         // KMK <--
         // SY <--
 
-        check(bitmap != null) { "Failed to decode image" }
+        var bitmap = checkNotNull(decoded) { "Failed to decode image" }
 
-        if (
-            options.bitmapConfig == Bitmap.Config.HARDWARE &&
-            ImageUtil.canUseHardwareBitmap(bitmap)
-        ) {
-            val hwBitmap = bitmap.copy(Bitmap.Config.HARDWARE, false)
-            if (hwBitmap != null) {
-                bitmap.recycle()
-                bitmap = hwBitmap
+        // KMK -->
+        try {
+            currentCoroutineContext().ensureActive()
+            if (options.bitmapConfig == Bitmap.Config.HARDWARE && ImageUtil.canUseHardwareBitmap(bitmap)) {
+                bitmap.copy(Bitmap.Config.HARDWARE, false)?.let { hardwareBitmap ->
+                    bitmap.recycle()
+                    bitmap = hardwareBitmap
+                }
             }
+            currentCoroutineContext().ensureActive()
+            return DecodeResult(image = bitmap.asImage(), isSampled = sampleSize > 1)
+        } catch (e: Throwable) {
+            bitmap.recycle()
+            throw e
         }
-
-        return DecodeResult(
-            image = bitmap.asImage(),
-            isSampled = sampleSize > 1,
-        )
+        // KMK <--
     }
 
     class Factory : Decoder.Factory {

@@ -177,7 +177,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
         val scope = ProcessLifecycleOwner.get().lifecycleScope
 
-        if (initialization != null && android.os.Build.VERSION.SDK_INT >= 36) {
+        if (initialization != null) {
             scope.launch(Dispatchers.IO) {
                 // Historical records also work if the completion callback was missed.
                 // Match only this live process; never reuse a previous process's result.

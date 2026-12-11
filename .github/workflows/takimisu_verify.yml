@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: R7 catalogue lifetime, source resolution, recommendations (Compose title resource) and reader cache
+# Control checkpoint: R7A Android runtime, native decoder alignment and storage
 
 on:
   push:
@@ -38,6 +38,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/fix/full-audit' && github.ref != 'refs/heads/fix/build187-feedback' }}
+      - name: Ensure Android SDK platform
+        run: |
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          compile_sdk=$(sed -n 's/.*const val COMPILE_SDK = //p' buildSrc/src/main/kotlin/mihon/buildlogic/AndroidConfig.kt)
+          if [ ! -s "$sdk/platforms/android-$compile_sdk/android.jar" ]; then
+            if [ "$GRADLE_NETWORK_ARG" = "--offline" ]; then
+              echo "::error::Android SDK platform $compile_sdk is missing in offline mode"
+              exit 1
+            fi
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-$compile_sdk"
+          fi
       - name: Audit ledger
         run: python3 scripts/report_audit_progress.py
       - name: SQLite restore integrity
@@ -77,9 +88,20 @@ jobs:
           name: TakimiSU-formatting-fixes
           path: ${{ runner.temp }}/spotless-fixes.patch
           if-no-files-found: warn
-      - name: JVM regression tests (no APK)
+      - name: JVM and Android platform checks (no APK)
         if: (success() || failure()) && steps.formatting.outputs.rate_limited != 'true'
-        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --continue --no-daemon $GRADLE_NETWORK_ARG
+        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:mergeDevReleaseNativeLibs :app:processDevReleaseMainManifest --continue --no-daemon $GRADLE_NETWORK_ARG
+      - name: Inspect release native libraries
+        run: python3 scripts/check_android_native_alignment.py app/build/intermediates/merged_native_libs/devRelease
+      - name: Upload platform reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-platform-reports
+          path: |
+            app/build/reports/lint-results-debug.*
+            app/build/outputs/logs/manifest-merger-devRelease-report.txt
+          if-no-files-found: warn
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4

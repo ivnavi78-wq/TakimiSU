@@ -1528,6 +1528,9 @@ class ReaderActivity : BaseActivity() {
             view.applyInsetsPadding(windowInsets, fullscreen, drawUnderCutout)
             windowInsets
         }
+        // KMK -->
+        ViewCompat.requestApplyInsets(view)
+        // KMK <--
     }
 
     private fun View.applyInsetsPadding(
@@ -1535,14 +1538,12 @@ class ReaderActivity : BaseActivity() {
         fullscreen: Boolean,
         drawUnderCutout: Boolean,
     ) {
-        val insets = when {
-            !fullscreen -> windowInsets?.getInsets(WindowInsetsCompat.Type.systemBars())
-            !drawUnderCutout -> windowInsets?.getInsets(WindowInsetsCompat.Type.displayCutout())
-            else -> null
-        }
-            ?: Insets.NONE
-
+        // KMK -->
+        val systemBars = if (fullscreen) 0 else WindowInsetsCompat.Type.systemBars()
+        val cutout = if (drawUnderCutout) 0 else WindowInsetsCompat.Type.displayCutout()
+        val insets = windowInsets?.getInsets(systemBars or cutout) ?: Insets.NONE
         setPadding(insets.left, insets.top, insets.right, insets.bottom)
+        // KMK <--
     }
 
     /**

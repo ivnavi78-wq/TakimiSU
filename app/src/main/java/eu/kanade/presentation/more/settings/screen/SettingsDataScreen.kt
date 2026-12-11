@@ -277,21 +277,22 @@ object SettingsDataScreen : SearchableSettings {
         val lastAutoBackup by backupPreferences.lastAutoBackupTimestamp().collectAsState()
 
         val restoreActive by remember(context) { BackupRestoreJob.restoreWork(context) }.collectFlowAsState(initial = null)
-        val chooseBackup = rememberLauncherForActivityResult(
-            object : ActivityResultContracts.GetContent() {
-                override fun createIntent(context: Context, input: String): Intent {
-                    val intent = super.createIntent(context, input)
-                    return Intent.createChooser(intent, context.stringResource(MR.strings.file_select_backup))
-                }
-            },
-        ) {
+        // KMK -->
+        val chooseBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
             if (it == null) {
                 context.toast(MR.strings.file_null_uri_error)
                 return@rememberLauncherForActivityResult
             }
 
+            try {
+                context.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+                // Some providers keep only the temporary grant. Keep the immediate restore path available.
+                context.toast(MR.strings.file_picker_uri_permission_unsupported)
+            }
             navigator.push(RestoreBackupScreen(it.toString()))
         }
+        // KMK <--
 
         val createTitle = stringResource(MR.strings.pref_create_backup)
         val restoreTitle = stringResource(MR.strings.pref_restore_backup)
@@ -305,7 +306,7 @@ object SettingsDataScreen : SearchableSettings {
                         val restore: () -> Unit = {
                             if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) context.toast(MR.strings.restore_miui_warning)
                             try {
-                                chooseBackup.launch("*/*")
+                                chooseBackup.launch(arrayOf("*/*"))
                             } catch (_: ActivityNotFoundException) {
                                 context.toast(MR.strings.file_picker_error)
                             }

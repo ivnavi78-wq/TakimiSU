@@ -113,7 +113,15 @@ class Downloader(
     @Volatile
     private var downloaderJob: Job? = null
 
-    private var queueReady = false
+    // KMK -->
+    private enum class QueueRestoration { Loading, Ready, Unavailable }
+
+    private val queueRestoration = MutableStateFlow(QueueRestoration.Loading)
+
+    suspend fun awaitQueueRestoration() {
+        queueRestoration.first { it != QueueRestoration.Loading }
+    }
+    // KMK <--
     private var downloadGeneration = 0L
     private val retiringJobs = mutableListOf<Job>()
 
@@ -140,12 +148,13 @@ class Downloader(
                     val downloads = store.currentEntries(restored).filter { it.chapter.id !in existingIds }
                     downloads.forEach { it.status = Download.State.QUEUE }
                     _queueState.value = downloads + existing
-                    queueReady = true
+                    queueRestoration.value = QueueRestoration.Ready
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e) { "Failed to restore download queue" }
+                queueRestoration.value = QueueRestoration.Unavailable
             }
         }
     }
@@ -153,7 +162,7 @@ class Downloader(
     /** Destructive background operations must also consider the persisted queue. */
     @Synchronized
     fun hasQueuedDownloads(mangaId: Long? = null): Boolean {
-        if (!queueReady || retiringJobs.any { !it.isCompleted }) return true
+        if (queueRestoration.value != QueueRestoration.Ready || retiringJobs.any { !it.isCompleted }) return true
         return queueState.value.any { mangaId == null || it.manga.id == mangaId } || store.hasDownloads(mangaId)
     }
 
@@ -165,7 +174,7 @@ class Downloader(
      */
     @Synchronized
     fun start(): Boolean {
-        if (isRunning || queueState.value.isEmpty()) {
+        if (isRunning || queueState.value.isEmpty() || queueRestoration.value == QueueRestoration.Loading) {
             return false
         }
 
@@ -174,13 +183,14 @@ class Downloader(
         // KMK <--
 
         val pending = queueState.value.filter { it.status != Download.State.DOWNLOADED }
+        if (pending.isEmpty()) return false
         pending.forEach { if (it.status != Download.State.QUEUE) it.status = Download.State.QUEUE }
 
         isPaused = false
 
         launchDownloaderJob()
 
-        return pending.isNotEmpty()
+        return true
     }
 
     /**

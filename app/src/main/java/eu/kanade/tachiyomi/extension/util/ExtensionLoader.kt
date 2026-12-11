@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.os.Build
 import androidx.core.content.pm.PackageInfoCompat
 import eu.kanade.domain.extension.interactor.TrustExtension
 import eu.kanade.domain.source.service.SourcePreferences
@@ -65,11 +64,11 @@ internal object ExtensionLoader {
 
     private val SUPPORTED_LIB_VERSIONS = listOf(1.4, 1.6)
 
-    @Suppress("DEPRECATION")
-    private val PACKAGE_FLAGS = PackageManager.GET_CONFIGURATIONS or
-        PackageManager.GET_META_DATA or
-        PackageManager.GET_SIGNATURES or
-        (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else 0)
+    // KMK -->
+    private val PACKAGE_FLAGS = PackageManager.PackageInfoFlags.of(
+        (PackageManager.GET_CONFIGURATIONS or PackageManager.GET_META_DATA or PackageManager.GET_SIGNING_CERTIFICATES).toLong(),
+    )
+    // KMK <--
 
     private const val PRIVATE_EXTENSION_EXTENSION = "ext"
 
@@ -148,11 +147,7 @@ internal object ExtensionLoader {
     fun loadExtensions(context: Context): List<LoadResult> {
         val pkgManager = context.packageManager
 
-        val installedPkgs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pkgManager.getInstalledPackages(PackageManager.PackageInfoFlags.of(PACKAGE_FLAGS.toLong()))
-        } else {
-            pkgManager.getInstalledPackages(PACKAGE_FLAGS)
-        }
+        val installedPkgs = pkgManager.getInstalledPackages(PACKAGE_FLAGS)
 
         val sharedExtPkgs = installedPkgs
             .asSequence()
@@ -429,19 +424,15 @@ internal object ExtensionLoader {
      * @return List SHA256 digest of the signatures
      */
     private fun getSignatures(pkgInfo: PackageInfo): List<String>? {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val signingInfo = pkgInfo.signingInfo!!
-            if (signingInfo.hasMultipleSigners()) {
-                signingInfo.apkContentsSigners
-            } else {
-                signingInfo.signingCertificateHistory
-            }
+        // KMK -->
+        val signingInfo = pkgInfo.signingInfo ?: return null
+        val signatures = if (signingInfo.hasMultipleSigners()) {
+            signingInfo.apkContentsSigners
         } else {
-            @Suppress("DEPRECATION")
-            pkgInfo.signatures
+            signingInfo.signingCertificateHistory
         }
-            ?.map { Hash.sha256(it.toByteArray()) }
-            ?.toList()
+        return signatures?.map { Hash.sha256(it.toByteArray()) }
+        // KMK <--
     }
 
     /**

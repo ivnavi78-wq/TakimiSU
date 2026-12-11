@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 data class NetworkState(
     val isConnected: Boolean,
@@ -15,14 +16,16 @@ data class NetworkState(
     val isOnline = isConnected && isValidated
 }
 
-@Suppress("DEPRECATION")
 fun Context.activeNetworkState(): NetworkState {
-    val capabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
+    // KMK -->
+    val manager = connectivityManager
+    val capabilities = manager.getNetworkCapabilities(manager.activeNetwork)
     return NetworkState(
-        isConnected = connectivityManager.activeNetworkInfo?.isConnected ?: false,
-        isValidated = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ?: false,
-        isWifi = wifiManager.isWifiEnabled && capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ?: false,
+        isConnected = capabilities != null,
+        isValidated = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
+        isWifi = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true,
     )
+    // KMK <--
 }
 
 fun Context.networkStateFlow() = callbackFlow {
@@ -35,8 +38,12 @@ fun Context.networkStateFlow() = callbackFlow {
         }
     }
 
-    connectivityManager.registerDefaultNetworkCallback(networkCallback)
+    // KMK -->
+    val manager = connectivityManager
+    manager.registerDefaultNetworkCallback(networkCallback)
+    trySend(activeNetworkState())
     awaitClose {
-        connectivityManager.unregisterNetworkCallback(networkCallback)
+        manager.unregisterNetworkCallback(networkCallback)
     }
-}
+}.distinctUntilChanged()
+// KMK <--

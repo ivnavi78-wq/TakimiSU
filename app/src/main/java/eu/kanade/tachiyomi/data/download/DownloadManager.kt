@@ -86,6 +86,9 @@ class DownloadManager(
         get() = downloader.queueState
 
     // For use by DownloadService only
+    // KMK -->
+    internal suspend fun awaitQueueRestoration() = downloader.awaitQueueRestoration()
+    // KMK <--
     fun downloaderStart() = downloader.start()
     fun downloaderStop(reason: String? = null) = downloader.stop(reason)
 

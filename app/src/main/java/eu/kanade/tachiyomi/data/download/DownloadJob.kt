@@ -63,6 +63,10 @@ class DownloadJob(private val context: Context, workerParams: WorkerParameters) 
     private suspend fun runMeasuredWork(): Result {
         if (!workerMutex.tryLock()) return Result.retry()
         try {
+            // KMK -->
+            // WorkManager can resume before DownloadStore finishes restoring the persisted queue.
+            downloadManager.awaitQueueRestoration()
+            // KMK <--
             if (!checkNetworkState(applicationContext.activeNetworkState(), downloadPreferences.downloadOnlyOverWifi().get())) {
                 return Result.failure()
             }
