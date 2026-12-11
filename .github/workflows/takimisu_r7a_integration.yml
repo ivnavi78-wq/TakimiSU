@@ -61,6 +61,9 @@ jobs:
             image: system-images;android-36;google_apis;x86_64
             page: 4096
           - api: 37
+            image: system-images;android-37.0;google_apis;x86_64
+            page: 4096
+          - api: 37
             image: system-images;android-37.0;google_apis_ps16k;x86_64
             page: 16384
     env:
@@ -111,6 +114,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r7a-contracts-api-${{ matrix.api }}
+          name: r7a-contracts-api-${{ matrix.api }}-page-${{ matrix.page }}
           path: evidence
           retention-days: 14

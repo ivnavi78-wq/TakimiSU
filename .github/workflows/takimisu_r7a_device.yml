@@ -7,9 +7,15 @@ on:
       - 'scripts/r7a_device_check.py'
       - 'scripts/r7a_start_emulator.sh'
   workflow_dispatch:
+    inputs:
+      candidate:
+        description: Published TakimiSU dev version to install over 190
+        type: string
+        default: '197'
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   device:
@@ -23,11 +29,14 @@ jobs:
             image: system-images;android-36;google_apis;x86_64
             page: 4096
           - api: 37
+            image: system-images;android-37.0;google_apis;x86_64
+            page: 4096
+          - api: 37
             image: system-images;android-37.0;google_apis_ps16k;x86_64
             page: 16384
     env:
       R7A_BASE: '190'
-      R7A_CANDIDATE: '194'
+      R7A_CANDIDATE: ${{ inputs.candidate || '197' }}
       R7A_API: ${{ matrix.api }}
       R7A_IMAGE: ${{ matrix.image }}
       R7A_PAGE: ${{ matrix.page }}
@@ -40,11 +49,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          [[ "$R7A_CANDIDATE" =~ ^[1-9][0-9]*$ ]] && [[ "$R7A_CANDIDATE" != "$R7A_BASE" ]] || exit 2
           mkdir -p evidence
           for build in "$R7A_BASE" "$R7A_CANDIDATE"; do
             name=TakimiSU-dev-x86_64.apk
-            gh release download "takimi-dev-$build" -p "$name" -O "$RUNNER_TEMP/$build.apk"
-            digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/takimi-dev-$build" --jq ".assets[] | select(.name==\"$name\") | .digest")
+            if gh release download "takimi-dev-$build" -p "$name" -O "$RUNNER_TEMP/$build.apk"; then
+              digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/takimi-dev-$build" --jq ".assets[] | select(.name==\"$name\") | .digest")
+            elif [[ "$build" == 197 ]]; then
+              # The signed build artifact is usable while publishing the identical bytes is pending.
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16568232831/zip" > "$RUNNER_TEMP/signed-197.zip"
+              echo "949e0a4f2059899c68174be581dcc1fd6029041923ac7f2e93e941713a1c8ca4  $RUNNER_TEMP/signed-197.zip" | sha256sum -c -
+              unzip -p "$RUNNER_TEMP/signed-197.zip" app-x86_64-devRelease.apk > "$RUNNER_TEMP/$build.apk"
+              digest=sha256:2a7321c2ce6188c815287328f819a38fd55c72af35a58ead2daec3d3a9716317
+            else
+              exit 1
+            fi
             echo "${digest#sha256:}  $RUNNER_TEMP/$build.apk" | sha256sum -c -
             signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
             "$signer" verify --print-certs "$RUNNER_TEMP/$build.apk" > "evidence/signer-$build.txt"

@@ -13,7 +13,7 @@ EVIDENCE = Path("evidence")
 
 
 def adb(*args):
-    return subprocess.check_output(["adb", *map(str, args)], text=True, timeout=90).strip()
+    return subprocess.check_output(["adb", *map(str, args)], text=True, stderr=subprocess.STDOUT, timeout=120).strip()
 
 
 def shell(*args):
@@ -42,6 +42,24 @@ def foreground():
             return
         time.sleep(0.4)
     raise RuntimeError("Application did not reach resumed state")
+
+
+def install(build):
+    apk = Path(os.environ["RUNNER_TEMP"]) / f"{build}.apk"
+    for attempt in range(2):
+        try:
+            result = adb("install", "--no-incremental", "--no-streaming", "-r", apk)
+            if "Success" not in result:
+                raise RuntimeError(result)
+            return
+        except subprocess.CalledProcessError as err:
+            output = err.output or str(err)
+            (EVIDENCE / f"install-{build}-{attempt}.txt").write_text(output)
+            if attempt or not any(error in output.lower() for error in ("broken pipe", "device offline", "service package")):
+                raise RuntimeError(output) from err
+            time.sleep(5)
+            adb("wait-for-device")
+            shell("pm", "path", "android")
 
 
 def measure(build):
@@ -74,10 +92,17 @@ def main():
         raise RuntimeError(f"Unexpected runtime API {api}, page size {page}")
     results = {"api": api, "page_size": page, "fingerprint": shell("getprop", "ro.build.fingerprint"), "builds": {}}
     installation = None
-    for build in [os.environ["R7A_BASE"], os.environ["R7A_CANDIDATE"]]:
-        report = adb("install", "-r", Path(os.environ["RUNNER_TEMP"]) / f"{build}.apk")
-        if "Success" not in report:
-            raise RuntimeError(report)
+    base, candidate = os.environ["R7A_BASE"], os.environ["R7A_CANDIDATE"]
+    for build in [base, candidate]:
+        try:
+            install(build)
+        except RuntimeError as err:
+            (EVIDENCE / "install-logcat.txt").write_text(adb("logcat", "-d", "-t", "900"))
+            if build != base:
+                raise
+            results["baseline_install_error"] = str(err)[-1200:]
+            (EVIDENCE / "measurements.json").write_text(json.dumps(results, indent=2))
+            continue
         package = shell("dumpsys", "package", PACKAGE)
         version = int(captured(r"versionCode=(\d+)", package))
         installed = captured(r"firstInstallTime=([^\n]+)", package).strip()
@@ -113,7 +138,11 @@ def main():
     if re.search(r"Process: " + re.escape(PACKAGE) + r"\b|>>> " + re.escape(PACKAGE) + r" <<<", crashes):
         (EVIDENCE / "crash.txt").write_text(crashes)
         raise RuntimeError("A tested build crashed")
-    print(json.dumps(results))
+    results["verified_upgrade"] = "baseline_install_error" not in results
+    (EVIDENCE / "measurements.json").write_text(json.dumps(results, indent=2))
+    print(json.dumps(results), flush=True)
+    if not results["verified_upgrade"]:
+        raise RuntimeError("Candidate checks completed, but the baseline could not be installed on this image")
 
 
 if __name__ == "__main__":

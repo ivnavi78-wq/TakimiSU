@@ -19,7 +19,7 @@ df -h "$ANDROID_AVD_HOME"
 "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx r7a
 adb start-server
 adb devices -l
-"$ANDROID_HOME/emulator/emulator" -avd r7a -port 5554 -partition-size 6144 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -accel on > evidence/emulator.txt 2>&1 &
+"$ANDROID_HOME/emulator/emulator" -avd r7a -port 5554 -memory 4096 -cores 2 -partition-size 6144 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -accel on > evidence/emulator.txt 2>&1 &
 emulator_pid=$!
 deadline=$((SECONDS + 420))
 next_reconnect=$((SECONDS + 30))
@@ -36,6 +36,24 @@ until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]
   fi
   sleep 3
 done
+# sys.boot_completed can be left set during a system_server restart on the 16 KiB image.
+# Wait for the package service and unlocked user in a stable system_server before installing.
+stable_since=$SECONDS
+last_pid=""
+limit=$((SECONDS + 180))
+while (( SECONDS < limit )); do
+  pid=$(adb shell pidof system_server 2>/dev/null | tr -d '\r' || true)
+  if [[ -z "$pid" || "$pid" != "$last_pid" ]] || ! adb shell pm path android 2>/dev/null | grep -q '^package:' ||
+     ! adb shell cmd user is-user-unlocked 0 2>/dev/null | grep -q true; then
+    stable_since=$SECONDS
+  elif (( SECONDS - stable_since >= 15 )); then
+    break
+  fi
+  last_pid=$pid
+  sleep 2
+done
+adb logcat -d -b crash > evidence/boot-crashes.txt
+adb shell pm path android | grep -q '^package:'
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell df -h /data | tee evidence/data-space.txt

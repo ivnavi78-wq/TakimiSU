@@ -148,7 +148,7 @@ class PlatformContractsTest {
         trust.init(store)
         val tls = javax.net.ssl.SSLContext.getInstance("TLS")
         tls.init(keys.keyManagers, trust.trustManagers, null)
-        val listener = tls.serverSocketFactory.createServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())
+        val listener = tls.serverSocketFactory.createServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
         listener.soTimeout = 10000
         listener.use {
             val server = java.util.concurrent.FutureTask {
@@ -163,7 +163,7 @@ class PlatformContractsTest {
             val secureClient = Injekt.get<NetworkHelper>().client.newBuilder()
                 .sslSocketFactory(tls.socketFactory, trust.trustManagers.filterIsInstance<javax.net.ssl.X509TrustManager>().single())
                 .build()
-            val request = okhttp3.Request.Builder().url("https://localhost:${listener.localPort}/chapter").build()
+            val request = okhttp3.Request.Builder().url("https://127.0.0.1:${listener.localPort}/chapter").build()
             secureClient.newCall(request).execute().use { response ->
                 assertTrue(response.isSuccessful)
                 assertTrue(response.handshake != null)
@@ -337,7 +337,9 @@ class PlatformContractsTest {
             withTimeout(60_000) {
                 while (context.workManager.getWorkInfoById(resume).await()?.state != WorkInfo.State.SUCCEEDED) delay(150)
             }
-            assertEquals(WorkInfo.State.CANCELLED, context.workManager.getWorkInfoById(cancelled).await()?.state)
+            // REPLACE may prune the previously observed CANCELLED row after the replacement finishes.
+            val oldRequest = context.workManager.getWorkInfoById(cancelled).await()
+            assertTrue(oldRequest == null || oldRequest.state == WorkInfo.State.CANCELLED)
         } finally {
             cmd("svc wifi enable")
             cmd("svc data enable")
