@@ -831,7 +831,23 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     var chaptersUpdated = false
                                                     try {
                                                         val fetched = phaseTimings.measurePhase(LibrarySourcePhaseTimings.Phase.TITLE_REFRESH) {
-                                                            updateManga(liveManga, fetchWindow, mangaTimeoutMillis, phaseTimings, fetchDetails, sourceSlots, extra)
+                                                            // KMK -->
+                                                            val priority = SourceRequestPriority.forLibraryUpdate(
+                                                                automatic,
+                                                                remainingSources.value,
+                                                                throttledToSingle.get(),
+                                                            )
+                                                            updateManga(
+                                                                liveManga,
+                                                                fetchWindow,
+                                                                mangaTimeoutMillis,
+                                                                phaseTimings,
+                                                                fetchDetails,
+                                                                sourceSlots,
+                                                                extra,
+                                                                priority,
+                                                            )
+                                                            // KMK <--
                                                         }
                                                         chaptersUpdated = true
                                                         val newChapters = fetched.chapters.sortedByDescending { it.sourceOrder }
@@ -1189,6 +1205,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         fetchDetails: Boolean,
         sourceSlots: LibrarySourceSlots,
         adaptiveTail: Boolean,
+        priority: SourceRequestPriority,
     ): MergedSource.ReferenceUpdates {
         val source = sourceManager.getOrStub(manga.source)
         if (source is MergedSource) {
@@ -1216,7 +1233,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             return if (getManga.awaitStrict(manga.id)?.favorite == true) result else result.copy(chapters = emptyList())
         }
         val update = sourceSlots.withSlot(manga.source, adaptiveTail) {
-            refreshLibraryOwner(manga, fetchDetails, fetchWindow, mangaTimeoutMillis, phaseTimings)
+            refreshLibraryOwner(manga, fetchDetails, fetchWindow, mangaTimeoutMillis, phaseTimings, priority)
         }
         return MergedSource.ReferenceUpdates(if (update.manga.favorite) update.newChapters else emptyList())
     }
@@ -1227,10 +1244,11 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         fetchWindow: Pair<Long, Long>,
         mangaTimeoutMillis: Long,
         phaseTimings: LibrarySourcePhaseTimings?,
+        priority: SourceRequestPriority = SourceRequestPriority.BACKGROUND,
     ): RemoteMangaUpdate {
         val source = sourceManager.getOrStub(manga.source)
         val permitStarted = phaseTimings?.start()
-        return SourceRateLimiter.withPermitOrDefer(manga.source, SourceRequestPriority.BACKGROUND) {
+        return SourceRateLimiter.withPermitOrDefer(manga.source, priority) {
             if (permitStarted != null) phaseTimings?.finish(LibrarySourcePhaseTimings.Phase.LIMITER_WAIT, permitStarted)
             var remoteFailure: Exception? = null
             val result = updateMangaFromRemote.refreshLibraryChapters(

@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.library
 
+import eu.kanade.tachiyomi.network.SourceRequestPriority
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -8,6 +9,21 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 
 class TakimiUpdateAcceleratorTest {
+    // KMK -->
+    @Test
+    fun `only manual single-source tail uses shorter spacing and still yields to the reader and backoff`() {
+        val normal = SourceRequestPriority.BACKGROUND
+        assertEquals(normal, SourceRequestPriority.forLibraryUpdate(automatic = true, remainingSources = 1, throttled = false))
+        assertEquals(normal, SourceRequestPriority.forLibraryUpdate(automatic = false, remainingSources = 2, throttled = false))
+        assertEquals(normal, SourceRequestPriority.forLibraryUpdate(automatic = false, remainingSources = 1, throttled = true))
+
+        val tail = SourceRequestPriority.forLibraryUpdate(automatic = false, remainingSources = 1, throttled = false)
+        assertTrue(tail.yieldsToReader)
+        assertEquals(SourceRequestPriority.USER_ACTION.baseDelayMs, tail.baseDelayWithBackoff(0))
+        assertEquals(normal.baseDelayMs, tail.baseDelayWithBackoff(500))
+    }
+    // KMK <--
+
     @Test
     fun `manual refresh does not inherit automatic reading and release restrictions`() {
         val configured = setOf("manga_fully_read", "manga_ongoing", "manga_started", "manga_outside_release_period")

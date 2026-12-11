@@ -1,4 +1,5 @@
 name: TakimiSU Build
+# Device check: manual library tail pacing and cancellation of synchronous source requests.
 
 on:
   push:

@@ -9,11 +9,23 @@ import kotlinx.coroutines.ensureActive
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-enum class SourceRequestPriority(val baseDelayMs: Long) {
+// KMK -->
+enum class SourceRequestPriority(val baseDelayMs: Long, val yieldsToReader: Boolean = false) {
     READER(0L),
     USER_ACTION(200L),
-    BACKGROUND(650L),
+    BACKGROUND(650L, yieldsToReader = true),
+    MANUAL_LIBRARY_TAIL(USER_ACTION.baseDelayMs, yieldsToReader = true),
+    ;
+
+    internal fun baseDelayWithBackoff(penaltyMs: Long): Long =
+        if (this == MANUAL_LIBRARY_TAIL && penaltyMs > 0L) BACKGROUND.baseDelayMs else baseDelayMs
+
+    companion object {
+        internal fun forLibraryUpdate(automatic: Boolean, remainingSources: Int, throttled: Boolean): SourceRequestPriority =
+            if (!automatic && remainingSources == 1 && !throttled) MANUAL_LIBRARY_TAIL else BACKGROUND
+    }
 }
+// KMK <--
 
 object SourceRateLimiter {
     private const val MAX_INTERVAL_MS = 6_000L
@@ -108,7 +120,7 @@ object SourceRateLimiter {
                     if (cooldownWait > 0L) {
                         if (deferOnCooldown) throw SourceCooldownException(sourceId, cooldownWait, bucket.cooldownReason)
                         cooldownWait
-                    } else if (priority == SourceRequestPriority.BACKGROUND && bucket.activeReaderRequests.get() > 0 &&
+                    } else if (priority.yieldsToReader && bucket.activeReaderRequests.get() > 0 &&
                         now - queuedAt < BACKGROUND_PRIORITY_WAIT_MS
                     ) {
                         450L
@@ -120,7 +132,7 @@ object SourceRateLimiter {
                             val step = when (priority) {
                                 SourceRequestPriority.READER -> (bucket.dynamicPenaltyMs / 4L)
                                     .coerceIn(MIN_READER_INTERVAL_MS, READER_CAP_MS)
-                                else -> (priority.baseDelayMs + bucket.dynamicPenaltyMs)
+                                else -> (priority.baseDelayWithBackoff(bucket.dynamicPenaltyMs) + bucket.dynamicPenaltyMs)
                                     .coerceAtMost(MAX_INTERVAL_MS)
                             }
                             bucket.nextAllowedElapsedMs = now + step
