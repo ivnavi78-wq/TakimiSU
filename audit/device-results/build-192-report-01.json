@@ -1,0 +1,202 @@
+{
+  "build": 192,
+  "android_api": 37,
+  "acceptance": "reported_slow_manual_update",
+  "library_update": {
+    "scope": "chapter_update_phase",
+    "elapsed_ms": 1244432,
+    "queue_selection_ms": 679,
+    "library_size": 1805,
+    "queued": 1805,
+    "successful": 1605,
+    "failed": 200,
+    "skipped": 0,
+    "deferred": 0,
+    "unfinished": 0,
+    "automatic": false,
+    "selection_scope": "all_library",
+    "source_count": 21,
+    "concurrent_sources": 8,
+    "per_source_concurrency": 2,
+    "adaptive_source_concurrency": false,
+    "title_timeout_ms": 20000,
+    "failure_reasons": {
+      "other": 59,
+      "missing_source": 3,
+      "http_404": 7,
+      "http_502": 13,
+      "io": 5,
+      "empty_chapters": 19,
+      "http_451": 8,
+      "timeout": 27,
+      "authentication": 59
+    },
+    "authentication_reasons": {
+      "http_404": 54,
+      "extension_message": 4,
+      "http_401": 1
+    }
+  },
+  "queue_sizes": [
+    880,
+    404,
+    212,
+    120,
+    61,
+    36,
+    31,
+    21,
+    11,
+    7,
+    3,
+    3,
+    3,
+    2,
+    2,
+    2,
+    2,
+    2,
+    1,
+    1,
+    1
+  ],
+  "latest_other_source_end_ms": 462254,
+  "one_source_only_ms": 782145,
+  "reached_70_ms": null,
+  "dominant_queue": {
+    "queued": 880,
+    "wait_ms": 0,
+    "elapsed_ms": 1244399,
+    "throttled_titles": 0,
+    "effective_concurrency": 2,
+    "worker_phases": {
+      "limiter_wait": {
+        "count": 880,
+        "worker_ms": 146141
+      },
+      "chapter_snapshot": {
+        "count": 880,
+        "worker_ms": 3609
+      },
+      "remote_fetch": {
+        "count": 880,
+        "worker_ms": 2318471
+      },
+      "remote_metadata": {
+        "count": 880,
+        "worker_ms": 509911
+      },
+      "remote_chapters": {
+        "count": 848,
+        "worker_ms": 1807372
+      },
+      "remote_chapters_404": {
+        "count": 54,
+        "worker_ms": 14432
+      },
+      "local_apply": {
+        "count": 792,
+        "worker_ms": 6924
+      },
+      "title_refresh": {
+        "count": 880,
+        "worker_ms": 2475365
+      }
+    }
+  },
+  "metrics": {
+    "APP_INITIALIZATION": {
+      "lifetime_count": 1,
+      "recent_count": 1,
+      "recent_outcomes": {
+        "returned": 1
+      },
+      "recent_returned_ms": {
+        "min": 62,
+        "median": 62,
+        "max": 62
+      }
+    },
+    "PROCESS_FIRST_ACTIVITY_PREDRAW": {
+      "lifetime_count": 1,
+      "recent_count": 1,
+      "recent_outcomes": {
+        "returned": 1
+      },
+      "recent_returned_ms": {
+        "min": 1021,
+        "median": 1021,
+        "max": 1021
+      }
+    },
+    "MAIN_FRAMES": {
+      "lifetime_count": 39,
+      "recent_count": 24,
+      "recent_outcomes": {
+        "frame_window": 24
+      },
+      "deadline_count": 17680,
+      "missed_deadlines": 12,
+      "dropped_callbacks": 2
+    },
+    "FOREGROUND_MEMORY": {
+      "lifetime_count": 33,
+      "recent_count": 24,
+      "recent_outcomes": {
+        "snapshot": 24
+      },
+      "max_sampled_pss_kb": 552816,
+      "max_sampled_heap_bytes": 266619488
+    },
+    "BACKGROUND_MEMORY": {
+      "lifetime_count": 38,
+      "recent_count": 24,
+      "recent_outcomes": {
+        "snapshot": 24
+      },
+      "max_sampled_pss_kb": 472541,
+      "max_sampled_heap_bytes": 206613360
+    },
+    "LIBRARY_FILTER": {
+      "lifetime_count": 126,
+      "recent_count": 24,
+      "recent_outcomes": {
+        "returned": 24
+      },
+      "recent_returned_ms": {
+        "min": 0,
+        "median": 1.0,
+        "max": 3
+      }
+    },
+    "LIBRARY_GROUP_SORT": {
+      "lifetime_count": 126,
+      "recent_count": 24,
+      "recent_outcomes": {
+        "returned": 24
+      },
+      "recent_returned_ms": {
+        "min": 25,
+        "median": 52.0,
+        "max": 72
+      }
+    },
+    "LIBRARY_UPDATE_MANUAL": {
+      "lifetime_count": 1,
+      "recent_count": 1,
+      "recent_outcomes": {
+        "returned": 1
+      },
+      "recent_returned_ms": {
+        "min": 1247020,
+        "median": 1247020,
+        "max": 1247020
+      }
+    }
+  },
+  "limitations": [
+    "Manual chapter phase, real phone. Extension identities omitted.",
+    "Metadata is inferred from measured requests. The source reported as largest cannot be named from these data.",
+    "The 70% timestamp and percentiles are unavailable in build 192. Concurrent phase sums are worker time. Frame counts are sampled windows."
+  ]
+}

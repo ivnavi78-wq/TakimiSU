@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "as_of": "2026-12-11",
-  "snapshot": "R7A 197: 12 инструментальных сценариев на каждой из трёх конфигураций; подписанное обновление 190 → 197 подтверждено на Android 16/17 (4 КБ и 16 КБ). V=8/8, C=4/8. Открыты P-043/044/046/049; облачный SAF с учётной записью, различимость AMOLED, плавность и батарея на телефоне. audit/r7a-android-16-17.md. R7 проверен Verification Only 48768990555, job 149928127028, SHA 46217d23d69f50254ef81e9bf3a0a792aa56fe93: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48768990555. Приёмка Android открыта. R7: точная база Komikku, граф Gradle, пять сравнений, адаптация кэша, каталога и рекомендаций. audit/r7-architecture.md. Приёмка Android открыта. UP-003 overdue release handling and bounded estimator tested in isolation; grouped Android Gradle open. UP-002 stored metadata export/atomic restore: 0b9eaac, 40 SQLite checks passed. Joint verification run 48718010518 blocked on Maven HTTP 429. UP-001 compressed batches at 1caa661: local 14 JVM checks and synthetic 64 MiB roundtrip passed. Full CI blocked before compilation by Maven HTTP 429, Android heap and SAF acceptance open. Merged donor refresh/cancellation and release planning verified by Verify #46 at 4a40fc5; device acceptance open. Release calendar/queue preflight implementation and local SQL evidence: AUDIT_PROGRESS.md#release-date-batches. Branch previously reconciled through 1ea468b. Verify #42 covers bc3a5c5. Those subsequent application commits are included in Verify #46. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
+  "as_of": "2026-12-12",
+  "snapshot": "R3 и R8 · feedback, проверка 198. audit/r3-r8-library.md. R7A 197: 12 инструментальных сценариев на каждой из трёх конфигураций; подписанное обновление 190 → 197 подтверждено на Android 16/17 (4 КБ и 16 КБ). V=8/8, C=4/8. Открыты P-043/044/046/049; облачный SAF с учётной записью, различимость AMOLED, плавность и батарея на телефоне. audit/r7a-android-16-17.md. R7 проверен Verification Only 48768990555, job 149928127028, SHA 46217d23d69f50254ef81e9bf3a0a792aa56fe93: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48768990555. Приёмка Android открыта. R7: точная база Komikku, граф Gradle, пять сравнений, адаптация кэша, каталога и рекомендаций. audit/r7-architecture.md. Приёмка Android открыта. UP-003 overdue release handling and bounded estimator tested in isolation; grouped Android Gradle open. UP-002 stored metadata export/atomic restore: 0b9eaac, 40 SQLite checks passed. Joint verification run 48718010518 blocked on Maven HTTP 429. UP-001 compressed batches at 1caa661: local 14 JVM checks and synthetic 64 MiB roundtrip passed. Full CI blocked before compilation by Maven HTTP 429, Android heap and SAF acceptance open. Merged donor refresh/cancellation and release planning verified by Verify #46 at 4a40fc5; device acceptance open. Release calendar/queue preflight implementation and local SQL evidence: AUDIT_PROGRESS.md#release-date-batches. Branch previously reconciled through 1ea468b. Verify #42 covers bc3a5c5. Those subsequent application commits are included in Verify #46. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
   "phases": [
     "audit",
     "implementation",
@@ -2655,7 +2655,7 @@
       "stage": "R3",
       "priority": "P1",
       "scope": "100 ms cancellable read/write acquisition, close challenge response on wait failure, preserve nested read holds and interrupt status. Restoring outer read holds after cancelled upgrade ",
-      "acceptance": "three lock tests in prior CI; three nested ownership tests in CI #73; concurrent restore and Android WebView tests pending",
+      "acceptance": "Вложенные блокировки и отмена при конкурирующем чтении, восстановление WebView на Android.",
       "legacy_v1": {
         "A": 1,
         "I": 1,
@@ -2666,57 +2666,61 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: NET-01, v1 A=1; [FIX_QUEUE:29](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L29); Host lock and setup fixes passed CI #73; concurrent/device pending"
+            "task": "Проверить отмену при повышении read до write под конкуренцией за WebView и восстановление владения.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: NET-01, v1 I=1; [FIX_QUEUE:29](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L29); Host lock and setup fixes passed CI #73; concurrent/device pending"
+            "task": "Сохранить закрытие ответа, отмену и вложенные read/write при корректном освобождении блокировки.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "WebViewCompletionTest с конкурирующим читателем, отменой ожидания и восстановлением двух внешних read.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: NET-01, historical V=1; [FIX_QUEUE:29](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L29); Host lock and setup fixes passed CI #73; concurrent/device pending"
+            "task": "Проверить целевые тесты, Spotless, lint, сборку и подпись APK.",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892546684 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892808982 · audit/r3-r8-library.md"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: three lock tests in prior CI; three nested ownership tests in CI #73; concurrent restore and Android WebView tests pending",
-            "state": "open"
+            "task": "Проверить конфликт в JVM, а перезапуск реального WebView после потери рендерера на Android 16 и 17.",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48894628847 · audit/r3-r8-library.md"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: three lock tests in prior CI; three nested ownership tests in CI #73; concurrent restore and Android WebView tests pending",
-            "state": "open"
+            "task": "Вложенные захваты сохранены, потоки завершаются, WebView восстанавливается.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ]
-      }
+      },
+      "previous_evidence": "AUDIT_PROGRESS.md: NET-01, v1 A=1; [FIX_QUEUE:29](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L29); Host lock and setup fixes passed CI #73; concurrent/device pending"
     },
     {
       "id": "NET-02",
       "stage": "R3",
       "priority": "P1",
-      "scope": "Background-only repeated auth pause (3 consecutive failures within 60s, 120s pause)",
-      "acceptance": "synthetic clock/concurrency tests",
+      "scope": "Отсутствие общей паузы при ошибках авторизации отдельных тайтлов. Защита от реальных ограничений сохраняется.",
+      "acceptance": "Ошибки входа по тайтлам не блокируют обычное чтение и другие тайтлы.",
       "legacy_v1": {
         "A": 1,
         "I": 1,
@@ -2727,50 +2731,54 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: NET-02, v1 A=1; [FIX_QUEUE:30](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L30); Partial fixes verified by CI #74; integration remains open"
+            "task": "Сверить старый порог трёх ошибок с действующим правилом авторизации отдельного тайтла.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: NET-02, v1 I=1; [FIX_QUEUE:30](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L30); Partial fixes verified by CI #74; integration remains open"
+            "task": "Убрать неиспользуемый BackgroundAuthBackoff. Ограничения 429, challenge и Retry-After остаются.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Проверить все приоритеты, три подряд ответа HTTP 404 login required и последующие обычные тайтлы.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: NET-02, historical V=1; [FIX_QUEUE:30](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L30); Partial fixes verified by CI #74; integration remains open"
+            "task": "Проверить целевые тесты, Spotless, lint, сборку и подпись APK.",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892546684 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892808982 · audit/r3-r8-library.md"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: synthetic clock/concurrency tests",
-            "state": "open"
+            "task": "В WorkManager ошибки отдельных тайтлов не блокируют оставшуюся очередь, повтор очищает записи.",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48894628847 · audit/r3-r8-library.md"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: synthetic clock/concurrency tests",
-            "state": "open"
+            "task": "У трёх ошибок есть причина http_404. Три остальных тайтла того же источника успешны.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ]
-      }
+      },
+      "previous_evidence": "AUDIT_PROGRESS.md: NET-02, v1 A=1; [FIX_QUEUE:30](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L30); Partial fixes verified by CI #74; integration remains open"
     },
     {
       "id": "P-010",
@@ -2787,50 +2795,55 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-010, v1 A=1; [TODO:372](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L372)"
+            "task": "Сопоставить время двух обработчиков, сетевое ожидание, лимитер, SQL и очереди всех 21 источников.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-010, v1 I=1; [TODO:372](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L372)"
+            "task": "Ускорить крупную ручную очередь при свободных слотах, перепроверять актуальность после загрузки, отделять офлайн.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Проверить фиксированный и адаптивный режимы, изменение во время запроса, отмену и восстановление сети.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Проверить целевые тесты, Spotless, lint, сборку и подпись APK.",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892546684 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892808982 · audit/r3-r8-library.md"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Сценарии остановки/возобновления, ручное и периодическое, честный прогресс, сеть",
-            "state": "open"
+            "task": "Полный прогон, отдельная выборка, отмена и повтор, автоматический путь воркера, пропажа сети и таймаут.",
+            "state": "partial",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48894628847 · audit/r3-r8-library.md"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Сценарии остановки/возобновления, ручное и периодическое, честный прогресс, сеть",
-            "state": "open"
+            "task": "Остались реальный запуск по расписанию и повтор полного обновления на телефоне при прежних параметрах.",
+            "state": "partial",
+            "evidence": "audit/r3-r8-library.md"
           }
         ]
-      }
+      },
+      "previous_evidence": "AUDIT_PROGRESS.md: P-010, v1 A=1; [TODO:372](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L372)"
     },
     {
       "id": "P-011",
@@ -2848,51 +2861,54 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-011, v1 A=1; [TODO:393](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L393); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): HostCooldownInterceptorTest; SourceFailureSignalTest"
+            "task": "Отличать паузу конкретного хоста от ограничения всего расширения.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-011, v1 I=1; [TODO:393](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L393); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): HostCooldownInterceptorTest; SourceFailureSignalTest"
+            "task": "Сохранить монотонный срок Retry-After при преобразовании исключения в читалке.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-011; [TODO:393](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L393); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): HostCooldownInterceptorTest; SourceFailureSignalTest"
+            "task": "Проверить синтаксис HTTP-даты, секунды, отмену и ответ с локального TLS-сервера.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-011, historical V=1; [TODO:393](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L393); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): HostCooldownInterceptorTest; SourceFailureSignalTest"
+            "task": "Проверить целевые тесты, Spotless, lint, сборку и подпись APK.",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892546684 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892808982 · audit/r3-r8-library.md"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Mock HTTP, реальные заголовки, shared host, cancellation, восстановление",
-            "state": "open"
+            "task": "Два клиента приложения, 503, истечение пяти секунд, 429 с ожиданием 120 секунд. Чужие хосты остаются доступны.",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48894628847 · audit/r3-r8-library.md"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Mock HTTP, реальные заголовки, shared host, cancellation, восстановление",
-            "state": "open"
+            "task": "Срок доступен после обёртки, до его истечения второй HTTP-запрос не отправлен.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ]
-      }
+      },
+      "previous_evidence": "AUDIT_PROGRESS.md: P-011, v1 A=1; [TODO:393](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L393); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): HostCooldownInterceptorTest; SourceFailureSignalTest"
     },
     {
       "id": "P-012",
@@ -2910,51 +2926,54 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-012, v1 A=1; [TODO:379](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L379); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): InFlightRequestsTest"
+            "task": "Проверить дедупликацию и отмену последнего запроса при долгом завершении расширения.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-012, v1 I=1; [TODO:379](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L379); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): InFlightRequestsTest"
+            "task": "Помечать запрос покинутым под общей блокировкой. Вызывать отмену вне неё.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-012; [TODO:379](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L379); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): InFlightRequestsTest"
+            "task": "Совместное ожидание, уход одного и последнего, задержка очистки, заблокированный callback отмены.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-012, historical V=1; [TODO:379](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L379); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): InFlightRequestsTest"
+            "task": "Проверить целевые тесты, Spotless, lint, сборку и подпись APK.",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892546684 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892808982 · audit/r3-r8-library.md"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Не перекрывать активные запросы, noncooperative extension, scope lifecycle",
-            "state": "open"
+            "task": "Использовать настоящие диспетчеры корутин и барьер обратного вызова. Проверка не зависит от Android API.",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892546684 · audit/r3-r8-library.md"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Не перекрывать активные запросы, noncooperative extension, scope lifecycle",
-            "state": "open"
+            "task": "Повтор того же ключа ждёт освобождения, другой ключ продолжает работу.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ]
-      }
+      },
+      "previous_evidence": "AUDIT_PROGRESS.md: P-012, v1 A=1; [TODO:379](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L379); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): InFlightRequestsTest"
     },
     {
       "id": "P-013",
@@ -2974,46 +2993,48 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-013, v1 A=1; [TODO:457](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L457); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): LibraryUpdateSummaryTest"
+            "task": "Проверить обновление журнала и реальную выборку при смене группировки.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-013, v1 I=1; [TODO:457](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L457); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): LibraryUpdateSummaryTest"
+            "task": "Выбирать по идентификатору записи, повторять группу целиком, открывать сайт только однозначного источника.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-013; [TODO:457](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L457); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): LibraryUpdateSummaryTest"
+            "task": "Проверить выделение диапазона, исчезновение записей, ошибки входа, пропуски, таймауты и отложенные.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-013, historical V=1; [TODO:457](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L457); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): LibraryUpdateSummaryTest"
+            "task": "Проверить целевые тесты, Spotless, lint, сборку и подпись APK.",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892546684 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892808982 · audit/r3-r8-library.md"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Реальная матрица ошибок, переходы, приватные счётчики, массовая починка",
-            "state": "open"
+            "task": "Проверить запись в реальную БД и очистку после повтора. Сверить итог WorkManager с последним снимком.",
+            "state": "partial",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48894628847 · audit/r3-r8-library.md"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Реальная матрица ошибок, переходы, приватные счётчики, массовая починка",
-            "state": "open"
+            "task": "Проверить ручное подтверждение замены в Радаре и переход из системного уведомления на телефоне.",
+            "state": "partial",
+            "evidence": "audit/r3-r8-library.md"
           }
         ]
       },
@@ -3028,7 +3049,8 @@
           "result": "Команда обложек получает только детали, сохраняет название, не запускает обновление глав объединений",
           "verification": "4 изолированных сценария; тест на интерфейсах добавлен, Gradle и устройство открыты"
         }
-      ]
+      ],
+      "previous_evidence": "AUDIT_PROGRESS.md: P-013, v1 A=1; [TODO:457](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L457); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): LibraryUpdateSummaryTest"
     },
     {
       "id": "P-014",
@@ -5908,7 +5930,8 @@
           },
           {
             "task": "Profile startup, RAM/GC, battery/thermal, throughput and reader jank",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "implementation": [
@@ -5924,7 +5947,8 @@
           },
           {
             "task": "Measure Android startup, RAM, throughput, battery and jank; optimize by evidence",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/r3-r8-library.md"
           },
           {
             "task": "Index source refresh exact chapter URLs instead of quadratic repeated scans",
@@ -5945,7 +5969,8 @@
           },
           {
             "task": "Comparable device workload and percentile measurements",
-            "state": "open"
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48894628847 · audit/r3-r8-library.md"
           },
           {
             "task": "Author batch dependent-row equivalence and query-count benchmark",
@@ -5971,7 +5996,8 @@
           },
           {
             "task": "Complete JVM/APK and device measurement suite",
-            "state": "open"
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892546684 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892808982 · audit/r3-r8-library.md"
           },
           {
             "task": "Verify batch snapshot regression and dependent guard benchmark",
@@ -5987,13 +6013,20 @@
         "integration": [
           {
             "task": "Measure target Android 16/17 and large synthetic library with opt-in aggregate metrics",
-            "state": "open"
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48894628847 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48894258757 · audit/r3-r8-library.md"
           }
         ],
         "acceptance": [
           {
             "task": "Compare reproducible full application baseline/post, document remaining costs",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/r3-r8-library.md"
+          },
+          {
+            "task": "Измерить расход батареи, нагрев, читалку и загрузки на реальном устройстве при той же нагрузке.",
+            "state": "open",
+            "evidence": "audit/r3-r8-library.md"
           }
         ]
       }
@@ -6012,8 +6045,8 @@
       },
       "coverage": {
         "A": 1,
-        "I": 0,
-        "V": 0,
+        "I": 1,
+        "V": 1,
         "C": 0
       },
       "detail": "specific_tasks",
@@ -6034,44 +6067,55 @@
           {
             "task": "Index TakimiSU settings in search",
             "state": "partial",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/95177688950c351bc1e7883171d41b5f8c8ba955...49b26aa240754f62756f719798e8a1bdb0dca768 Section shortcuts with curated keywords, ranking and navigation fixes; exact custom preference indexing/localization and device checks open. https://github.com/ivnavi78-wq/TakimiSU/commit/668e07f92f8b0a3a08095c8964f21460370c24d4 adds 15 group targets; exact items and unique route keys remain open. https://github.com/ivnavi78-wq/TakimiSU/commit/f9955fda38fcd03831d961d86aa43a850f9103f3 adds 69 exact static items; dynamic actions, scoped keys, localization and device checks remain open. https://github.com/ivnavi78-wq/TakimiSU/compare/6736c24a8021c5af1bfe71f3099e11121c526872...6363db5f837efdab071b1adc41b2f72443782566 material badge and interaction polish; upstream review; compile and device pending."
+            "evidence": "audit/r3-r8-library.md"
           },
           {
             "task": "Reorganize settings with stable keys and routes",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/r3-r8-library.md"
           },
           {
             "task": "Refresh Material UI and badge vector icons",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/r3-r8-library.md"
           },
           {
             "task": "Theme, font, insets, semantics, performance",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/r3-r8-library.md"
+          },
+          {
+            "task": "Переход к скорости, источник в конце очереди, доступный повтор группы ошибок и надёжное выделение.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "tests": [
           {
             "task": "Settings search/routes and UI regression fixtures",
-            "state": "partial",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/49b26aa240754f62756f719798e8a1bdb0dca768; two rank tests authored, not executed; route/UI cases pending. https://github.com/ivnavi78-wq/TakimiSU/commit/8acc70e8f52ddbf5b0c21e919745dce3ca112811 two header/index fixtures authored, not run; Verify #21 app compilation failed before app tests. https://github.com/ivnavi78-wq/TakimiSU/commit/8e7604cee50a5faab9048d0898f5742cdf94259f three JVM methods authored, copied pure ranking helper 14/14 checks, not full Gradle."
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "ci": [
           {
             "task": "Verify new UI regressions",
-            "state": "open"
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892546684 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892808982 · audit/r3-r8-library.md"
           }
         ],
         "integration": [
           {
             "task": "Android 16/17 screen matrix, accessibility, dark/light, library and navigation",
-            "state": "open"
+            "state": "partial",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48894628847 · audit/r3-r8-library.md"
           }
         ],
         "acceptance": [
           {
             "task": "Full UI acceptance",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/r3-r8-library.md"
           }
         ]
       },
@@ -6099,50 +6143,54 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: PERF-01, v1 A=1; [FIX_QUEUE:32](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L32); Opt-in baseline passed CI #70; phase timing open"
+            "task": "Проверить явное согласие, отзыв, хранение агрегатов и экспорт без адресов и названий.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: PERF-01, v1 I=1; [FIX_QUEUE:32](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L32); Opt-in baseline passed CI #70; phase timing open"
+            "task": "Добавить отметку 70%, длительность хвоста, причины, скорость, распределение задержек и интервалы GC.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Синтетическая нагрузка в двух режимах до и после. Отзыв согласия и очистка, старые отчёты без новых полей.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: PERF-01, historical V=1; [FIX_QUEUE:32](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L32); Opt-in baseline passed CI #70; phase timing open"
+            "task": "Проверить целевые тесты, Spotless, lint, сборку и подпись APK.",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892546684 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892808982 · audit/r3-r8-library.md"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: compare identical workload, no private data upload",
-            "state": "open"
+            "task": "На Android 16/17 проверить метрики очереди, интервалы ART и отключение диагностики через интерфейс.",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48894628847 · audit/r3-r8-library.md"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: compare identical workload, no private data upload",
-            "state": "open"
+            "task": "Проверить достаточность диагностических агрегатов и отсутствие автоматической отправки.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ]
-      }
+      },
+      "previous_evidence": "AUDIT_PROGRESS.md: PERF-01, v1 A=1; [FIX_QUEUE:32](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L32); Opt-in baseline passed CI #70; phase timing open"
     },
     {
       "id": "UI-01",
@@ -6157,47 +6205,53 @@
         "C": 0
       },
       "coverage": {
-        "A": 0,
-        "I": 0,
-        "V": 0,
+        "A": 1,
+        "I": 1,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "open"
+            "task": "Проверить сообщения обновления, диагностики, восстановления и ожидания в читалке.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
-            "state": "open"
+            "task": "Перенести новые надписи в ресурсы и ограничить работу таймеров и наблюдателей активным экраном.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Найти элементы по дереву доступности и переключить режимы диагностики и параллелизма.",
+            "state": "done",
+            "evidence": "audit/r3-r8-library.md"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Проверить целевые тесты, Spotless, lint, сборку и подпись APK.",
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892546684 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892808982 · audit/r3-r8-library.md"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Android 16/17 device test",
-            "state": "open"
+            "task": "Проверить дневную и ночную темы, шрифт 130%, возврат к диагностике на трёх конфигурациях.",
+            "state": "partial",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48894628847 · audit/r3-r8-library.md"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Android 16/17 device test",
-            "state": "open"
+            "task": "Проверить чтение экранным диктором, визуал ошибки отозванного доступа и обратный отсчёт на телефоне.",
+            "state": "partial",
+            "evidence": "audit/r3-r8-library.md"
           }
         ]
       }

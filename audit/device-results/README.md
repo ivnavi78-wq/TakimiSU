@@ -6,6 +6,7 @@ Persistent comparison baseline for real device feedback. Separate from audit com
 |---|---:|---|---:|---:|---:|---:|---:|---:|
 | [174 / report 01](build-174-report-01.json) | 37 | 1813 titles / 22 sources | 304543 ms | 817 / 45.06% | 913 / 50.36% | 83 / 4.58% | 1387.5 ms (n=2) | 580.5 ms (n=4) |
 | [175 / report 01](build-175-report-01.json) | 37 | 500 titles / 15 sources | 375816 ms | 450 / 90% | 21 / 4.2% | 29 / 5.8% | 947 ms (n=1) | 1247 ms (n=5) |
+| [192 / report 01](build-192-report-01.json) | 37 | 1805 titles / 21 sources | 1244432 ms | 1605 / 88.92% | 0 | 200 | — | — |
 
 ## Comparison protocol
 - Keep a separate immutable sanitized aggregate for each submitted report; use build-N-report-NN.json. Never overwrite a baseline. Append the index row and cross-link AUDIT_HANDOFF.md once per device report. Do not upload original user reports, screenshots, identifiers, source names, links, query text, timestamps or error messages to the repository.
