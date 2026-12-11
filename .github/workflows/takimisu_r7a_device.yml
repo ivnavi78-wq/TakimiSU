@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/takimisu_r7a_device.yml'
       - 'scripts/r7a_device_check.py'
+      - 'scripts/r7a_start_emulator.sh'
   workflow_dispatch:
 
 permissions:
@@ -52,14 +53,7 @@ jobs:
           python3 scripts/check_android_native_alignment.py "$RUNNER_TEMP/$R7A_CANDIDATE.apk"
       - name: Start Android with hardware acceleration
         run: |
-          set -euo pipefail
-          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "$R7A_IMAGE"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n r7a -k "$R7A_IMAGE" -d pixel_6 --force <<< no
-          "$ANDROID_HOME/emulator/emulator" -avd r7a -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -accel on > evidence/emulator.txt 2>&1 &
-          timeout 360 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done'
-          adb shell input keyevent KEYCODE_WAKEUP
-          adb shell wm dismiss-keyguard
+          bash scripts/r7a_start_emulator.sh
       - name: Compare startup and exercise signed upgrade
         run: python3 scripts/r7a_device_check.py
       - uses: actions/upload-artifact@v4

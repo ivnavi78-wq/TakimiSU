@@ -21,8 +21,11 @@ import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.unfinishedWork
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
@@ -45,10 +48,14 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
         var outcome = "worker_failure"
         var counts: Map<String, Int>? = null
         return try {
-            runMeasuredWork { code, reasons ->
+            val result = runMeasuredWork { code, reasons ->
                 outcome = code
                 counts = reasons
             }
+            if (inputData.getBoolean(STAGED_INPUT_KEY, false) && result != Result.retry()) {
+                RestoreInputStore(context).file(id).delete()
+            }
+            result
         } catch (e: CancellationException) {
             outcome = "cancelled"
             throw e
@@ -61,7 +68,10 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
     }
 
     private suspend fun runMeasuredWork(report: (String, Map<String, Int>?) -> Unit): Result {
-        val uri = inputData.getString(LOCATION_URI_KEY)?.toUri()
+        // KMK --> Requests queued by earlier builds retain their original URI.
+        val staged = if (inputData.getBoolean(STAGED_INPUT_KEY, false)) RestoreInputStore(context).file(id) else null
+        val uri = staged?.let(Uri::fromFile) ?: inputData.getString(LOCATION_URI_KEY)?.toUri()
+        // KMK <--
         val options = try {
             inputData.getBooleanArray(OPTIONS_KEY)?.let { RestoreOptions.fromBooleanArray(it) }
         } catch (_: IllegalArgumentException) {
@@ -129,6 +139,8 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
     }
 
     companion object {
+        private val admission = Mutex()
+
         internal fun restoreWork(context: Context) = context.workManager.unfinishedWork(TAG)
 
         internal suspend fun isRunningAwait(context: Context): Boolean =
@@ -139,17 +151,31 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
             uri: Uri,
             options: RestoreOptions,
             sync: Boolean = false,
-        ): Boolean {
-            val inputData = workDataOf(
-                LOCATION_URI_KEY to uri.toString(),
-                SYNC_KEY to sync,
-                OPTIONS_KEY to options.asBooleanArray(),
-            )
-            val request = OneTimeWorkRequestBuilder<BackupRestoreJob>()
-                .addTag(TAG)
-                .setInputData(inputData)
-                .build()
-            return context.workManager.enqueueIfIdle(TAG, request)
+        ): Boolean = withContext(Dispatchers.IO) {
+            admission.withLock {
+                val manager = context.workManager
+                val store = RestoreInputStore(context)
+                store.prune { manager.getWorkInfoById(it).await()?.state }
+                if (manager.getWorkInfosForUniqueWork(TAG).await().any { !it.state.isFinished }) return@withLock false
+                val stage = uri.scheme == "content" && context.contentResolver.persistedUriPermissions.none {
+                    it.uri == uri && it.isReadPermission
+                }
+                val inputData = workDataOf(
+                    LOCATION_URI_KEY to if (stage) null else uri.toString(),
+                    STAGED_INPUT_KEY to stage,
+                    SYNC_KEY to sync,
+                    OPTIONS_KEY to options.asBooleanArray(),
+                )
+                val request = OneTimeWorkRequestBuilder<BackupRestoreJob>().addTag(TAG).setInputData(inputData).build()
+                val id = request.id
+                if (stage) store.stage(id, uri)
+                // Once submitted the request can already be running, even if the initiating screen closes.
+                withContext(NonCancellable) {
+                    manager.enqueueIfIdle(TAG, request).also { accepted ->
+                        if (stage && !accepted) store.file(id).delete()
+                    }
+                }
+            }
         }
 
         fun stop(context: Context) {
@@ -161,6 +187,7 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
 
 private const val TAG = "BackupRestore"
 
+private const val STAGED_INPUT_KEY = "private_staged_input"
 private const val LOCATION_URI_KEY = "location_uri" // String
 private const val SYNC_KEY = "sync" // Boolean
 private const val OPTIONS_KEY = "options" // BooleanArray

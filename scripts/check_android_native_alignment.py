@@ -30,7 +30,7 @@ def check_elf(stream):
         load_segments += 1
         offset, address = struct.unpack_from("<QQ", entry, 8)
         alignment = struct.unpack_from("<Q", entry, 48)[0]
-        if alignment < PAGE_SIZE or (address - offset) % PAGE_SIZE:
+        if alignment < PAGE_SIZE or alignment & (alignment - 1) or (address - offset) % alignment:
             return f"PT_LOAD alignment {alignment} at offset {offset:#x}"
     return None if load_segments else "no loadable ELF segments"
 
@@ -74,11 +74,16 @@ def check_path(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", type=Path, nargs="+")
+    parser.add_argument("--expect-abi", choices=sorted(ANDROID_64_BIT_ABIS), action="append", default=[])
     arguments = parser.parse_args()
 
     failures = 0
     for path in arguments.paths:
         results = list(check_path(path))
+        found = {Path(library).parent.name for library, _ in results}
+        for missing in sorted(set(arguments.expect_abi) - found):
+            print(f"{path}: missing {missing} libraries")
+            failures += 1
         if not results:
             print(f"{path}: no 64-bit Android libraries")
             failures += 1

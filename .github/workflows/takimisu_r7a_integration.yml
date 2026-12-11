@@ -1,0 +1,89 @@
+name: R7A Android integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/build187-feedback]
+    paths:
+      - '.github/workflows/takimisu_r7a_integration.yml'
+      - 'scripts/r7a_start_emulator.sh'
+      - 'app/src/androidTest/**'
+
+permissions:
+  contents: read
+
+jobs:
+  assemble:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          java-version-file: .github/.java-version
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile device fixtures with the application
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0"
+          ./gradlew spotlessApply
+          git diff --exit-code
+          ./gradlew spotlessCheck
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r7a-instrumentation
+          path: |
+            app/build/outputs/apk/debug/*x86_64*.apk
+            app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+          retention-days: 3
+  device:
+    needs: assemble
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 36
+            image: system-images;android-36;google_apis;x86_64
+            page: 4096
+          - api: 37
+            image: system-images;android-37.0;google_apis_ps16k;x86_64
+            page: 16384
+    env:
+      R7A_IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: r7a-instrumentation
+          path: apks
+      - name: Boot Android
+        run: |
+          mkdir -p evidence
+          bash scripts/r7a_start_emulator.sh
+      - name: Run isolated application contracts
+        run: |
+          set -euo pipefail
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "${{ matrix.api }}"
+          test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = "${{ matrix.page }}"
+          adb install -g "$(find apks/debug -name '*x86_64*.apk' -print -quit)"
+          adb install -g "$(find apks/androidTest -name '*.apk' -print -quit)"
+          package=app.takimisu.dev
+          test_class=eu.kanade.tachiyomi.r7a.PlatformContractsTest
+          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats galleryReplacementSurvivesSourceFailure rotateLocalReader webViewRecoversAfterRendererExit; do
+            adb shell am force-stop "$package"
+            adb shell am instrument -w -r -e class "$test_class#$method" "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "evidence/$method.txt"
+            grep -Eq '^OK \(1 test\)' "evidence/$method.txt"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r7a-contracts-api-${{ matrix.api }}
+          path: evidence
+          retention-days: 14

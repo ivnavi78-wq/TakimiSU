@@ -345,6 +345,7 @@ dependencies {
     implementation(libs.stringSimilarity)
 
     // Tests
+    androidTestImplementation(androidx.test.ext)
     testImplementation(libs.bundles.test)
     testImplementation(libs.okhttp.mockwebserver)
     testRuntimeOnly(libs.junit.platform.launcher)

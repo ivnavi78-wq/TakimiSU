@@ -53,6 +53,7 @@ class ImageSaver(
         }
     }
 
+    @Synchronized
     private fun saveToMediaStore(
         location: Location.Pictures,
         type: ImageUtil.ImageType,
@@ -74,8 +75,12 @@ class ImageSaver(
         ).filter(String::isNotEmpty).joinToString(File.separator, postfix = File.separator)
         val resolver = context.contentResolver
         val savedUri = findExistingImage(collection, relativePath, filename)
+        if (savedUri != null) {
+            replaceOwnedImage(savedUri, write)
+            return savedUri
+        }
         val error = context.stringResource(MR.strings.error_saving_picture)
-        val picture = savedUri ?: resolver.insert(
+        val picture = resolver.insert(
             collection,
             contentValuesOf(
                 MediaStore.MediaColumns.RELATIVE_PATH to relativePath,
@@ -89,18 +94,14 @@ class ImageSaver(
         try {
             val output = resolver.openOutputStream(picture, "wt") ?: throw IOException(error)
             output.use(write)
-            if (savedUri == null &&
-                resolver.update(picture, contentValuesOf(MediaStore.MediaColumns.IS_PENDING to 0), null, null) != 1
-            ) {
+            if (resolver.update(picture, contentValuesOf(MediaStore.MediaColumns.IS_PENDING to 0), null, null) != 1) {
                 throw IOException(error)
             }
         } catch (e: Throwable) {
-            if (savedUri == null) {
-                try {
-                    resolver.delete(picture, null, null)
-                } catch (cleanup: Exception) {
-                    e.addSuppressed(cleanup)
-                }
+            try {
+                resolver.delete(picture, null, null)
+            } catch (cleanup: Exception) {
+                e.addSuppressed(cleanup)
             }
             if (e is CancellationException || e !is Exception) throw e
             logcat(LogPriority.ERROR, e) { "Failed to save image" }
@@ -108,6 +109,37 @@ class ImageSaver(
         }
 
         return picture
+    }
+
+    private fun replaceOwnedImage(uri: Uri, write: (OutputStream) -> Unit) {
+        val resolver = context.contentResolver
+        val staged = File.createTempFile("picture-new-", null, context.cacheDir)
+        try {
+            staged.outputStream().use(write)
+            val previous = File.createTempFile("picture-old-", null, context.cacheDir)
+            try {
+                val input = resolver.openInputStream(uri) ?: throw IOException("Gallery image unavailable")
+                input.use { source -> previous.outputStream().use { source.copyTo(it) } }
+                fun replace(file: File) {
+                    val output = resolver.openOutputStream(uri, "wt") ?: throw IOException("Gallery image unavailable")
+                    output.use { target -> file.inputStream().use { it.copyTo(target) } }
+                }
+                try {
+                    replace(staged)
+                } catch (failure: Exception) {
+                    try {
+                        replace(previous)
+                    } catch (rollback: Exception) {
+                        failure.addSuppressed(rollback)
+                    }
+                    throw failure
+                }
+            } finally {
+                previous.delete()
+            }
+        } finally {
+            staged.delete()
+        }
     }
 
     private fun findExistingImage(collection: Uri, path: String, filename: String): Uri? {

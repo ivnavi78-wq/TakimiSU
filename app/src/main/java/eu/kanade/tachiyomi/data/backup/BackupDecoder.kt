@@ -5,6 +5,7 @@ import android.net.Uri
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.protobuf.ProtoBuf
+import okio.BufferedSource
 import okio.buffer
 import okio.gzip
 import okio.source
@@ -28,30 +29,13 @@ class BackupDecoder(
         decodeInternal(uri, expectedPayload, checkCancelled)
 
     private fun decodeInternal(uri: Uri, expectedPayload: ByteArray?, checkCancelled: () -> Unit): Backup {
-        checkCancelled()
-        val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Backup input unavailable")
-        return input.use { inputStream ->
-            val source = inputStream.source().buffer()
-
-            val peeked = source.peek().apply {
-                if (!request(2)) throw IOException("Truncated backup header")
-            }
-            val id1id2 = peeked.readShort()
-            val decoded = when (id1id2.toInt()) {
-                0x1f8b -> source.gzip().buffer() // 0x1f8b is gzip magic bytes
-                MAGIC_JSON_SIGNATURE1, MAGIC_JSON_SIGNATURE2, MAGIC_JSON_SIGNATURE3 -> {
-                    throw IOException(context.stringResource(MR.strings.invalid_backup_file_json))
-                }
-                else -> source
-            }.use {
-                if (expectedPayload == null) {
-                    BoundedBackupPayload.read(it, checkCancelled = checkCancelled)
-                } else {
-                    // Exact streamed comparison also reads through the gzip trailer.
-                    // Parse the already-owned bytes rather than allocating another full payload.
-                    BoundedBackupPayload.verifyWritten(it, expectedPayload, checkCancelled)
-                    expectedPayload
-                }
+        return withPayload(uri, checkCancelled) { source ->
+            val decoded = if (expectedPayload == null) {
+                BoundedBackupPayload.read(source, checkCancelled = checkCancelled)
+            } else {
+                // Reading through the trailer verifies gzip integrity before reusing the caller's bytes.
+                BoundedBackupPayload.verifyWritten(source, expectedPayload, checkCancelled)
+                expectedPayload
             }
 
             checkCancelled()
@@ -62,6 +46,23 @@ class BackupDecoder(
             }
         }
     }
+
+    // KMK --> Share format detection with the temporary document handoff to WorkManager.
+    internal fun <T> withPayload(uri: Uri, checkCancelled: () -> Unit, block: (BufferedSource) -> T): T {
+        checkCancelled()
+        val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Backup input unavailable")
+        return input.source().buffer().use { source ->
+            val prefix = source.peek()
+            if (!prefix.request(2)) throw IOException("Truncated backup header")
+            when (prefix.readShort().toInt()) {
+                0x1f8b -> source.gzip().buffer().use(block)
+                MAGIC_JSON_SIGNATURE1, MAGIC_JSON_SIGNATURE2, MAGIC_JSON_SIGNATURE3 ->
+                    throw IOException(context.stringResource(MR.strings.invalid_backup_file_json))
+                else -> block(source)
+            }
+        }
+    }
+    // KMK <--
 
     companion object {
         private const val MAGIC_JSON_SIGNATURE1 = 0x7b7d // `{}`

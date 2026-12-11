@@ -102,6 +102,10 @@ class RestoreBackupScreen(
                                 if (model.startRestore()) navigator.pop() else context.toast(MR.strings.restore_in_progress)
                             } catch (e: CancellationException) {
                                 throw e
+                            } catch (_: SecurityException) {
+                                context.toast(MR.strings.missing_storage_permission)
+                            } catch (_: java.io.FileNotFoundException) {
+                                context.toast(MR.strings.file_select_backup)
                             } catch (_: Exception) {
                                 context.toast(MR.strings.unknown_error)
                             } finally {
