@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: R7 catalogue lifetime, source resolution, recommendations and reader cache
+# Control checkpoint: R7 catalogue lifetime, source resolution, recommendations (Compose title resource) and reader cache
 
 on:
   push:
