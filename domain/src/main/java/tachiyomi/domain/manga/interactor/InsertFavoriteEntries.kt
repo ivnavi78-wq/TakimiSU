@@ -7,6 +7,10 @@ class InsertFavoriteEntries(
     private val favoriteEntryRepository: FavoritesEntryRepository,
 ) {
 
+    suspend fun replaceSnapshot(entries: List<FavoriteEntry>) {
+        favoriteEntryRepository.replaceAll(entries)
+    }
+
     suspend fun await(entries: List<FavoriteEntry>) {
         return favoriteEntryRepository.insertAll(entries)
     }

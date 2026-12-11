@@ -5,7 +5,6 @@ import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.MetadataMangasPage
 import exh.metadata.metadata.RaisedSearchMetadata
-import mihon.domain.manga.model.toDomainManga
 import tachiyomi.core.common.util.QuerySanitizer.sanitize
 import tachiyomi.domain.manga.model.Manga
 
@@ -18,13 +17,8 @@ abstract class EHentaiPagingSource(
         mangasPage: MangasPage,
     ): LoadResult.Page<Long, Pair<Manga, RaisedSearchMetadata?>> {
         mangasPage as MetadataMangasPage
-        val metadata = mangasPage.mangasMetadata
-
-        val manga = mangasPage.mangas
-            .mapIndexed { index, sManga -> sManga.toDomainManga(source.id) to metadata.getOrNull(index) }
-            .filter { seenManga.add(it.first.url) }
-            // KMK -->
-            .let { pairs -> networkToLocalManga(pairs.map { it.first }).zip(pairs.map { it.second }) }
+        // KMK -->
+        val manga = persistPage(mangasPage)
         // KMK <--
 
         return LoadResult.Page(

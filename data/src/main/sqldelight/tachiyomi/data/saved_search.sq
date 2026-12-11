@@ -6,6 +6,11 @@ CREATE TABLE saved_search(
     filters_json TEXT
 );
 
+findExisting:
+SELECT _id FROM saved_search
+WHERE source = :source AND name = :name AND query IS :query AND filters_json IS :filtersJson
+ORDER BY _id LIMIT 1;
+
 selectBySource:
 SELECT * FROM saved_search WHERE source = :sourceId;
 

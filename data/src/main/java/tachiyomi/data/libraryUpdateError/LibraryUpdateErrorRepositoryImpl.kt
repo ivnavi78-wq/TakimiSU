@@ -26,8 +26,9 @@ class LibraryUpdateErrorRepositoryImpl(
     }
 
     override suspend fun delete(errorIds: List<Long>) {
-        return handler.await {
-            libraryUpdateErrorQueries.deleteErrors(_ids = errorIds)
+        if (errorIds.isEmpty()) return
+        return handler.await(inTransaction = true) {
+            errorIds.distinct().chunked(500).forEach { libraryUpdateErrorQueries.deleteErrors(_ids = it) }
         }
     }
 
@@ -37,8 +38,10 @@ class LibraryUpdateErrorRepositoryImpl(
         return handler.await(inTransaction = true) {
             // SQLDelight invalidates observers even when DELETE affects no rows.
             // Read and clear together so successful refreshes still remove actual errors.
-            if (libraryUpdateErrorQueries.getFirstMangaErrorId(mangaIds).executeAsOneOrNull() != null) {
-                libraryUpdateErrorQueries.deleteMangaErrors(mangaIds = mangaIds)
+            mangaIds.distinct().chunked(500).forEach { ids ->
+                if (libraryUpdateErrorQueries.getFirstMangaErrorId(ids).executeAsOneOrNull() != null) {
+                    libraryUpdateErrorQueries.deleteMangaErrors(mangaIds = ids)
+                }
             }
         }
         // KMK <--

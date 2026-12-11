@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: reader archives, merged chapter ordering, history and library workflows
+# Control checkpoint: catalogue retries, feed migration, gallery snapshot and batched library operations
 
 on:
   push:

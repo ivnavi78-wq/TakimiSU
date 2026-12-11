@@ -53,14 +53,15 @@ class ChapterRepositoryImpl(
     }
 
     override suspend fun update(chapterUpdate: ChapterUpdate) {
-        partialUpdate(chapterUpdate)
+        partialUpdate(listOf(chapterUpdate))
     }
 
     override suspend fun updateAll(chapterUpdates: List<ChapterUpdate>) {
-        partialUpdate(*chapterUpdates.toTypedArray())
+        partialUpdate(chapterUpdates)
     }
 
-    private suspend fun partialUpdate(vararg chapterUpdates: ChapterUpdate) {
+    private suspend fun partialUpdate(chapterUpdates: List<ChapterUpdate>) {
+        if (chapterUpdates.isEmpty()) return
         handler.await(inTransaction = true) {
             chapterUpdates.forEach { writeChapterUpdate(it) }
         }
@@ -88,7 +89,10 @@ class ChapterRepositoryImpl(
 
     override suspend fun removeChaptersWithIds(chapterIds: List<Long>) {
         try {
-            handler.await { chaptersQueries.removeChaptersWithIds(chapterIds) }
+            if (chapterIds.isEmpty()) return
+            handler.await(inTransaction = true) {
+                chapterIds.distinct().chunked(500).forEach { chaptersQueries.removeChaptersWithIds(it) }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -201,9 +205,14 @@ class ChapterRepositoryImpl(
     // KMK -->
     override suspend fun getReleaseDatesByMangaIds(mangaIds: List<Long>): Map<Long, List<Long>> {
         if (mangaIds.isEmpty()) return emptyMap()
-        return handler.awaitList {
-            chaptersQueries.getReleaseDatesByMangaIds(mangaIds) { mangaId, date -> mangaId to date }
-        }.groupBy({ it.first }, { it.second })
+        return handler.await(inTransaction = true) {
+            buildMap<Long, MutableList<Long>> {
+                mangaIds.distinct().chunked(500).forEach { batch ->
+                    val rows = chaptersQueries.getReleaseDatesByMangaIds(batch).executeAsList()
+                    rows.forEach { row -> getOrPut(row.manga_id) { mutableListOf() }.add(row.date_upload) }
+                }
+            }
+        }
     }
     // KMK <--
 

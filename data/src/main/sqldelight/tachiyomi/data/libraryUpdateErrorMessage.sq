@@ -7,8 +7,8 @@ getAllErrorMessages:
 SELECT *
 FROM libraryUpdateErrorMessage;
 
-getErrorMessages:
-SELECT *
+getErrorMessageId:
+SELECT _id
 FROM libraryUpdateErrorMessage WHERE message == :message;
 
 insertAndGet {

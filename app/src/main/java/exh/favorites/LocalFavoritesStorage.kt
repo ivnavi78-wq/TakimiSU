@@ -53,11 +53,9 @@ class LocalFavoritesStorage(
             .loadDbCategories()
             .parseToFavoriteEntries()
 
-        // Delete old snapshot
-        deleteFavoriteEntries.await()
-
-        // Insert new snapshots
-        insertFavoriteEntries.await(dbMangas.toList())
+        // KMK -->
+        insertFavoriteEntries.replaceSnapshot(dbMangas.toList())
+        // KMK <--
     }
 
     suspend fun clearSnapshots() {
@@ -69,48 +67,45 @@ class LocalFavoritesStorage(
 
         val databaseEntries = getFavoriteEntries.await()
 
-        val added = terminated.groupBy { it.gid to it.token }
-            .filter { (_, values) ->
-                values.all { queryListForEntry(databaseEntries, it) == null }
-            }
-            .map { it.value.first() }
-
-        val removed = databaseEntries
-            .groupBy { it.gid to it.token }
-            .filter { (_, values) ->
-                values.all { queryListForEntry(terminated, it) == null }
-            }
-            .map { it.value.first() }
-
-        return ChangeSet(added, removed)
+        return ChangeSet(
+            added = unmatched(terminated, databaseEntries),
+            removed = unmatched(databaseEntries, terminated),
+        )
     }
 
-    private fun FavoriteEntry.urlEquals(other: FavoriteEntry) = (gid == other.gid && token == other.token) ||
-        (otherGid != null && otherToken != null && (otherGid == other.gid && otherToken == other.token)) ||
-        (other.otherGid != null && other.otherToken != null && (gid == other.otherGid && token == other.otherToken)) ||
-        (
-            otherGid != null &&
-                otherToken != null &&
-                other.otherGid != null &&
-                other.otherToken != null &&
-                otherGid == other.otherGid &&
-                otherToken == other.otherToken
-            )
+    // KMK -->
+    private data class GalleryKey(val gid: String, val token: String, val category: Int)
 
-    private fun queryListForEntry(list: List<FavoriteEntry>, entry: FavoriteEntry) =
-        list.find { it.urlEquals(entry) && it.category == entry.category }
+    private fun unmatched(entries: List<FavoriteEntry>, other: List<FavoriteEntry>): List<FavoriteEntry> {
+        val keys = buildSet {
+            for (entry in other) {
+                add(GalleryKey(entry.gid, entry.token, entry.category))
+                entry.alternativeKey()?.let(::add)
+            }
+        }
+        return entries.groupBy { it.gid to it.token }.values.mapNotNull { group ->
+            group.first().takeIf {
+                group.none { entry -> GalleryKey(entry.gid, entry.token, entry.category) in keys || entry.alternativeKey() in keys }
+            }
+        }
+    }
+
+    private fun FavoriteEntry.alternativeKey(): GalleryKey? {
+        val gid = otherGid ?: return null
+        val token = otherToken ?: return null
+        return GalleryKey(gid, token, category)
+    }
+    // KMK <--
 
     private suspend fun Flow<Manga>.loadDbCategories(): Flow<Pair<Int, Manga>> {
-        val dbCategories = getCategories.await()
+        val categoryPositions = getCategories.await()
             .filterNot(Category::isSystemCategory)
+            .mapIndexed { index, category -> category.id to index }.toMap()
 
         return filter(::validateDbManga).mapNotNull {
-            val category = getCategories.await(it.id)
-
-            dbCategories.indexOf(
-                category.firstOrNull()
-                    ?: return@mapNotNull null,
-            ) to it
+            val category = getCategories.await(it.id).firstOrNull() ?: return@mapNotNull null
+            val position = categoryPositions[category.id] ?: return@mapNotNull null
+            position to it
         }
     }
 
@@ -124,7 +119,7 @@ class LocalFavoritesStorage(
                 token = EHentaiSearchMetadata.galleryToken(manga.url),
                 category = categoryId,
             ).also {
-                if (it.category > MAX_CATEGORIES) {
+                if (it.category !in 0..MAX_CATEGORIES) {
                     return@mapNotNull null
                 }
             }

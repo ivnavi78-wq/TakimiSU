@@ -14,17 +14,17 @@ CREATE INDEX feed_saved_search_saved_search_index ON feed_saved_search(saved_sea
 
 -- KMK -->
 selectAll:
-SELECT * FROM feed_saved_search ORDER BY feed_order;
+SELECT * FROM feed_saved_search ORDER BY feed_order, _id;
 -- KMK <--
 
 selectAllGlobal:
-SELECT * FROM feed_saved_search WHERE global = 1 ORDER BY feed_order;
+SELECT * FROM feed_saved_search WHERE global = 1 ORDER BY feed_order, _id;
 
 countGlobal:
 SELECT count(*) FROM feed_saved_search WHERE global = 1;
 
 selectBySource:
-SELECT * FROM feed_saved_search WHERE source = :sourceId AND global = 0 ORDER BY feed_order;
+SELECT * FROM feed_saved_search WHERE source = :sourceId AND global = 0 ORDER BY feed_order, _id;
 
 insert:
 INSERT INTO feed_saved_search (source, saved_search, global, feed_order)
@@ -37,43 +37,41 @@ deleteAll:
 DELETE FROM feed_saved_search;
 
 selectGlobalFeedSavedSearch:
-SELECT saved_search.*
-FROM (
-    SELECT saved_search FROM feed_saved_search WHERE global = 1 ORDER BY feed_order
-) AS M
-JOIN saved_search
-ON saved_search._id = M.saved_search;
+SELECT s.* FROM feed_saved_search AS f
+JOIN saved_search AS s ON s._id = f.saved_search
+WHERE f.global = 1
+ORDER BY f.feed_order, f._id;
 
 selectSourceFeedSavedSearch:
-SELECT saved_search.*
-FROM (
-    SELECT saved_search FROM feed_saved_search WHERE global = 0 AND source = :sourceId ORDER BY feed_order
-) AS M
-JOIN saved_search
-ON saved_search._id = M.saved_search;
+SELECT s.* FROM feed_saved_search AS f
+JOIN saved_search AS s ON s._id = f.saved_search
+WHERE f.global = 0 AND f.source = :sourceId
+ORDER BY f.feed_order, f._id;
 
 countSourceFeedSavedSearch:
-SELECT count(*)
-FROM (
-    SELECT saved_search FROM feed_saved_search WHERE global = 0 AND source = :sourceId ORDER BY feed_order
-) AS M
-JOIN saved_search
-ON saved_search._id = M.saved_search;
+SELECT count(*) FROM feed_saved_search AS f
+JOIN saved_search AS s ON s._id = f.saved_search
+WHERE f.global = 0 AND f.source = :sourceId;
+
+findExisting:
+SELECT _id FROM feed_saved_search
+WHERE source = :source AND global = :global AND saved_search IS :savedSearch
+ORDER BY feed_order, _id LIMIT 1;
 
 selectLastInsertedRowId:
 SELECT last_insert_rowid();
 
 -- KMK -->
 selectAllGlobalNonSavedSearch:
-SELECT * FROM feed_saved_search WHERE global = 1 AND saved_search IS NULL ORDER BY feed_order;
+SELECT * FROM feed_saved_search WHERE global = 1 AND saved_search IS NULL ORDER BY feed_order, _id;
 
 selectAllFeedHasSavedSearch:
-SELECT * FROM feed_saved_search WHERE saved_search IS NOT NULL ORDER BY feed_order;
+SELECT * FROM feed_saved_search WHERE saved_search IS NOT NULL ORDER BY feed_order, _id;
 
 selectAllFeedWithSavedSearch:
 SELECT coalesce(f.source, s.source) source, f.global, f.saved_search, s.name, s.query, s.filters_json
  FROM feed_saved_search AS f LEFT JOIN saved_search AS s
- ON f.saved_search = s._id ORDER BY f.feed_order;
+ ON f.saved_search = s._id ORDER BY f.feed_order, f._id;
 
 update:
 UPDATE feed_saved_search

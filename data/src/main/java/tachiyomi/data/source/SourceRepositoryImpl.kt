@@ -23,11 +23,7 @@ class SourceRepositoryImpl(
 
     override fun getSources(): Flow<List<DomainSource>> {
         return sourceManager.sources.map { sources ->
-            sources.map {
-                mapSourceToDomainSource(it).copy(
-                    supportsLatest = it.supportsLatest,
-                )
-            }
+            sources.map(::mapSourceToDomainSource)
         }
     }
 
@@ -50,9 +46,7 @@ class SourceRepositoryImpl(
                     // SY <--
                     .map { (sourceId, count) ->
                         val source = sourceManager.getOrStub(sourceId)
-                        val domainSource = mapSourceToDomainSource(source).copy(
-                            isStub = source is StubSource,
-                        )
+                        val domainSource = mapSourceToDomainSource(source)
                         domainSource to count
                     }
             }
@@ -61,12 +55,10 @@ class SourceRepositoryImpl(
     override fun getSourcesWithNonLibraryManga(): Flow<List<SourceWithCount>> {
         val sourceIdWithNonLibraryManga =
             handler.subscribeToList { mangasQueries.getSourceIdsWithNonLibraryManga() }
-        return sourceIdWithNonLibraryManga.map { sourceId ->
+        return combine(sourceIdWithNonLibraryManga, sourceManager.sources) { sourceId, _ ->
             sourceId.map { (sourceId, count) ->
                 val source = sourceManager.getOrStub(sourceId)
-                val domainSource = mapSourceToDomainSource(source).copy(
-                    isStub = source is StubSource,
-                )
+                val domainSource = mapSourceToDomainSource(source)
                 SourceWithCount(domainSource, count)
             }
         }
@@ -110,7 +102,7 @@ class SourceRepositoryImpl(
         id = source.id,
         lang = source.lang,
         name = source.name,
-        supportsLatest = false,
-        isStub = false,
+        supportsLatest = source.supportsLatest,
+        isStub = source is StubSource,
     )
 }

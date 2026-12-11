@@ -8,6 +8,8 @@ interface FavoritesEntryRepository {
 
     suspend fun insertAll(favoriteEntries: List<FavoriteEntry>)
 
+    suspend fun replaceAll(favoriteEntries: List<FavoriteEntry>)
+
     suspend fun selectAll(): List<FavoriteEntry>
 
     suspend fun addAlternative(favoriteEntryAlternative: FavoriteEntryAlternative)

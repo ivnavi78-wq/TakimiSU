@@ -1,6 +1,7 @@
 package tachiyomi.data.source
 
 import kotlinx.coroutines.flow.Flow
+import tachiyomi.data.Database
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.source.model.SavedSearch
 import tachiyomi.domain.source.repository.SavedSearchRepository
@@ -27,41 +28,29 @@ class SavedSearchRepositoryImpl(
 
     override suspend fun insert(savedSearch: SavedSearch): Long {
         // KMK -->
-        return handler.await(true) {
-            val currentSavedSearches = handler.awaitList {
-                saved_searchQueries.selectAll(SavedSearchMapper::map)
-            }
-            val existedSavedSearchId = currentSavedSearches.find { currentSavedSearch ->
-                currentSavedSearch.source == savedSearch.source &&
-                    currentSavedSearch.name == savedSearch.name &&
-                    currentSavedSearch.query == savedSearch.query &&
-                    currentSavedSearch.filtersJson == savedSearch.filtersJson
-            }?.id
+        return handler.await(true) { getOrInsert(savedSearch) }
+    }
 
-            existedSavedSearchId
-                // KMK <--
-                ?: handler.awaitOneExecutable(true) {
-                    saved_searchQueries.insert(
-                        savedSearch.source,
-                        savedSearch.name,
-                        savedSearch.query,
-                        savedSearch.filtersJson,
-                    )
-                    saved_searchQueries.selectLastInsertedRowId()
-                }
+    private fun Database.getOrInsert(savedSearch: SavedSearch): Long {
+        return saved_searchQueries.findExisting(
+            source = savedSearch.source,
+            name = savedSearch.name,
+            query = savedSearch.query,
+            filtersJson = savedSearch.filtersJson,
+        ).executeAsOneOrNull() ?: run {
+            saved_searchQueries.insert(
+                savedSearch.source,
+                savedSearch.name,
+                savedSearch.query,
+                savedSearch.filtersJson,
+            )
+            saved_searchQueries.selectLastInsertedRowId().executeAsOne()
         }
     }
 
     override suspend fun insertAll(savedSearch: List<SavedSearch>) {
-        handler.await(true) {
-            savedSearch.forEach {
-                saved_searchQueries.insert(
-                    it.source,
-                    it.name,
-                    it.query,
-                    it.filtersJson,
-                )
-            }
-        }
+        if (savedSearch.isEmpty()) return
+        handler.await(inTransaction = true) { savedSearch.forEach { getOrInsert(it) } }
+        // KMK <--
     }
 }

@@ -59,6 +59,7 @@ class GetNextChapters(
     ): List<Chapter> {
         val manga = getManga.await(mangaId) ?: return emptyList()
         val filteredChapters = orderedChapters(manga)
+        if (filteredChapters.isEmpty()) return emptyList()
         val chapters = selectChapters(manga, filteredChapters, onlyUnread)
         val currChapterIndex = chapters.indexOfFirst { it.id == fromChapterId }
         // KMK -->

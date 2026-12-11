@@ -316,13 +316,19 @@ class GetNextChaptersTest {
     }
 
     @Test
-    fun `failed filtered chapter query keeps the default behavior`() = runTest {
+    fun `resume uses the successful snapshot without a second query`() = runTest {
         setUp(numberSortManga, chapters)
         val filtered = chapters.filterNot { it.scanlator == EXCLUDED }
         coEvery { getChaptersByMangaId.await(MANGA_ID, applyFilter = true) } returnsMany listOf(filtered, emptyList())
 
-        // The chapter can't be placed without all the filtered chapters, so the list starts from the first one
-        getNextChapters.await(MANGA_ID, 6, onlyUnread = true).ids() shouldBe listOf(3L, 5, 7)
+        getNextChapters.await(MANGA_ID, 6, onlyUnread = true).ids() shouldBe listOf(7L)
+        coVerify(exactly = 1) { getChaptersByMangaId.await(MANGA_ID, applyFilter = true) }
+    }
+
+    @Test
+    fun `empty filtered snapshot has no chapter to resume`() = runTest {
+        setUp(numberSortManga, emptyList())
+        getNextChapters.await(MANGA_ID, 6, onlyUnread = true) shouldBe emptyList()
     }
 
     @Test

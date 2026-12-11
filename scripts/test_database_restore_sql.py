@@ -86,6 +86,56 @@ class RestoreSqlTest(unittest.TestCase):
             restore(2, None)
         self.assertIsNone(self.db.execute(lookup, {"mangaId": 2}).fetchone())
 
+    def test_saved_search_identity_and_feed_order(self):
+        self.db.executescript(schema("saved_search", "findExisting"))
+        self.db.executescript(schema("feed_saved_search", "selectAll"))
+        self.db.executemany("INSERT INTO saved_search VALUES (?, 8, 'same', ?, ?)", [
+            (1, None, None), (2, "", None), (3, None, ""), (4, None, None),
+        ])
+        find = query("saved_search", "findExisting")
+        for key, filters, expected in [(None, None, 1), ("", None, 2), (None, "", 3)]:
+            args = {"source": 8, "name": "same", "query": key, "filtersJson": filters}
+            self.assertEqual(self.db.execute(find, args).fetchone(), (expected,))
+        self.db.executemany("INSERT INTO feed_saved_search VALUES (?, 8, ?, ?, ?)", [
+            (1, 1, 0, 5), (2, 2, 0, 1), (3, 3, 0, 1), (4, None, 0, 2),
+            (5, 3, 1, 6), (6, 1, 1, 3), (7, None, 1, 2),
+        ])
+        self.db.execute("PRAGMA reverse_unordered_selects=1")
+        for global_feed, expected in [(True, [1, 3]), (False, [2, 3, 1])]:
+            name = "selectGlobalFeedSavedSearch" if global_feed else "selectSourceFeedSavedSearch"
+            result = self.db.execute(query("feed_saved_search", name), {"sourceId": 8})
+            self.assertEqual([r[0] for r in result], expected)
+            lookup = {"source": 8, "global": global_feed, "savedSearch": None}
+            self.assertEqual(self.db.execute(query("feed_saved_search", "findExisting"), lookup).fetchone(),
+                             (7 if global_feed else 4,))
+
+    def test_clearing_tags_preserves_titles_and_metadata(self):
+        for table, first in [("search_metadata", "selectAll"), ("search_tags", "selectByMangaId"),
+                             ("search_titles", "selectByMangaId")]:
+            self.db.executescript(schema(table, first))
+        self.db.execute("INSERT INTO search_metadata VALUES (1, NULL, '{}', NULL, 1)")
+        self.db.execute(query("search_tags", "insert"), (1, None, "tag", 0))
+        self.db.execute(query("search_titles", "insert"), (1, "alternate title", 1))
+        self.db.execute(query("search_tags", "deleteAll"))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM search_tags").fetchone(), (0,))
+        self.assertEqual(self.db.execute("SELECT title FROM search_titles").fetchone(), ("alternate title",))
+        self.assertEqual(self.db.execute("SELECT manga_id FROM search_metadata").fetchone(), (1,))
+
+    def test_gallery_snapshot_rollback_and_duplicate_alternative(self):
+        self.db.executescript(schema("eh_favorites", "selectAll"))
+        insert = query("eh_favorites", "insertEhFavorites")
+        self.db.execute(insert, ("old", "1", "a", 0))
+        alternative = {"gid": "1", "token": "a", "otherGid": "2", "otherToken": "b"}
+        for _ in range(2):
+            self.db.execute(query("eh_favorites", "addAlternative"), alternative)
+        self.db.commit()
+        with self.assertRaises(sqlite3.IntegrityError):
+            with self.db:
+                self.db.execute(query("eh_favorites", "deleteAll"))
+                self.db.executemany(insert, [("new", "3", "b", 1)] * 2)
+        self.assertEqual(self.db.execute(query("eh_favorites", "selectAll")).fetchall(),
+                         [("1", "a", "old", 0, "2", "b")])
+
     def clear_flags(self, manga_id):
         for table in ("mangas", "chapters"):
             self.db.execute(query(table, "resetIsSyncingForManga"), {"mangaId": manga_id})

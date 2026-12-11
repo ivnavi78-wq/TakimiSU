@@ -21,9 +21,14 @@ class TrackRepositoryImpl(
     }
 
     override suspend fun getTracksByMangaIds(mangaIds: List<Long>): List<Track> {
-        return handler.awaitList {
-            manga_syncQueries.getTracksByMangaIds(mangaIds, TrackMapper::mapTrack)
+        // KMK -->
+        if (mangaIds.isEmpty()) return emptyList()
+        return handler.await(inTransaction = true) {
+            mangaIds.distinct().chunked(500).flatMap { ids ->
+                manga_syncQueries.getTracksByMangaIds(ids, TrackMapper::mapTrack).executeAsList()
+            }
         }
+        // KMK <--
     }
     // SY <--
 
@@ -55,14 +60,15 @@ class TrackRepositoryImpl(
     }
 
     override suspend fun insert(track: Track) {
-        insertValues(track)
+        insertValues(listOf(track))
     }
 
     override suspend fun insertAll(tracks: List<Track>) {
-        insertValues(*tracks.toTypedArray())
+        insertValues(tracks)
     }
 
-    private suspend fun insertValues(vararg tracks: Track) {
+    private suspend fun insertValues(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
         handler.await(inTransaction = true) {
             tracks.forEach { mangaTrack ->
                 manga_syncQueries.insert(

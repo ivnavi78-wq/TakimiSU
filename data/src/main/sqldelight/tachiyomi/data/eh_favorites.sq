@@ -31,4 +31,5 @@ DELETE FROM eh_favorites;
 
 addAlternative:
 INSERT INTO eh_favorites_alternatives (gid, token, otherGid, otherToken)
-VALUES (:gid, :token, :otherGid, :otherToken);
+VALUES (:gid, :token, :otherGid, :otherToken)
+ON CONFLICT(gid, token, otherGid, otherToken) DO NOTHING;

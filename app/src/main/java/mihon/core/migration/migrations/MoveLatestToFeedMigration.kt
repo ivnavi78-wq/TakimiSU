@@ -1,7 +1,6 @@
 package mihon.core.migration.migrations
 
 import android.app.Application
-import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 import exh.util.nullIfBlank
 import kotlinx.serialization.encodeToString
@@ -26,7 +25,8 @@ class MoveLatestToFeedMigration : Migration {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
         val insertSavedSearch = migrationContext.get<InsertSavedSearch>() ?: return@withIOContext false
         val insertFeedSavedSearch = migrationContext.get<InsertFeedSavedSearch>() ?: return@withIOContext false
-        val savedSearch = prefs.getStringSet("eh_saved_searches", emptySet())?.mapNotNull {
+        val oldSearches = prefs.getStringSet("eh_saved_searches", emptySet()).orEmpty()
+        val savedSearch = oldSearches.mapNotNull {
             runCatching {
                 val content = Json.decodeFromString<JsonObject>(it.substringAfter(':'))
                 SavedSearch(
@@ -39,26 +39,26 @@ class MoveLatestToFeedMigration : Migration {
                 )
             }.getOrNull()
         }
-        if (!savedSearch.isNullOrEmpty()) {
+        if (savedSearch.isNotEmpty()) {
             insertSavedSearch.awaitAll(savedSearch)
         }
-        val feedSavedSearch = prefs.getStringSet("latest_tab_sources", emptySet())?.map {
+        val oldFeeds = prefs.getStringSet("latest_tab_sources", emptySet()).orEmpty()
+        val feedSavedSearch = oldFeeds.mapNotNull {
             FeedSavedSearch(
                 id = -1,
-                source = it.toLong(),
+                source = it.toLongOrNull() ?: return@mapNotNull null,
                 savedSearch = null,
                 global = true,
                 feedOrder = 0,
             )
         }
-        if (!feedSavedSearch.isNullOrEmpty()) {
+        if (feedSavedSearch.isNotEmpty()) {
             insertFeedSavedSearch.awaitAll(feedSavedSearch)
         }
-        prefs.edit(commit = true) {
-            remove("eh_saved_searches")
-            remove("latest_tab_sources")
-        }
-
+        val editor = prefs.edit()
+        if (savedSearch.size == oldSearches.size) editor.remove("eh_saved_searches")
+        if (feedSavedSearch.size == oldFeeds.size) editor.remove("latest_tab_sources")
+        check(editor.commit()) { "Cannot finalize feed migration" }
         return@withIOContext true
     }
 }

@@ -45,10 +45,13 @@ class MangaMetadataRepositoryImpl(
     override suspend fun insertFlatMetadataIfMissing(flatMetadata: FlatMetadata) = writeFlatMetadata(flatMetadata, onlyIfMissing = true)
 
     private suspend fun writeFlatMetadata(flatMetadata: FlatMetadata, onlyIfMissing: Boolean) {
-        require(flatMetadata.metadata.mangaId != -1L)
+        val owner = flatMetadata.metadata.mangaId
+        require(owner != -1L)
 
         handler.await(true) {
             if (onlyIfMissing && search_metadataQueries.existingOwner(flatMetadata.metadata.mangaId).executeAsOneOrNull() != null) return@await
+            require(flatMetadata.tags.all { it.mangaId == owner }) { "Tag belongs to another title" }
+            require(flatMetadata.titles.all { it.mangaId == owner }) { "Title alias belongs to another title" }
             flatMetadata.metadata.run {
                 search_metadataQueries.upsert(mangaId, uploader, extra, indexedExtra, extraVersion.toLong())
             }

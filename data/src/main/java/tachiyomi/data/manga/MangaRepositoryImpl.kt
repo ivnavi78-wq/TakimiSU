@@ -91,6 +91,8 @@ class MangaRepositoryImpl(
         return try {
             handler.await { mangasQueries.resetViewerFlags() }
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             false
@@ -99,8 +101,11 @@ class MangaRepositoryImpl(
 
     override suspend fun setMangaCategories(mangaId: Long, categoryIds: List<Long>) {
         handler.await(inTransaction = true) {
+            val target = categoryIds.toSet()
+            val current = categoriesQueries.getCategoriesByMangaId(mangaId).executeAsList()
+            if (current.size == target.size && current.map { it.id }.toSet() == target) return@await
             mangas_categoriesQueries.deleteMangaCategoryByMangaId(mangaId)
-            categoryIds.map { categoryId ->
+            target.forEach { categoryId ->
                 mangas_categoriesQueries.insert(mangaId, categoryId)
             }
         }
@@ -147,7 +152,7 @@ class MangaRepositoryImpl(
 
     override suspend fun update(update: MangaUpdate): Boolean {
         return try {
-            partialUpdate(update)
+            partialUpdate(listOf(update))
             true
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -159,7 +164,7 @@ class MangaRepositoryImpl(
 
     override suspend fun updateAll(mangaUpdates: List<MangaUpdate>): Boolean {
         return try {
-            partialUpdate(*mangaUpdates.toTypedArray())
+            partialUpdate(mangaUpdates)
             true
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -216,7 +221,8 @@ class MangaRepositoryImpl(
         }
     }
 
-    private suspend fun partialUpdate(vararg mangaUpdates: MangaUpdate) {
+    private suspend fun partialUpdate(mangaUpdates: List<MangaUpdate>) {
+        if (mangaUpdates.isEmpty()) return
         handler.await(inTransaction = true) {
             mangaUpdates.forEach { value ->
                 mangasQueries.update(

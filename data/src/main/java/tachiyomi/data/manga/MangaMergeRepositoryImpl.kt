@@ -1,5 +1,6 @@
 package tachiyomi.data.manga
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
@@ -39,8 +40,10 @@ class MangaMergeRepositoryImpl(
 
     override suspend fun updateSettings(update: MergeMangaSettingsUpdate): Boolean {
         return try {
-            partialUpdate(update)
+            partialUpdate(listOf(update))
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             false
@@ -49,15 +52,18 @@ class MangaMergeRepositoryImpl(
 
     override suspend fun updateAllSettings(values: List<MergeMangaSettingsUpdate>): Boolean {
         return try {
-            partialUpdate(*values.toTypedArray())
+            partialUpdate(values)
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             false
         }
     }
 
-    private suspend fun partialUpdate(vararg values: MergeMangaSettingsUpdate) {
+    private suspend fun partialUpdate(values: List<MergeMangaSettingsUpdate>) {
+        if (values.isEmpty()) return
         handler.await(inTransaction = true) {
             values.forEach { value ->
                 mergedQueries.updateSettingsById(

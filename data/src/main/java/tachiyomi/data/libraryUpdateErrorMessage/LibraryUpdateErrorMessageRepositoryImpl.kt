@@ -31,7 +31,7 @@ class LibraryUpdateErrorMessageRepositoryImpl(
 
     override suspend fun get(message: String): Long? {
         return handler.awaitOneOrNullExecutable {
-            libraryUpdateErrorMessageQueries.getErrorMessages(message) { id, _ -> id }
+            libraryUpdateErrorMessageQueries.getErrorMessageId(message)
         }
     }
 
@@ -45,8 +45,9 @@ class LibraryUpdateErrorMessageRepositoryImpl(
         libraryUpdateErrorMessages: List<LibraryUpdateErrorMessage>,
     ): List<Pair<Long, String>> {
         return handler.await(inTransaction = true) {
-            libraryUpdateErrorMessages.map {
-                libraryUpdateErrorMessageQueries.insertAndGet(it.message).executeAsOne() to it.message
+            val ids = mutableMapOf<String, Long>()
+            libraryUpdateErrorMessages.map { entry ->
+                ids.getOrPut(entry.message) { libraryUpdateErrorMessageQueries.insertAndGet(entry.message).executeAsOne() } to entry.message
             }
         }
     }

@@ -1,7 +1,9 @@
 package tachiyomi.data.manga
 
+import kotlinx.coroutines.CancellationException
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.data.Database
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.manga.model.FavoriteEntry
 import tachiyomi.domain.manga.model.FavoriteEntryAlternative
@@ -15,17 +17,29 @@ class FavoritesEntryRepositoryImpl(
     }
 
     override suspend fun insertAll(favoriteEntries: List<FavoriteEntry>) {
-        handler.await(true) {
-            favoriteEntries.forEach {
-                eh_favoritesQueries.insertEhFavorites(
-                    title = it.title,
-                    gid = it.gid,
-                    token = it.token,
-                    category = it.category.toLong(),
-                )
-            }
+        if (favoriteEntries.isEmpty()) return
+        handler.await(true) { insertEntries(favoriteEntries) }
+    }
+
+    // KMK -->
+    override suspend fun replaceAll(favoriteEntries: List<FavoriteEntry>) {
+        handler.await(inTransaction = true) {
+            eh_favoritesQueries.deleteAll()
+            insertEntries(favoriteEntries)
         }
     }
+
+    private fun Database.insertEntries(entries: List<FavoriteEntry>) {
+        entries.forEach {
+            eh_favoritesQueries.insertEhFavorites(
+                title = it.title,
+                gid = it.gid,
+                token = it.token,
+                category = it.category.toLong(),
+            )
+        }
+    }
+    // KMK <--
 
     override suspend fun selectAll(): List<FavoriteEntry> {
         return handler.awaitList { eh_favoritesQueries.selectAll(::mapFavoriteEntry) }
@@ -41,6 +55,8 @@ class FavoritesEntryRepositoryImpl(
                     token = favoriteEntryAlternative.token,
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.INFO, e)
         }

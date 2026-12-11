@@ -52,39 +52,28 @@ class FeedSavedSearchRepositoryImpl(
 
     override suspend fun insert(feedSavedSearch: FeedSavedSearch): Long {
         // KMK -->
-        return handler.await(true) {
-            val currentFeeds = handler.awaitList {
-                feed_saved_searchQueries.selectAll(FeedSavedSearchMapper::map)
-            }
-            val existedFeedId = currentFeeds.find { currentFeed ->
-                currentFeed.source == feedSavedSearch.source &&
-                    currentFeed.savedSearch == feedSavedSearch.savedSearch &&
-                    currentFeed.global == feedSavedSearch.global
-            }?.id
+        return handler.await(true) { getOrInsert(feedSavedSearch) }
+    }
 
-            existedFeedId
-                // KMK <--
-                ?: handler.awaitOneExecutable(true) {
-                    feed_saved_searchQueries.insert(
-                        feedSavedSearch.source,
-                        feedSavedSearch.savedSearch,
-                        feedSavedSearch.global,
-                    )
-                    feed_saved_searchQueries.selectLastInsertedRowId()
-                }
+    private fun Database.getOrInsert(feedSavedSearch: FeedSavedSearch): Long {
+        return feed_saved_searchQueries.findExisting(
+            source = feedSavedSearch.source,
+            global = feedSavedSearch.global,
+            savedSearch = feedSavedSearch.savedSearch,
+        ).executeAsOneOrNull() ?: run {
+            feed_saved_searchQueries.insert(
+                feedSavedSearch.source,
+                feedSavedSearch.savedSearch,
+                feedSavedSearch.global,
+            )
+            feed_saved_searchQueries.selectLastInsertedRowId().executeAsOne()
         }
     }
 
     override suspend fun insertAll(feedSavedSearch: List<FeedSavedSearch>) {
-        return handler.await(true) {
-            feedSavedSearch.forEach {
-                feed_saved_searchQueries.insert(
-                    it.source,
-                    it.savedSearch,
-                    it.global,
-                )
-            }
-        }
+        if (feedSavedSearch.isEmpty()) return
+        handler.await(inTransaction = true) { feedSavedSearch.forEach { getOrInsert(it) } }
+        // KMK <--
     }
 
     // KMK -->

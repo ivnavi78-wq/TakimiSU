@@ -7,6 +7,9 @@ import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.MetadataMangasPage
 import exh.log.xLogE
 import exh.metadata.metadata.RaisedSearchMetadata
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import mihon.domain.manga.model.toDomainManga
 import tachiyomi.core.common.util.QuerySanitizer.sanitize
 import tachiyomi.core.common.util.lang.withIOContext
@@ -43,7 +46,10 @@ abstract class BaseSourcePagingSource(
     protected val networkToLocalManga: NetworkToLocalManga = Injekt.get(),
 ) : SourcePagingSource() {
 
-    protected val seenManga = hashSetOf<String>()
+    // KMK -->
+    private val seenManga = hashSetOf<String>()
+    private val pageLock = Mutex()
+    // KMK <--
 
     abstract suspend fun requestNextPage(currentPage: Int): MangasPage
 
@@ -55,13 +61,23 @@ abstract class BaseSourcePagingSource(
         return try {
             val mangasPage = withIOContext {
                 requestNextPage(page.toInt())
-                    .takeIf { it.mangas.isNotEmpty() }
-                    ?: throw NoResultsException()
             }
 
+            // KMK -->
+            if (mangasPage.mangas.isEmpty()) {
+                if (params is LoadParams.Append && !mangasPage.hasNextPage &&
+                    (mangasPage as? MetadataMangasPage)?.nextKey == null
+                ) {
+                    return LoadResult.Page(emptyList(), prevKey = null, nextKey = null)
+                }
+                throw NoResultsException()
+            }
+            // KMK <--
             // SY -->
             getPageLoadResult(params, mangasPage)
             // SY <--
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             xLogE("${this::class.simpleName}: Failed to load paging source", e)
             LoadResult.Error(e)
@@ -75,22 +91,9 @@ abstract class BaseSourcePagingSource(
     ): LoadResult.Page<Long, /*SY --> */ Pair<Manga, RaisedSearchMetadata?>/*SY <-- */> {
         val page = params.key ?: 1
 
-        // SY -->
-        val metadata = if (mangasPage is MetadataMangasPage) {
-            mangasPage.mangasMetadata
-        } else {
-            emptyList()
-        }
-        // SY <--
-
-        val manga = mangasPage.mangas
-            // SY -->
-            .mapIndexed { index, sManga -> sManga.toDomainManga(source.id) to metadata.getOrNull(index) }
-            .filter { seenManga.add(it.first.url) }
-            // KMK -->
-            .let { pairs -> networkToLocalManga(pairs.map { it.first }).zip(pairs.map { it.second }) }
+        // KMK -->
+        val manga = persistPage(mangasPage)
         // KMK <--
-        // SY <--
 
         return LoadResult.Page(
             data = manga,
@@ -100,14 +103,25 @@ abstract class BaseSourcePagingSource(
     }
     // SY <--
 
-    override fun getRefreshKey(
-        state: PagingState<Long, /*SY --> */ Pair<Manga, RaisedSearchMetadata?>/*SY <-- */>,
-    ): Long? {
-        return state.anchorPosition?.let { anchorPosition ->
-            val anchorPage = state.closestPageToPosition(anchorPosition)
-            anchorPage?.prevKey ?: anchorPage?.nextKey
+    // KMK -->
+    protected suspend fun persistPage(page: MangasPage): List<Pair<Manga, RaisedSearchMetadata?>> = pageLock.withLock {
+        val metadata = (page as? MetadataMangasPage)?.mangasMetadata
+        val pageUrls = hashSetOf<String>()
+        val rows = page.mangas.mapIndexedNotNull { index, item ->
+            if (item.url in seenManga || !pageUrls.add(item.url)) return@mapIndexedNotNull null
+            item.toDomainManga(source.id) to metadata?.getOrNull(index)
         }
+        if (rows.isEmpty()) return@withLock emptyList()
+        val saved = networkToLocalManga(rows.map { it.first })
+        check(saved.size == rows.size) { "Incomplete catalogue page write" }
+        val result = saved.mapIndexed { index, manga -> manga to rows[index].second }
+        seenManga.addAll(pageUrls)
+        result
     }
+
+    // These sources only support forward paging. A next cursor cannot reload its preceding page.
+    override fun getRefreshKey(state: PagingState<Long, Pair<Manga, RaisedSearchMetadata?>>): Long? = null
+    // KMK <--
 }
 
 class NoResultsException : Exception()
