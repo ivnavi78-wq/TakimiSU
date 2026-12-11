@@ -166,17 +166,17 @@ class DownloadManager(
         downloader.queueChapters(manga, chapters.filterNot { it.id in protected }, autoStart = true, smartAhead = true)
     }
 
-    /**
-     * Tells the downloader to enqueue the given list of downloads at the start of the queue.
-     *
-     * @param downloads the list of downloads to enqueue.
-     */
-    fun addDownloadsToStartOfQueue(downloads: List<Download>) {
-        // KMK -->
-        if (!downloader.prioritizeDownloads(downloads)) return
-        if (!downloader.isRunning) DownloadJob.start(context, ExistingWorkPolicy.KEEP)
-        // KMK <--
+    // KMK -->
+    internal fun interruptForReader(chapterId: Long) = downloader.interruptForReader(chapterId)
+
+    internal fun discardReaderHold(entry: RestoredDownload) = downloader.discardReaderHold(entry)
+
+    internal fun resumeReaderHolds(entries: List<RestoredDownload>) {
+        if (downloader.resumeReaderHolds(entries) && !downloader.isRunning) {
+            DownloadJob.start(context, ExistingWorkPolicy.KEEP)
+        }
     }
+    // KMK <--
 
     private suspend fun hasExclusiveDownloadFolder(
         manga: Manga,

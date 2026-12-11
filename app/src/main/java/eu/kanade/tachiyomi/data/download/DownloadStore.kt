@@ -121,10 +121,41 @@ class DownloadStore(
         return downloads
     }
 
+    // KMK -->
+    private val readerHolds = mutableMapOf<String, RestoredDownload>()
+
+    @Synchronized
+    internal fun holdForReader(download: Download): RestoredDownload? {
+        val key = getKey(download)
+        val raw = preferences.getString(key, null) ?: return null
+        val record = deserialize(raw) ?: return null
+        if (record.chapterId != download.chapter.id || record.mangaId != download.manga.id) return null
+        return RestoredDownload(key, raw, download).also { readerHolds[key] = it }
+    }
+
+    @Synchronized
     internal fun currentEntries(entries: List<RestoredDownload>): List<Download> {
         val current = preferences.all
-        return entries.filter { current[it.key] == it.raw }.map { it.download }
+        return entries.filter { current[it.key] == it.raw && readerHolds[it.key]?.raw != it.raw }.map { it.download }
     }
+
+    @Synchronized
+    internal fun releaseReaderHolds(entries: List<RestoredDownload>): List<Download> {
+        val current = preferences.all
+        return entries.mapNotNull { entry ->
+            if (readerHolds[entry.key] !== entry) return@mapNotNull null
+            readerHolds.remove(entry.key)
+            entry.download.takeIf { current[entry.key] == entry.raw }
+        }
+    }
+
+    @Synchronized
+    internal fun discardReaderHold(entry: RestoredDownload) {
+        if (readerHolds[entry.key] !== entry) return
+        readerHolds.remove(entry.key)
+        if (preferences.getString(entry.key, null) == entry.raw) preferences.edit { remove(entry.key) }
+    }
+    // KMK <--
 
     @Synchronized
     fun removeChapters(chapters: List<Chapter>) {

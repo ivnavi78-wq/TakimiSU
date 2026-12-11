@@ -27,6 +27,7 @@ class DownloadStoreTest {
     private val entries = mutableMapOf<String, Any>()
     private val preferences = mockk<SharedPreferences> {
         every { all } answers { entries.toMutableMap() }
+        every { getString(any(), null) } answers { entries[firstArg<String>()] as? String }
     }
     private val context = mockk<Context> {
         every { getSharedPreferences("active_downloads", Context.MODE_PRIVATE) } returns preferences
@@ -49,6 +50,36 @@ class DownloadStoreTest {
 
     private fun saved(chapterId: Long, order: Long): String =
         """{"mangaId":11,"chapterId":$chapterId,"order":$order}"""
+
+    // KMK -->
+    @Test
+    fun `reader interruption hides the live entry but a fresh store restores it in order`() = runBlocking<Unit> {
+        entries["7"] = saved(7L, 1L)
+        entries["8"] = saved(8L, 2L)
+        val snapshot = store.restore()
+        val hold = requireNotNull(store.holdForReader(snapshot.first().download))
+        assertEquals(listOf(8L), store.currentEntries(snapshot).map { it.chapter.id })
+
+        val reopened = DownloadStore(context, sourceManager, Json, getManga, getChapter)
+        assertEquals(listOf(7L, 8L), reopened.currentEntries(reopened.restore()).map { it.chapter.id })
+        assertEquals(listOf(7L), store.releaseReaderHolds(listOf(hold)).map { it.chapter.id })
+        assertTrue(store.releaseReaderHolds(listOf(hold)).isEmpty())
+        verify(exactly = 0) { preferences.edit() }
+    }
+
+    @Test
+    fun `closing a reader cannot requeue cleared or replaced entries`() {
+        entries["7"] = saved(7L, 1L)
+        entries["8"] = saved(8L, 2L)
+        val holds = listOf(first, second).map { requireNotNull(store.holdForReader(Download(source, manga, it))) }
+        entries.remove("7")
+        entries["8"] = saved(8L, 3L)
+        store.discardReaderHold(holds.last())
+        assertTrue(store.releaseReaderHolds(holds).isEmpty())
+        assertEquals(saved(8L, 3L), entries["8"])
+        verify(exactly = 0) { preferences.edit() }
+    }
+    // KMK <--
 
     @Test
     fun `legacy saved queue is restored in order without modifying preferences`() = runBlocking<Unit> {

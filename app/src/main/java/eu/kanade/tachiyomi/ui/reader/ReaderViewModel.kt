@@ -22,7 +22,7 @@ import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.tachiyomi.data.database.models.toDomainChapter
 import eu.kanade.tachiyomi.data.download.DownloadManager
-import eu.kanade.tachiyomi.data.download.model.Download
+import eu.kanade.tachiyomi.data.download.RestoredDownload
 import eu.kanade.tachiyomi.data.saver.Image
 import eu.kanade.tachiyomi.data.saver.ImageSaver
 import eu.kanade.tachiyomi.data.saver.Location
@@ -201,7 +201,7 @@ class ReaderViewModel @JvmOverloads constructor(
     }
 
     private fun cancelDownload(chapterId: Long) {
-        interruptedDownloads.remove(chapterId)
+        interruptedDownloads.remove(chapterId)?.let(downloadManager::discardReaderHold)
         viewModelScope.launch {
             val activeDownload = downloadManager.getQueuedDownloadOrNull(chapterId) ?: return@launch
             downloadManager.cancelQueuedDownloads(listOf(activeDownload))
@@ -210,7 +210,7 @@ class ReaderViewModel @JvmOverloads constructor(
     }
 
     private fun deleteChapter(chapter: Chapter) {
-        interruptedDownloads.remove(chapter.id)
+        interruptedDownloads.remove(chapter.id)?.let(downloadManager::discardReaderHold)
         viewModelScope.launchNonCancellable {
             try {
                 val manga = if (manga?.source == MERGED_SOURCE_ID) {
@@ -251,7 +251,7 @@ class ReaderViewModel @JvmOverloads constructor(
     private var readerResumed = false
 
     // KMK -->
-    private val interruptedDownloads = java.util.Collections.synchronizedMap(linkedMapOf<Long, Download>())
+    private val interruptedDownloads = java.util.Collections.synchronizedMap(linkedMapOf<Long, RestoredDownload>())
     // KMK <--
 
     private val unfilteredChapterList by lazy {
@@ -423,7 +423,7 @@ class ReaderViewModel @JvmOverloads constructor(
         val pending = synchronized(interruptedDownloads) {
             interruptedDownloads.values.toList().also { interruptedDownloads.clear() }
         }
-        if (pending.isNotEmpty()) downloadManager.addDownloadsToStartOfQueue(pending)
+        if (pending.isNotEmpty()) downloadManager.resumeReaderHolds(pending)
         // KMK <--
     }
 
@@ -585,7 +585,9 @@ class ReaderViewModel @JvmOverloads constructor(
                 previousSession = takeReadSession()
                 // KMK -->
                 // Queue mutations and reference counting must run once even if StateFlow retries its update.
-                cancelQueuedDownloads(newChapters.currChapter)?.let { interruptedDownloads[it.chapter.id] = it }
+                chapter.chapter.id?.let { id ->
+                    downloadManager.interruptForReader(id)?.let { interruptedDownloads[id] = it }
+                }
                 val previousChapters = state.value.viewerChapters
                 newChapters.ref()
                 mutableState.update {
@@ -822,16 +824,6 @@ class ReaderViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Removes [currentChapter] from download queue
-     * if setting is enabled and [currentChapter] is queued for download
-     */
-    private fun cancelQueuedDownloads(currentChapter: ReaderChapter): Download? {
-        return downloadManager.getQueuedDownloadOrNull(currentChapter.chapter.id!!)?.also {
-            downloadManager.cancelQueuedDownloads(listOf(it))
-        }
-    }
-
-    /**
      * Determines if deleting option is enabled and nth to last chapter actually exists.
      * If both conditions are satisfied enqueues chapter for delete.
      *
@@ -848,7 +840,7 @@ class ReaderViewModel @JvmOverloads constructor(
         val chapterToDelete = chapterList.getOrNull(currentChapterPosition - removeAfterReadSlots)
 
         // If chapter is completely read, no need to download it
-        currentChapter.chapter.id?.let(interruptedDownloads::remove)
+        currentChapter.chapter.id?.let(interruptedDownloads::remove)?.let(downloadManager::discardReaderHold)
 
         if (chapterToDelete != null) {
             enqueueDeleteReadChapters(chapterToDelete)

@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: restore interrupted chapter downloads when the reader closes
+# Control checkpoint: restore reader-interrupted downloads after process restart
 
 on:
   push:

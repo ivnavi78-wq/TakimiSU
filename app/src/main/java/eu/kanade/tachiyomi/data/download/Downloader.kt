@@ -881,6 +881,27 @@ class Downloader(
         _queueState.value = current.filterNot(predicate)
     }
 
+    // KMK -->
+    @Synchronized
+    internal fun interruptForReader(chapterId: Long): RestoredDownload? {
+        val download = queueState.value.firstOrNull { it.chapter.id == chapterId } ?: return null
+        val entry = store.holdForReader(download) ?: return null
+        val wasRunning = isRunning
+        if (wasRunning) pause()
+        removeVisibleIf { it === download }
+        if (wasRunning) {
+            if (queueState.value.isEmpty()) stop() else start()
+        }
+        return entry
+    }
+
+    @Synchronized
+    internal fun resumeReaderHolds(entries: List<RestoredDownload>): Boolean =
+        prioritizeDownloads(store.releaseReaderHolds(entries))
+
+    internal fun discardReaderHold(entry: RestoredDownload) = store.discardReaderHold(entry)
+    // KMK <--
+
     @Synchronized
     fun removeFromQueue(chapters: List<Chapter>) {
         val owners = chapters.associate { it.id to it.mangaId }
