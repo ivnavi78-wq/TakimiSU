@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: local cover replacement and streaming encrypted entries
+# Control checkpoint: local catalogue, sorting, chapter listing, ComicInfo and EPUB covers
 
 on:
   push:

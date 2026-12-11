@@ -27,18 +27,23 @@ actual class LocalCoverManager(
     // KMK -->
     @Synchronized
     actual fun find(mangaUrl: String): UniFile? {
-        val files = fileSystem.getFilesInMangaDirectory(mangaUrl)
+        return fileSystem.getMangaDirectory(mangaUrl)?.let(::findInDirectory)
+    }
+
+    @Synchronized
+    internal fun findInDirectory(directory: UniFile): UniFile? {
+        val files = directory.listFiles() ?: return null
         return files.firstOrNull { it.isCover() } ?: files.firstOrNull { it.isCoverBackup() }
     }
 
     private fun UniFile.isCover(): Boolean {
-        return isFile && nameWithoutExtension.equals("cover", ignoreCase = true) &&
+        return nameWithoutExtension.equals("cover", ignoreCase = true) && isFile &&
             ImageUtil.isImage(name) { openInputStream() }
     }
 
     private fun UniFile.isCoverBackup(): Boolean {
         val original = name?.takeIf { it.startsWith(BACKUP_PREFIX) }?.removePrefix(BACKUP_PREFIX)
-        return isFile && original?.substringBeforeLast('.').equals("cover", ignoreCase = true)
+        return original?.substringBeforeLast('.').equals("cover", ignoreCase = true) && isFile
     }
 
     @Synchronized

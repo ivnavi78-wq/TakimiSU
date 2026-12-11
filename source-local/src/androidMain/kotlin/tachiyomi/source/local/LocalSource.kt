@@ -12,7 +12,7 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.supervisorScope
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
@@ -45,6 +45,7 @@ import tachiyomi.source.local.io.Format
 import tachiyomi.source.local.io.LocalSourceFileSystem
 import tachiyomi.source.local.metadata.fillMetadata
 import uy.kohesive.injekt.injectLazy
+import java.io.IOException
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import kotlin.time.Duration.Companion.days
@@ -93,66 +94,40 @@ class LocalSource(
         val allowLocalSourceHiddenFolders = allowHiddenFiles()
         // SY <--
 
+        // KMK -->
+        val modified = mutableMapOf<UniFile, Long>()
+        fun modifiedAt(file: UniFile): Long = modified.getOrPut(file) { file.lastModified() }
+
         var mangaDirs = fileSystem.getFilesInBaseDirectory()
-            // Filter out files that are hidden and is not a folder
-            .filter {
-                it.isDirectory &&
-                    // SY -->
-                    (
-                        !it.name.orEmpty().startsWith('.') ||
-                            allowLocalSourceHiddenFolders
-                        )
-                // SY <--
-            }
+            .filter { it.isDirectory && (allowLocalSourceHiddenFolders || !it.name.orEmpty().startsWith('.')) }
             .distinctBy { it.name }
             .filter {
-                if (lastModifiedLimit == 0L && query.isBlank()) {
-                    true
-                } else if (lastModifiedLimit == 0L) {
-                    it.name.orEmpty().contains(query, ignoreCase = true)
+                if (lastModifiedLimit != 0L) {
+                    modifiedAt(it) >= lastModifiedLimit
                 } else {
-                    it.lastModified() >= lastModifiedLimit
+                    query.isBlank() || it.name.orEmpty().contains(query, ignoreCase = true)
                 }
             }
 
-        filters.forEach { filter ->
-            when (filter) {
-                is OrderBy.Popular -> {
-                    mangaDirs = if (filter.state!!.ascending) {
-                        mangaDirs.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name.orEmpty() })
-                    } else {
-                        mangaDirs.sortedWith(compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.name.orEmpty() })
-                    }
-                }
-                is OrderBy.Latest -> {
-                    mangaDirs = if (filter.state!!.ascending) {
-                        mangaDirs.sortedBy(UniFile::lastModified)
-                    } else {
-                        mangaDirs.sortedByDescending(UniFile::lastModified)
-                    }
-                }
-                else -> {
-                    /* Do nothing */
-                }
+        filters.filterIsInstance<OrderBy>().forEach { filter ->
+            val selection = filter.state ?: return@forEach
+            val comparator = when (selection.index) {
+                0 -> compareBy<UniFile, String>(String.CASE_INSENSITIVE_ORDER) { it.name.orEmpty() }
+                1 -> compareBy(::modifiedAt)
+                else -> return@forEach
             }
+            mangaDirs = mangaDirs.sortedWith(if (selection.ascending) comparator else comparator.reversed())
         }
 
-        val mangas = mangaDirs
-            .map { mangaDir ->
-                async {
-                    SManga.create().apply {
-                        title = mangaDir.name.orEmpty()
-                        url = mangaDir.name.orEmpty()
-
-                        // Try to find the cover
-                        coverManager.find(mangaDir.name.orEmpty())?.let {
-                            thumbnail_url = it.uri.toString()
-                        }
-                    }
-                }
+        val mangas = mangaDirs.map { mangaDir ->
+            ensureActive()
+            SManga.create().apply {
+                title = mangaDir.name.orEmpty()
+                url = title
+                thumbnail_url = coverManager.findInDirectory(mangaDir)?.uri?.toString()
             }
-            .awaitAll()
-
+        }
+        // KMK <--
         MangasPage(mangas, false)
     }
 
@@ -163,9 +138,13 @@ class LocalSource(
             .firstOrNull { it.name == COMIC_INFO_FILE }
         val comicInfoArchiveFile = mangaDirFiles.firstOrNull { it.name == COMIC_INFO_ARCHIVE }
         // KMK -->
-        val (existingComicInfo, encrypted) = comicInfoArchiveFile?.archiveReader(context).use { reader ->
-            val info = (existingFile?.openInputStream() ?: reader?.getInputStream(COMIC_INFO_FILE))?.use(::parseComicInfo)
-            info to (reader?.encrypted == true)
+        val target = existingFile ?: comicInfoArchiveFile
+        val (existingComicInfo, encrypted) = when {
+            existingFile != null -> existingFile.openInputStream().use(::parseComicInfo) to false
+            comicInfoArchiveFile != null -> comicInfoArchiveFile.archiveReader(context).use { reader ->
+                reader.getInputStream(COMIC_INFO_FILE)?.use(::parseComicInfo) to reader.encrypted
+            }
+            else -> null to false
         }
         // KMK <--
         val newComicInfo = if (existingComicInfo != null) {
@@ -185,13 +164,16 @@ class LocalSource(
             manga.getComicInfo()
         }
 
-        fileSystem.getMangaDirectory(manga.url)?.let {
-            copyComicInfoFile(
-                xml.encodeToString(ComicInfo.serializer(), newComicInfo).byteInputStream(),
-                it,
-                encrypted,
-            )
+        // KMK -->
+        xml.encodeToString(ComicInfo.serializer(), newComicInfo).byteInputStream().use { input ->
+            if (target != null) {
+                writeComicInfoFile(input, target, encrypted)
+            } else {
+                val folder = fileSystem.getMangaDirectory(manga.url) ?: throw IOException("Local directory unavailable")
+                copyComicInfoFile(input, folder, false)
+            }
         }
+        // KMK <--
     }
     // SY <--
 
@@ -217,7 +199,7 @@ class LocalSource(
         // Augment manga details based on metadata files
         try {
             val mangaDir = fileSystem.getMangaDirectory(manga.url) ?: error("${manga.url} is not a valid directory")
-            val mangaDirFiles = mangaDir.listFiles().orEmpty()
+            val mangaDirFiles = mangaDir.listFiles() ?: throw IOException("Cannot list local title directory")
 
             val comicInfoFile = mangaDirFiles
                 .firstOrNull { it.name == COMIC_INFO_FILE }
@@ -320,25 +302,23 @@ class LocalSource(
         // SY -->
         encrypt: Boolean,
         // SY <--
-    ): UniFile? {
-        // SY -->
-        if (encrypt) {
-            val comicInfoArchiveFile = folder.createFile(COMIC_INFO_ARCHIVE)
-            comicInfoArchiveFile?.let { archive ->
-                ZipWriter(context, archive, encrypt = true).use { writer ->
-                    comicInfoFileStream.use { writer.write(it, COMIC_INFO_FILE) }
-                }
-            }
-            return comicInfoArchiveFile
+    ): UniFile {
+        // KMK -->
+        val name = if (encrypt) COMIC_INFO_ARCHIVE else COMIC_INFO_FILE
+        val target = folder.createFile(name) ?: throw IOException("Cannot create local metadata")
+        if (target.name != name) throw IOException("Unexpected local metadata filename")
+        writeComicInfoFile(comicInfoFileStream, target, encrypt)
+        return target
+    }
+
+    private fun writeComicInfoFile(input: InputStream, target: UniFile, encrypted: Boolean) {
+        if (encrypted || target.name == COMIC_INFO_ARCHIVE) {
+            ZipWriter(context, target, encrypt = encrypted).use { it.write(input, COMIC_INFO_FILE) }
         } else {
-            // SY <--
-            return folder.createFile(COMIC_INFO_FILE)?.apply {
-                openOutputStream().use { outputStream ->
-                    comicInfoFileStream.use { it.copyTo(outputStream) }
-                }
-            }
+            target.openOutputStream().use { input.copyTo(it) }
         }
     }
+    // KMK <--
 
     private fun parseComicInfo(stream: InputStream): ComicInfo {
         return AndroidXmlReader(stream, StandardCharsets.UTF_8.name()).use {
@@ -453,9 +433,9 @@ class LocalSource(
                 }
                 is Format.Epub -> {
                     format.file.epubReader(context).use { epub ->
-                        val entry = epub.getImagesFromPages().firstOrNull()
+                        val entry = epub.getFirstImageFromPages()
 
-                        entry?.let { coverManager.update(manga, epub.getInputStream(it)!!) }
+                        entry?.let { coverManager.update(manga, epub.getInputStream(it)!!, epub.encrypted) }
                     }
                 }
             }

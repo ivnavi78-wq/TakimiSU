@@ -2,6 +2,7 @@ package tachiyomi.source.local.io
 
 import com.hippo.unifile.UniFile
 import tachiyomi.domain.storage.service.StorageManager
+import java.io.IOException
 
 actual class LocalSourceFileSystem(
     private val storageManager: StorageManager,
@@ -22,6 +23,11 @@ actual class LocalSourceFileSystem(
     }
 
     actual fun getFilesInMangaDirectory(name: String): List<UniFile> {
-        return getMangaDirectory(name)?.listFiles().orEmpty().toList()
+        // KMK -->
+        val directory = getMangaDirectory(name) ?: throw IOException("Local title directory unavailable")
+        val files = directory.listFiles() ?: throw IOException("Cannot list local title directory")
+        if (files.isEmpty() && !directory.canRead()) throw IOException("Local title directory unreadable")
+        return files.toList()
+        // KMK <--
     }
 }

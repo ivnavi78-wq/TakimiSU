@@ -17,6 +17,10 @@ class EpubReader(private val reader: ArchiveReader) : Closeable by reader {
      */
     private val pathSeparator = getPathSeparator()
 
+    // KMK -->
+    val encrypted: Boolean get() = reader.encrypted
+    // KMK <--
+
     /**
      * Returns an input stream for reading the contents of the specified zip file entry.
      */
@@ -27,12 +31,18 @@ class EpubReader(private val reader: ArchiveReader) : Closeable by reader {
     /**
      * Returns the path of all the images found in the epub file.
      */
-    fun getImagesFromPages(): List<String> {
+    // KMK -->
+    fun getImagesFromPages(): List<String> = imagesInReadingOrder().toList()
+
+    fun getFirstImageFromPages(): String? = imagesInReadingOrder().firstOrNull()
+
+    private fun imagesInReadingOrder(): Sequence<String> {
         val ref = getPackageHref()
         val doc = getPackageDocument(ref)
         val pages = getPagesFromDocument(doc)
         return getImagesFromPages(pages, ref)
     }
+    // KMK <--
 
     /**
      * Returns the path to the package document.
@@ -71,24 +81,23 @@ class EpubReader(private val reader: ArchiveReader) : Closeable by reader {
     /**
      * Returns all the images contained in every page from the epub.
      */
-    private fun getImagesFromPages(pages: List<String>, packageHref: String): List<String> {
-        val result = mutableListOf<String>()
+    // KMK -->
+    private fun getImagesFromPages(pages: List<String>, packageHref: String): Sequence<String> = sequence {
         val basePath = getParentDirectory(packageHref)
-        pages.forEach { page ->
+        for (page in pages) {
             val entryPath = resolveZipPath(basePath, page)
             val document = getInputStream(entryPath)!!.use { Jsoup.parse(it, null, "") }
             val imageBasePath = getParentDirectory(entryPath)
 
-            document.allElements.forEach {
-                when (it.tagName()) {
-                    "img" -> result.add(resolveZipPath(imageBasePath, it.attr("src")))
-                    "image" -> result.add(resolveZipPath(imageBasePath, it.attr("xlink:href")))
+            for (element in document.allElements) {
+                when (element.tagName()) {
+                    "img" -> yield(resolveZipPath(imageBasePath, element.attr("src")))
+                    "image" -> yield(resolveZipPath(imageBasePath, element.attr("xlink:href")))
                 }
             }
         }
-
-        return result
     }
+    // KMK <--
 
     /**
      * Returns the path separator used by the epub file.
