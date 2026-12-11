@@ -75,11 +75,18 @@ jobs:
           test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "${{ matrix.api }}"
           test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = "${{ matrix.page }}"
           adb install -g "$(find apks/debug -name '*x86_64*.apk' -print -quit)"
-          adb install -g "$(find apks/androidTest -name '*.apk' -print -quit)"
+          tests=$(find apks/androidTest -name '*x86_64*.apk' -print -quit)
+          if [[ -z "$tests" ]]; then tests=$(find apks/androidTest -name '*universal*.apk' -print -quit); fi
+          if [[ -z "$tests" ]]; then
+            mapfile -t unsplit < <(find apks/androidTest -name '*.apk')
+            test "${#unsplit[@]}" -eq 1
+            tests=${unsplit[0]}
+          fi
+          adb install -g "$tests"
           adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural
           package=app.takimisu.dev
           test_class=eu.kanade.tachiyomi.r7a.PlatformContractsTest
-          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats galleryReplacementSurvivesSourceFailure rotateLocalReader webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore; do
+          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats galleryReplacementSurvivesSourceFailure rotateLocalReader webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission; do
             adb shell am force-stop "$package"
             adb shell am instrument -w -r -e class "$test_class#$method" "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "evidence/$method.txt"
             grep -Eq '^OK \(1 test\)' "evidence/$method.txt"

@@ -197,7 +197,7 @@ class Downloader(
      * Stops the downloader.
      */
     @Synchronized
-    fun stop(reason: String? = null, cancelWork: Boolean = true) {
+    fun stop(reason: String? = null) {
         cancelDownloaderJob()
         queueState.value
             .filter { it.status == Download.State.DOWNLOADING }
@@ -216,7 +216,7 @@ class Downloader(
 
         isPaused = false
 
-        if (cancelWork) DownloadJob.stop(context)
+        DownloadJob.stop(context)
     }
 
     /**

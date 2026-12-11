@@ -92,7 +92,9 @@ class DownloadManager(
     fun downloaderStart() = downloader.start()
     fun downloaderStop(reason: String? = null) = downloader.stop(reason)
 
-    internal fun stopWorkerDownloads() = downloader.stop(cancelWork = false)
+    // KMK --> WorkManager can reschedule a system-interrupted request.
+    internal fun pauseWorkerDownloads() = downloader.pause()
+    // KMK <--
 
     val isDownloaderRunning
         get() = DownloadJob.isRunningFlow(context)

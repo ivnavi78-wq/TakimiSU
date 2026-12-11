@@ -102,7 +102,7 @@ class DownloadJob(private val context: Context, workerParams: WorkerParameters) 
                 }
             } finally {
                 // WorkManager owns retries after a system constraint change. The user's pause cancels unique work.
-                if (downloadManager.isRunning) downloadManager.stopWorkerDownloads()
+                if (downloadManager.isRunning) downloadManager.pauseWorkerDownloads()
             }
         } finally {
             workerMutex.unlock()

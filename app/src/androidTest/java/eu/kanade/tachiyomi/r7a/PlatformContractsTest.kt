@@ -78,6 +78,42 @@ class PlatformContractsTest {
     }
 
     @Test
+    fun revokedDocumentGrantAfterAdmission() = runBlocking {
+        val provider = instrumentation.context.packageName
+        val uri = android.provider.DocumentsContract.buildDocumentUri("$provider.r7a.documents", "document-0001")
+        fun request(action: String) {
+            val cmd = "am start -W -a $action -n $provider/dev.takimisu.fixture.DocumentGrant"
+            instrumentation.uiAutomation.executeShellCommand(cmd).use {
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { stream -> stream.readBytes() }
+            }
+        }
+        suspend fun waitForGrant(granted: Boolean) = withTimeout(10_000) {
+            while ((
+                    context.checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) != granted
+            ) {
+                delay(50)
+            }
+        }
+        try {
+            request("r7a.grant")
+            waitForGrant(true)
+            assertTrue(BackupRestoreJob.start(context, uri, RestoreOptions(true, false, false, false, false, false)))
+            request("r7a.revoke")
+            waitForGrant(false)
+            val access = runCatching { context.contentResolver.openInputStream(uri)?.use { it.read() } }.exceptionOrNull()
+            assertTrue(access is SecurityException)
+            withTimeout(60_000) {
+                val lookup = Injekt.get<GetMangaByUrlAndSourceId>()
+                while (lookup.await("R7A document", 0) == null) delay(100)
+            }
+        } finally {
+            request("r7a.revoke")
+        }
+    }
+
+    @Test
     fun rotatedExtensionLoadsAcrossGenerations() = runBlocking {
         val pkg = "dev.takimisu.fixture.r7a"
         try {
