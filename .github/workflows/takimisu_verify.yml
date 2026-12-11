@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: native backup, release scheduling and download folder rename recovery
+# Control checkpoint: settings search destinations, group headers and onboarding restore
 
 on:
   push:

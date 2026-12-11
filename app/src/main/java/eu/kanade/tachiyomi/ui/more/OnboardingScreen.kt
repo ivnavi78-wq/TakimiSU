@@ -10,6 +10,7 @@ import eu.kanade.domain.base.BasePreferences
 import eu.kanade.presentation.more.onboarding.OnboardingScreen
 import eu.kanade.presentation.more.settings.screen.SearchableSettings
 import eu.kanade.presentation.more.settings.screen.SettingsDataScreen
+import eu.kanade.presentation.more.settings.screen.SettingsSearchTarget
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import tachiyomi.presentation.core.i18n.stringResource
@@ -41,7 +42,9 @@ class OnboardingScreen : Screen() {
             onComplete = finishOnboarding,
             onRestoreBackup = {
                 finishOnboarding()
-                SearchableSettings.highlightKey = restoreSettingKey
+                // KMK -->
+                SearchableSettings.pendingSearchTarget = SettingsSearchTarget(SettingsDataScreen.key, restoreSettingKey, isHeader = true)
+                // KMK <--
                 navigator.push(SettingsScreen(SettingsScreen.Destination.DataAndStorage))
             },
         )

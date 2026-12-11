@@ -3,6 +3,7 @@ package eu.kanade.presentation.more.settings.screen
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import cafe.adriel.voyager.core.screen.Screen
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.more.settings.Preference
@@ -26,6 +27,7 @@ interface SearchableSettings : Screen {
     override fun Content() {
         val handleBack = LocalBackPress.current
         PreferenceScaffold(
+            searchTarget = remember { pendingSearchTarget?.takeIf { it.routeKey == key } },
             titleRes = getTitleRes(),
             onBackPressed = if (handleBack != null) handleBack::invoke else null,
             actions = { AppBarAction() },
@@ -38,11 +40,17 @@ interface SearchableSettings : Screen {
     // SY <--
 
     companion object {
-        // HACK: for the background blipping thingy.
-        // The title of the target PreferenceItem
-        // Set before showing the destination screen and reset after
-        // See BasePreferenceWidget.highlightBackground
-        var highlightKey: String? = null
-        var highlightGroup: String? = null
+        // KMK -->
+        internal var pendingSearchTarget: SettingsSearchTarget? = null
+        // KMK <--
     }
 }
+
+// KMK -->
+internal data class SettingsSearchTarget(
+    val routeKey: String,
+    val title: String,
+    val group: String? = null,
+    val isHeader: Boolean = false,
+)
+// KMK <--

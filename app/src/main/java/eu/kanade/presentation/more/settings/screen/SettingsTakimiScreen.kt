@@ -263,7 +263,7 @@ object TakimiBootstrap {
 }
 
 @Composable
-private fun TakimiPrefScaffold(
+private fun Screen.TakimiPrefScaffold(
     title: String,
     onBack: () -> Unit,
     items: List<Preference>,
@@ -284,6 +284,7 @@ private fun TakimiPrefScaffold(
         },
     ) { contentPadding ->
         PreferenceScreen(
+            searchTarget = remember { SearchableSettings.pendingSearchTarget?.takeIf { it.routeKey == key } },
             items = items,
             state = state,
             contentPadding = contentPadding,

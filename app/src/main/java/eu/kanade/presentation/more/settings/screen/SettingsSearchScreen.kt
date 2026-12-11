@@ -162,8 +162,9 @@ class SettingsSearchScreen : Screen() {
                     return@SearchResult
                 }
                 // KMK <--
-                SearchableSettings.highlightKey = result.highlightKey
-                SearchableSettings.highlightGroup = result.highlightGroup
+                SearchableSettings.pendingSearchTarget = result.highlightKey?.let {
+                    SettingsSearchTarget(result.route.key, it, result.highlightGroup, result.isHeader)
+                }
                 if (navigator.canPop) {
                     navigator.push(result.route)
                 } else {
@@ -232,7 +233,7 @@ private fun SearchResult(
                         .filterIsInstance<Preference.PreferenceGroup>()
                         .filter { it.enabled && it.title.isNotBlank() }
                         .map { group ->
-                            SearchResultItem(section.route, group.title, section.title, group.title, "")
+                            SearchResultItem(section.route, group.title, getLocalizedBreadcrumb(settingsLabel, section.title, isLtr), group.title, "", isHeader = true)
                         }
                 },
             )
@@ -248,7 +249,7 @@ private fun SearchResult(
             }
             .sortedBy { it.first }
             .map { it.second }
-            .distinctBy { Triple(it.route, it.title, it.breadcrumbs) }
+            .distinctBy { it.stableKey }
             .toList()
     }
 
@@ -456,6 +457,7 @@ private fun takimiSearchResults(isLtr: Boolean): Sequence<SearchResultItem> = se
                     title = group,
                     breadcrumbs = sectionPath,
                     highlightKey = group,
+                    isHeader = true,
                     searchDescription = "",
                 ),
             )
@@ -491,7 +493,8 @@ private data class SearchResultItem(
     val searchDescription: String,
     val highlightGroup: String? = null,
     val dialog: TakimiHubDialog? = null,
+    val isHeader: Boolean = false,
 ) {
     val stableKey: String
-        get() = listOf(route.key, title, breadcrumbs).joinToString("|") { "${it.length}:$it" }
+        get() = listOf(route.key, title, breadcrumbs, highlightKey.orEmpty(), highlightGroup.orEmpty(), isHeader.toString()).joinToString("|") { "${it.length}:$it" }
 }

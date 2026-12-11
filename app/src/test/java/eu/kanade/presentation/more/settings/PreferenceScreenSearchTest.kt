@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more.settings
 
+import eu.kanade.presentation.more.settings.screen.SettingsSearchTarget
 import kotlinx.collections.immutable.persistentListOf
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -27,16 +28,16 @@ class PreferenceScreenSearchTest {
             ),
         )
 
-        assertEquals(1, preferences.findHighlightedIndex("first group"))
-        assertEquals(3, preferences.findHighlightedIndex("first item"))
-        assertEquals(5, preferences.findHighlightedIndex("second group"))
-        assertEquals(6, preferences.findHighlightedIndex("second item"))
-        assertEquals(-1, preferences.findHighlightedIndex("hidden group"))
-        assertEquals(-1, preferences.findHighlightedIndex("disabled item"))
+        assertEquals(1, preferences.findHighlightedIndex(SettingsSearchTarget("screen", "first group", isHeader = true)))
+        assertEquals(3, preferences.findHighlightedIndex(SettingsSearchTarget("screen", "first item", "first group")))
+        assertEquals(5, preferences.findHighlightedIndex(SettingsSearchTarget("screen", "second group", isHeader = true)))
+        assertEquals(6, preferences.findHighlightedIndex(SettingsSearchTarget("screen", "second item", "second group")))
+        assertEquals(-1, preferences.findHighlightedIndex(SettingsSearchTarget("screen", "hidden group", isHeader = true)))
+        assertEquals(-1, preferences.findHighlightedIndex(SettingsSearchTarget("screen", "disabled item", "first group")))
     }
 
     @Test
-    fun `existing item match takes precedence over a group with the same title`() {
+    fun `a group and a standalone item sharing a title resolve independently`() {
         val preferences = listOf(
             Preference.PreferenceGroup(
                 title = "target",
@@ -45,6 +46,8 @@ class PreferenceScreenSearchTest {
             Preference.PreferenceItem.TextPreference("target"),
         )
 
-        assertEquals(3, preferences.findHighlightedIndex("target"))
+        assertEquals(0, preferences.findHighlightedIndex(SettingsSearchTarget("screen", "target", isHeader = true)))
+        assertEquals(3, preferences.findHighlightedIndex(SettingsSearchTarget("screen", "target")))
+        assertEquals(-1, preferences.findHighlightedIndex(SettingsSearchTarget("screen", "other")))
     }
 }

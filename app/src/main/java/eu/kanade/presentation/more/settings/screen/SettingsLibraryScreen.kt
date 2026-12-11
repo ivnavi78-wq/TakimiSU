@@ -81,13 +81,14 @@ object SettingsLibraryScreen : SearchableSettings {
     @Composable
     override fun Content() {
         val (shelves, updates) = sections()
+        val target = remember { SearchableSettings.pendingSearchTarget?.takeIf { it.routeKey == key } }
         var showUpdates by rememberSaveable {
-            val target = SearchableSettings.highlightKey
-            mutableStateOf(target != null && updates.findHighlightedIndex(target, SearchableSettings.highlightGroup) >= 0)
+            mutableStateOf(target != null && updates.findHighlightedIndex(target) >= 0)
         }
         val back = LocalBackPress.current
         key(showUpdates) {
             PreferenceScaffold(
+                searchTarget = remember { target.takeIf { it === SearchableSettings.pendingSearchTarget } },
                 titleRes = getTitleRes(),
                 onBackPressed = back,
                 bottomBar = {

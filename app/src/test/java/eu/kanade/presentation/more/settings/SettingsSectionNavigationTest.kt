@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more.settings
 
+import eu.kanade.presentation.more.settings.screen.SettingsSearchTarget
 import kotlinx.collections.immutable.persistentListOf
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -21,7 +22,7 @@ class SettingsSectionNavigationTest {
             group("Last", row("Visible")),
         )
         assertEquals(listOf("First" to 1, "Last" to 8), preferences.sectionDestinations())
-        assertEquals(9, preferences.findHighlightedIndex("Visible", "Last"))
+        assertEquals(9, preferences.findHighlightedIndex(SettingsSearchTarget("screen", "Visible", "Last")))
     }
 
     @Test
@@ -30,8 +31,8 @@ class SettingsSectionNavigationTest {
             group("Paged", row("Transitions")),
             group("Webtoon", row("Transitions")),
         )
-        assertEquals(1, preferences.findHighlightedIndex("Transitions"))
-        assertEquals(4, preferences.findHighlightedIndex("Transitions", "Webtoon"))
-        assertEquals(-1, preferences.findHighlightedIndex("Transitions", "Missing"))
+        assertEquals(1, preferences.findHighlightedIndex(SettingsSearchTarget("screen", "Transitions", "Paged")))
+        assertEquals(4, preferences.findHighlightedIndex(SettingsSearchTarget("screen", "Transitions", "Webtoon")))
+        assertEquals(-1, preferences.findHighlightedIndex(SettingsSearchTarget("screen", "Transitions", "Missing")))
     }
 }

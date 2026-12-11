@@ -19,29 +19,29 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.components.AppBar
-import eu.kanade.presentation.more.settings.screen.SearchableSettings
+import eu.kanade.presentation.more.settings.screen.SettingsSearchTarget
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable
-fun PreferenceScaffold(
+internal fun PreferenceScaffold(
     titleRes: StringResource,
     actions: @Composable RowScope.() -> Unit = {},
     onBackPressed: (() -> Unit)? = null,
     bottomBar: @Composable () -> Unit = {},
+    searchTarget: SettingsSearchTarget? = null,
     itemsProvider: @Composable () -> List<Preference>,
 ) {
     // KMK -->
     val groups = itemsProvider()
     var expanded by rememberSaveable {
-        val target = SearchableSettings.highlightKey
         mutableStateOf(
             ArrayList(
                 groups.filterIsInstance<Preference.PreferenceGroup>().filter { group ->
-                    group.collapsible && target != null &&
-                        listOf(group).findHighlightedIndex(target, SearchableSettings.highlightGroup) >= 0
+                    group.collapsible && searchTarget != null &&
+                        listOf(group).findHighlightedIndex(searchTarget) >= 0
                 }.map { it.title },
             ),
         )
@@ -70,6 +70,7 @@ fun PreferenceScaffold(
         },
         content = { contentPadding ->
             PreferenceScreen(
+                searchTarget = searchTarget,
                 items = items,
                 state = state,
                 contentPadding = contentPadding,

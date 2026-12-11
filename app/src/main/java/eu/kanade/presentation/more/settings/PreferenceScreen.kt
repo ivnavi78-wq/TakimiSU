@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEachIndexed
 import eu.kanade.presentation.more.settings.screen.SearchableSettings
+import eu.kanade.presentation.more.settings.screen.SettingsSearchTarget
 import eu.kanade.presentation.more.settings.widget.SettingsSectionTitle
 import eu.kanade.presentation.more.settings.widget.highlightBackground
 import kotlinx.coroutines.delay
@@ -42,30 +43,27 @@ import kotlin.time.Duration.Companion.seconds
  * @param modifier [Modifier] to be applied to the preferenceScreen layout
  */
 @Composable
-fun PreferenceScreen(
+internal fun PreferenceScreen(
     items: List<Preference>,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     state: LazyListState = rememberLazyListState(),
+    searchTarget: SettingsSearchTarget?,
     onToggleGroup: (String) -> Unit = {},
 ) {
-    // Consume the navigation request once, then keep the highlight local to this screen.
-    var highlightKey by remember { mutableStateOf(SearchableSettings.highlightKey) }
-    val highlightGroup = remember { SearchableSettings.highlightGroup }
-    LaunchedEffect(Unit) {
-        val target = highlightKey ?: return@LaunchedEffect
-        if (SearchableSettings.highlightKey == target && SearchableSettings.highlightGroup == highlightGroup) {
-            SearchableSettings.highlightKey = null
-            SearchableSettings.highlightGroup = null
-        }
-        val i = items.findHighlightedIndex(target, highlightGroup)
-        if (i >= 0) {
-            delay(0.5.seconds)
-            state.animateScrollToItem(i)
+    // KMK -->
+    var highlight by remember(searchTarget) { mutableStateOf(searchTarget) }
+    LaunchedEffect(searchTarget) {
+        val target = searchTarget ?: return@LaunchedEffect
+        if (SearchableSettings.pendingSearchTarget === target) SearchableSettings.pendingSearchTarget = null
+        val index = items.findHighlightedIndex(target)
+        if (index >= 0) {
+            state.scrollToItem(index)
             delay(3.seconds)
         }
-        highlightKey = null
+        highlight = null
     }
+    // KMK <--
 
     ScrollbarLazyColumn(
         modifier = modifier,
@@ -78,9 +76,9 @@ fun PreferenceScreen(
                 is Preference.PreferenceGroup -> {
                     if (!preference.enabled) return@fastForEachIndexed
 
-                    val groupHighlight = highlightKey.takeIf { highlightGroup == null || highlightGroup == preference.title }
+                    val groupHighlight = highlight?.takeIf { !it.isHeader && it.group == preference.title }?.title
                     item {
-                        Column(modifier = Modifier.highlightBackground(groupHighlight == preference.title)) {
+                        Column(modifier = Modifier.highlightBackground(highlight?.let { it.isHeader && it.title == preference.title } == true)) {
                             // KMK -->
                             if (preference.collapsible) {
                                 Row(
@@ -115,35 +113,33 @@ fun PreferenceScreen(
 
                 // Create Preference Item
                 is Preference.PreferenceItem<*, *> -> item {
-                    PreferenceItem(item = preference, highlightKey = highlightKey.takeIf { highlightGroup == null })
+                    PreferenceItem(item = preference, highlightKey = highlight?.takeIf { !it.isHeader && it.group == null }?.title)
                 }
             }
         }
     }
 }
 
-internal fun List<Preference>.findHighlightedIndex(highlightKey: String, highlightGroup: String? = null): Int {
+// KMK -->
+internal fun List<Preference>.findHighlightedIndex(target: SettingsSearchTarget): Int {
     var index = 0
-    var groupIndex = -1
     for (preference in this) {
         when (preference) {
             is Preference.PreferenceGroup -> {
                 if (!preference.enabled) continue
-                val groupMatches = highlightGroup == null || highlightGroup == preference.title
-                if (groupMatches && groupIndex < 0 && preference.title == highlightKey) groupIndex = index
-                index++ // Header
-                for (item in preference.preferenceItems) {
-                    if (groupMatches && item.enabled && item.title == highlightKey) return index
-                    index++
+                if (target.isHeader && preference.title == target.title) return index
+                if (!target.isHeader && target.group == preference.title) {
+                    val row = preference.preferenceItems.indexOfFirst { it.enabled && it.title == target.title }
+                    if (row >= 0) return index + 1 + row
                 }
-                index++ // Spacer item, including the final empty spacer
+                index += preference.preferenceItems.size + 2
             }
             is Preference.PreferenceItem<*, *> -> {
-                if (highlightGroup == null && preference.enabled && preference.title == highlightKey) return index
+                if (!target.isHeader && target.group == null && preference.enabled && preference.title == target.title) return index
                 index++
             }
         }
     }
-    // Keep existing item navigation if a group and an item have the same title.
-    return groupIndex
+    return -1
 }
+// KMK <--

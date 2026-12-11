@@ -95,6 +95,8 @@ https://github.com/ivnavi78-wq/TakimiSU/compare/ab89fbc57b8b66e7f0054a86c6245683
 
 - Сверены закреплённые SettingsSearchScreen Mihon/SY: переход и подсветка пункта, выдача до десяти результатов. У TakimiSU были отдельные рабочие диалоги марафона и восстановления, но один общий результат отправлял в начало раздела. Теперь два результата используют те же диалоги, что и меню TakimiSU. Поиск открывает календарь релизов напрямую. Открытие результата восстановления само не запускает повтор операции. Поиск не создаёт диалоги до выбора. Проверка на Android (телефон и двухпанельный режим) остаётся открытой.
 
+- UP-007. Результат поиска различает заголовок, строку внутри группы и самостоятельную строку. Адрес привязан к экрану. Переход при первом запуске ведёт к группе резервного копирования; свёрнутые группы и вкладка обновлений библиотеки используют тот же адрес. Убрана задержка 500 мс перед прокруткой. Идентичные названия внутри одной группы пока не имеют отдельных постоянных ключей. Подход локальный.
+
 ### SIMPLE-07 local title engine consolidation
 
 https://github.com/ivnavi78-wq/TakimiSU/compare/9ee328d8755b29aea2e27c029af6e49e2b4ed632...c283416f045b434cfcb54ff46b3657038bedc950: one shared algorithm, app compatibility facade retained because full branch consumer enumeration unavailable. No upstream transplant in this block. UP-007 remains CANDIDATE; direct group target and precise setting links still open. Verify #20 green for R7A; new title/UI code requires #21.
