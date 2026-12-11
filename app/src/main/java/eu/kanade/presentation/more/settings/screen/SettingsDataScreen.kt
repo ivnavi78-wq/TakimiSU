@@ -121,6 +121,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import androidx.compose.runtime.collectAsState as collectFlowAsState
 
 object SettingsDataScreen : SearchableSettings {
     @Suppress("unused")
@@ -275,6 +276,7 @@ object SettingsDataScreen : SearchableSettings {
 
         val lastAutoBackup by backupPreferences.lastAutoBackupTimestamp().collectAsState()
 
+        val restoreActive by remember(context) { BackupRestoreJob.restoreWork(context) }.collectFlowAsState(initial = null)
         val chooseBackup = rememberLauncherForActivityResult(
             object : ActivityResultContracts.GetContent() {
                 override fun createIntent(context: Context, input: String): Intent {
@@ -293,6 +295,7 @@ object SettingsDataScreen : SearchableSettings {
 
         val createTitle = stringResource(MR.strings.pref_create_backup)
         val restoreTitle = stringResource(MR.strings.pref_restore_backup)
+        val restoreLabel = if (restoreActive == true) stringResource(MR.strings.restore_in_progress) else restoreTitle
         return listOf(
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.label_backup),
@@ -300,13 +303,11 @@ object SettingsDataScreen : SearchableSettings {
                     Preference.PreferenceItem.CustomPreference(title = createTitle, searchAliases = listOf(restoreTitle)) {
                         val create: () -> Unit = { navigator.push(CreateBackupScreen()) }
                         val restore: () -> Unit = {
-                            if (!BackupRestoreJob.isRunning(context)) {
-                                if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
-                                    context.toast(MR.strings.restore_miui_warning)
-                                }
+                            if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) context.toast(MR.strings.restore_miui_warning)
+                            try {
                                 chooseBackup.launch("*/*")
-                            } else {
-                                context.toast(MR.strings.restore_in_progress)
+                            } catch (_: ActivityNotFoundException) {
+                                context.toast(MR.strings.file_picker_error)
                             }
                         }
                         Column(
@@ -319,12 +320,12 @@ object SettingsDataScreen : SearchableSettings {
                                 if (maxWidth.value >= 240f * LocalDensity.current.fontScale) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         BackupActionTile(createTitle, Icons.Outlined.Archive, true, Modifier.weight(1f), create)
-                                        BackupActionTile(restoreTitle, Icons.Outlined.FolderOpen, false, Modifier.weight(1f), restore)
+                                        BackupActionTile(restoreLabel, Icons.Outlined.FolderOpen, false, Modifier.weight(1f), restore, enabled = restoreActive == false)
                                     }
                                 } else {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         BackupActionTile(createTitle, Icons.Outlined.Archive, true, Modifier.fillMaxWidth(), create)
-                                        BackupActionTile(restoreTitle, Icons.Outlined.FolderOpen, false, Modifier.fillMaxWidth(), restore)
+                                        BackupActionTile(restoreLabel, Icons.Outlined.FolderOpen, false, Modifier.fillMaxWidth(), restore, enabled = restoreActive == false)
                                     }
                                 }
                             }
@@ -378,10 +379,12 @@ object SettingsDataScreen : SearchableSettings {
         primary: Boolean,
         modifier: Modifier,
         onClick: () -> Unit,
+        enabled: Boolean = true,
     ) {
         val colors = MaterialTheme.colorScheme
         Surface(
             onClick = onClick,
+            enabled = enabled,
             modifier = modifier,
             shape = MaterialTheme.shapes.large,
             color = if (primary) colors.primary else colors.secondaryContainer,

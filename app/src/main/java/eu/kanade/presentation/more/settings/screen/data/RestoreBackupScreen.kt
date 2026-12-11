@@ -28,6 +28,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +53,7 @@ import eu.kanade.tachiyomi.data.backup.BackupFileValidator
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.util.system.DeviceUtil
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -73,6 +76,9 @@ class RestoreBackupScreen(
         val navigator = LocalNavigator.currentOrThrow
         val model = rememberScreenModel { RestoreBackupScreenModel(context.applicationContext, uri) }
         val state by model.state.collectAsState()
+        val active by remember(context) { BackupRestoreJob.restoreWork(context) }.collectAsState(initial = null)
+        val scope = rememberCoroutineScope()
+        var submitting by remember { mutableStateOf(false) }
 
         Scaffold(
             topBar = {
@@ -86,11 +92,23 @@ class RestoreBackupScreen(
         ) { contentPadding ->
             LazyColumnWithAction(
                 contentPadding = contentPadding,
-                actionLabel = stringResource(MR.strings.action_restore),
-                actionEnabled = state.canRestore && state.options.canRestore(),
+                actionLabel = stringResource(if (active == true) MR.strings.restore_in_progress else MR.strings.action_restore),
+                actionEnabled = active == false && !submitting && state.canRestore && state.options.canRestore(),
                 onClickAction = {
-                    model.startRestore()
-                    navigator.pop()
+                    if (!submitting) {
+                        submitting = true
+                        scope.launch {
+                            try {
+                                if (model.startRestore()) navigator.pop() else context.toast(MR.strings.restore_in_progress)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                context.toast(MR.strings.unknown_error)
+                            } finally {
+                                submitting = false
+                            }
+                        }
+                    }
                 },
             ) {
                 if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
@@ -238,13 +256,12 @@ private class RestoreBackupScreenModel(
         }
     }
 
-    fun startRestore() {
+    suspend fun startRestore() =
         BackupRestoreJob.start(
             context = context,
             uri = uri.toUri(),
             options = state.value.options,
         )
-    }
 
     private suspend fun validate(uri: Uri) {
         val coroutineContext = currentCoroutineContext()

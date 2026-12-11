@@ -5,7 +5,6 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
@@ -17,8 +16,9 @@ import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.crashCategory
 import eu.kanade.tachiyomi.util.system.cancelNotification
-import eu.kanade.tachiyomi.util.system.isRunning
+import eu.kanade.tachiyomi.util.system.enqueueIfIdle
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
+import eu.kanade.tachiyomi.util.system.unfinishedWork
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -129,19 +129,17 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
     }
 
     companion object {
-        fun isRunning(context: Context): Boolean {
-            return context.workManager.isRunning(TAG)
-        }
+        internal fun restoreWork(context: Context) = context.workManager.unfinishedWork(TAG)
 
         internal suspend fun isRunningAwait(context: Context): Boolean =
             context.workManager.getWorkInfosByTag(TAG).await().any { it.state == WorkInfo.State.RUNNING }
 
-        fun start(
+        suspend fun start(
             context: Context,
             uri: Uri,
             options: RestoreOptions,
             sync: Boolean = false,
-        ) {
+        ): Boolean {
             val inputData = workDataOf(
                 LOCATION_URI_KEY to uri.toString(),
                 SYNC_KEY to sync,
@@ -151,7 +149,7 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
                 .addTag(TAG)
                 .setInputData(inputData)
                 .build()
-            context.workManager.enqueueUniqueWork(TAG, ExistingWorkPolicy.KEEP, request)
+            return context.workManager.enqueueIfIdle(TAG, request)
         }
 
         fun stop(context: Context) {

@@ -8,7 +8,6 @@ import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.Operation
@@ -24,8 +23,9 @@ import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.crashCategory
 import eu.kanade.tachiyomi.util.system.cancelNotification
-import eu.kanade.tachiyomi.util.system.isRunning
+import eu.kanade.tachiyomi.util.system.enqueueIfIdle
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
+import eu.kanade.tachiyomi.util.system.unfinishedWork
 import eu.kanade.tachiyomi.util.system.workManager
 import exh.util.WorkerUtil
 import kotlinx.coroutines.CancellationException
@@ -158,9 +158,7 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
     }
 
     companion object {
-        fun isManualJobRunning(context: Context): Boolean {
-            return context.workManager.isRunning(TAG_MANUAL)
-        }
+        internal fun manualWork(context: Context) = context.workManager.unfinishedWork(TAG_MANUAL)
 
         private val scheduleReconcileMutex = Mutex()
 
@@ -199,7 +197,7 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
             }
         }
 
-        fun startNow(context: Context, uri: Uri, options: BackupOptions) {
+        suspend fun startNow(context: Context, uri: Uri, options: BackupOptions): Boolean {
             val inputData = workDataOf(
                 IS_AUTO_BACKUP_KEY to false,
                 LOCATION_URI_KEY to uri.toString(),
@@ -209,7 +207,7 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
                 .addTag(TAG_MANUAL)
                 .setInputData(inputData)
                 .build()
-            context.workManager.enqueueUniqueWork(TAG_MANUAL, ExistingWorkPolicy.KEEP, request)
+            return context.workManager.enqueueIfIdle(TAG_MANUAL, request)
         }
 
         // KMK -->

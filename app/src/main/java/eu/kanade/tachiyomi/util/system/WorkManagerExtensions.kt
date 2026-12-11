@@ -2,19 +2,28 @@ package eu.kanade.tachiyomi.util.system
 
 import android.content.Context
 import androidx.work.CoroutineWorker
-import androidx.work.WorkInfo
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequest
 import androidx.work.WorkManager
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.guava.await
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 
 val Context.workManager: WorkManager
     get() = WorkManager.getInstance(this)
 
-fun WorkManager.isRunning(tag: String): Boolean {
-    val list = this.getWorkInfosByTag(tag).get()
-    return list.any { it.state == WorkInfo.State.RUNNING }
+// KMK -->
+internal fun WorkManager.unfinishedWork(name: String) =
+    getWorkInfosForUniqueWorkFlow(name).map { jobs -> jobs.any { !it.state.isFinished } }
+
+internal suspend fun WorkManager.enqueueIfIdle(name: String, request: OneTimeWorkRequest): Boolean {
+    enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, request).result.await()
+    // KEEP completes successfully even when it retains a different request.
+    return getWorkInfoById(request.id).await() != null
 }
+// KMK <--
 
 /**
  * Makes this worker run in the context of a foreground service.

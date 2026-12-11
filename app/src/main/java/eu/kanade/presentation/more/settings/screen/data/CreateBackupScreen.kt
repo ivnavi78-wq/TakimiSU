@@ -30,6 +30,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,7 +56,9 @@ import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.LazyColumnWithAction
@@ -70,17 +74,29 @@ class CreateBackupScreen : Screen() {
         val model = rememberScreenModel { CreateBackupScreenModel() }
         val state by model.state.collectAsState()
 
+        val active by remember(context) { BackupCreateJob.manualWork(context) }.collectAsState(initial = null)
+        val scope = rememberCoroutineScope()
+        var submitting by remember { mutableStateOf(false) }
+        var picking by rememberSaveable { mutableStateOf(false) }
         val chooseBackupDir = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("application/*"),
         ) {
-            if (it != null) {
-                context.contentResolver.takePersistableUriPermission(
-                    it,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                )
-                model.createBackup(context, it)
-                navigator.pop()
+            picking = false
+            val uri = it ?: return@rememberLauncherForActivityResult
+            submitting = true
+            scope.launch {
+                try {
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    if (model.createBackup(context, uri)) navigator.pop() else context.toast(MR.strings.backup_in_progress)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: SecurityException) {
+                    context.toast(MR.strings.file_picker_uri_permission_unsupported)
+                } catch (_: Exception) {
+                    context.toast(MR.strings.unknown_error)
+                } finally {
+                    submitting = false
+                }
             }
         }
 
@@ -96,17 +112,16 @@ class CreateBackupScreen : Screen() {
         ) { contentPadding ->
             LazyColumnWithAction(
                 contentPadding = contentPadding,
-                actionLabel = stringResource(KMR.strings.backup_choose_destination),
-                actionEnabled = state.options.canCreate(),
+                actionLabel = if (active == true) stringResource(MR.strings.backup_in_progress) else stringResource(KMR.strings.backup_choose_destination),
+                actionEnabled = active == false && !picking && !submitting && state.options.canCreate(),
                 onClickAction = {
-                    if (!BackupCreateJob.isManualJobRunning(context)) {
-                        try {
-                            chooseBackupDir.launch(BackupCreator.getFilename())
-                        } catch (e: ActivityNotFoundException) {
-                            context.toast(MR.strings.file_picker_error)
-                        }
-                    } else {
-                        context.toast(MR.strings.backup_in_progress)
+                    if (picking || submitting) return@LazyColumnWithAction
+                    picking = true
+                    try {
+                        chooseBackupDir.launch(BackupCreator.getFilename())
+                    } catch (_: ActivityNotFoundException) {
+                        picking = false
+                        context.toast(MR.strings.file_picker_error)
                     }
                 },
             ) {
@@ -223,9 +238,7 @@ private class CreateBackupScreenModel : StateScreenModel<CreateBackupScreenModel
         }
     }
 
-    fun createBackup(context: Context, uri: Uri) {
-        BackupCreateJob.startNow(context, uri, state.value.options)
-    }
+    suspend fun createBackup(context: Context, uri: Uri) = BackupCreateJob.startNow(context, uri, state.value.options)
 
     @Immutable
     data class State(
