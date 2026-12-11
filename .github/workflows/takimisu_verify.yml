@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: R7A Android runtime, native decoder alignment and AndroidX repository routing and native alignment
+# Control checkpoint: R7A Android runtime, launcher resources and native decoder alignment
 
 on:
   push:
@@ -94,7 +94,7 @@ jobs:
           if-no-files-found: warn
       - name: JVM and Android platform checks (no APK)
         if: (success() || failure()) && steps.sdk.outcome == 'success' && steps.formatting.outputs.rate_limited != 'true'
-        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:mergeDevReleaseNativeLibs :app:processDevReleaseMainManifest --continue --no-daemon $GRADLE_NETWORK_ARG
+        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:mergeDevReleaseNativeLibs :app:processDevReleaseResources --continue --no-daemon $GRADLE_NETWORK_ARG
       - name: Inspect release native libraries
         run: python3 scripts/check_android_native_alignment.py app/build/intermediates/merged_native_libs/devRelease
       - name: Upload platform reports

@@ -1,3 +1,4 @@
+import com.android.build.api.variant.ResValue
 import mihon.buildlogic.Config
 import mihon.buildlogic.getBuildTime
 import mihon.buildlogic.getCommitCount
@@ -7,14 +8,11 @@ import org.gradle.api.tasks.testing.Test
 plugins {
     id("mihon.android.application")
     id("mihon.android.application.compose")
-    id("com.github.zellius.shortcut-helper")
     kotlin("plugin.parcelize")
     kotlin("plugin.serialization")
     alias(libs.plugins.aboutLibraries)
     id("com.github.ben-manes.versions")
 }
-
-shortcutHelper.setFilePath("./shortcuts.xml")
 
 android {
     namespace = "eu.kanade.tachiyomi"
@@ -175,6 +173,7 @@ android {
         viewBinding = true
         buildConfig = true
         aidl = true
+        resValues = true
 
         // Disable some unused things
         renderScript = false
@@ -185,6 +184,13 @@ android {
         abortOnError = false
         checkReleaseBuilds = false
     }
+}
+
+androidComponents.onVariants { variant ->
+    variant.resValues.put(
+        variant.makeResValueKey("string", "shortcut_target_package"),
+        variant.applicationId.map { ResValue(it) },
+    )
 }
 
 kotlin {
