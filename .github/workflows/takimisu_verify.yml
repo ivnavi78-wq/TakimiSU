@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: R3 and R8 update queue, source restrictions, timing and settings
+# Control checkpoint: R3 and R8 lifecycle, non-blocking source names, recovery and queue regressions
 
 on:
   push:

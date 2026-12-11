@@ -50,6 +50,7 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.WarningBanner
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.backup.BackupFileValidator
+import eu.kanade.tachiyomi.data.backup.InvalidBackupPayload
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.util.system.DeviceUtil
@@ -285,7 +286,7 @@ private class RestoreBackupScreenModel(
         } catch (e: Exception) {
             val failure = when (if (e is IllegalStateException) e.cause ?: e else e) {
                 is SecurityException, is java.io.FileNotFoundException -> KMR.strings.takimi_restore_access_lost
-                is java.util.zip.ZipException, is java.io.EOFException -> MR.strings.invalid_backup_file
+                is InvalidBackupPayload, is java.util.zip.ZipException, is java.io.EOFException -> MR.strings.invalid_backup_file
                 is java.io.IOException -> KMR.strings.takimi_restore_read_error
                 else -> MR.strings.invalid_backup_file
             }

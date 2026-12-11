@@ -15,6 +15,10 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.IOException
 
+// KMK --> Distinguish malformed content from a document provider read failure.
+internal class InvalidBackupPayload(message: String) : IOException(message)
+// KMK <--
+
 class BackupDecoder(
     private val context: Context,
     private val parser: ProtoBuf = Injekt.get(),
@@ -42,7 +46,7 @@ class BackupDecoder(
             try {
                 parser.decodeFromByteArray(Backup.serializer(), decoded).also { checkCancelled() }
             } catch (_: SerializationException) {
-                throw IOException(context.stringResource(MR.strings.invalid_backup_file_unknown))
+                throw InvalidBackupPayload(context.stringResource(MR.strings.invalid_backup_file_unknown))
             }
         }
     }
@@ -53,11 +57,11 @@ class BackupDecoder(
         val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Backup input unavailable")
         return input.source().buffer().use { source ->
             val prefix = source.peek()
-            if (!prefix.request(2)) throw IOException("Truncated backup header")
+            if (!prefix.request(2)) throw InvalidBackupPayload("Truncated backup header")
             when (prefix.readShort().toInt()) {
                 0x1f8b -> source.gzip().buffer().use(block)
                 MAGIC_JSON_SIGNATURE1, MAGIC_JSON_SIGNATURE2, MAGIC_JSON_SIGNATURE3 ->
-                    throw IOException(context.stringResource(MR.strings.invalid_backup_file_json))
+                    throw InvalidBackupPayload(context.stringResource(MR.strings.invalid_backup_file_json))
                 else -> block(source)
             }
         }
