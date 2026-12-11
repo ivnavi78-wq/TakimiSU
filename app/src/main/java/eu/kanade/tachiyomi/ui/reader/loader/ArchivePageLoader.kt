@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
 import android.app.Application
-import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
@@ -12,6 +11,7 @@ import mihon.core.archive.ArchiveReader
 import tachiyomi.core.common.util.system.ImageUtil
 import uy.kohesive.injekt.injectLazy
 import java.io.File
+import java.io.IOException
 
 /**
  * Loader used to load a chapter from an archive file.
@@ -45,46 +45,47 @@ internal class ArchivePageLoader(private val reader: ArchiveReader) : PageLoader
 
     override var isLocal: Boolean = true
 
-    private var diskExtracted = false
+    // KMK -->
+    private var diskPages: List<ReaderPage>? = null
 
-    private suspend fun extractToDisk() {
+    private suspend fun extractToDisk(): List<ReaderPage> {
         val caller = currentCoroutineContext()
         caller.ensureActive()
-        tmpDir.mkdirs()
+        if (!tmpDir.mkdirs() && !tmpDir.isDirectory) throw IOException("Cannot create reader cache")
+        val files = mutableListOf<Pair<String, File>>()
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        reader.useEntries { entries ->
-            entries
-                .filter {
-                    caller.ensureActive()
-                    it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! }
-                }
-                .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
-                .forEachIndexed { index, entry ->
-                    caller.ensureActive()
-                    val file = File(tmpDir, "%08d_%s".format(java.util.Locale.ROOT, index, entry.name.substringAfterLast("/")))
-                    val input = reader.getInputStream(entry.name) ?: throw java.io.IOException("Archive entry unavailable")
-                    input.use {
-                        file.outputStream().use { output ->
-                            while (true) {
-                                caller.ensureActive()
-                                val count = it.read(buffer)
-                                if (count == -1) break
-                                caller.ensureActive()
-                                output.write(buffer, 0, count)
-                            }
-                        }
+        reader.forEachEntry { entry, input ->
+            caller.ensureActive()
+            if (entry.isFile && ImageUtil.isImage(entry.name) { reader.getInputStream(entry.name)!! }) {
+                val file = File(tmpDir, files.size.toString())
+                file.outputStream().use { output ->
+                    while (true) {
+                        caller.ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) throw IOException("Archive read stalled")
+                        output.write(buffer, 0, count)
                     }
                 }
+                files.add(entry.name to file)
+            }
         }
+        val pages = files.sortedWith { a, b -> a.first.compareToCaseInsensitiveNaturalOrder(b.first) }
+            .mapIndexed { index, (_, file) ->
+                ReaderPage(index).apply {
+                    stream = { file.inputStream() }
+                    status = Page.State.Ready
+                }
+            }
         reader.close()
-        diskExtracted = true
+        return pages
     }
 
     override suspend fun getPages(): List<ReaderPage> {
         if (archiveMode == ReaderPreferences.ArchiveReaderMode.CACHE_TO_DISK) {
-            if (!diskExtracted) extractToDisk()
-            return DirectoryPageLoader(UniFile.fromFile(tmpDir)!!).getPages()
+            return diskPages ?: extractToDisk().also { diskPages = it }
         }
+        // KMK <--
         val caller = currentCoroutineContext()
         caller.ensureActive()
         return reader.useEntries { entries ->

@@ -21,14 +21,16 @@ class ReorderCategory(
                 .toMutableList()
 
             val currentIndex = categories.indexOfFirst { it.id == category.id }
-            if (currentIndex == -1) {
+            // KMK -->
+            if (currentIndex == -1 || newIndex !in categories.indices || currentIndex == newIndex) {
                 return@withNonCancellableContext Result.Unchanged
             }
 
             try {
                 categories.add(newIndex, categories.removeAt(currentIndex))
 
-                val updates = categories.mapIndexed { index, category ->
+                val updates = categories.mapIndexedNotNull { index, category ->
+                    if (category.order == index.toLong()) return@mapIndexedNotNull null
                     CategoryUpdate(
                         id = category.id,
                         order = index.toLong(),
@@ -36,6 +38,7 @@ class ReorderCategory(
                 }
 
                 categoryRepository.updatePartial(updates)
+                // KMK <--
                 Result.Success
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e)

@@ -1,6 +1,7 @@
 package tachiyomi.domain.chapter.interactor
 
 import exh.source.MERGED_SOURCE_ID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
@@ -40,6 +41,8 @@ class GetMergedChaptersByMangaId(
                 .combine(getMergedReferencesById.subscribe(mangaId)) { chapters, references ->
                     transformMergedChapters(references, chapters, dedupe)
                 }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             flowOf(emptyList())
@@ -53,6 +56,8 @@ class GetMergedChaptersByMangaId(
     ): List<Chapter> {
         return try {
             chapterRepository.getMergedChapterByMangaId(mangaId, applyFilter)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             emptyList()
@@ -89,7 +94,9 @@ class GetMergedChaptersByMangaId(
     }
 
     private fun findSourceWithMostChapters(chapterList: List<Chapter>): Long? {
-        return chapterList.groupBy { it.mangaId }.maxByOrNull { it.value.size }?.key
+        // KMK -->
+        return chapterList.groupingBy { it.mangaId }.eachCount().maxByOrNull { it.value }?.key
+        // KMK <--
     }
 
     private fun findSourceWithHighestChapterNumber(chapterList: List<Chapter>): Long? {
@@ -100,39 +107,42 @@ class GetMergedChaptersByMangaId(
         mangaReferences: List<MergedMangaReference>,
         chapterList: List<Chapter>,
     ): List<Chapter> {
-        val sortedChapterList = mutableListOf<Chapter>()
-
-        var existingChapterIndex: Int
-        chapterList.groupBy { it.mangaId }
-            .entries
-            .sortedBy { (mangaId) ->
-                mangaReferences.find { it.mangaId == mangaId }?.chapterPriority ?: Int.MAX_VALUE
+        // KMK -->
+        val priorities = mangaReferences.asReversed().associate { it.mangaId to it.chapterPriority }
+        val donors = chapterList.groupBy { it.mangaId }.entries.sortedBy { priorities[it.key] ?: Int.MAX_VALUE }
+        val head = ChapterNode(null)
+        for ((_, chapters) in donors) {
+            val earlier = mutableMapOf<Double, ChapterNode>()
+            var node = head.next
+            while (node != null) {
+                val chapter = checkNotNull(node.chapter)
+                // Numeric equality treats -0.0 and +0.0 alike; boxed map keys do not.
+                if (chapter.isRecognizedNumber) earlier.putIfAbsent(chapter.chapterNumber + 0.0, node)
+                node = node.next
             }
-            .forEach { (_, chapters) ->
-                existingChapterIndex = -1
-                chapters.forEach { chapter ->
-                    val oldChapterIndex = existingChapterIndex
-                    if (chapter.isRecognizedNumber) {
-                        existingChapterIndex = sortedChapterList.indexOfFirst {
-                            // check if the chapter is not already there
-                            it.isRecognizedNumber &&
-                                it.chapterNumber == chapter.chapterNumber &&
-                                // allow multiple chapters of the same number from the same source
-                                it.mangaId != chapter.mangaId
-                        }
-                        if (existingChapterIndex == -1) {
-                            sortedChapterList.add(oldChapterIndex + 1, chapter)
-                            existingChapterIndex = oldChapterIndex + 1
-                        }
-                    } else {
-                        sortedChapterList.add(oldChapterIndex + 1, chapter)
-                        existingChapterIndex = oldChapterIndex + 1
-                    }
+            var cursor = head
+            for (chapter in chapters) {
+                val match = if (chapter.isRecognizedNumber) earlier[chapter.chapterNumber + 0.0] else null
+                if (match != null) {
+                    cursor = match
+                } else {
+                    val added = ChapterNode(chapter, cursor.next)
+                    cursor.next = added
+                    cursor = added
                 }
             }
-
-        return sortedChapterList.mapIndexed { index, chapter ->
-            chapter.copy(sourceOrder = index.toLong())
+        }
+        return buildList {
+            var next = head.next
+            while (next != null) {
+                val chapter = checkNotNull(next.chapter)
+                val order = size.toLong()
+                add(if (chapter.sourceOrder == order) chapter else chapter.copy(sourceOrder = order))
+                next = next.next
+            }
         }
     }
+
+    private class ChapterNode(val chapter: Chapter?, var next: ChapterNode? = null)
+    // KMK <--
 }

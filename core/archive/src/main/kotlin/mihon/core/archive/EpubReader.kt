@@ -4,8 +4,9 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.parser.Parser
 import java.io.Closeable
-import java.io.File
+import java.io.IOException
 import java.io.InputStream
+import java.net.URI
 
 /**
  * Wrapper over ArchiveReader to load files in epub format.
@@ -32,72 +33,53 @@ class EpubReader(private val reader: ArchiveReader) : Closeable by reader {
      * Returns the path of all the images found in the epub file.
      */
     // KMK -->
-    fun getImagesFromPages(): List<String> = imagesInReadingOrder().toList()
+    fun getImagesFromPages(checkActive: () -> Unit = {}): List<String> = imagesInReadingOrder(checkActive).toList()
 
-    fun getFirstImageFromPages(): String? = imagesInReadingOrder().firstOrNull()
+    fun getFirstImageFromPages(): String? = imagesInReadingOrder {}.firstOrNull()
 
-    private fun imagesInReadingOrder(): Sequence<String> {
+    private fun imagesInReadingOrder(checkActive: () -> Unit): Sequence<String> = sequence {
+        checkActive()
         val ref = getPackageHref()
         val doc = getPackageDocument(ref)
-        val pages = getPagesFromDocument(doc)
-        return getImagesFromPages(pages, ref)
-    }
-    // KMK <--
-
-    /**
-     * Returns the path to the package document.
-     */
-    fun getPackageHref(): String {
-        val meta = getInputStream(resolveZipPath("META-INF", "container.xml"))
-        if (meta != null) {
-            val metaDoc = meta.use { Jsoup.parse(it, null, "", Parser.xmlParser()) }
-            val path = metaDoc.getElementsByTag("rootfile").first()?.attr("full-path")
-            if (path != null) {
-                return path
+        val manifest = doc.select("manifest > item").associateBy { it.attr("id") }
+        val basePath = ref.substringBeforeLast(pathSeparator, "")
+        for (itemRef in doc.select("spine > itemref")) {
+            checkActive()
+            val item = manifest[itemRef.attr("idref")] ?: continue
+            val entry = resolveZipPath(basePath, item.attr("href")) ?: continue
+            val type = item.attr("media-type")
+            if (type.startsWith("image/") && type != "image/svg+xml") {
+                yield(entry)
+                continue
             }
-        }
-        return resolveZipPath("OEBPS", "content.opf")
-    }
-
-    /**
-     * Returns the package document where all the files are listed.
-     */
-    fun getPackageDocument(ref: String): Document {
-        return getInputStream(ref)!!.use { Jsoup.parse(it, null, "", Parser.xmlParser()) }
-    }
-
-    /**
-     * Returns all the pages from the epub.
-     */
-    private fun getPagesFromDocument(document: Document): List<String> {
-        val pages = document.select("manifest > item")
-            .filter { node -> "application/xhtml+xml" == node.attr("media-type") }
-            .associateBy { it.attr("id") }
-
-        val spine = document.select("spine > itemref").map { it.attr("idref") }
-        return spine.mapNotNull { pages[it] }.map { it.attr("href") }
-    }
-
-    /**
-     * Returns all the images contained in every page from the epub.
-     */
-    // KMK -->
-    private fun getImagesFromPages(pages: List<String>, packageHref: String): Sequence<String> = sequence {
-        val basePath = getParentDirectory(packageHref)
-        for (page in pages) {
-            val entryPath = resolveZipPath(basePath, page)
-            val document = getInputStream(entryPath)!!.use { Jsoup.parse(it, null, "") }
-            val imageBasePath = getParentDirectory(entryPath)
-
-            for (element in document.allElements) {
-                when (element.tagName()) {
-                    "img" -> yield(resolveZipPath(imageBasePath, element.attr("src")))
-                    "image" -> yield(resolveZipPath(imageBasePath, element.attr("xlink:href")))
+            if (type !in PAGE_TYPES) continue
+            val parser = if (type == "text/html") Parser.htmlParser() else Parser.xmlParser()
+            val page = getInputStream(entry)?.use { Jsoup.parse(it, null, "", parser) }
+                ?: throw IOException("Missing EPUB spine document: $entry")
+            val parent = entry.substringBeforeLast(pathSeparator, "")
+            for (element in page.allElements) {
+                val href = when (element.tagName().substringAfter(':')) {
+                    "img" -> element.attr("src")
+                    "image" -> element.attr("href").ifBlank { element.attr("xlink:href") }
+                    else -> continue
                 }
+                resolveZipPath(parent, href)?.let { yield(it) }
             }
         }
     }
-    // KMK <--
+
+    fun getPackageHref(): String {
+        val meta = getInputStream("META-INF${pathSeparator}container.xml")
+        val roots = meta?.use { Jsoup.parse(it, null, "", Parser.xmlParser()).getElementsByTag("rootfile") }
+        val root = roots?.firstOrNull { it.attr("media-type") == "application/oebps-package+xml" }
+            ?: roots?.firstOrNull()
+        return resolveZipPath("", root?.attr("full-path").orEmpty()) ?: "OEBPS${pathSeparator}content.opf"
+    }
+
+    fun getPackageDocument(ref: String): Document {
+        return getInputStream(ref)?.use { Jsoup.parse(it, null, "", Parser.xmlParser()) }
+            ?: throw IOException("Missing EPUB package: $ref")
+    }
 
     /**
      * Returns the path separator used by the epub file.
@@ -115,31 +97,30 @@ class EpubReader(private val reader: ArchiveReader) : Closeable by reader {
     /**
      * Resolves a zip path from base and relative components and a path separator.
      */
-    private fun resolveZipPath(basePath: String, relativePath: String): String {
-        if (relativePath.startsWith(pathSeparator)) {
-            // Path is absolute, so return as-is.
-            return relativePath
+    private fun resolveZipPath(base: String, relative: String): String? {
+        if (relative.isBlank()) return null
+        val value = relative.replace('\\', '/')
+        val uri = try {
+            URI(value.replace(" ", "%20"))
+        } catch (_: java.net.URISyntaxException) {
+            return null
         }
-
-        var fixedBasePath = basePath.replace(pathSeparator, File.separator)
-        if (!fixedBasePath.startsWith(File.separator)) {
-            fixedBasePath = "${File.separator}$fixedBasePath"
+        if (uri.isAbsolute || uri.rawAuthority != null) return null
+        val path = uri.path?.takeIf { it.isNotEmpty() } ?: return null
+        val parts = ArrayDeque<String>()
+        if (!path.startsWith('/')) parts.addAll(base.split(pathSeparator).filter { it.isNotEmpty() })
+        for (part in path.split('/')) {
+            when (part) {
+                "", "." -> Unit
+                ".." -> if (parts.removeLastOrNull() == null) return null
+                else -> parts.addLast(part)
+            }
         }
-
-        val fixedRelativePath = relativePath.replace(pathSeparator, File.separator)
-        val resolvedPath = File(fixedBasePath, fixedRelativePath).canonicalPath
-        return resolvedPath.replace(File.separator, pathSeparator).substring(1)
+        return parts.takeUnless { it.isEmpty() }?.joinToString(pathSeparator)
     }
 
-    /**
-     * Gets the parent directory of a path.
-     */
-    private fun getParentDirectory(path: String): String {
-        val separatorIndex = path.lastIndexOf(pathSeparator)
-        return if (separatorIndex >= 0) {
-            path.substring(0, separatorIndex)
-        } else {
-            ""
-        }
+    private companion object {
+        val PAGE_TYPES = setOf("application/xhtml+xml", "text/html", "image/svg+xml")
     }
+    // KMK <--
 }

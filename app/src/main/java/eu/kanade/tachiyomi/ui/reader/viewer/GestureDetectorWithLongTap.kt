@@ -30,17 +30,25 @@ open class GestureDetectorWithLongTap(
     /**
      * Runnable to execute when a long tap is confirmed.
      */
-    private val longTapFn = Runnable { listener.onLongTapConfirmed(lastDownEvent!!) }
+    // KMK -->
+    private val longTapFn = Runnable { lastDownEvent?.let(listener::onLongTapConfirmed) }
+
+    private fun clearLongTap() {
+        handler.removeCallbacks(longTapFn)
+        lastDownEvent?.recycle()
+        lastDownEvent = null
+    }
+    // KMK <--
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                lastDownEvent?.recycle()
-                lastDownEvent = MotionEvent.obtain(ev)
+                clearLongTap()
 
                 // This is the key difference with the built-in detector. We have to ignore the
                 // event if the last up and current down are too close in time (double tap).
                 if (ev.downTime - lastUp > doubleTapTime) {
+                    lastDownEvent = MotionEvent.obtain(ev)
                     downX = ev.x
                     downY = ev.y
                     handler.postDelayed(longTapFn, longTapTime)
@@ -48,15 +56,15 @@ open class GestureDetectorWithLongTap(
             }
             MotionEvent.ACTION_MOVE -> {
                 if (abs(ev.x - downX) > slop || abs(ev.y - downY) > slop) {
-                    handler.removeCallbacks(longTapFn)
+                    clearLongTap()
                 }
             }
             MotionEvent.ACTION_UP -> {
                 lastUp = ev.eventTime
-                handler.removeCallbacks(longTapFn)
+                clearLongTap()
             }
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
-                handler.removeCallbacks(longTapFn)
+                clearLongTap()
             }
         }
         return super.onTouchEvent(ev)

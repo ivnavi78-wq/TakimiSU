@@ -1,13 +1,13 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
 import android.app.Application
-import android.net.Uri
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import mihon.core.archive.archiveReader
 import uy.kohesive.injekt.injectLazy
+import java.io.IOException
 
 /**
  * Loader used to load a chapter from the downloaded chapters.
@@ -42,7 +42,7 @@ internal class DownloadPageLoader(
     }
 
     private suspend fun getPagesFromArchive(file: UniFile): List<ReaderPage> {
-        val loader = ArchivePageLoader(file.archiveReader(context)).also { archivePageLoader = it }
+        val loader = archivePageLoader ?: ArchivePageLoader(file.archiveReader(context)).also { archivePageLoader = it }
         return loader.getPages()
     }
 
@@ -50,7 +50,8 @@ internal class DownloadPageLoader(
         val pages = downloadManager.buildPageList(file)
         return pages.map { page ->
             ReaderPage(page.index, page.url, page.imageUrl) {
-                context.contentResolver.openInputStream(page.uri ?: Uri.EMPTY)!!
+                val uri = page.uri ?: throw IOException("Missing downloaded page URI")
+                context.contentResolver.openInputStream(uri) ?: throw IOException("Cannot open downloaded page")
             }.apply {
                 status = Page.State.Ready
             }

@@ -62,6 +62,21 @@ class ArchiveReader(pfd: ParcelFileDescriptor) : Closeable {
         }
     }
 
+    // KMK -->
+    /** The current entry stream is borrowed until the callback returns. */
+    fun forEachEntry(block: (ArchiveEntry, InputStream) -> Unit) {
+        val stream = openArchive(encrypted)
+        try {
+            while (true) {
+                val entry = stream.getNextEntry() ?: break
+                block(entry, stream)
+            }
+        } finally {
+            releaseArchive(stream)
+        }
+    }
+    // KMK <--
+
     fun getInputStream(entryName: String): InputStream? {
         val archive = openArchive(encrypted)
         var handedOff = false

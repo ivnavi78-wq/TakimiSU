@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: local catalogue, sorting, chapter listing, ComicInfo and EPUB covers
+# Control checkpoint: reader archives, merged chapter ordering, history and library workflows
 
 on:
   push:

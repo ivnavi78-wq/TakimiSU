@@ -32,56 +32,44 @@ class GetNextChapters(
     suspend fun await(mangaId: Long, onlyUnread: Boolean = true): List<Chapter> {
         val manga = getManga.await(mangaId) ?: return emptyList()
 
-        // SY -->
-        if (manga.source == MERGED_SOURCE_ID) {
-            val chapters = getMergedChaptersByMangaId.await(mangaId, applyFilter = true)
-                .sortedWith(getChapterSort(manga, sortDescending = false))
-
-            return if (onlyUnread) {
-                chapters.filterNot { it.read }
-            } else {
-                chapters
-            }
-        }
-        if (manga.isEhBasedManga()) {
-            val chapters = getChaptersByMangaId.await(mangaId, applyFilter = true)
-                .sortedWith(getChapterSort(manga, sortDescending = false))
-
-            return if (onlyUnread) {
-                chapters.takeLast(1).takeUnless { it.firstOrNull()?.read == true }.orEmpty()
-            } else {
-                chapters
-            }
-        }
-        // SY <--
-
-        val chapters = getChaptersByMangaId.await(mangaId, applyFilter = true)
-            .sortedWith(getChapterSort(manga, sortDescending = false))
-
-        return if (onlyUnread) {
-            chapters.filterNot { it.read }
-        } else {
-            chapters
-        }
+        return selectChapters(manga, orderedChapters(manga), onlyUnread)
     }
+
+    // KMK -->
+    private suspend fun orderedChapters(manga: Manga): List<Chapter> {
+        val chapters = if (manga.source == MERGED_SOURCE_ID) {
+            getMergedChaptersByMangaId.await(manga.id, applyFilter = true)
+        } else {
+            getChaptersByMangaId.await(manga.id, applyFilter = true)
+        }
+        return chapters.sortedWith(getChapterSort(manga, sortDescending = false))
+    }
+
+    private fun selectChapters(manga: Manga, chapters: List<Chapter>, onlyUnread: Boolean): List<Chapter> = when {
+        !onlyUnread -> chapters
+        manga.isEhBasedManga() && manga.source != MERGED_SOURCE_ID -> chapters.takeLast(1).filterNot { it.read }
+        else -> chapters.filterNot { it.read }
+    }
+    // KMK <--
 
     suspend fun await(
         mangaId: Long,
         fromChapterId: Long,
         onlyUnread: Boolean = true,
     ): List<Chapter> {
-        val chapters = await(mangaId, onlyUnread)
+        val manga = getManga.await(mangaId) ?: return emptyList()
+        val filteredChapters = orderedChapters(manga)
+        val chapters = selectChapters(manga, filteredChapters, onlyUnread)
         val currChapterIndex = chapters.indexOfFirst { it.id == fromChapterId }
         // KMK -->
         if (currChapterIndex == -1) {
             // Only unread chapters drop a read chapter too, so look for it among all the filtered chapters
-            val filteredChapters = if (onlyUnread) await(mangaId, onlyUnread = false) else chapters
             val fromChapterIndex = filteredChapters.indexOfFirst { it.id == fromChapterId }
             if (fromChapterIndex != -1) {
                 val nextChapterIds = filteredChapters.drop(fromChapterIndex + 1).mapTo(HashSet()) { it.id }
                 return chapters.filter { it.id in nextChapterIds }
             }
-            getChaptersAfterHiddenChapter(mangaId, fromChapterId, chapters, filteredChapters)?.let { return it }
+            getChaptersAfterHiddenChapter(manga, fromChapterId, chapters, filteredChapters)?.let { return it }
         }
         // KMK <--
         val nextChapters = chapters.subList(max(0, currChapterIndex), chapters.size)
@@ -98,7 +86,7 @@ class GetNextChapters(
         // Resume from the first unread chapter when the current one can't be found, e.g. it was deleted
         if (currChapterIndex == -1) {
             // An E-Hentai manga's chapters are versions of the gallery, so only the latest one is worth resuming
-            if (getManga.await(mangaId)?.isEhBasedManga() == true) return chapters.takeLast(1).filterNot { it.read }
+            if (manga.isEhBasedManga()) return chapters.takeLast(1).filterNot { it.read }
             return nextChapters.dropWhile { it.read }
         }
         // KMK <--
@@ -121,17 +109,16 @@ class GetNextChapters(
      * Returns null to keep the default behavior when the chapter can't be found or [filteredChapters] is empty.
      */
     private suspend fun getChaptersAfterHiddenChapter(
-        mangaId: Long,
+        manga: Manga,
         fromChapterId: Long,
         chapters: List<Chapter>,
         filteredChapters: List<Chapter>,
     ): List<Chapter>? {
         val fromChapter = getChapter.await(fromChapterId) ?: return null
         if (filteredChapters.isEmpty()) return null
-        val manga = getManga.await(mangaId) ?: return null
 
         val storedSourceOrders = if (manga.source == MERGED_SOURCE_ID) {
-            getMergedChaptersByMangaId.await(mangaId, dedupe = false, applyFilter = true)
+            getMergedChaptersByMangaId.await(manga.id, dedupe = false, applyFilter = true)
                 .associate { it.id to it.sourceOrder }
         } else {
             emptyMap()

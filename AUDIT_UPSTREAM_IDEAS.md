@@ -1,5 +1,52 @@
 # TakimiSU — полезные upstream-идеи и решения о переносе
 
+## 40 решений по читалке, объединениям и библиотеке
+
+Сверка на 3c3272b с Komikku fe08057, Mihon f7f2945 и TachiyomiSY c66aa22. В таблице «=» означает одинаковый Git blob относительно TakimiSU до правок, «≠» — различающееся содержимое, «—» — такого пути в ревизии нет. Сравнивались указанные реализации, а не вся подсистема. Строки 1–17 изменяют рабочий код, 18–40 фиксируют решения по переносу. Для № 26 открыт отдельный вопрос синхронизации.
+
+| № | Сценарий и исходник | Komikku / Mihon / SY | Решение |
+|---:|---|---|---|
+| 1 | [Распаковка главы в кэш](app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ArchivePageLoader.kt) | ≠ / ≠ / ≠ | Данные обычных страниц читаются из текущей записи. Сортировка готовых файлов сохраняет естественный порядок, одинаковые имена имеют отдельные файлы. |
+| 2 | [Ссылки на картинки EPUB](core/archive/src/main/kotlin/mihon/core/archive/EpubReader.kt) | ≠ / ≠ / ≠ | Разрешаются пути относительно документа и корня книги, экранированные пробелы и фрагменты. Внешние URL и выход выше корня пропускаются. |
+| 3 | [Порядок страниц EPUB](core/archive/src/main/kotlin/mihon/core/archive/EpubReader.kt) | ≠ / ≠ / ≠ | В порядке spine поддерживаются изображения как самостоятельные страницы, XHTML и SVG-обёртки с href или xlink:href. |
+| 4 | [Дата локальной главы](source-local/src/androidMain/kotlin/tachiyomi/source/local/metadata/EpubReaderExtensions.kt) | = / — / — | Принимаются ISO-даты, UTC, дробные секунды и смещения со двоеточием и без. После некорректной даты проверяется дата изменения. |
+| 5 | [Отмена открытия длинной книги](app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/EpubPageLoader.kt) | ≠ / ≠ / ≠ | Между документами spine проверяется отмена; потоки закрываются после разбора каждого документа. |
+| 6 | [Перестановка полок](domain/src/main/java/tachiyomi/domain/category/interactor/ReorderCategory.kt) | = / ≠ / ≠ | Выход за границы и перенос на прежнее место возвращают Unchanged. Записываются только изменившиеся порядковые номера. |
+| 7 | [Перестановка лент](domain/src/main/java/tachiyomi/domain/source/interactor/ReorderFeed.kt) | = / — / ≠ | Тот же принцип применён к лентам источника и общим лентам. Индекс проверяется на текущем списке под mutex. |
+| 8 | [Продолжить из истории](domain/src/main/java/tachiyomi/domain/history/interactor/GetNextChapters.kt) | = / ≠ / ≠ | Отбор непрочитанных и поиск позиции прочитанной главы используют одну отсортированную выборку. Особый случай галереи сохранён. |
+| 9 | [Долгое нажатие](app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/GestureDetectorWithLongTap.kt) | = / = / = | Отмена жеста освобождает копию MotionEvent. Новый DOWN снимает старый таймер; двойной тап не заводит лишнюю копию. |
+| 10 | [Выбор донора по числу глав](domain/src/main/java/tachiyomi/domain/chapter/interactor/GetMergedChaptersByMangaId.kt) | = / — / ≠ | Считаются главы каждого донора без отдельной коллекции всех его глав. При равенстве остаётся первый. |
+| 11 | [Приоритет переводов объединения](domain/src/main/java/tachiyomi/domain/chapter/interactor/GetMergedChaptersByMangaId.kt) | = / — / ≠ | Главы предыдущих доноров индексируются по номеру. Вставка после совпадения сохраняет порядок, неизвестные номера и повторные релизы одного донора. |
+| 12 | [Отмена загрузки объединения](domain/src/main/java/tachiyomi/domain/chapter/interactor/GetMergedChaptersByMangaId.kt) | = / — / ≠ | Отмена запроса к БД пробрасывается вызывающему вместо успешного пустого списка. |
+| 13 | [Закладки объединения](domain/src/main/java/tachiyomi/domain/chapter/interactor/GetBookmarkedChaptersByMangaId.kt) | = / ≠ / ≠ | Отмена получения закладок не преобразуется в отсутствие закладок. |
+| 14 | [Отключение трекера](domain/src/main/java/tachiyomi/domain/track/interactor/DeleteTrack.kt) | = / ≠ / ≠ | Отмена удаления связи передаётся вызывающей корутине. |
+| 15 | [Зоны касания](app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/ViewerNavigation.kt) | ≠ / ≠ / ≠ | При обработке тапа зоны проверяются до первого совпадения. В обычном режиме не строится копия списка; порядок зон и резервное действие меню сохранены. |
+| 16 | [Повторное открытие списка скачанных страниц](app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/DownloadPageLoader.kt) | ≠ / ≠ / ≠ | Загрузчик переиспользует уже открытый архив. Пропавший URI отдельной страницы возвращает ошибку чтения. |
+| 17 | [Чтение главы из папки](app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/DirectoryPageLoader.kt) | ≠ / ≠ / ≠ | Недоступный список файлов передаёт ошибку ввода-вывода; доступная пустая глава использует обычное сообщение об отсутствии страниц. |
+| 18 | [Ориентация для серии](app/src/main/java/eu/kanade/tachiyomi/ui/reader/setting/ReaderOrientation.kt) | = / ≠ / ≠ | Сохранить маску 0x38 и существующие значения портретной, альбомной и обратной ориентации для старых настроек. |
+| 19 | [Режим чтения серии](app/src/main/java/eu/kanade/tachiyomi/ui/reader/setting/ReadingMode.kt) | = / ≠ / ≠ | Сохранить действующие флаги направления, webtoon и непрерывного вертикального просмотра. |
+| 20 | [Жизненный цикл соседних глав](app/src/main/java/eu/kanade/tachiyomi/ui/reader/model/ViewerChapters.kt) | = / = / = | Текущая, предыдущая и следующая главы получают парные ref/unref при смене набора. |
+| 21 | [Перелистывание справа налево](app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/pager/PagerViewers.kt) | = / ≠ / ≠ | Следующая страница перемещает pager влево, предыдущая вправо; вертикальный режим использует собственную ось. |
+| 22 | [Предзагрузка длинной ленты](app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webtoon/WebtoonLayoutManager.kt) | = / = / = | У layout manager уже отключён item prefetch, так как используется дополнительное пространство раскладки. |
+| 23 | [Подсказка зон навигации](app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderNavigationOverlayView.kt) | = / — / — | Уже есть представление для отображения зон управления; повторный перенос того же представления ничего не добавит. |
+| 24 | [Сортировка глав](domain/src/main/java/tachiyomi/domain/chapter/service/ChapterSort.kt) | = / ≠ / ≠ | Обработаны порядок источника, номер, дата и алфавит с направлением из настроек серии. |
+| 25 | [Фильтры истории](domain/src/main/java/tachiyomi/domain/history/interactor/GetHistory.kt) | = / ≠ / ≠ | У запроса уже есть признаки незаконченной серии, главы и тайтла вне библиотеки. |
+| 26 | [Удаление истории](domain/src/main/java/tachiyomi/domain/history/interactor/RemoveHistory.kt) | = / ≠ / ≠ | Оставить пакетное удаление выбранных записей TakimiSU. В SY удаление передаёт отметку времени для синхронизации. Перенос отложен до проверки удаления и повторной синхронизации на двух устройствах. |
+| 27 | [Статистика чтения](domain/src/main/java/tachiyomi/domain/history/interactor/GetTotalReadDuration.kt) | = / ≠ / ≠ | Суммарное время запрашивается у репозитория; отдельный счётчик в интерфейсе не требуется. |
+| 28 | [Переименование категории](domain/src/main/java/tachiyomi/domain/category/interactor/RenameCategory.kt) | = / ≠ / ≠ | В частичном обновлении меняется имя по ID, сохранены порядок и признаки категории. |
+| 29 | [Скрытие категории](domain/src/main/java/tachiyomi/domain/category/interactor/HideCategory.kt) | = / — / — | Обновляется флаг hidden по ID; содержимое полки остаётся в библиотеке. |
+| 30 | [Фильтры списка глав](domain/src/main/java/tachiyomi/domain/manga/interactor/SetMangaChapterFlags.kt) | = / ≠ / ≠ | Изменение одного фильтра маскирует лишь его биты; отдельная операция принимает полный комплект параметров. |
+| 31 | [Импорт найденных тайтлов](domain/src/main/java/tachiyomi/domain/manga/interactor/NetworkToLocalManga.kt) | = / ≠ / ≠ | Пакетная и одиночная формы поддерживают updateInfo=false для сохранения уже загруженных деталей. |
+| 32 | [Доноры скачивания](domain/src/main/java/tachiyomi/domain/manga/interactor/GetMergedMangaForDownloading.kt) | = / — / ≠ | Загрузка обращается к специализированному запросу состава объединения по mergeId. |
+| 33 | [Настройки объединения](domain/src/main/java/tachiyomi/domain/manga/interactor/UpdateMergedSettings.kt) | = / — / ≠ | Есть одиночное и пакетное обновления настроек через один репозиторий. |
+| 34 | [Заметки тайтла](domain/src/main/java/tachiyomi/domain/manga/interactor/UpdateMangaNotes.kt) | = / ≠ / ≠ | Заметка изменяется частичным обновлением по ID, без перезаписи остальных полей. |
+| 35 | [Поиск по источнику](domain/src/main/java/tachiyomi/domain/source/interactor/GetRemoteManga.kt) | = / ≠ / ≠ | Популярное, новое и обычный поиск направляются в отдельные методы репозитория; пользовательские фильтры передаются поиску. |
+| 36 | [Добавление каталога расширений](domain/src/main/java/mihon/domain/extension/interactor/AddExtensionStore.kt) | = / ≠ / ≠ | Вставка возвращает Result вызывающему; повторный слой преобразования результата не нужен. |
+| 37 | [Отключение каталога расширений](domain/src/main/java/mihon/domain/extension/interactor/RemoveExtensionStore.kt) | = / ≠ / ≠ | Операция удаляет выбранный каталог по URL индекса. |
+| 38 | [Обновление каталогов расширений](domain/src/main/java/mihon/domain/extension/interactor/UpdateExtensionStores.kt) | = / ≠ / ≠ | Метод возвращает агрегированный результат refreshAll вызывающему экрану. |
+| 39 | [Статус подписки трекера](domain/src/main/java/tachiyomi/domain/track/interactor/IsTrackUnfollowed.kt) | = / — / ≠ | Пара trackerId/status определяет состояние MDList; общий статус для других трекеров не подставляется. |
+| 40 | [Журнал обновления библиотеки](domain/src/main/java/tachiyomi/domain/libraryUpdateError/interactor/GetLibraryUpdateErrorWithRelations.kt) | = / — / — | Предоставляется наблюдаемая выборка ошибок со связями; повторно собирать связи в интерфейсе не требуется. |
+
 ## UP-003 · Обновление после пропущенного релиза
 
 UP-003: продолжаем адаптацию принципа ReleaseSchedule из закреплённых Mihon/SY. Подтверждённая новая глава учитывается и при пропуске всего предыдущего окна; для старой публикации сохраняется увеличение интервала при долгом отсутствии новых глав. Статистику берём по тем же последним различным дням без сортировки всех записей.

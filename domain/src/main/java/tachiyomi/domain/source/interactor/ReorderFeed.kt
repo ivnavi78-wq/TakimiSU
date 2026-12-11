@@ -26,14 +26,16 @@ class ReorderFeed(
             }
 
             val currentIndex = feeds.indexOfFirst { it.id == feed.id }
-            if (currentIndex == -1) {
+            // KMK -->
+            if (currentIndex == -1 || newIndex !in feeds.indices || currentIndex == newIndex) {
                 return@withNonCancellableContext Result.Unchanged
             }
 
             try {
                 feeds.add(newIndex, feeds.removeAt(currentIndex))
 
-                val updates = feeds.mapIndexed { index, feed ->
+                val updates = feeds.mapIndexedNotNull { index, feed ->
+                    if (feed.feedOrder == index.toLong()) return@mapIndexedNotNull null
                     FeedSavedSearchUpdate(
                         id = feed.id,
                         feedOrder = index.toLong(),
@@ -41,6 +43,7 @@ class ReorderFeed(
                 }
 
                 feedSavedSearchRepository.updatePartial(updates)
+                // KMK <--
                 Result.Success
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e)

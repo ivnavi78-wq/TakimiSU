@@ -99,7 +99,7 @@ class GetNextChaptersTest {
         getNextChapters.await(MANGA_ID, 6, onlyUnread = true).ids() shouldBe listOf(7L)
         getNextChapters.await(MANGA_ID, 2, onlyUnread = true).ids() shouldBe listOf(3L, 5, 7)
         // The filtered chapters are only loaded once more, to place the read chapter
-        coVerify(exactly = 4) { getChaptersByMangaId.await(MANGA_ID, applyFilter = true) }
+        coVerify(exactly = 2) { getChaptersByMangaId.await(MANGA_ID, applyFilter = true) }
         coVerify(exactly = 0) { getChapter.await(any<Long>()) }
     }
 
