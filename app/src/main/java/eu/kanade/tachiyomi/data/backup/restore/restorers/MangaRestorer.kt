@@ -22,7 +22,6 @@ import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.FetchInterval
-import tachiyomi.domain.manga.interactor.GetFlatMetadataById
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
 import tachiyomi.domain.manga.interactor.InsertFlatMetadata
 import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
@@ -51,7 +50,6 @@ class MangaRestorer(
     // SY -->
     private val setCustomMangaInfo: SetCustomMangaInfo = Injekt.get(),
     private val insertFlatMetadata: InsertFlatMetadata = Injekt.get(),
-    private val getFlatMetadataById: GetFlatMetadataById = Injekt.get(),
     // SY <--
     private val beforeRestore: suspend (BackupManga, Manga?) -> Unit = { _, _ -> },
     private val expectedCustomInfo: ((Long) -> CustomMangaInfo?)? = null,
@@ -789,9 +787,7 @@ class MangaRestorer(
     }
 
     private suspend fun restoreFlatMetadata(mangaId: Long, backupFlatMetadata: BackupFlatMetadata) {
-        if (getFlatMetadataById.await(mangaId) == null) {
-            insertFlatMetadata.await(backupFlatMetadata.getFlatMetadata(mangaId))
-        }
+        insertFlatMetadata.restoreIfMissing(backupFlatMetadata.getFlatMetadata(mangaId))
     }
 
     private fun restoreEditedInfo(mangaJson: CustomMangaInfo?) {

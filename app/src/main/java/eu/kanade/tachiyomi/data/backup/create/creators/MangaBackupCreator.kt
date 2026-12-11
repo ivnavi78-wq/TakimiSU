@@ -12,31 +12,23 @@ import eu.kanade.tachiyomi.data.backup.models.backupTrackMapper
 import eu.kanade.tachiyomi.data.backup.models.metadata.BackupSearchMetadata
 import eu.kanade.tachiyomi.data.backup.models.metadata.BackupSearchTag
 import eu.kanade.tachiyomi.data.backup.models.metadata.BackupSearchTitle
-import eu.kanade.tachiyomi.source.online.MetadataSource
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import exh.source.MERGED_SOURCE_ID
-import exh.source.getMainSource
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.MemoColumnAdapter
 import tachiyomi.data.manga.MangaMapper
-import tachiyomi.domain.category.interactor.GetCategories
-import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
 import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
-import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
 class MangaBackupCreator(
     private val handler: DatabaseHandler = Injekt.get(),
-    private val getCategories: GetCategories = Injekt.get(),
-    private val getHistory: GetHistory = Injekt.get(),
     // SY -->
-    private val sourceManager: SourceManager = Injekt.get(),
     private val getCustomMangaInfo: GetCustomMangaInfo = Injekt.get(),
     // SY <--
 ) {
@@ -118,10 +110,7 @@ class MangaBackupCreator(
                     mergedQueries.getBackupReferencesByMergeIds(mergeIds, backupMergedMangaReferenceMapper)
                         .executeAsList().groupBy({ it.first }, { it.second })
                 }
-                val metadataIds = owners.values.filter {
-                    sourceManager.get(it.source)?.getMainSource<MetadataSource<*, *>>() != null
-                }.map { it.id }
-                val metadata = backupFlatMetadata(metadataIds)
+                val metadata = backupFlatMetadata(ids)
                 // KMK <--
                 batch.map { selected ->
                     currentCoroutineContext().ensureActive()

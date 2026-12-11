@@ -23,6 +23,10 @@ interface MangaMetadataRepository {
 
     suspend fun insertFlatMetadata(flatMetadata: FlatMetadata)
 
+    // KMK -->
+    suspend fun insertFlatMetadataIfMissing(flatMetadata: FlatMetadata)
+    // KMK <--
+
     suspend fun insertMetadata(metadata: RaisedSearchMetadata) = insertFlatMetadata(metadata.flatten())
 
     suspend fun getExhFavoriteMangaWithMetadata(): List<Manga>

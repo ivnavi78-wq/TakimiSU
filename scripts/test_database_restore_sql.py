@@ -65,6 +65,27 @@ class RestoreSqlTest(unittest.TestCase):
                     sql = query(table, batch).replace(":ids", "(" + ",".join("?" for _ in ids) + ")")
                     self.assertEqual(self.db.execute(sql, ids).fetchall(), expected)
 
+    def test_metadata_restore_skips_existing_owner_and_rolls_back_invalid_children(self):
+        self.db.executescript(schema("search_metadata", "selectAll"))
+        self.db.executescript(schema("search_titles", "selectByMangaId"))
+        lookup = query("search_metadata", "existingOwner")
+
+        def restore(owner, title):
+            with self.db:
+                if self.db.execute(lookup, {"mangaId": owner}).fetchone() is not None:
+                    return
+                self.db.execute(query("search_metadata", "upsert"), {
+                    "mangaId": owner, "uploader": None, "extra": "local", "indexedExtra": None, "extraVersion": 1,
+                })
+                self.db.execute(query("search_titles", "insert"), (owner, title, 1))
+
+        restore(1, "Original alias")
+        restore(1, "Replacement")
+        self.assertEqual(self.db.execute("SELECT title FROM search_titles").fetchall(), [("Original alias",)])
+        with self.assertRaises(sqlite3.IntegrityError):
+            restore(2, None)
+        self.assertIsNone(self.db.execute(lookup, {"mangaId": 2}).fetchone())
+
     def clear_flags(self, manga_id):
         for table in ("mangas", "chapters"):
             self.db.execute(query(table, "resetIsSyncingForManga"), {"mangaId": manga_id})

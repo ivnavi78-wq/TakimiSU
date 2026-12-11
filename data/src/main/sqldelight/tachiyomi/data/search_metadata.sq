@@ -42,6 +42,9 @@ deleteAll:
 DELETE FROM search_metadata;
 
 -- KMK -->
+existingOwner:
+SELECT manga_id FROM search_metadata WHERE manga_id = :mangaId;
+
 getBackupMetadataByMangaIds:
 SELECT manga_id, uploader, extra, indexed_extra, extra_version FROM search_metadata
 WHERE manga_id IN :ids

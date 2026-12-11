@@ -19,6 +19,10 @@ class InsertFlatMetadata(
         }
     }
 
+    // KMK -->
+    suspend fun restoreIfMissing(flatMetadata: FlatMetadata) = mangaMetadataRepository.insertFlatMetadataIfMissing(flatMetadata)
+    // KMK <--
+
     override suspend fun await(metadata: RaisedSearchMetadata) {
         try {
             mangaMetadataRepository.insertMetadata(metadata)

@@ -39,10 +39,16 @@ class MangaMetadataRepositoryImpl(
         return handler.subscribeToList { search_titlesQueries.selectByMangaId(id, ::searchTitleMapper) }
     }
 
-    override suspend fun insertFlatMetadata(flatMetadata: FlatMetadata) {
+    // KMK -->
+    override suspend fun insertFlatMetadata(flatMetadata: FlatMetadata) = writeFlatMetadata(flatMetadata, onlyIfMissing = false)
+
+    override suspend fun insertFlatMetadataIfMissing(flatMetadata: FlatMetadata) = writeFlatMetadata(flatMetadata, onlyIfMissing = true)
+
+    private suspend fun writeFlatMetadata(flatMetadata: FlatMetadata, onlyIfMissing: Boolean) {
         require(flatMetadata.metadata.mangaId != -1L)
 
         handler.await(true) {
+            if (onlyIfMissing && search_metadataQueries.existingOwner(flatMetadata.metadata.mangaId).executeAsOneOrNull() != null) return@await
             flatMetadata.metadata.run {
                 search_metadataQueries.upsert(mangaId, uploader, extra, indexedExtra, extraVersion.toLong())
             }
@@ -56,6 +62,8 @@ class MangaMetadataRepositoryImpl(
             }
         }
     }
+
+    // KMK <--
 
     override suspend fun getExhFavoriteMangaWithMetadata(): List<Manga> {
         return handler.awaitList {
