@@ -110,6 +110,16 @@ jobs:
             fi
           done
           adb logcat -d -s R7A-frames:I > evidence/reader-frames.txt
+          adb shell pm clear "$package"
+          adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+          if timeout 540 adb shell am instrument -w -r -e class eu.kanade.tachiyomi.r7a.LibraryWorkloadTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee evidence/library-workload.txt &&
+            grep -Eq '^OK \(1 test\)' evidence/library-workload.txt; then
+            echo "Library workload passed"
+          else
+            adb logcat -d -t 500 > evidence/library-logcat.txt
+            failed=1
+          fi
+          adb logcat -d -s R3-queue:I > evidence/queue-metrics.txt
           exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()
