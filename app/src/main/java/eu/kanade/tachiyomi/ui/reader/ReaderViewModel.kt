@@ -201,6 +201,7 @@ class ReaderViewModel @JvmOverloads constructor(
     }
 
     private fun cancelDownload(chapterId: Long) {
+        interruptedDownloads.remove(chapterId)
         viewModelScope.launch {
             val activeDownload = downloadManager.getQueuedDownloadOrNull(chapterId) ?: return@launch
             downloadManager.cancelQueuedDownloads(listOf(activeDownload))
@@ -209,6 +210,7 @@ class ReaderViewModel @JvmOverloads constructor(
     }
 
     private fun deleteChapter(chapter: Chapter) {
+        interruptedDownloads.remove(chapter.id)
         viewModelScope.launchNonCancellable {
             try {
                 val manga = if (manga?.source == MERGED_SOURCE_ID) {
@@ -248,7 +250,9 @@ class ReaderViewModel @JvmOverloads constructor(
     private val chapterReadStartTime = AtomicReference<ReadTimer?>(null)
     private var readerResumed = false
 
-    private var chapterToDownload: Download? = null
+    // KMK -->
+    private val interruptedDownloads = java.util.Collections.synchronizedMap(linkedMapOf<Long, Download>())
+    // KMK <--
 
     private val unfilteredChapterList by lazy {
         val manga = manga!!
@@ -414,13 +418,13 @@ class ReaderViewModel @JvmOverloads constructor(
     }
 
     override fun onCleared() {
-        val currentChapters = state.value.viewerChapters
-        if (currentChapters != null) {
-            currentChapters.unref()
-            chapterToDownload?.let {
-                downloadManager.addDownloadsToStartOfQueue(listOf(it))
-            }
+        // KMK -->
+        state.value.viewerChapters?.unref()
+        val pending = synchronized(interruptedDownloads) {
+            interruptedDownloads.values.toList().also { interruptedDownloads.clear() }
         }
+        if (pending.isNotEmpty()) downloadManager.addDownloadsToStartOfQueue(pending)
+        // KMK <--
     }
 
     /**
@@ -579,17 +583,19 @@ class ReaderViewModel @JvmOverloads constructor(
         try {
             withUIContext {
                 previousSession = takeReadSession()
+                // KMK -->
+                // Queue mutations and reference counting must run once even if StateFlow retries its update.
+                cancelQueuedDownloads(newChapters.currChapter)?.let { interruptedDownloads[it.chapter.id] = it }
+                val previousChapters = state.value.viewerChapters
+                newChapters.ref()
                 mutableState.update {
-                    // Add new references first to avoid unnecessary recycling
-                    newChapters.ref()
-                    it.viewerChapters?.unref()
-
-                    chapterToDownload = cancelQueuedDownloads(newChapters.currChapter)
                     it.copy(
                         viewerChapters = newChapters,
                         bookmarked = newChapters.currChapter.chapter.bookmark,
                     )
                 }
+                previousChapters?.unref()
+                // KMK <--
                 startReadTimerIfResumed()
             }
         } finally {
@@ -842,7 +848,7 @@ class ReaderViewModel @JvmOverloads constructor(
         val chapterToDelete = chapterList.getOrNull(currentChapterPosition - removeAfterReadSlots)
 
         // If chapter is completely read, no need to download it
-        chapterToDownload = null
+        currentChapter.chapter.id?.let(interruptedDownloads::remove)
 
         if (chapterToDelete != null) {
             enqueueDeleteReadChapters(chapterToDelete)

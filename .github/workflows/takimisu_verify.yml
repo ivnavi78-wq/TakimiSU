@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: manual priority download across manga, reader and updates
+# Control checkpoint: restore interrupted chapter downloads when the reader closes
 
 on:
   push:

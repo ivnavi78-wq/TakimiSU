@@ -115,13 +115,15 @@ class DownloadJob(private val context: Context, workerParams: WorkerParameters) 
         private val workerMutex = Mutex()
         private const val TAG = "Downloader"
 
-        fun start(context: Context) {
+        // KMK -->
+        fun start(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE) {
             val request = OneTimeWorkRequestBuilder<DownloadJob>()
                 .addTag(TAG)
                 .build()
             WorkManager.getInstance(context)
-                .enqueueUniqueWork(TAG, ExistingWorkPolicy.REPLACE, request)
+                .enqueueUniqueWork(TAG, policy, request)
         }
+        // KMK <--
 
         fun stop(context: Context) {
             WorkManager.getInstance(context)

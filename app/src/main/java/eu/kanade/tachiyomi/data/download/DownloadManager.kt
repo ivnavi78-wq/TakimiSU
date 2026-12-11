@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
+import androidx.work.ExistingWorkPolicy
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.Source
@@ -173,8 +174,8 @@ class DownloadManager(
     fun addDownloadsToStartOfQueue(downloads: List<Download>) {
         // KMK -->
         if (!downloader.prioritizeDownloads(downloads)) return
+        if (!downloader.isRunning) DownloadJob.start(context, ExistingWorkPolicy.KEEP)
         // KMK <--
-        if (!DownloadJob.isRunning(context)) startDownloads()
     }
 
     private suspend fun hasExclusiveDownloadFolder(
