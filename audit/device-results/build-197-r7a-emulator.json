@@ -1,0 +1,306 @@
+{
+  "run_id": 48876973649,
+  "baseline": 190,
+  "candidate": 197,
+  "workload": "Установленный подписанный x86_64 APK, пустая библиотека, пять холодных запусков процесса после прогрева на каждом эмуляторе. PSS через одну секунду после выхода Activity в resumed. Кадры собраны для окна запуска.",
+  "results": [
+    {
+      "api": 36,
+      "page_size": 4096,
+      "verified_upgrade": true,
+      "builds": {
+        "190": {
+          "samples": [
+            {
+              "cold_activity_ms": 6946,
+              "pss_kib": 75049,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 8015,
+              "pss_kib": 76155,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6898,
+              "pss_kib": 76360,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6871,
+              "pss_kib": 70102,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7809,
+              "pss_kib": 70732,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            }
+          ],
+          "median_cold_activity_ms": 6946,
+          "median_pss_kib": 75049
+        },
+        "197": {
+          "samples": [
+            {
+              "cold_activity_ms": 6284,
+              "pss_kib": 68677,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6205,
+              "pss_kib": 68593,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6332,
+              "pss_kib": 68863,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6636,
+              "pss_kib": 67999,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6955,
+              "pss_kib": 68643,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            }
+          ],
+          "median_cold_activity_ms": 6332,
+          "median_pss_kib": 68643
+        }
+      }
+    },
+    {
+      "api": 37,
+      "page_size": 4096,
+      "verified_upgrade": true,
+      "builds": {
+        "190": {
+          "samples": [
+            {
+              "cold_activity_ms": 8616,
+              "pss_kib": 74573,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 8176,
+              "pss_kib": 74623,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7934,
+              "pss_kib": 75373,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7625,
+              "pss_kib": 75113,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7847,
+              "pss_kib": 75408,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            }
+          ],
+          "median_cold_activity_ms": 7934,
+          "median_pss_kib": 75113
+        },
+        "197": {
+          "samples": [
+            {
+              "cold_activity_ms": 6349,
+              "pss_kib": 90038,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7162,
+              "pss_kib": 73490,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6413,
+              "pss_kib": 73542,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6631,
+              "pss_kib": 73744,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6628,
+              "pss_kib": 73643,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            }
+          ],
+          "median_cold_activity_ms": 6628,
+          "median_pss_kib": 73643
+        }
+      }
+    },
+    {
+      "api": 37,
+      "page_size": 16384,
+      "verified_upgrade": true,
+      "builds": {
+        "190": {
+          "samples": [
+            {
+              "cold_activity_ms": 8401,
+              "pss_kib": 73588,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 9215,
+              "pss_kib": 73717,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 8153,
+              "pss_kib": 74099,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 9010,
+              "pss_kib": 76716,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7349,
+              "pss_kib": 76668,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            }
+          ],
+          "median_cold_activity_ms": 8401,
+          "median_pss_kib": 74099
+        },
+        "197": {
+          "samples": [
+            {
+              "cold_activity_ms": 6736,
+              "pss_kib": 93683,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6896,
+              "pss_kib": 76202,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7470,
+              "pss_kib": 75454,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7085,
+              "pss_kib": 75277,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7474,
+              "pss_kib": 74161,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            }
+          ],
+          "median_cold_activity_ms": 7085,
+          "median_pss_kib": 75454
+        }
+      }
+    }
+  ],
+  "source_commit": "b5942eb375df4ad58d221015496c472ba27acd5c",
+  "reader_workload": "Отладочная сборка с тестовыми данными. Шесть свайпов по восьми страницам JPEG на программном рендерере. Время холодного запуска в разделе results измерялось отдельно на подписанных APK.",
+  "reader_integration_run": 48876973623,
+  "reader_frames_first_attempt": [
+    {
+      "api": 36,
+      "page_size": 4096,
+      "frames": 43,
+      "janky_frames": 39
+    },
+    {
+      "api": 37,
+      "page_size": 4096,
+      "frames": 74,
+      "janky_frames": 61
+    },
+    {
+      "api": 37,
+      "page_size": 16384,
+      "frames": 92,
+      "janky_frames": 72
+    }
+  ],
+  "final_integration_run": 48880563427,
+  "final_integration_scenarios": [
+    "seedQueue",
+    "verifyQueueInNewProcess",
+    "decodeReaderFormats",
+    "galleryReplacementSurvivesSourceFailure",
+    "rotateLocalReader",
+    "webViewRecoversAfterRendererExit",
+    "rotatedExtensionLoadsAcrossGenerations",
+    "tlsToLocalSource",
+    "loseAndRegainDownloadNetwork",
+    "cancelForegroundRestore",
+    "revokedDocumentGrantAfterAdmission",
+    "systemTimeoutForegroundRestore"
+  ],
+  "final_integration_results": [
+    {
+      "api": 36,
+      "page_size": 4096,
+      "passed": 12,
+      "frames": 56,
+      "janky_frames": 55
+    },
+    {
+      "api": 37,
+      "page_size": 4096,
+      "passed": 12,
+      "frames": 68,
+      "janky_frames": 58
+    },
+    {
+      "api": 37,
+      "page_size": 16384,
+      "passed": 12,
+      "frames": 79,
+      "janky_frames": 66
+    }
+  ]
+}

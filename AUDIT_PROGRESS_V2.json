@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-11",
-  "snapshot": "R7A: Verification Only прошёл без APK. Gradle/SQLDelight, Spotless, 43 SQLite-проверки и 632 JVM-теста успешны. Один опциональный замер памяти пропущен. Lint: 0 ошибок, 173 предупреждения и 6 подсказок, без NewApi и InlinedApi. Проверка 16 объединённых нативных библиотек ARM64 и x86_64 на выравнивание ELF 16 КБ прошла. https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 R7 проверен Verification Only 48768990555, job 149928127028, SHA 46217d23d69f50254ef81e9bf3a0a792aa56fe93: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48768990555. Приёмка Android открыта. R7: точная база Komikku, граф Gradle, пять сравнений, адаптация кэша, каталога и рекомендаций. audit/r7-architecture.md. Приёмка Android открыта. UP-003 overdue release handling and bounded estimator tested in isolation; grouped Android Gradle open. UP-002 stored metadata export/atomic restore: 0b9eaac, 40 SQLite checks passed. Joint verification run 48718010518 blocked on Maven HTTP 429. UP-001 compressed batches at 1caa661: local 14 JVM checks and synthetic 64 MiB roundtrip passed. Full CI blocked before compilation by Maven HTTP 429, Android heap and SAF acceptance open. Merged donor refresh/cancellation and release planning verified by Verify #46 at 4a40fc5; device acceptance open. Release calendar/queue preflight implementation and local SQL evidence: AUDIT_PROGRESS.md#release-date-batches. Branch previously reconciled through 1ea468b. Verify #42 covers bc3a5c5. Those subsequent application commits are included in Verify #46. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
+  "snapshot": "R7A 197: 12 инструментальных сценариев на каждой из трёх конфигураций; подписанное обновление 190 → 197 подтверждено на Android 16/17 (4 КБ и 16 КБ). V=8/8, C=4/8. Открыты P-043/044/046/049; облачный SAF с учётной записью, различимость AMOLED, плавность и батарея на телефоне. audit/r7a-android-16-17.md. R7 проверен Verification Only 48768990555, job 149928127028, SHA 46217d23d69f50254ef81e9bf3a0a792aa56fe93: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48768990555. Приёмка Android открыта. R7: точная база Komikku, граф Gradle, пять сравнений, адаптация кэша, каталога и рекомендаций. audit/r7-architecture.md. Приёмка Android открыта. UP-003 overdue release handling and bounded estimator tested in isolation; grouped Android Gradle open. UP-002 stored metadata export/atomic restore: 0b9eaac, 40 SQLite checks passed. Joint verification run 48718010518 blocked on Maven HTTP 429. UP-001 compressed batches at 1caa661: local 14 JVM checks and synthetic 64 MiB roundtrip passed. Full CI blocked before compilation by Maven HTTP 429, Android heap and SAF acceptance open. Merged donor refresh/cancellation and release planning verified by Verify #46 at 4a40fc5; device acceptance open. Release calendar/queue preflight implementation and local SQL evidence: AUDIT_PROGRESS.md#release-date-batches. Branch previously reconciled through 1ea468b. Verify #42 covers bc3a5c5. Those subsequent application commits are included in Verify #46. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
   "phases": [
     "audit",
     "implementation",
@@ -5384,7 +5384,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -5405,27 +5405,29 @@
         "tests": [
           {
             "task": "Сверить проверяемые сценарии Android",
-            "state": "partial",
-            "evidence": "audit/r7a-android-16-17.md"
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · audit/r7a-android-16-17.md"
           }
         ],
         "ci": [
           {
             "task": "Пройти компиляцию и проверки платформы",
             "state": "done",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 · b6f421c127af97a8a2f08cbf820a3493de50e866 · audit/r7a-android-16-17.md"
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48872494445 · 639 JVM, 1 пропуск, 43 SQLite, lint без ошибок · audit/r7a-android-16-17.md"
           }
         ],
         "integration": [
           {
             "task": "Проверить расширения поколения 1.4/1.6 и сохранение обложки",
-            "state": "open"
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48876973649 · Оба поколения расширений, смена подписи, запись обложки и обновление с 190 на Android 16 и 17."
           }
         ],
         "acceptance": [
           {
             "task": "Подтвердить работу на Android 16/17 и закрыть критерии",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md · Оба поколения расширений, смена подписи, запись обложки и обновление с 190 на Android 16 и 17."
           }
         ]
       }
@@ -5445,7 +5447,7 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
       "detail": "specific_tasks",
@@ -5467,27 +5469,29 @@
         "tests": [
           {
             "task": "Сверить проверяемые сценарии Android",
-            "state": "partial",
-            "evidence": "audit/r7a-android-16-17.md"
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · audit/r7a-android-16-17.md"
           }
         ],
         "ci": [
           {
             "task": "Пройти компиляцию и проверки платформы",
             "state": "done",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 · b6f421c127af97a8a2f08cbf820a3493de50e866 · audit/r7a-android-16-17.md"
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48872494445 · 639 JVM, 1 пропуск, 43 SQLite, lint без ошибок · audit/r7a-android-16-17.md"
           }
         ],
         "integration": [
           {
             "task": "Проверить остановку процесса, ограничения фона, потерю сети и возврат загрузки",
-            "state": "open"
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48876973649 · Очередь после остановки процесса, сеть, ручная отмена и системный тайм-аут FGS проверены. На телефоне остаются расход батареи и проверка содержимого недокачанной главы после смены сети."
           }
         ],
         "acceptance": [
           {
             "task": "Подтвердить работу на Android 16/17 и закрыть критерии",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/r7a-android-16-17.md · Очередь после остановки процесса, сеть, ручная отмена и системный тайм-аут FGS проверены. На телефоне остаются расход батареи и проверка содержимого недокачанной главы после смены сети."
           }
         ]
       }
@@ -5507,7 +5511,7 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
       "detail": "specific_tasks",
@@ -5529,27 +5533,29 @@
         "tests": [
           {
             "task": "Сверить проверяемые сценарии Android",
-            "state": "partial",
-            "evidence": "audit/r7a-android-16-17.md"
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · audit/r7a-android-16-17.md"
           }
         ],
         "ci": [
           {
             "task": "Пройти компиляцию и проверки платформы",
             "state": "done",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 · b6f421c127af97a8a2f08cbf820a3493de50e866 · audit/r7a-android-16-17.md"
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48872494445 · 639 JVM, 1 пропуск, 43 SQLite, lint без ошибок · audit/r7a-android-16-17.md"
           }
         ],
         "integration": [
           {
             "task": "Проверить провайдеры SAF, отзыв разрешения, обновление поверх 190 и экспорт",
-            "state": "open"
+            "state": "partial",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48876973649 · MediaStore, временный и отозванный SAF-доступ, чтение старого формата и установка поверх 190 проверены. Остался реальный облачный SAF-провайдер с аккаунтом."
           }
         ],
         "acceptance": [
           {
             "task": "Подтвердить работу на Android 16/17 и закрыть критерии",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/r7a-android-16-17.md · MediaStore, временный и отозванный SAF-доступ, чтение старого формата и установка поверх 190 проверены. Остался реальный облачный SAF-провайдер с аккаунтом."
           }
         ]
       }
@@ -5569,8 +5575,8 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
-        "C": 0
+        "V": 1,
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -5591,27 +5597,29 @@
         "tests": [
           {
             "task": "Сверить проверяемые сценарии Android",
-            "state": "partial",
-            "evidence": "audit/r7a-android-16-17.md"
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · audit/r7a-android-16-17.md"
           }
         ],
         "ci": [
           {
             "task": "Пройти компиляцию и проверки платформы",
             "state": "done",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 · b6f421c127af97a8a2f08cbf820a3493de50e866 · audit/r7a-android-16-17.md"
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48872494445 · 639 JVM, 1 пропуск, 43 SQLite, lint без ошибок · audit/r7a-android-16-17.md"
           }
         ],
         "integration": [
           {
             "task": "Проверить WebView, смену renderer, расширения с ротацией подписи и TLS",
-            "state": "open"
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48876973649 · WebView после гибели рендерера, локальный HTTPS с клиентом приложения, расширения 1.4/1.6 и реальная история ротации сертификата. Платформенный запасной путь сохранён."
           }
         ],
         "acceptance": [
           {
             "task": "Подтвердить работу на Android 16/17 и закрыть критерии",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md · WebView после гибели рендерера, локальный HTTPS с клиентом приложения, расширения 1.4/1.6 и реальная история ротации сертификата. Платформенный запасной путь сохранён."
           }
         ]
       }
@@ -5631,7 +5639,7 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
       "detail": "specific_tasks",
@@ -5653,27 +5661,29 @@
         "tests": [
           {
             "task": "Сверить проверяемые сценарии Android",
-            "state": "partial",
-            "evidence": "audit/r7a-android-16-17.md"
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · audit/r7a-android-16-17.md"
           }
         ],
         "ci": [
           {
             "task": "Пройти компиляцию и проверки платформы",
             "state": "done",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 · b6f421c127af97a8a2f08cbf820a3493de50e866 · audit/r7a-android-16-17.md"
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48872494445 · 639 JVM, 1 пропуск, 43 SQLite, lint без ошибок · audit/r7a-android-16-17.md"
           }
         ],
         "integration": [
           {
             "task": "Проверить полноэкранный режим, поворот, жест Назад и низкую яркость",
-            "state": "open"
+            "state": "partial",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48876973649 · Отрисовка локальной главы, обе ориентации, insets, два окна и системный жест проверены. Осталась различимость на физическом AMOLED при низкой яркости."
           }
         ],
         "acceptance": [
           {
             "task": "Подтвердить работу на Android 16/17 и закрыть критерии",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/r7a-android-16-17.md · Отрисовка локальной главы, обе ориентации, insets, два окна и системный жест проверены. Осталась различимость на физическом AMOLED при низкой яркости."
           }
         ]
       }
@@ -5694,7 +5704,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -5715,27 +5725,29 @@
         "tests": [
           {
             "task": "Сверить проверяемые сценарии Android",
-            "state": "partial",
-            "evidence": "audit/r7a-android-16-17.md"
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · audit/r7a-android-16-17.md"
           }
         ],
         "ci": [
           {
             "task": "Пройти компиляцию и проверки платформы",
             "state": "done",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 · b6f421c127af97a8a2f08cbf820a3493de50e866 · audit/r7a-android-16-17.md"
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48872494445 · 639 JVM, 1 пропуск, 43 SQLite, lint без ошибок · audit/r7a-android-16-17.md"
           }
         ],
         "integration": [
           {
             "task": "Проверить форматы читалки и 16 КБ на Android",
-            "state": "open"
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48876973649 · Пять форматов проверены по размерам и цвету пикселя, включая Android 17 с реальными 16384 байтами страницы в гостевой ОС. ELF и ZIP финальных 64-битных APK проверены."
           }
         ],
         "acceptance": [
           {
             "task": "Подтвердить работу на Android 16/17 и закрыть критерии",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md · Пять форматов проверены по размерам и цвету пикселя, включая Android 17 с реальными 16384 байтами страницы в гостевой ОС. ELF и ZIP финальных 64-битных APK проверены."
           }
         ]
       }
@@ -5756,7 +5768,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -5777,27 +5789,29 @@
         "tests": [
           {
             "task": "Сверить проверяемые сценарии Android",
-            "state": "partial",
-            "evidence": "audit/r7a-android-16-17.md"
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · audit/r7a-android-16-17.md"
           }
         ],
         "ci": [
           {
             "task": "Пройти компиляцию и проверки платформы",
             "state": "done",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 · b6f421c127af97a8a2f08cbf820a3493de50e866 · audit/r7a-android-16-17.md"
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48872494445 · 639 JVM, 1 пропуск, 43 SQLite, lint без ошибок · audit/r7a-android-16-17.md"
           }
         ],
         "integration": [
           {
             "task": "Сверить работу на Android 16 и 17, включая ограничения памяти",
-            "state": "open"
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48876973649 · Стабильный SDK 37, AGP 9.1.1, lint, финальные APK и установка на API 36 и 37, сигнал давления на память и возврат приложения."
           }
         ],
         "acceptance": [
           {
             "task": "Подтвердить работу на Android 16/17 и закрыть критерии",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/r7a-android-16-17.md · Стабильный SDK 37, AGP 9.1.1, lint, финальные APK и установка на API 36 и 37, сигнал давления на память и возврат приложения."
           }
         ]
       }
@@ -5839,27 +5853,29 @@
         "tests": [
           {
             "task": "Сверить проверяемые сценарии Android",
-            "state": "partial",
-            "evidence": "audit/r7a-android-16-17.md"
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · audit/r7a-android-16-17.md"
           }
         ],
         "ci": [
           {
             "task": "Пройти компиляцию и проверки платформы",
             "state": "done",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48783328636 · b6f421c127af97a8a2f08cbf820a3493de50e866 · audit/r7a-android-16-17.md"
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48872494445 · 639 JVM, 1 пропуск, 43 SQLite, lint без ошибок · audit/r7a-android-16-17.md"
           }
         ],
         "integration": [
           {
             "task": "Измерить startup, память, кадры, расход батареи и готовый APK по одной методике",
-            "state": "open"
+            "state": "partial",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48876973649 · Три сопоставимые пары запусков, PSS, просроченные кадры перелистывания, lint и подписанный APK. Остались плавность и расход энергии на телефоне с реальной нагрузкой."
           }
         ],
         "acceptance": [
           {
             "task": "Подтвердить работу на Android 16/17 и закрыть критерии",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/r7a-android-16-17.md · Три сопоставимые пары запусков, PSS, просроченные кадры перелистывания, lint и подписанный APK. Остались плавность и расход энергии на телефоне с реальной нагрузкой."
           }
         ]
       }
