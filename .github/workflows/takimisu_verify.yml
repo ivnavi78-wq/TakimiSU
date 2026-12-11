@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: R7A Android runtime, native decoder alignment and SDK 37.0
+# Control checkpoint: R7A Android runtime, native decoder alignment and AGP 9 common DSL
 
 on:
   push:

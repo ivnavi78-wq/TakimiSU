@@ -27,11 +27,9 @@ internal fun Project.configureAndroid(commonExtension: CommonExtension) {
         compileSdk = AndroidConfig.COMPILE_SDK
         compileSdkMinor = AndroidConfig.COMPILE_SDK_MINOR
 
-        defaultConfig {
-            minSdk = AndroidConfig.MIN_SDK
-        }
+        defaultConfig.minSdk = AndroidConfig.MIN_SDK
 
-        compileOptions {
+        compileOptions.apply {
             sourceCompatibility = AndroidConfig.JavaVersion
             targetCompatibility = AndroidConfig.JavaVersion
             isCoreLibraryDesugaringEnabled = true
@@ -61,14 +59,9 @@ internal fun Project.configureAndroid(commonExtension: CommonExtension) {
 internal fun Project.configureCompose(commonExtension: CommonExtension) {
     pluginManager.apply(kotlinx.plugins.compose.compiler.get().pluginId)
 
-    commonExtension.apply {
-        buildFeatures {
-            compose = true
-        }
-
-        dependencies {
-            "implementation"(platform(compose.bom))
-        }
+    commonExtension.buildFeatures.compose = true
+    dependencies {
+        "implementation"(platform(compose.bom))
     }
 
     extensions.configure<ComposeCompilerGradlePluginExtension> {
