@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: settings search destinations, group headers and onboarding restore
+# Control checkpoint: event-driven progress in the chapter download queue
 
 on:
   push:

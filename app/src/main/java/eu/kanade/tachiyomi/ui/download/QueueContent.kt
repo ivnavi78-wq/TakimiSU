@@ -138,9 +138,12 @@ private fun QueueRow(
                 )
                 if (progress != null) {
                     LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
-                    download.pages?.takeIf { it.isNotEmpty() }?.let { pages ->
+                    // KMK -->
+                    val pageList by download.pagesFlow.collectAsState()
+                    pageList?.takeIf { it.isNotEmpty() }?.let { pages ->
                         Text("${download.downloadedImages}/${pages.size}", style = MaterialTheme.typography.labelSmall)
                     }
+                    // KMK <--
                 }
             }
         }

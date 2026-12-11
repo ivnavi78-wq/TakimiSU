@@ -2,14 +2,13 @@ package eu.kanade.tachiyomi.data.download.model
 
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.GetManga
@@ -23,7 +22,15 @@ data class Download(
     val manga: Manga,
     val chapter: Chapter,
 ) {
-    var pages: List<Page>? = null
+    // KMK -->
+    private val pageList = MutableStateFlow<List<Page>?>(null)
+    val pagesFlow = pageList.asStateFlow()
+    var pages: List<Page>?
+        get() = pageList.value
+        set(value) {
+            pageList.value = value
+        }
+    // KMK <--
 
     // Restored/legacy queue items default to unowned; only new smart-ahead requests opt in.
     @Volatile
@@ -47,24 +54,23 @@ data class Download(
             _statusFlow.value = status
         }
 
+    // KMK -->
     @Transient
-    val progressFlow = flow {
-        if (pages == null) {
-            emit(0)
-            while (pages == null) {
-                delay(50)
+    val progressFlow = pagesFlow
+        .flatMapLatest { pages ->
+            if (pages.isNullOrEmpty()) {
+                flowOf(0)
+            } else {
+                combine(pages.map(Page::progressFlow)) { it.average().toInt() }
             }
         }
-
-        val progressFlows = pages!!.map(Page::progressFlow)
-        emitAll(combine(progressFlows) { it.average().toInt() })
-    }
         .distinctUntilChanged()
         .debounce(50)
+    // KMK <--
 
     val progress: Int
         get() {
-            val pages = pages ?: return 0
+            val pages = pages?.takeIf { it.isNotEmpty() } ?: return 0
             return pages.map(Page::progress).average().toInt()
         }
 
