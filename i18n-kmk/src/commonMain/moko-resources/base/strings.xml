@@ -478,4 +478,8 @@
     <string name="takimi_queue_failed">Ошибок %1$d</string>
     <string name="takimi_queue_missing">HTTP 404 — %1$d</string>
     <string name="takimi_queue_timeout">Таймаутов %1$d</string>
+    <string name="takimi_queue_accounted">В очереди с известным итогом</string>
+    <string name="takimi_queue_attempted">Начато проверок после отбора — %1$d</string>
+    <string name="takimi_queue_postponed">Отложено</string>
+    <string name="takimi_queue_unfinished">Без итога</string>
 </resources>

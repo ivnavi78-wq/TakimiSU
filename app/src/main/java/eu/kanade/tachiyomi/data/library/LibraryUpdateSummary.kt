@@ -41,6 +41,8 @@ internal data class LibraryUpdateSummary(
     val selectionMillis: Long? = null,
     val fetchDetails: Boolean? = null,
     val tail: Tail? = null,
+    // Titles that entered refresh after eligibility and identity checks, including cancelled attempts.
+    val attempted: Int? = null,
     // KMK <--
 ) {
     // KMK --> The end time is absent if the update stopped before the final outcome.

@@ -142,12 +142,13 @@ data class LibraryUpdateErrorItem(
     val error: LibraryUpdateErrorWithRelations,
     val sourceName: String,
     val selected: Boolean,
-) {
-    val mangaCover = MangaCover(
+    // KMK --> Selection-only copies keep the already resolved thumbnail from the IO snapshot.
+    val mangaCover: MangaCover = MangaCover(
         mangaId = error.mangaId,
         sourceId = error.mangaSource,
         isMangaFavorite = error.favorite,
         ogUrl = error.mangaThumbnail,
         lastModified = error.coverLastModified,
-    )
-}
+    ),
+    // KMK <--
+)

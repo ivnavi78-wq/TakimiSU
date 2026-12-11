@@ -639,6 +639,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val newUpdates = CopyOnWriteArrayList<Pair<Manga, Array<Chapter>>>()
         val failedUpdates = CopyOnWriteArrayList<Pair<Manga, String?>>()
         val hasDownloads = AtomicBoolean(false)
+        // KMK -->
+        val attemptedCount = if (diagnosticConsent != null) AtomicInteger(0) else null
+        // KMK <--
         val successfulCount = AtomicInteger(0)
         val deferredCount = AtomicInteger(0)
         val deferredReasons = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
@@ -842,6 +845,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     try {
                                                         val fetched = phaseTimings.measurePhase(LibrarySourcePhaseTimings.Phase.TITLE_REFRESH) {
                                                             // KMK -->
+                                                            attemptedCount?.incrementAndGet()
                                                             val priority = SourceRequestPriority.forLibraryUpdate(
                                                                 automatic,
                                                                 remainingSources.value,
@@ -1156,6 +1160,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             selectionMillis = selectionMillis,
                             fetchDetails = fetchDetails,
                             tail = liveLibraryUpdate.tailSnapshot(),
+                            attempted = attemptedCount?.get(),
                             queued = mangaToUpdate.size,
                             librarySize = librarySize,
                             selectedScopeSize = selectedScopeSize,

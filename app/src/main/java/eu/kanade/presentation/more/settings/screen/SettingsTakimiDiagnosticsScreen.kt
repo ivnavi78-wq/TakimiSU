@@ -174,6 +174,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             .put("elapsed_ms", it.elapsedMillis)
             // KMK -->
             .put("fetch_details", it.fetchDetails ?: JSONObject.NULL)
+            .put("attempted", it.attempted ?: JSONObject.NULL)
             .put(
                 "last_30_percent",
                 it.tail?.let { tail ->
@@ -1066,10 +1067,15 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             style = MaterialTheme.typography.headlineMedium,
         )
         Text(
-            text = "В очереди с известным итогом",
+            text = stringResource(KMR.strings.takimi_queue_accounted),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        // KMK -->
+        summary.attempted?.let { count ->
+            Text(stringResource(KMR.strings.takimi_queue_attempted, count), style = MaterialTheme.typography.bodySmall)
+        }
+        // KMK <--
         LinearProgressIndicator(
             progress = { fraction },
             modifier = Modifier.fillMaxWidth().height(8.dp),
@@ -1077,24 +1083,24 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(summary.successful.toString(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                Text("Успешно", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(KMR.strings.takimi_queue_success), style = MaterialTheme.typography.bodySmall)
             }
             Column(Modifier.weight(1f)) {
                 Text(summary.failed.toString(), style = MaterialTheme.typography.titleLarge, color = if (summary.failed > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                Text("Ошибки", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(KMR.strings.takimi_queue_errors), style = MaterialTheme.typography.bodySmall)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(summary.deferred.toString(), style = MaterialTheme.typography.titleLarge)
-                Text("Отложено", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(KMR.strings.takimi_queue_postponed), style = MaterialTheme.typography.bodySmall)
             }
             Column(Modifier.weight(1f)) {
                 Text(summary.unfinished.toString(), style = MaterialTheme.typography.titleLarge)
-                Text("Без итога", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(KMR.strings.takimi_queue_unfinished), style = MaterialTheme.typography.bodySmall)
             }
         }
-        Text("Пропущено: ${summary.skipped}", style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(KMR.strings.takimi_queue_skipped, summary.skipped), style = MaterialTheme.typography.bodySmall)
     }
 
     @Composable
