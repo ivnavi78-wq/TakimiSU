@@ -1,12 +1,21 @@
+import mihon.buildlogic.configureAndroidTarget
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 
 plugins {
-    id("mihon.library")
-    kotlin("multiplatform")
+    id("mihon.android.multiplatform")
 }
 
 kotlin {
-    androidTarget()
+    configureAndroidTarget {
+        namespace = "tachiyomi.source.local"
+        optimization.consumerKeepRules.apply {
+            publish = true
+            file("consumer-proguard.pro")
+        }
+        withDeviceTest {
+            instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        }
+    }
     sourceSets {
         val commonMain by getting {
             dependencies {
@@ -39,14 +48,5 @@ kotlin {
             "-Xexpect-actual-classes",
             "-opt-in=kotlinx.serialization.ExperimentalSerializationApi",
         )
-    }
-}
-
-android {
-    namespace = "tachiyomi.source.local"
-
-    defaultConfig {
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        consumerProguardFiles("consumer-rules.pro")
     }
 }

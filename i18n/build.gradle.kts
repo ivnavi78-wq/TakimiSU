@@ -1,16 +1,20 @@
-import mihon.buildlogic.generatedBuildDir
-import mihon.buildlogic.tasks.getLocalesConfigTask
+import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
+import mihon.buildlogic.configureAndroidTarget
+import mihon.buildlogic.tasks.GenerateLocalesConfigTask
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 
 plugins {
-    id("mihon.library")
-    kotlin("multiplatform")
+    id("mihon.android.multiplatform")
     alias(libs.plugins.moko)
     id("com.github.ben-manes.versions")
 }
 
 kotlin {
-    androidTarget()
+    configureAndroidTarget {
+        namespace = "tachiyomi.i18n"
+        androidResources.enable = true
+        lint.disable.addAll(listOf("MissingTranslation", "ExtraTranslation"))
+    }
 
     applyDefaultHierarchyTemplate()
 
@@ -28,31 +32,21 @@ kotlin {
     }
 }
 
-val generatedAndroidResourceDir = generatedBuildDir.resolve("android/res")
-
-android {
-    namespace = "tachiyomi.i18n"
-
-    sourceSets {
-        val main by getting
-        main.res.srcDirs(
-            "src/commonMain/resources",
-            generatedAndroidResourceDir,
-        )
-    }
-
-    lint {
-        disable.addAll(listOf("MissingTranslation", "ExtraTranslation"))
-    }
-}
-
 multiplatformResources {
     resourcesPackage.set("tachiyomi.i18n")
 }
 
-tasks {
-    val localesConfigTask = project.getLocalesConfigTask(generatedAndroidResourceDir)
-    preBuild {
-        dependsOn(localesConfigTask)
+extensions.configure<KotlinMultiplatformAndroidComponentsExtension> {
+    onVariants { variant ->
+        val resources = variant.sources.res ?: return@onVariants
+        val task = tasks.register<GenerateLocalesConfigTask>("generateLocalesConfig") {
+            localeFiles.from(
+                layout.projectDirectory.dir("src/commonMain/moko-resources").asFileTree.matching {
+                    include("**/strings.xml")
+                },
+            )
+            outputDir.set(layout.buildDirectory.dir("generated/localesConfig/res"))
+        }
+        resources.addGeneratedSourceDirectory(task) { it.outputDir }
     }
 }

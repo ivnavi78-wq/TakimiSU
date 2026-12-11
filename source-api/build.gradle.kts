@@ -1,14 +1,20 @@
+import mihon.buildlogic.configureAndroidTarget
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 
 plugins {
-    id("mihon.library")
-    kotlin("multiplatform")
+    id("mihon.android.multiplatform")
     kotlin("plugin.serialization")
     id("com.github.ben-manes.versions")
 }
 
 kotlin {
-    androidTarget()
+    configureAndroidTarget {
+        namespace = "eu.kanade.tachiyomi.source"
+        optimization.consumerKeepRules.apply {
+            publish = true
+            file("consumer-proguard.pro")
+        }
+    }
     sourceSets {
         val commonMain by getting {
             dependencies {
@@ -42,13 +48,5 @@ kotlin {
     @OptIn(ExperimentalKotlinGradlePluginApi::class)
     compilerOptions {
         freeCompilerArgs.add("-Xexpect-actual-classes")
-    }
-}
-
-android {
-    namespace = "eu.kanade.tachiyomi.source"
-
-    defaultConfig {
-        consumerProguardFile("consumer-proguard.pro")
     }
 }
