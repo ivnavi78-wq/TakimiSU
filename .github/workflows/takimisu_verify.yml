@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: restore reader-interrupted downloads after process restart
+# Control checkpoint: chapter queue cancellation against the current selection
 
 on:
   push:

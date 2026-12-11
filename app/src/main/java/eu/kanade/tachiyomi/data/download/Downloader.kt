@@ -883,6 +883,28 @@ class Downloader(
 
     // KMK -->
     @Synchronized
+    internal fun cancelSelection(requested: List<Download>, wholeSeries: Boolean) {
+        val current = queueState.value
+        val byId = requested.associateBy { it.chapter.id }
+        val selected = current.filter { byId[it.chapter.id] === it }
+        if (selected.isEmpty()) return
+        val removed = if (wholeSeries) {
+            val seriesIds = selected.mapTo(mutableSetOf()) { it.manga.id }
+            current.filter { it.manga.id in seriesIds }
+        } else {
+            selected
+        }
+        val wasRunning = isRunning
+        if (wasRunning) pause()
+        store.removeAll(removed)
+        val ids = removed.mapTo(mutableSetOf()) { it.chapter.id }
+        removeVisibleIf { it.chapter.id in ids }
+        if (wasRunning) {
+            if (queueState.value.isEmpty()) stop() else start()
+        }
+    }
+
+    @Synchronized
     internal fun interruptForReader(chapterId: Long): RestoredDownload? {
         val download = queueState.value.firstOrNull { it.chapter.id == chapterId } ?: return null
         val entry = store.holdForReader(download) ?: return null

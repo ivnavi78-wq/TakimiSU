@@ -77,8 +77,7 @@ class DownloadQueueScreenModel(
     }
 
     fun cancel(download: Download, series: Boolean) {
-        val queue = downloadManager.queueState.value
-        downloadManager.cancelQueuedDownloads(queue.filter { if (series) it.manga.id == download.manga.id else it === download })
+        downloadManager.cancelQueuedDownloads(listOf(download), wholeSeries = series)
     }
 
     fun showManga(download: Download) {

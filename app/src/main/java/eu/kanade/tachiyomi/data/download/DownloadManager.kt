@@ -310,9 +310,10 @@ class DownloadManager(
         return cache.getDownloadCount(manga)
     }
 
-    fun cancelQueuedDownloads(downloads: List<Download>) {
-        removeFromDownloadQueue(downloads.map { it.chapter })
-    }
+    // KMK -->
+    fun cancelQueuedDownloads(downloads: List<Download>, wholeSeries: Boolean = false) =
+        downloader.cancelSelection(downloads, wholeSeries)
+    // KMK <--
 
     /**
      * Deletes the directories of a list of downloaded chapters.
