@@ -22,6 +22,20 @@ class TakimiUpdateAcceleratorTest {
         assertEquals(SourceRequestPriority.USER_ACTION.baseDelayMs, tail.baseDelayWithBackoff(0))
         assertEquals(normal.baseDelayMs, tail.baseDelayWithBackoff(500))
     }
+
+    @Test
+    fun `large manual sources can use spare capacity after healthy responses only`() {
+        assertTrue(TakimiUpdateAccelerator.isLargeManualQueue(false, 880, 1805))
+        assertFalse(TakimiUpdateAccelerator.isLargeManualQueue(true, 880, 1805))
+        assertFalse(TakimiUpdateAccelerator.isLargeManualQueue(false, 404, 1805))
+        assertFalse(TakimiUpdateAccelerator.canAddTailWorker(4, 8, true, true))
+        assertFalse(TakimiUpdateAccelerator.canAddTailWorker(4, 7, false, true))
+        assertFalse(TakimiUpdateAccelerator.canAddTailWorker(4, 8, false, false))
+        assertTrue(TakimiUpdateAccelerator.canAddTailWorker(4, 8, false, true))
+        assertEquals(SourceRequestPriority.MANUAL_LIBRARY_TAIL, SourceRequestPriority.forLibraryUpdate(false, 4, false, true))
+        assertEquals(SourceRequestPriority.BACKGROUND, SourceRequestPriority.forLibraryUpdate(true, 4, false, true))
+        assertEquals(SourceRequestPriority.BACKGROUND, SourceRequestPriority.forLibraryUpdate(false, 4, true, true))
+    }
     // KMK <--
 
     @Test

@@ -188,4 +188,44 @@ class LibraryUpdateLiveProgressTest {
         assertEquals(0, tracker.snapshot()!!.total)
         assertFalse(tracker.snapshot()!!.automatic)
     }
+
+    // KMK -->
+    @Test
+    fun `tail counts terminal outcomes across concurrent sources and excludes finalization`() {
+        var clock = 40L
+        val tracker = LibraryUpdateLiveProgress { clock }
+        tracker.begin(mapOf(1L to 7, 2L to 3), automatic = false)
+        repeat(4) { tracker.recordSuccess(1) }
+        tracker.recordFailure(1)
+        tracker.recordSkipped(2)
+        assertNull(tracker.tailSnapshot())
+        clock = 140L
+        tracker.recordDeferred(2, "offline")
+        assertEquals(LibraryUpdateSummary.Tail(100L, 3, 2, 2), tracker.tailSnapshot())
+        repeat(2) { tracker.recordSuccess(1) }
+        clock = 390L
+        tracker.recordSuccess(2)
+        tracker.finishChapterPhase()
+        clock += 1_000L
+        assertEquals(LibraryUpdateSummary.Tail(100L, 3, 2, 2, 250L), tracker.tailSnapshot())
+        tracker.finish(LibraryUpdateLiveProgress.Completion.COMPLETED)
+        tracker.begin(mapOf(1L to 11), automatic = true)
+        repeat(7) { tracker.recordSuccess(1) }
+        assertNull(tracker.tailSnapshot())
+        tracker.recordSuccess(1)
+        assertEquals(LibraryUpdateSummary.Tail(0L, 3, 1, 3), tracker.tailSnapshot())
+        tracker.finish(LibraryUpdateLiveProgress.Completion.CANCELLED)
+        assertNull(tracker.tailSnapshot())
+    }
+
+    @Test
+    fun `nearest ranks are bounded independently of lifetime counts`() {
+        assertNull(LibraryUpdateSummary.Latency.from(emptyList()))
+        assertEquals(LibraryUpdateSummary.Latency(100, 50, 95, 99), LibraryUpdateSummary.Latency.from((100L downTo 1).toList()))
+        val phases = LibrarySourcePhaseTimings { 5_000L }
+        repeat(5_000) { phases.finish(LibrarySourcePhaseTimings.Phase.REMOTE_FETCH, it.toLong()) }
+        assertEquals(4096, phases.remoteLatency()?.samples)
+        assertEquals(5000L, phases.snapshot()["remote_fetch"]?.count)
+    }
+    // KMK <--
 }

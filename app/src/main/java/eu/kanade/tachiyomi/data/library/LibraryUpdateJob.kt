@@ -38,6 +38,7 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import eu.kanade.tachiyomi.source.online.all.MergedSource
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import eu.kanade.tachiyomi.util.system.activeNetworkState
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import exh.log.xLogE
@@ -757,13 +758,22 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                 val recoveredSuccesses = AtomicInteger(0)
                                 val throttledTitles = AtomicInteger(0)
                                 val allowTailWorker = adaptiveConcurrency && effectiveConcurrency == 2 && mangaInSource.size >= 3
+                                // KMK -->
+                                val largeQueue = effectiveConcurrency > 1 && TakimiUpdateAccelerator.isLargeManualQueue(
+                                    automatic,
+                                    mangaInSource.size,
+                                    mangaToUpdate.size,
+                                )
+                                val observeHealth = allowTailWorker || largeQueue
                                 val healthyStreak = MutableStateFlow(0)
+                                // KMK <--
                                 val peakWorkerCount = AtomicInteger(effectiveConcurrency)
                                 val phaseTimings = if (diagnosticConsent != null) LibrarySourcePhaseTimings() else null
                                 fun canAddTailWorker(): Boolean = TakimiUpdateAccelerator.canAddTailWorker(
                                     remainingSources.value,
                                     healthyStreak.value,
                                     throttledToSingle.get() || SourceRateLimiter.hasActiveBackoff(sourceId),
+                                    spareCapacityForLargeQueue = largeQueue && remainingSources.value < maxConcurrentSources,
                                 )
 
                                 coroutineScope {
@@ -782,7 +792,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                 // Only actual network cooldowns defer work; local failures reduce concurrency.
                                                 val cooldownReason = SourceRateLimiter.activeCooldownReason(sourceId)
                                                 if (cooldownReason != null) {
-                                                    if (allowTailWorker) healthyStreak.value = 0
+                                                    if (observeHealth) healthyStreak.value = 0
                                                     recordDeferred(manga, cooldownReason)
                                                     logcat { "Library update deferred by source protection" }
                                                     val done = progressCount.incrementAndFetch()
@@ -836,6 +846,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                 automatic,
                                                                 remainingSources.value,
                                                                 throttledToSingle.get(),
+                                                                largeQueueReady = largeQueue && canAddTailWorker(),
                                                             )
                                                             updateManga(
                                                                 liveManga,
@@ -917,13 +928,17 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                         }
                                                         successfulCount.incrementAndGet()
                                                         liveLibraryUpdate.recordSuccess(sourceId)
-                                                        if (allowTailWorker) healthyStreak.update { it + 1 }
+                                                        if (observeHealth) healthyStreak.update { it + 1 }
+                                                    } catch (_: UpdateMangaFromRemote.StaleLibraryEntry) {
+                                                        clearDeferred(manga.id)
+                                                        skippedCount.incrementAndGet()
+                                                        liveLibraryUpdate.recordSkipped(sourceId)
                                                     } catch (e: SourceRateLimiter.SourceCooldownException) {
-                                                        if (allowTailWorker) healthyStreak.value = 0
+                                                        if (observeHealth) healthyStreak.value = 0
                                                         recordDeferred(manga, e.reason)
                                                         logcat { "Library update deferred by cooldown" }
                                                     } catch (e: TimeoutCancellationException) {
-                                                        if (allowTailWorker) healthyStreak.value = 0
+                                                        if (observeHealth) healthyStreak.value = 0
                                                         ensureActive()
                                                         if (chaptersUpdated) {
                                                             consecutiveFailures.set(0)
@@ -947,7 +962,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     } catch (e: CancellationException) {
                                                         throw e
                                                     } catch (e: Exception) {
-                                                        if (allowTailWorker) healthyStreak.value = 0
                                                         ensureActive()
                                                         if (chaptersUpdated || e is LocalChapterUpdateException) {
                                                             consecutiveFailures.set(0)
@@ -969,7 +983,20 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             else -> e.message
                                                         }
                                                         val signal = SourceFailureSignal.from(e)
+                                                        // KMK --> A missing or login-only title does not describe transport health.
                                                         val isRateOrCf = signal.rateLimited || signal.challenge
+                                                        val isCbTrippable = TakimiUpdateAccelerator.isCircuitBreakerTrippableError(e, errorMessage)
+                                                        if (observeHealth && (isRateOrCf || isCbTrippable || signal.deferred)) healthyStreak.value = 0
+                                                        // KMK <--
+                                                        // KMK --> Check connectivity only on transport errors. LAN sources can work without internet validation.
+                                                        if (signal.httpCode == null && !isRateOrCf && !signal.deferred &&
+                                                            SourceFailureSignal.failureKind(e) in setOf("dns", "connection", "timeout") &&
+                                                            !context.activeNetworkState().isConnected
+                                                        ) {
+                                                            recordDeferred(manga, "offline")
+                                                            return@withUpdateNotification
+                                                        }
+                                                        // KMK <--
                                                         val isTemporaryRestriction = isRateOrCf || signal.deferred ||
                                                             (
                                                                 signal.sourceWideAccessDenied &&
@@ -1006,7 +1033,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             )
                                                             saveFailure(manga, errorMessage)
                                                         }
-                                                        val isCbTrippable = TakimiUpdateAccelerator.isCircuitBreakerTrippableError(e, errorMessage)
                                                         recoveredSuccesses.set(0)
                                                         // The limiter already enforces explicit server cooldowns.
                                                         // Reduce concurrency for a challenge without a source-wide cooldown only.
@@ -1081,6 +1107,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                 effectiveConcurrency = peakWorkerCount.get(),
                                                 phases = phaseTimings?.snapshot().orEmpty(),
                                                 completed = sourceCompleted,
+                                                remoteLatency = phaseTimings?.remoteLatency(),
                                             )
                                         }
                                     }
@@ -1127,6 +1154,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             elapsedMillis = (SystemClock.elapsedRealtime() - startedElapsed).coerceAtLeast(0L),
                             predictionMillis = predictionMillis,
                             selectionMillis = selectionMillis,
+                            fetchDetails = fetchDetails,
+                            tail = liveLibraryUpdate.tailSnapshot(),
                             queued = mangaToUpdate.size,
                             librarySize = librarySize,
                             selectedScopeSize = selectedScopeSize,
@@ -1263,10 +1292,11 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 },
                 onSourceSuccess = { SourceRateLimiter.onRequestSuccess(manga.source) },
                 phaseTimings = phaseTimings,
+                automatic = WORK_NAME_AUTO in tags,
             )
             val error = result.exceptionOrNull()
             if (error != null) {
-                if (error is CancellationException) throw error
+                if (error is CancellationException || error is UpdateMangaFromRemote.StaleLibraryEntry) throw error
                 if (error is Exception && error !== remoteFailure && error !is NoChaptersException &&
                     error !is SourceNotInstalledException
                 ) {

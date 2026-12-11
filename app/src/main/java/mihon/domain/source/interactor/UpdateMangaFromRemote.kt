@@ -151,6 +151,10 @@ class UpdateMangaFromRemote(
         onSourceFailure,
     )
 
+    // KMK --> A removed, reassigned or newly excluded title is skipped without reporting a broken source.
+    internal class StaleLibraryEntry : Exception()
+    // KMK <--
+
     /** Library timeouts cover remote fetching, not local chapter/database writes. */
     internal suspend fun refreshLibraryChapters(
         source: Source,
@@ -161,9 +165,10 @@ class UpdateMangaFromRemote(
         onSourceFailure: (Exception) -> Unit,
         onSourceSuccess: () -> Unit = {},
         phaseTimings: LibrarySourcePhaseTimings? = null,
+        automatic: Boolean = false,
     ): Result<RemoteMangaUpdate> = updateWithSource(
         source, manga, fetchDetails, true, false, fetchWindow, {}, onSourceFailure, timeoutMillis, onSourceSuccess, phaseTimings,
-        libraryRefresh = true,
+        libraryRefresh = true, automatic = automatic,
     )
 
     private suspend fun updateWithSource(
@@ -179,6 +184,7 @@ class UpdateMangaFromRemote(
         onSourceSuccess: (() -> Unit)? = null,
         phaseTimings: LibrarySourcePhaseTimings? = null,
         libraryRefresh: Boolean = false,
+        automatic: Boolean = false,
     ): Result<RemoteMangaUpdate> {
         return try {
             val chapters = phaseTimings.measurePhase(Phase.CHAPTER_SNAPSHOT) { readChapterSnapshot(manga.id) }
@@ -211,9 +217,23 @@ class UpdateMangaFromRemote(
             onSourceSuccess?.invoke()
             Result.success(
                 phaseTimings.measurePhase(Phase.LOCAL_APPLY) {
+                    // KMK --> Refresh instructions may have changed during a slow network response.
+                    val target = if (libraryRefresh) {
+                        val current = mangaRepository.getMangaByIdOrNull(manga.id)
+                        if (current == null || current.source != manga.source || current.url != manga.url ||
+                            (manga.favorite && !current.favorite) ||
+                            (automatic && manga.favorite && current.fetchInterval == -tachiyomi.domain.manga.interactor.FetchInterval.MANUAL_DISABLE)
+                        ) {
+                            throw StaleLibraryEntry()
+                        }
+                        current
+                    } else {
+                        manga
+                    }
+                    // KMK <--
                     applyRemote(
                         source,
-                        manga,
+                        target,
                         update,
                         fetchChapters,
                         manualFetch,
@@ -226,6 +246,7 @@ class UpdateMangaFromRemote(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (e is StaleLibraryEntry) return Result.failure(e)
             if (onSourceFailure == null) {
                 logcat(LogPriority.ERROR, e)
             } else {

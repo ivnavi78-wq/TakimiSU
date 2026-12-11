@@ -92,6 +92,10 @@ internal object TakimiTimings {
         val deviceChargeDeltaUah: Long? = null,
         val deviceEnergyDeltaNwh: Long? = null,
         val processCpuDeltaMs: Long? = null,
+        // KMK -->
+        val gcCountDelta: Long? = null,
+        val gcTimeDeltaMs: Long? = null,
+        // KMK <--
         val uidRxDeltaBytes: Long? = null,
         val uidTxDeltaBytes: Long? = null,
         val intervalMs: Long? = null,
@@ -132,6 +136,8 @@ internal object TakimiTimings {
         val chargeUah: Long?,
         val energyNwh: Long?,
         val cpuMs: Long,
+        val gcCount: Long?,
+        val gcTimeMs: Long?,
         val rxBytes: Long?,
         val txBytes: Long?,
     )
@@ -400,6 +406,10 @@ internal object TakimiTimings {
                 chargeUah = batteryProperty(android.os.BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)?.takeIf { it >= 0 },
                 energyNwh = batteryProperty(android.os.BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER)?.takeIf { it >= 0 },
                 cpuMs = android.os.Process.getElapsedCpuTime(),
+                // KMK --> Read ART counters only at the existing opt-in memory interval.
+                gcCount = android.os.Debug.getRuntimeStat("art.gc.gc-count")?.toLongOrNull(),
+                gcTimeMs = android.os.Debug.getRuntimeStat("art.gc.gc-time")?.toLongOrNull(),
+                // KMK <--
                 rxBytes = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid()).takeIf { it >= 0 },
                 txBytes = android.net.TrafficStats.getUidTxBytes(android.os.Process.myUid()).takeIf { it >= 0 },
             )
@@ -427,6 +437,8 @@ internal object TakimiTimings {
                     deviceChargeDeltaUah = if (sameCharging) previous?.chargeUah?.let { before -> now.chargeUah?.minus(before) } else null,
                     deviceEnergyDeltaNwh = if (sameCharging) previous?.energyNwh?.let { before -> now.energyNwh?.minus(before) } else null,
                     processCpuDeltaMs = delta(previous?.cpuMs, now.cpuMs),
+                    gcCountDelta = delta(previous?.gcCount, now.gcCount),
+                    gcTimeDeltaMs = delta(previous?.gcTimeMs, now.gcTimeMs),
                     uidRxDeltaBytes = delta(previous?.rxBytes, now.rxBytes),
                     uidTxDeltaBytes = delta(previous?.txBytes, now.txBytes),
                     intervalMs = previous?.let { now.sampledAt - it.sampledAt },

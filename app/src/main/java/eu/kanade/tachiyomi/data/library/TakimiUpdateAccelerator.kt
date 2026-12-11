@@ -40,8 +40,19 @@ object TakimiUpdateAccelerator {
     internal fun baseSourceConcurrency(setting: Int): Int =
         if (setting == ADAPTIVE_SOURCE_CONCURRENCY) 2 else setting.coerceIn(1, 4)
 
-    internal fun canAddTailWorker(remainingSources: Int, healthyStreak: Int, backoffActive: Boolean): Boolean =
-        remainingSources in 1..2 && healthyStreak >= 8 && !backoffActive
+    // KMK -->
+    // A source carrying at least a third of the run can outlast several smaller queues combined.
+    internal fun isLargeManualQueue(automatic: Boolean, queued: Int, total: Int): Boolean =
+        !automatic && queued > 0 && queued * 3L >= total
+
+    internal fun canAddTailWorker(
+        remainingSources: Int,
+        healthyStreak: Int,
+        backoffActive: Boolean,
+        spareCapacityForLargeQueue: Boolean = false,
+    ): Boolean = remainingSources > 0 && (remainingSources <= 2 || spareCapacityForLargeQueue) &&
+        healthyStreak >= 8 && !backoffActive
+    // KMK <--
 
     fun getMangaTimeoutMillis(preferenceStore: PreferenceStore = Injekt.get()): Long {
         val sec = preferenceStore.getInt(MANGA_TIMEOUT_SEC_KEY, 20).get()

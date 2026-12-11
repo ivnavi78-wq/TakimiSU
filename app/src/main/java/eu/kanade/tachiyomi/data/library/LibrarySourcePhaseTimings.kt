@@ -31,6 +31,13 @@ internal class LibrarySourcePhaseTimings(
     private val totals = AtomicLongArray(Phase.entries.size)
     private val counts = AtomicLongArray(Phase.entries.size)
 
+    // KMK --> Cap per-source memory and sort only once after the workers have stopped.
+    private val recentRemote = ArrayDeque<Long>()
+
+    fun remoteLatency(): LibraryUpdateSummary.Latency? =
+        synchronized(recentRemote) { LibraryUpdateSummary.Latency.from(recentRemote) }
+    // KMK <--
+
     fun start(): Long = clock()
 
     fun finish(phase: Phase, started: Long) {
@@ -51,6 +58,14 @@ internal class LibrarySourcePhaseTimings(
     }
 
     private fun record(phase: Phase, elapsed: Long) {
+        // KMK -->
+        if (phase == Phase.REMOTE_FETCH) {
+            synchronized(recentRemote) {
+                if (recentRemote.size == 4096) recentRemote.removeFirst()
+                recentRemote.addLast(elapsed)
+            }
+        }
+        // KMK <--
         totals.addAndGet(phase.ordinal, elapsed)
         counts.incrementAndGet(phase.ordinal)
     }

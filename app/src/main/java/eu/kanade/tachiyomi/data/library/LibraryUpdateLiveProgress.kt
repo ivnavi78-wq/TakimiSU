@@ -81,6 +81,30 @@ internal class LibraryUpdateLiveProgress(
     private var selectionScope: String? = null
     private var phase = Phase.CHAPTERS
     // KMK -->
+    private var total = 0
+    private var completed = 0
+    private var tail: LibraryUpdateSummary.Tail? = null
+
+    @Synchronized
+    fun tailSnapshot() = tail
+
+    // Called under the same lock as each terminal outcome, even when cancellation follows.
+    private fun onOutcome() {
+        completed++
+        if (completed == total) {
+            tail = tail?.let { it.copy(durationMillis = (clockMillis() - checkNotNull(startedAt) - it.reachedAtMillis).coerceAtLeast(0L)) }
+        } else if (tail == null && completed * 10L >= total * 7L) {
+            val remaining = sources.values.map { it.total - it.processed }.filter { it > 0 }
+            tail = LibraryUpdateSummary.Tail(
+                reachedAtMillis = (clockMillis() - checkNotNull(startedAt)).coerceAtLeast(0L),
+                remaining = total - completed,
+                sources = remaining.size,
+                largestQueue = remaining.maxOrNull() ?: 0,
+            )
+        }
+    }
+    // KMK <--
+    // KMK -->
     private val _result = MutableStateFlow<ResultSnapshot?>(null)
     val result = _result.asStateFlow()
     // KMK <--
@@ -100,6 +124,11 @@ internal class LibraryUpdateLiveProgress(
         _result.value = null
         // KMK <--
         queue.forEach { (id, total) -> sources[id] = Source(total) }
+        // KMK -->
+        total = queue.values.sum()
+        completed = 0
+        tail = null
+        // KMK <--
         startedAt = clockMillis()
         this.automatic = automatic
         this.librarySize = librarySize
@@ -133,12 +162,16 @@ internal class LibraryUpdateLiveProgress(
             // Only recognized aggregate reason codes; never retain raw messages.
             val code = if (reason in knownDeferralReasons) reason else "other"
             it.deferredReasons[code] = (it.deferredReasons[code] ?: 0) + 1
+            onOutcome()
         }
     }
 
     @Synchronized
     fun recordSuccess(id: Long) {
-        sources[id]?.let { it.successful++ }
+        sources[id]?.let {
+            it.successful++
+            onOutcome()
+        }
     }
 
     @Synchronized
@@ -147,12 +180,16 @@ internal class LibraryUpdateLiveProgress(
             source.failed++
             if (httpCode == 404) source.notFound++
             if (timedOut) source.timedOut++
+            onOutcome()
         }
     }
 
     @Synchronized
     fun recordSkipped(id: Long) {
-        sources[id]?.let { it.skipped++ }
+        sources[id]?.let {
+            it.skipped++
+            onOutcome()
+        }
     }
 
     @Synchronized
@@ -217,6 +254,7 @@ internal class LibraryUpdateLiveProgress(
     fun clear() {
         sources.clear()
         startedAt = null
+        tail = null
         librarySize = null
         selectedScopeSize = null
         selectionScope = null
@@ -228,6 +266,7 @@ internal class LibraryUpdateLiveProgress(
 }
 
 private val knownDeferralReasons = setOf(
+    "offline",
     "source_cooldown",
     "rate_limit_cooldown",
     "challenge_cooldown",

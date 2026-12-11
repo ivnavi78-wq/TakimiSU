@@ -39,8 +39,33 @@ internal data class LibraryUpdateSummary(
     // KMK -->
     val predictionMillis: Long? = null,
     val selectionMillis: Long? = null,
+    val fetchDetails: Boolean? = null,
+    val tail: Tail? = null,
     // KMK <--
 ) {
+    // KMK --> The end time is absent if the update stopped before the final outcome.
+    @Serializable
+    data class Tail(
+        val reachedAtMillis: Long,
+        val remaining: Int,
+        val sources: Int,
+        val largestQueue: Int,
+        val durationMillis: Long? = null,
+    )
+
+    @Serializable
+    data class Latency(val samples: Int, val p50: Long, val p95: Long, val p99: Long) {
+        companion object {
+            fun from(values: Collection<Long>): Latency? {
+                if (values.isEmpty()) return null
+                val sorted = values.sorted()
+                fun rank(percent: Int) = sorted[(sorted.size * percent - 1) / 100]
+                return Latency(sorted.size, rank(50), rank(95), rank(99))
+            }
+        }
+    }
+    // KMK <--
+
     @Serializable
     data class SourceDeferral(val queued: Int, val reasons: Map<String, Int>)
 
@@ -54,6 +79,7 @@ internal data class LibraryUpdateSummary(
         val phases: Map<String, PhaseTiming> = emptyMap(),
         // KMK --> Null preserves the unknown status of reports created before this field existed.
         val completed: Boolean? = null,
+        val remoteLatency: Latency? = null,
         // KMK <--
     )
 
@@ -231,6 +257,7 @@ internal data class LibraryUpdateSummary(
 }
 
 internal fun libraryUpdateDeferredReasonLabel(reason: String): String = when (reason) {
+    "offline" -> "Нет подключения к сети"
     "source_cooldown" -> "Активная пауза источника (причина не уточнена)"
     "rate_limit_cooldown" -> "Активная пауза HTTP 429"
     "challenge_cooldown" -> "Активная пауза защиты сайта"
