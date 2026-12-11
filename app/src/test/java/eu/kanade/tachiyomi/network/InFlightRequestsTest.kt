@@ -133,4 +133,36 @@ class InFlightRequestsTest {
             }
         }
     }
+
+    // KMK -->
+    @Test
+    fun `a blocked cancellation handler does not hold the shared request map`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val cancelling = CompletableDeferred<Unit>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        val scope = CoroutineScope(kotlinx.coroutines.Dispatchers.IO + SupervisorJob())
+        try {
+            val requests = InFlightRequests<String, Int>(scope)
+            val waiter = scope.async {
+                requests.await("slow") {
+                    kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+                        continuation.invokeOnCancellation {
+                            cancelling.complete(Unit)
+                            release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                        }
+                        started.complete(Unit)
+                    }
+                }
+            }
+            withTimeout(5_000) { started.await() }
+            waiter.cancel()
+            withTimeout(5_000) { cancelling.await() }
+            val other = scope.async { requests.await("other") { 7 } }
+            assertEquals(7, withTimeout(3_000) { other.await() })
+        } finally {
+            release.countDown()
+            scope.cancel()
+        }
+    }
+    // KMK <--
 }

@@ -21,8 +21,13 @@ enum class SourceRequestPriority(val baseDelayMs: Long, val yieldsToReader: Bool
         if (this == MANUAL_LIBRARY_TAIL && penaltyMs > 0L) BACKGROUND.baseDelayMs else baseDelayMs
 
     companion object {
-        internal fun forLibraryUpdate(automatic: Boolean, remainingSources: Int, throttled: Boolean): SourceRequestPriority =
-            if (!automatic && remainingSources == 1 && !throttled) MANUAL_LIBRARY_TAIL else BACKGROUND
+        internal fun forLibraryUpdate(
+            automatic: Boolean,
+            remainingSources: Int,
+            throttled: Boolean,
+            largeQueueReady: Boolean = false,
+        ): SourceRequestPriority =
+            if (!automatic && !throttled && (remainingSources == 1 || largeQueueReady)) MANUAL_LIBRARY_TAIL else BACKGROUND
     }
 }
 // KMK <--
@@ -55,6 +60,9 @@ object SourceRateLimiter {
         val sourceId: Long,
         val remainingMillis: Long,
         val reason: String = "source_cooldown",
+        // KMK --> A CDN deadline belongs to this exception, not to every request of this source.
+        val hostDeadlineMillis: Long? = null,
+        // KMK <--
     ) : Exception("Source is cooling down")
 
     fun activeCooldownReason(sourceId: Long): String? {
@@ -161,6 +169,7 @@ object SourceRateLimiter {
                         sourceId,
                         (hostCooldown.untilElapsedMillis - SystemClock.elapsedRealtime()).coerceAtLeast(0L),
                         "host_cooldown",
+                        hostDeadlineMillis = hostCooldown.untilElapsedMillis,
                     )
                 }
                 throw e

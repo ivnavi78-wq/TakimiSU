@@ -9,7 +9,9 @@ import kotlinx.coroutines.ensureActive
 
 /** Shares only overlapping requests. No completed-result cache. */
 internal class InFlightRequests<K, V>(private val scope: CoroutineScope) {
-    private class Entry<V>(val task: Deferred<V>, var waiters: Int = 0)
+    // KMK -->
+    private class Entry<V>(val task: Deferred<V>, var waiters: Int = 0, var abandoned: Boolean = false)
+    // KMK <--
     private val lock = Any()
     private val entries = mutableMapOf<K, Entry<V>>()
 
@@ -18,7 +20,7 @@ internal class InFlightRequests<K, V>(private val scope: CoroutineScope) {
             currentCoroutineContext().ensureActive()
             val (entry, joined) = synchronized(lock) {
                 val existing = entries[key]
-                if (existing != null && existing.task.isCancelled && !existing.task.isCompleted) {
+                if (existing != null && (existing.abandoned || existing.task.isCancelled) && !existing.task.isCompleted) {
                     // A cancelled fetch may still be releasing resources. Do not overlap a retry.
                     existing to false
                 } else {
@@ -43,12 +45,14 @@ internal class InFlightRequests<K, V>(private val scope: CoroutineScope) {
             try {
                 return entry.task.await()
             } finally {
-                synchronized(lock) {
+                // KMK --> Mark ownership under lock, then run extension cancellation callbacks outside it.
+                val abandoned = synchronized(lock) {
                     entry.waiters--
-                    if (entry.waiters == 0 && !entry.task.isCompleted) {
-                        entry.task.cancel()
-                    }
+                    entry.abandoned = entry.waiters == 0 && !entry.task.isCompleted
+                    entry.abandoned
                 }
+                if (abandoned) entry.task.cancel()
+                // KMK <--
             }
         }
     }

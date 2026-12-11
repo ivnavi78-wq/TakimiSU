@@ -143,4 +143,48 @@ class WebViewCompletionTest {
             lock.writeLock().unlock()
         }
     }
+
+    // KMK -->
+    @Test
+    fun `a cancelled nested upgrade restores both outer reads under reader contention`() {
+        val lock = ReentrantReadWriteLock(true)
+        val executor = Executors.newSingleThreadExecutor()
+        val released = CountDownLatch(1)
+        val hasReads = CountDownLatch(1)
+        val upgrade = CountDownLatch(1)
+        val outcome = executor.submit<Int> {
+            lock.readLock().lock()
+            lock.readLock().lock()
+            try {
+                hasReads.countDown()
+                upgrade.await(3, TimeUnit.SECONDS)
+                assertThrows(InterruptedIOException::class.java) {
+                    lock.withCancellableWrite({ released.count == 0L }) { error("cancelled writer ran") }
+                }
+                lock.readHoldCount
+            } finally {
+                repeat(lock.readHoldCount) { lock.readLock().unlock() }
+            }
+        }
+        try {
+            check(hasReads.await(3, TimeUnit.SECONDS))
+            lock.readLock().lock()
+            try {
+                upgrade.countDown()
+                val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+                while (!lock.hasQueuedThreads() && System.nanoTime() < until) Thread.sleep(1)
+                check(lock.hasQueuedThreads())
+                released.countDown()
+            } finally {
+                lock.readLock().unlock()
+            }
+            assertEquals(2, outcome.get(5, TimeUnit.SECONDS))
+            assertEquals(0, lock.readLockCount)
+        } finally {
+            released.countDown()
+            upgrade.countDown()
+            executor.shutdownNow()
+        }
+    }
+    // KMK <--
 }

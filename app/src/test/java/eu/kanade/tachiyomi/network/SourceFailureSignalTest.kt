@@ -90,4 +90,21 @@ class SourceFailureSignalTest {
         assertFalse(signal.sourceWideAccessDenied)
         assertNull(signal.protectionCode)
     }
+
+    // KMK -->
+    @Test
+    fun `repeated title auth failures do not pause unrelated titles for any priority`() {
+        val source = -928711L
+        for (priority in SourceRequestPriority.entries) {
+            repeat(6) {
+                val error = IllegalStateException(if (it % 2 == 0) "HTTP 401" else "HTTP 404 login required")
+                val signal = SourceFailureSignal.from(error)
+                check(signal.stopImmediateRetry)
+                SourceRateLimiter.onRequestFailure(source, signal, priority)
+                check(SourceRateLimiter.activeCooldownReason(source) == null)
+                check(!SourceRateLimiter.hasActiveBackoff(source))
+            }
+        }
+    }
+    // KMK <--
 }

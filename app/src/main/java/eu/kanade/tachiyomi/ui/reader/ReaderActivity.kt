@@ -139,6 +139,7 @@ import tachiyomi.domain.manga.model.MangaCover
 import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
@@ -444,25 +445,29 @@ class ReaderActivity : BaseActivity() {
                 var repairing by remember(errMangaId, errChapterId) { mutableStateOf(false) }
                 val cooldown = remember(err) { err.readerCooldown() }
                 var remainingMs by remember(err) { mutableStateOf(cooldown?.readerCooldownRemainingMillis() ?: 0L) }
+                // KMK -->
                 LaunchedEffect(cooldown) {
-                    if (cooldown != null) {
+                    if (cooldown == null) return@LaunchedEffect
+                    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                         while (true) {
                             remainingMs = cooldown.readerCooldownRemainingMillis()
-                            delay(1000L)
+                            if (remainingMs == 0L) break
+                            delay(minOf(remainingMs, 1000L))
                         }
                     }
                 }
+                // KMK <--
                 AlertDialog(
                     onDismissRequest = { if (!repairing) finish() },
-                    title = { Text(if (cooldown != null) "Источник временно ограничен" else "Не удалось открыть главу") },
+                    title = { Text(if (cooldown != null) stringResource(KMR.strings.takimi_reader_paused) else stringResource(KMR.strings.takimi_reader_load_error)) },
                     text = {
                         Text(
                             if (cooldown != null) {
                                 if (remainingMs > 0L) {
                                     val seconds = remainingMs / 1000L + if (remainingMs % 1000L != 0L) 1L else 0L
-                                    "Защита от частых запросов. Повторить можно через $seconds с. Не нужно менять источник."
+                                    stringResource(KMR.strings.takimi_reader_cooldown, seconds)
                                 } else {
-                                    "Пауза завершена. Можно повторить загрузку главы."
+                                    stringResource(KMR.strings.takimi_reader_resume)
                                 }
                             } else if (repairing) {
                                 "Радар ищет рабочую замену на других источниках..."
@@ -522,7 +527,7 @@ class ReaderActivity : BaseActivity() {
                                     startActivity(retryIntent)
                                 },
                             ) {
-                                Text("Повторить")
+                                Text(stringResource(MR.strings.action_retry))
                             }
                             TextButton(
                                 enabled = !repairing,
@@ -1308,7 +1313,7 @@ class ReaderActivity : BaseActivity() {
             takimiInitialError.value = Triple(error, mangaId, chapterId)
         } else {
             finish()
-            toast(if (cooldown != null) "Источник временно ограничен. Повторите позже." else error.message)
+            toast(if (cooldown != null) stringResource(KMR.strings.takimi_reader_wait) else error.message)
         }
     }
 
