@@ -106,6 +106,10 @@ class PlatformContractsTest {
             withTimeout(60_000) {
                 val lookup = Injekt.get<GetMangaByUrlAndSourceId>()
                 while (lookup.await("R7A document", 0) == null) delay(100)
+                // The database row can be visible while the restore is still finalizing.
+                // Finish this request before the host terminates the process for the next scenario.
+                while (context.workManager.getWorkInfosForUniqueWork("BackupRestore").await().any { !it.state.isFinished }) delay(100)
+                assertEquals(WorkInfo.State.SUCCEEDED, context.workManager.getWorkInfosForUniqueWork("BackupRestore").await().first().state)
             }
         } finally {
             request("r7a.revoke")
@@ -471,14 +475,21 @@ class PlatformContractsTest {
                     delay(100)
                 }
             }
+            // Window focus can return while Shell is still animating out of split-screen.
+            instrumentation.waitForIdleSync()
+            instrumentation.uiAutomation.waitForIdle(750L, 10_000L)
             val height = activity.window.decorView.height / 2
             val width = activity.window.decorView.width
             shell("input swipe 1 $height ${width / 2} $height 260")
             withTimeout(10_000) {
                 while (true) {
                     var exited = false
-                    instrumentation.runOnMainSync { exited = resumedReader() == null && activity.isFinishing }
-                    if (exited) break
+                    instrumentation.runOnMainSync {
+                        val state = ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(activity)
+                        exited = resumedReader() == null && (state == Stage.STOPPED || state == Stage.DESTROYED)
+                    }
+                    val foreground = instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()
+                    if (exited && foreground != null && foreground != context.packageName) break
                     delay(100)
                 }
             }
