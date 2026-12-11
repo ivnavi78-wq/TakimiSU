@@ -92,9 +92,14 @@ jobs:
           name: TakimiSU-formatting-fixes
           path: ${{ runner.temp }}/spotless-fixes.patch
           if-no-files-found: warn
+      - name: Resolve pinned license metadata on online runs
+        if: steps.sdk.outcome == 'success' && env.GRADLE_NETWORK_ARG != '--offline'
+        run: |
+          bash scripts/r7a_debug_metadata.sh
+          echo "METADATA_INIT=-I $RUNNER_TEMP/r7a-metadata.init.gradle" >> "$GITHUB_ENV"
       - name: JVM and Android platform checks (no APK)
         if: (success() || failure()) && steps.sdk.outcome == 'success' && steps.formatting.outputs.rate_limited != 'true'
-        run: ./gradlew :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:mergeDevReleaseNativeLibs :app:processDevReleaseResources :macrobenchmark:compileBenchmarkKotlin --continue --no-daemon $GRADLE_NETWORK_ARG
+        run: ./gradlew $METADATA_INIT :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:mergeDevReleaseNativeLibs :app:processDevReleaseResources :macrobenchmark:compileBenchmarkKotlin --continue --no-daemon $GRADLE_NETWORK_ARG
       - name: Inspect release native libraries
         run: python3 scripts/check_android_native_alignment.py app/build/intermediates/merged_native_libs/devRelease
       - name: Upload platform reports

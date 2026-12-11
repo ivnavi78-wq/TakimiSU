@@ -12,10 +12,14 @@ sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "$R7A_IMAGE"
 "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n r7a -k "$R7A_IMAGE" -d pixel_6 -p "$ANDROID_AVD_HOME/r7a.avd" --force <<< no
 test -s "$ANDROID_AVD_HOME/r7a.ini"
+config="$ANDROID_AVD_HOME/r7a.avd/config.ini"
+sed -i '/^disk.dataPartition.size[[:space:]]*=/d' "$config"
+echo 'disk.dataPartition.size=6G' >> "$config"
+df -h "$ANDROID_AVD_HOME"
 "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx r7a
 adb start-server
 adb devices -l
-"$ANDROID_HOME/emulator/emulator" -avd r7a -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -accel on > evidence/emulator.txt 2>&1 &
+"$ANDROID_HOME/emulator/emulator" -avd r7a -port 5554 -partition-size 6144 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -accel on > evidence/emulator.txt 2>&1 &
 emulator_pid=$!
 deadline=$((SECONDS + 420))
 next_reconnect=$((SECONDS + 30))
@@ -34,3 +38,4 @@ until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]
 done
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
+adb shell df -h /data | tee evidence/data-space.txt
