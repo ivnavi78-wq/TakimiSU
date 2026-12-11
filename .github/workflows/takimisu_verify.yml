@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: shared direct/donor capacity, partial outcomes and on-device phase labels
+# Control checkpoint: compressed native backup batches and exact provider readback
 
 on:
   push:

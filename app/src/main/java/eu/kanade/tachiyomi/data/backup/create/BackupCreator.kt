@@ -6,7 +6,7 @@ import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.backup.BackupCategorySnapshotPolicy
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
-import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
+import eu.kanade.tachiyomi.data.backup.PreparedBackupArchive
 import eu.kanade.tachiyomi.data.backup.create.creators.CategoriesBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.ExtensionStoresBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.FeedBackupCreator
@@ -32,10 +32,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
-import okio.Buffer
 import okio.buffer
-import okio.gzip
 import okio.sink
+import okio.source
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.backup.service.BackupPreferences
@@ -156,10 +155,11 @@ class BackupCreator(
                 freshEmptyDestination = true
             }
 
+            val archive = PreparedBackupArchive()
+            val caller = currentCoroutineContext()
             val prepared = eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
                 eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.BACKUP_PAYLOAD,
-            ) { preparePayload(options) }
-            val byteArray = prepared.bytes
+            ) { archive.encode(caller::ensureActive) { emit -> preparePayload(options, emit) } }
             if (autoDirectory != null) {
                 // A unique filename avoids overwriting a good backup on a same-minute retry.
                 file = autoDirectory.createFile(getAutomaticFilename())
@@ -177,13 +177,12 @@ class BackupCreator(
             freshEmptyDestination = true
             currentCoroutineContext().ensureActive()
             outputStarted = true
-            val caller = currentCoroutineContext()
             eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
                 eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.BACKUP_WRITE,
             ) {
                 destination.openOutputStream()
-                    .sink().gzip().buffer().use {
-                        BoundedBackupPayload.write(it, byteArray) { caller.ensureActive() }
+                    .sink().buffer().use {
+                        archive.writeTo(it) { caller.ensureActive() }
                     }
             }
             val fileUri = destination.uri
@@ -192,7 +191,10 @@ class BackupCreator(
             eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
                 eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.BACKUP_VERIFY,
             ) {
-                val decoded = BackupDecoder(context, parser).decodeWritten(fileUri, byteArray) { caller.ensureActive() }
+                val input = context.contentResolver.openInputStream(fileUri) ?: throw IOException("Backup input unavailable")
+                val bytes = input.use { archive.readVerified(it.source()) { caller.ensureActive() } }
+                val decoded = parser.decodeFromByteArray(Backup.serializer(), bytes)
+                caller.ensureActive()
                 check(decoded.backupManga.size == prepared.entryCount) { "Backup entry count mismatch" }
                 check(decoded.backupManga.count { it.favorite } == prepared.favoriteCount) { "Backup favorite count mismatch" }
             }
@@ -213,10 +215,10 @@ class BackupCreator(
         }
     }
 
-    private data class PreparedPayload(val bytes: ByteArray, val entryCount: Int, val favoriteCount: Int, val unconfirmedFrozenCount: Int)
+    private data class PreparedPayload(val entryCount: Int, val favoriteCount: Int, val unconfirmedFrozenCount: Int)
 
     /** Keep the export object graph outside the output/verification scope. */
-    private suspend fun preparePayload(options: BackupOptions): PreparedPayload {
+    private suspend fun preparePayload(options: BackupOptions, emit: (ByteArray) -> Unit): PreparedPayload {
         // Portable app settings can reference manga/category IDs even when the
         // library section is disabled. Otherwise avoid loading unused manga.
         val allMangasForBackup = if (options.libraryEntries || options.appSettings) {
@@ -228,7 +230,6 @@ class BackupCreator(
         val initialCategories = if (options.categories || options.appSettings) categoriesBackupCreator() else emptyList()
         val categoryStamp = BackupCategorySnapshotPolicy.stamp(initialCategories)
         val caller = currentCoroutineContext()
-        val payload = Buffer()
         val sourceIds = linkedSetOf<Long>()
         var entryCount = 0
         var favoriteCount = 0
@@ -243,10 +244,7 @@ class BackupCreator(
                 favoriteCount += batch.count { it.favorite }
                 // KMK -->
                 // Emit repeated manga fields before loading the next database batch.
-                BoundedBackupPayload.appendEncoded(
-                    payload,
-                    parser.encodeToByteArray(Backup.serializer(), Backup(backupManga = batch)),
-                )
+                emit(parser.encodeToByteArray(Backup.serializer(), Backup(backupManga = batch)))
                 // KMK <--
                 caller.ensureActive()
             }
@@ -304,13 +302,11 @@ class BackupCreator(
             }
         }
         currentCoroutineContext().ensureActive()
-        BoundedBackupPayload.appendEncoded(payload, parser.encodeToByteArray(Backup.serializer(), backup))
-        if (payload.size == 0L) {
-            throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))
-        }
-
+        val metadata = parser.encodeToByteArray(Backup.serializer(), backup)
+        if (entryCount == 0 && metadata.isEmpty()) throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))
+        emit(metadata)
         currentCoroutineContext().ensureActive()
-        return PreparedPayload(payload.readByteArray(), entryCount, favoriteCount, unconfirmedFrozenCount)
+        return PreparedPayload(entryCount, favoriteCount, unconfirmedFrozenCount)
     }
 
     suspend fun backupCategories(options: BackupOptions): List<BackupCategory> {
