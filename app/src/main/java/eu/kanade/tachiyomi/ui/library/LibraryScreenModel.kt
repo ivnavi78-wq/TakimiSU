@@ -97,7 +97,6 @@ import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.util.TakimiTitleEngine
-import tachiyomi.core.common.util.lang.compareToWithCollator
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withIOContext
@@ -137,6 +136,8 @@ import tachiyomi.source.local.LocalSource
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.text.CollationKey
+import java.text.Collator
 import kotlin.random.Random
 import tachiyomi.domain.source.model.Source as DomainSource
 
@@ -299,7 +300,13 @@ class LibraryScreenModel(
                             !it.searchQuery.isNullOrBlank(),
                         )
                     }
-                    .distinctUntilChanged(),
+                    // KMK --> Content/badges still receive the complete new LibraryData.
+                    .distinctUntilChanged { previous, next ->
+                        val a = previous.first
+                        val b = next.first
+                        previous.second == next.second && a.second == b.second && a.third == b.third && a.first.sameShelfInputs(b.first)
+                    },
+                // KMK <--
                 // KMK -->
                 combine(
                     libraryPreferences.sortingMode().changes(),
@@ -784,13 +791,16 @@ class LibraryScreenModel(
         }
         // SY <--
 
-        val lowercaseTitles = mutableMapOf<Long, String>()
-        fun titleKey(item: LibraryItem): String = lowercaseTitles.getOrPut(item.id) {
-            item.libraryManga.manga.title.lowercase()
+        // KMK -->
+        val collator by lazy { Collator.getInstance().apply { strength = Collator.PRIMARY } }
+        val titleKeys = mutableMapOf<Long, CollationKey>()
+        fun titleKey(item: LibraryItem): CollationKey = titleKeys.getOrPut(item.id) {
+            collator.getCollationKey(item.libraryManga.manga.title.lowercase())
         }
-        val sortAlphabetically: (LibraryItem, LibraryItem) -> Int = { manga1, manga2 ->
-            titleKey(manga1).compareToWithCollator(titleKey(manga2))
+        val sortAlphabetically: (LibraryItem, LibraryItem) -> Int = { first, second ->
+            titleKey(first).compareTo(titleKey(second))
         }
+        // KMK <--
         val tagOrder = mutableMapOf<Long, Int>()
         fun tagKey(item: LibraryItem): Int = tagOrder.getOrPut(item.id) {
             listOfTags.indexOfFirst { item.libraryManga.manga.genre?.contains(it) == true }
@@ -2018,6 +2028,13 @@ class LibraryScreenModel(
         val loggedInTrackerIds: Set<Long> = emptySet(),
     ) {
         val favoritesById by lazy { favorites.associateBy { it.id } }
+
+        // KMK -->
+        internal fun sameShelfInputs(other: LibraryData): Boolean = this === other || (
+            categories == other.categories && tracksMap == other.tracksMap && loggedInTrackerIds == other.loggedInTrackerIds &&
+                favorites.size == other.favorites.size && favorites.indices.all { favorites[it].sameShelfInputs(other.favorites[it]) }
+            )
+        // KMK <--
     }
 
     @Immutable

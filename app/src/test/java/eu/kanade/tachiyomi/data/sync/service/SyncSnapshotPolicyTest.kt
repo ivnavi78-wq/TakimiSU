@@ -13,6 +13,21 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
 class SyncSnapshotPolicyTest {
+    // KMK -->
+    @Test
+    fun `unresolved chapters isolate their owner in upload and restore including remote removals`() {
+        val duplicates = List(3) { BackupChapter("/same", "Same release", read = it == 0, bookmark = it == 1) }
+        val held = BackupManga(source = 2, url = "/shared", chapters = duplicates)
+        val normal = BackupManga(source = 1, url = "/shared")
+        val tombstone = BackupManga(source = 2, url = "/shared", favorite = false)
+        val conflicts = setOf(held.source to held.url)
+        assertEquals(2, SyncSnapshotPolicy.duplicateChapterRows(held))
+        assertEquals(listOf(normal), SyncSnapshotPolicy.withoutConflicts(listOf(held, normal), conflicts))
+        assertEquals(listOf(normal), SyncSnapshotPolicy.withoutConflicts(listOf(tombstone, normal), conflicts))
+        assertEquals(duplicates, held.chapters)
+    }
+    // KMK <--
+
     @Test
     fun `local identity is absent unique or rejected as ambiguous`() {
         assertNull(SyncSnapshotPolicy.uniqueMatch<String>(null))

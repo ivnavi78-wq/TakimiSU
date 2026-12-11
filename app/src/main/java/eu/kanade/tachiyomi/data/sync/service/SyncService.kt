@@ -29,6 +29,9 @@ abstract class SyncService(
     val json: Json,
     val syncPreferences: SyncPreferences,
 ) {
+    // KMK --> Per-exchange conflicts also exclude remote tombstones from local apply.
+    internal val chapterConflicts = mutableMapOf<Pair<Long, String>, Int>()
+    // KMK <--
     private val exchangeGeneration = SyncConnectionGeneration.current()
     private val exchangeSettings = syncPreferences.getSyncSettings()
     private val exchangeService = syncPreferences.syncService().get()
@@ -208,7 +211,13 @@ abstract class SyncService(
                         CustomMetadataPolicy.copyPreferred(this, local, remote, exchangeSettings.customInfo)
                         // KMK -->
                         val splitUrls = SyncChapterIdentityPolicy.splitUrlsForMerge(local.chapters, remote.chapters, local.history, remote.history)
-                        chapters = SyncMergePolicy.mergeChapters(local.chapters, remote.chapters, splitUrls)
+                        try {
+                            chapters = SyncMergePolicy.mergeChapters(local.chapters, remote.chapters, splitUrls)
+                        } catch (e: SyncSnapshotPolicy.InvalidSnapshot) {
+                            if (e.reason != "duplicate_chapter") throw e
+                            chapterConflicts[remote.source to remote.url] = e.counts.getValue("duplicate_chapter_rows")
+                            return@map remote.copyForMerge().apply { categories = remapCategories(remote, remoteCategoriesMapByOrder) }
+                        }
                         history = SyncMergePolicy.mergeHistory(local.history, remote.history, local.chapters, remote.chapters, chapters, splitUrls)
                         // KMK <--
                         // A tracker service ID alone does not identify the tracked media.

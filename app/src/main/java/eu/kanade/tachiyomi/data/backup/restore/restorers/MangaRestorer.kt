@@ -302,12 +302,18 @@ class MangaRestorer(
                             // Repeated import of identical duplicate rows: nothing to write or guess.
                             continue
                         } else {
+                            // KMK --> Publication time survives transfer between devices; local fetch time and order may differ.
+                            val incomingDates = copies.groupingBy { it.dateUpload }.eachCount()
+                            val localDates = candidates.groupBy { it.dateUpload }
                             val matchedIds = mutableSetOf<Long>()
                             val exactMatches = copies.map { chapter ->
                                 val identity = BackupHistoryChapterIdentity.from(chapter)
-                                val localChapter = candidates.filter(identity::matchesExact).singleOrNull()
+                                val published = chapter.dateUpload.takeIf { it > 0L && incomingDates[it] == 1 }
+                                val localChapter = published?.let { localDates[it]?.singleOrNull() }
+                                    ?: candidates.filter(identity::matchesExact).singleOrNull()
                                 chapter to localChapter
                             }
+                            // KMK <--
                             // Never assign two incoming rows to one local row or guess by list order.
                             val matchCounts = exactMatches.mapNotNull { it.second?.id }.groupingBy { it }.eachCount()
                             for ((chapter, localChapter) in exactMatches) {
@@ -600,7 +606,15 @@ class MangaRestorer(
                             val repeatedRelease = manualIncomingIdentities[chapterUrl].orEmpty().count(identity::sameRelease) > 1 ||
                                 copies.count { it.chapterIdentity?.let(identity::sameRelease) == true } > 1
                             if (repeatedRelease) {
-                                candidates.filter(identity::matchesExact).singleOrNull()?.id
+                                // KMK --> Match history with the same one-to-one evidence as its chapter.
+                                val published = identity.dateUpload.takeIf { date ->
+                                    date > 0 && manualIncomingIdentities[chapterUrl].orEmpty().count {
+                                        identity.sameRelease(it) && it.dateUpload == date
+                                    } == 1
+                                }
+                                val byDate = published?.let { date -> candidates.singleOrNull { identity.matchesRelease(it) && it.dateUpload == date } }
+                                (byDate ?: candidates.filter(identity::matchesExact).singleOrNull())?.id
+                                // KMK <--
                             } else {
                                 identity.resolve(candidates)?.id
                             }

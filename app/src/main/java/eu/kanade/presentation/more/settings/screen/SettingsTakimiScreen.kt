@@ -823,6 +823,68 @@ object SettingsTakimiRadarScreen : Screen() {
     }
 }
 
+// KMK -->
+@Composable
+private fun FrozenReviewDialog(onClose: () -> Unit) {
+    var entries by remember { mutableStateOf<List<TakimiV21Coordinator.FrozenCandidate>?>(null) }
+    var chosen by remember { mutableStateOf<TakimiV21Coordinator.FrozenCandidate?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        try {
+            entries = TakimiV21Coordinator.frozenCandidates()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
+    val selected = chosen
+    AlertDialog(
+        onDismissRequest = { if (!saving) onClose() },
+        title = { Text(stringResource(KMR.strings.takimi_freeze_review)) },
+        text = {
+            Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
+                when {
+                    failed -> Text(stringResource(KMR.strings.takimi_freeze_review_failed))
+                    selected != null -> Text(stringResource(KMR.strings.takimi_freeze_confirm, selected.title, selected.url))
+                    entries == null -> androidx.compose.material3.CircularProgressIndicator()
+                    entries.orEmpty().isEmpty() -> Text(stringResource(KMR.strings.takimi_freeze_no_candidates))
+                    else -> entries.orEmpty().forEach { candidate ->
+                        TextButton(onClick = { chosen = candidate }) { Text(candidate.title) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (selected != null && !failed) {
+                TextButton(enabled = !saving, onClick = {
+                    saving = true
+                    scope.launch {
+                        try {
+                            if (TakimiV21Coordinator.confirmFrozenCandidate(selected)) {
+                                entries = entries.orEmpty() - selected
+                                chosen = null
+                            } else {
+                                failed = true
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            failed = true
+                        } finally {
+                            saving = false
+                        }
+                    }
+                }) { Text(stringResource(KMR.strings.takimi_freeze_link)) }
+            }
+        },
+        dismissButton = { TextButton(enabled = !saving, onClick = onClose) { Text(stringResource(MR.strings.action_close)) } },
+    )
+}
+// KMK <--
+
 object SettingsTakimiLibraryScreen : Screen() {
     @Suppress("unused")
     private fun readResolve(): Any = SettingsTakimiLibraryScreen
@@ -834,6 +896,10 @@ object SettingsTakimiLibraryScreen : Screen() {
         val scope = rememberCoroutineScope()
         val prefStore = remember { Injekt.get<PreferenceStore>() }
         val frozenMap by TakimiLibraryAudit.frozenByMangaId.collectAsState()
+        // KMK -->
+        var reviewFrozen by rememberSaveable { mutableStateOf(false) }
+        if (reviewFrozen) FrozenReviewDialog { reviewFrozen = false }
+        // KMK <--
         val exemptSet by TakimiLibraryAudit.exemptIds.collectAsState()
         val rulesMap by TakimiCategoryRuleEngine.rulesByCategoryId.collectAsState()
         val lockedSet by TakimiCategoryRuleEngine.manualLockedIds.collectAsState()
@@ -945,6 +1011,11 @@ object SettingsTakimiLibraryScreen : Screen() {
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiLibraryAudit.SKIP_PINNED_PREF_KEY, true),
                             title = TakimiSetting.LIBRARY_FREEZE_SKIP_PINNED.title,
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = stringResource(KMR.strings.takimi_freeze_review),
+                            enabled = frozenMap.values.any { it.needsIdentityRepair },
+                            onClick = { reviewFrozen = true },
                         ),
                         Preference.PreferenceItem.TextPreference(
                             title = TakimiSetting.LIBRARY_FREEZE_NOW.title,

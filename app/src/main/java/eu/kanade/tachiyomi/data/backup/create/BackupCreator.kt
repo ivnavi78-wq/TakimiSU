@@ -91,10 +91,14 @@ class BackupCreator(
             val caller = currentCoroutineContext()
 
             if (autoDirectory != null) {
-                backupPreferences.lastAutoBackupTimestamp().set(Instant.now().toEpochMilli())
+                // KMK --> Rotate only verified archives of the same kind. Partial files never evict a complete one.
+                val partial = unconfirmedFrozenCount > 0
+                if (!partial) backupPreferences.lastAutoBackupTimestamp().set(Instant.now().toEpochMilli())
+                val filenamePattern = if (partial) PARTIAL_FILENAME_REGEX else FILENAME_REGEX
+                // KMK <--
                 currentCoroutineContext().ensureActive()
                 try {
-                    val candidates = autoDirectory.listFiles { _, filename -> FILENAME_REGEX.matches(filename) }
+                    val candidates = autoDirectory.listFiles { _, filename -> filenamePattern.matches(filename) }
                         .orEmpty()
                         .filter { it.isFile && it.uri != fileUri }
                         .distinctBy { it.uri }
@@ -104,13 +108,14 @@ class BackupCreator(
                     val decoder = BackupDecoder(context, parser)
                     val removable = BackupRetentionPolicy.removable(
                         candidates,
-                        MAX_AUTO_BACKUPS - 1,
+                        if (partial) 1 else MAX_AUTO_BACKUPS - 1,
                         checkCancelled = { caller.ensureActive() },
                         isValid = { previous ->
                             try {
                                 val decoded = decoder.decode(previous.uri) { caller.ensureActive() }
                                 val portable = portablePayload(decoded.backupPreferences)
-                                portable == null || TakimiBackupManager.decodePortableSnapshot(portable).unconfirmedFrozenCount == 0
+                                val missing = portable?.let { TakimiBackupManager.decodePortableSnapshot(it).unconfirmedFrozenCount } ?: 0
+                                if (partial) missing > 0 else missing == 0
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (_: Exception) {
@@ -162,7 +167,7 @@ class BackupCreator(
             ) { archive.encode(caller::ensureActive) { emit -> preparePayload(options, emit) } }
             if (autoDirectory != null) {
                 // A unique filename avoids overwriting a good backup on a same-minute retry.
-                file = autoDirectory.createFile(getAutomaticFilename())
+                file = autoDirectory.createFile(getAutomaticFilename(prepared.unconfirmedFrozenCount > 0))
             }
             val destination = file?.takeIf { it.isFile }
                 ?: throw IllegalStateException(context.stringResource(MR.strings.create_backup_file_error))
@@ -268,7 +273,7 @@ class BackupCreator(
             } else {
                 val (snapshot, count) = TakimiBackupManager.encodeNativeSnapshotWithWarnings(
                     allMangasForBackup,
-                    allowUnconfirmedFrozen = !isAutoBackup && options.libraryEntries,
+                    allowUnconfirmedFrozen = options.libraryEntries,
                 )
                 unconfirmedFrozenCount = count
                 preferences.filterNot {
@@ -369,11 +374,15 @@ class BackupCreator(
         private const val MAX_AUTO_BACKUPS: Int = 4
         private val FILENAME_REGEX = """${Regex.escape(BuildConfig.APPLICATION_ID)}_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}(?:-\d{2}-[a-f0-9]{12})?\.tachibk""".toRegex()
 
-        private fun getAutomaticFilename(): String {
+        // KMK -->
+        private val PARTIAL_FILENAME_REGEX = """${Regex.escape(BuildConfig.APPLICATION_ID)}_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-[a-f0-9]{12}-partial\.tachibk""".toRegex()
+        private fun getAutomaticFilename(partial: Boolean): String {
             val date = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.ENGLISH).format(Date())
             val suffix = UUID.randomUUID().toString().replace("-", "").take(12)
-            return "${BuildConfig.APPLICATION_ID}_$date-$suffix.tachibk"
+            val kind = if (partial) "-partial" else ""
+            return "${BuildConfig.APPLICATION_ID}_$date-$suffix$kind.tachibk"
         }
+        // KMK <--
 
         fun getFilename(): String {
             val date = SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.ENGLISH).format(Date())

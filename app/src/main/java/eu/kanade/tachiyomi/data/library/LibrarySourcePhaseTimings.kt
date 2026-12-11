@@ -15,6 +15,11 @@ internal class LibrarySourcePhaseTimings(
         REMOTE_FETCH("remote_fetch"),
         METADATA("remote_metadata"),
         CHAPTERS("remote_chapters"),
+        METADATA_FAILED("remote_metadata_failed"),
+        CHAPTERS_FAILED("remote_chapters_failed"),
+        REMOTE_FAILED("remote_fetch_failed"),
+        SNAPSHOT_FAILED("chapter_snapshot_failed"),
+        APPLY_FAILED("local_apply_failed"),
         METADATA_404("remote_metadata_404"),
         CHAPTERS_404("remote_chapters_404"),
         METADATA_CANCELLED("remote_metadata_cancelled"),
@@ -38,8 +43,9 @@ internal class LibrarySourcePhaseTimings(
         // KMK --> A cancelled sibling may carry the other request's HTTP failure as its cause.
         if (failure is CancellationException) {
             record(if (details) Phase.METADATA_CANCELLED else Phase.CHAPTERS_CANCELLED, elapsed)
-        } else if (failure != null && SourceFailureSignal.from(failure).httpCode == 404) {
-            record(if (details) Phase.METADATA_404 else Phase.CHAPTERS_404, elapsed)
+        } else if (failure != null) {
+            record(if (details) Phase.METADATA_FAILED else Phase.CHAPTERS_FAILED, elapsed)
+            if (SourceFailureSignal.from(failure).httpCode == 404) record(if (details) Phase.METADATA_404 else Phase.CHAPTERS_404, elapsed)
         }
         // KMK <--
     }
@@ -67,6 +73,16 @@ internal suspend fun <T> LibrarySourcePhaseTimings?.measurePhase(
     val started = start()
     return try {
         block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        when (phase) {
+            LibrarySourcePhaseTimings.Phase.REMOTE_FETCH -> finish(LibrarySourcePhaseTimings.Phase.REMOTE_FAILED, started)
+            LibrarySourcePhaseTimings.Phase.CHAPTER_SNAPSHOT -> finish(LibrarySourcePhaseTimings.Phase.SNAPSHOT_FAILED, started)
+            LibrarySourcePhaseTimings.Phase.LOCAL_APPLY -> finish(LibrarySourcePhaseTimings.Phase.APPLY_FAILED, started)
+            else -> Unit
+        }
+        throw e
     } finally {
         finish(phase, started)
     }

@@ -998,9 +998,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                     e is SourceNotInstalledException -> "missing_source"
                                                                     signal.authentication -> "authentication"
                                                                     signal.httpCode != null -> "http_${signal.httpCode}"
-                                                                    e is java.net.SocketTimeoutException -> "timeout"
-                                                                    e is java.io.IOException -> "io"
-                                                                    else -> "other"
+                                                                    // KMK -->
+                                                                    else -> SourceFailureSignal.failureKind(e)
+                                                                    // KMK <--
                                                                 },
                                                                 httpCode = signal.httpCode,
                                                             )

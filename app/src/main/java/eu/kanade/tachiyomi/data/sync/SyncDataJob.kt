@@ -110,9 +110,16 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
                 currentCoroutineContext().ensureActive()
                 if (!enabledForRequest()) return disabled()
                 // KMK -->
-                val deferredHistoryRows = SyncManager(context).syncData { stage = it }
-                if (deferredHistoryRows > 0) {
-                    report("sync_history_deferred", mapOf("history_missing_chapter" to deferredHistoryRows))
+                val result = SyncManager(context).syncData { stage = it }
+                if (result.conflictTitles > 0 || result.deferredHistory > 0) {
+                    val counts = buildMap {
+                        if (result.deferredHistory > 0) put("history_missing_chapter", result.deferredHistory)
+                        if (result.conflictTitles > 0) {
+                            put("duplicate_chapter_titles", result.conflictTitles)
+                            put("duplicate_chapter_rows", result.duplicateRows)
+                        }
+                    }
+                    report(if (result.conflictTitles > 0) "sync_chapter_conflicts" else "sync_history_deferred", counts)
                 }
                 // An already uploaded snapshot needs chapter refresh, not automatic sync retry.
                 // KMK <--

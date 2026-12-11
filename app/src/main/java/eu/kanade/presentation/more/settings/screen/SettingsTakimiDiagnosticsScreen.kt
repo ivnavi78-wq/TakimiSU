@@ -557,6 +557,11 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                             val phaseLabels = mapOf(
+                                                "remote_fetch_failed" to stringResource(KMR.strings.takimi_phase_remote_failed),
+                                                "remote_metadata_failed" to stringResource(KMR.strings.takimi_phase_metadata_failed),
+                                                "remote_chapters_failed" to stringResource(KMR.strings.takimi_phase_chapters_failed),
+                                                "chapter_snapshot_failed" to stringResource(KMR.strings.takimi_phase_snapshot_failed),
+                                                "local_apply_failed" to stringResource(KMR.strings.takimi_phase_apply_failed),
                                                 "limiter_wait" to "Ожидание разрешения",
                                                 "chapter_snapshot" to "Чтение глав из БД",
                                                 "remote_fetch" to "Запрос расширения",
@@ -596,7 +601,19 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 }
                                 if (it.failed > 0) {
                                     Text("Причины ошибок", style = MaterialTheme.typography.titleSmall)
-                                    Text(it.failureReasonText())
+                                    Text(
+                                        it.failureReasonText(
+                                            mapOf(
+                                                "dns" to stringResource(KMR.strings.takimi_failure_dns),
+                                                "tls" to stringResource(KMR.strings.takimi_failure_tls),
+                                                "connection" to stringResource(KMR.strings.takimi_failure_connection),
+                                                "parse" to stringResource(KMR.strings.takimi_failure_parse),
+                                                "missing_element" to stringResource(KMR.strings.takimi_failure_missing_element),
+                                                "invalid_argument" to stringResource(KMR.strings.takimi_failure_invalid_argument),
+                                                "invalid_state" to stringResource(KMR.strings.takimi_failure_invalid_state),
+                                            ),
+                                        ),
+                                    )
                                 }
                                 if (it.authenticationReasons.isNotEmpty()) {
                                     Text("Ошибки входа", style = MaterialTheme.typography.titleSmall)

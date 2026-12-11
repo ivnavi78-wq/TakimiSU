@@ -77,9 +77,11 @@ internal object SyncMergePolicy {
         remote: List<BackupChapter>,
         splitUrls: Set<String> = SyncChapterIdentityPolicy.splitUrls(local.map { it.url }, remote.map { it.url }),
     ): List<BackupChapter> {
-        val localByKey = local.associateBy { SyncChapterIdentityPolicy.key(it, splitUrls) }
-        val remoteByKey = remote.associateBy { SyncChapterIdentityPolicy.key(it, splitUrls) }
-        check(localByKey.size == local.size && remoteByKey.size == remote.size) { "Ambiguous chapter release in sync snapshot" }
+        val layout = SyncChapterIdentityPolicy.backupLayout(local, remote, splitUrls)
+        val localByKey = local.associateBy { layout.key(it) }
+        val remoteByKey = remote.associateBy { layout.key(it) }
+        val repeats = local.size - localByKey.size + remote.size - remoteByKey.size
+        if (repeats > 0) throw SyncSnapshotPolicy.InvalidSnapshot("duplicate_chapter", mapOf("duplicate_chapter_rows" to repeats))
         return (localByKey.keys + remoteByKey.keys).map { key ->
             val saved = localByKey[key]
             val incoming = remoteByKey[key]
@@ -101,12 +103,13 @@ internal object SyncMergePolicy {
         splitUrls: Set<String> = SyncChapterIdentityPolicy.splitUrlsForMerge(localChapters, remoteChapters, local, remote),
     ): List<BackupHistory> {
         if (local.isEmpty() && remote.isEmpty()) return emptyList()
+        val layout = SyncChapterIdentityPolicy.backupLayout(localChapters, remoteChapters, splitUrls)
         val byKey = linkedMapOf<SyncChapterIdentityPolicy.Key, MutableList<BackupHistory>>()
         for ((chapters, history) in listOf(localChapters to local, remoteChapters to remote)) {
-            val index = SyncChapterIdentityPolicy.HistoryIndex(chapters, splitUrls)
+            val index = SyncChapterIdentityPolicy.HistoryIndex(chapters, layout)
             for (entry in history) byKey.getOrPut(index.key(entry)) { mutableListOf() }.add(entry)
         }
-        val mergedByKey = mergedChapters.associateBy { SyncChapterIdentityPolicy.key(it, splitUrls) }
+        val mergedByKey = mergedChapters.associateBy { layout.key(it) }
         check(mergedByKey.size == mergedChapters.size) { "Ambiguous merged chapter release" }
         val owners = mutableMapOf<String, Pair<SyncChapterIdentityPolicy.Key, BackupReadingSession>>()
         return byKey.map { (key, copies) ->

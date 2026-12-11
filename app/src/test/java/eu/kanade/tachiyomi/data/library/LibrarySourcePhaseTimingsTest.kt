@@ -7,6 +7,18 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class LibrarySourcePhaseTimingsTest {
+    // KMK -->
+    @Test
+    fun `wrapped DNS failures retain both the transport reason and the chapter stage`() {
+        val error = IllegalStateException("extension", java.net.UnknownHostException())
+        assertEquals("dns", eu.kanade.tachiyomi.network.SourceFailureSignal.failureKind(error))
+        val timings = LibrarySourcePhaseTimings()
+        timings.recordRemotePart(eu.kanade.tachiyomi.source.CatalogueUpdatePlan.Part.CHAPTERS, 9L, error)
+        assertEquals(LibraryUpdateSummary.PhaseTiming(1L, 9L), timings.snapshot()["remote_chapters_failed"])
+        assertTrue("remote_metadata_failed" !in timings.snapshot())
+    }
+    // KMK <--
+
     @Test
     fun `overlapping phases record worker sums rather than elapsed source time`() {
         var now = 0L

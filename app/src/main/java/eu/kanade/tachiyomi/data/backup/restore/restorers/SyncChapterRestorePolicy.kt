@@ -10,9 +10,9 @@ internal object SyncChapterRestorePolicy {
     data class RestoredChapter(val incoming: Chapter, val localId: Long)
 
     fun match(incoming: List<Chapter>, local: List<Chapter>): List<Pair<Chapter, Chapter?>> {
-        val splitUrls = SyncChapterIdentityPolicy.splitUrls(local.map { it.url }, incoming.map { it.url })
-        val localByKey = local.associateBy { SyncChapterIdentityPolicy.key(it, splitUrls) }
-        val incomingKeys = incoming.map { SyncChapterIdentityPolicy.key(it, splitUrls) }
+        val layout = SyncChapterIdentityPolicy.localLayout(local, incoming)
+        val localByKey = local.associateBy { layout.key(it) }
+        val incomingKeys = incoming.map { layout.key(it) }
         check(localByKey.size == local.size && incomingKeys.distinct().size == incoming.size) {
             "Ambiguous sync chapter release"
         }
@@ -50,13 +50,20 @@ internal object SyncChapterRestorePolicy {
 
         val release = SyncChapterIdentityPolicy.release(identity)
         val importedMatches = imported.filter { SyncChapterIdentityPolicy.release(it.incoming) == release }
-        check(importedMatches.size <= 1) { "Ambiguous imported history release" }
+        if (importedMatches.size > 1) {
+            return importedMatches.singleOrNull { identity.dateUpload > 0 && it.incoming.dateUpload == identity.dateUpload }?.localId
+                ?: error("Ambiguous imported history release")
+        }
         importedMatches.singleOrNull()?.let { return it.localId }
         check(imported.isEmpty()) { "Unresolved imported history release" }
 
         // History-only sync has no imported chapter rows. Resolve its explicit release locally.
         val localMatches = local.filter { SyncChapterIdentityPolicy.release(it) == release }
-        check(localMatches.size <= 1 && (local.isEmpty() || localMatches.isNotEmpty())) {
+        if (localMatches.size > 1) {
+            return localMatches.singleOrNull { identity.dateUpload > 0 && it.dateUpload == identity.dateUpload }?.id
+                ?: error("Ambiguous local history release")
+        }
+        check(local.isEmpty() || localMatches.isNotEmpty()) {
             "Unresolved local history release"
         }
         return localMatches.singleOrNull()?.id

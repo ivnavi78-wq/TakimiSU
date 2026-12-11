@@ -22,6 +22,20 @@ data class LibraryItem(
 ) {
     val id: Long = libraryManga.id
 
+    // KMK --> These fields determine shelf membership, order and smart-shelf rules.
+    internal fun sameShelfInputs(other: LibraryItem): Boolean {
+        if (this === other) return true
+        val a = libraryManga
+        val b = other.libraryManga
+        return id == other.id && downloadCount == other.downloadCount && sourceLanguage == other.sourceLanguage &&
+            source == other.source && a.categories == b.categories && a.totalChapters == b.totalChapters &&
+            a.readCount == b.readCount && a.bookmarkCount == b.bookmarkCount && a.unreadCount == b.unreadCount &&
+            a.latestUpload == b.latestUpload && a.chapterFetchedAt == b.chapterFetchedAt && a.lastRead == b.lastRead &&
+            a.manga.source == b.manga.source && a.manga.title == b.manga.title && a.manga.genre == b.manga.genre &&
+            a.manga.status == b.manga.status && a.manga.dateAdded == b.manga.dateAdded && a.manga.lastUpdate == b.manga.lastUpdate
+    }
+    // KMK <--
+
 //    /**
 //     * Checks if a query matches the manga
 //     *

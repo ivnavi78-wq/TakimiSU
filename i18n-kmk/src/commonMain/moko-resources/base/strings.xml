@@ -266,6 +266,24 @@
     <string name="takimi_source_categories_selected">Выбрано категорий: %1$d из %2$d</string>
     <string name="takimi_extension_management_title">Управление расширением</string>
     <!-- KMK: accurate sync results and nested account controls -->
+    <string name="takimi_sync_chapter_conflicts">Пропущено тайтлов с совпадающими главами: %1$d. Их данные на устройстве и в облаке сохранены раздельно.</string>
+    <string name="takimi_freeze_review">Проверить старые записи заморозки</string>
+    <string name="takimi_freeze_confirm">Старая запись заморозки относится к «%1$s» (%2$s)? Подтверждение привяжет запись к этому тайтлу. Текущие полки сохранятся.</string>
+    <string name="takimi_freeze_link">Подтвердить тайтл</string>
+    <string name="takimi_freeze_no_candidates">Подходящих тайтлов для подтверждения нет.</string>
+    <string name="takimi_freeze_review_failed">Не удалось проверить запись. Закройте окно и откройте его снова.</string>
+    <string name="takimi_failure_dns">Не найден адрес сервера</string>
+    <string name="takimi_failure_tls">Ошибка защищённого соединения</string>
+    <string name="takimi_failure_connection">Соединение прервано</string>
+    <string name="takimi_failure_parse">Не удалось прочитать формат ответа</string>
+    <string name="takimi_failure_missing_element">Отсутствует ожидаемый элемент</string>
+    <string name="takimi_failure_invalid_argument">Недопустимое значение</string>
+    <string name="takimi_failure_invalid_state">Недопустимое состояние</string>
+    <string name="takimi_phase_remote_failed">Ошибки запроса расширения</string>
+    <string name="takimi_phase_metadata_failed">Ошибки метаданных</string>
+    <string name="takimi_phase_chapters_failed">Ошибки списка глав</string>
+    <string name="takimi_phase_snapshot_failed">Ошибки чтения глав из базы</string>
+    <string name="takimi_phase_apply_failed">Ошибки записи результата</string>
     <string name="takimi_sync_partial_title">Синхронизация завершена частично</string>
     <string name="takimi_sync_history_deferred">Не применены записи истории: %1$d. Соответствующих глав ещё нет на этом устройстве. История сохранена в облаке; повторите синхронизацию после обновления списка глав.</string>
     <string name="tracking_not_connected">Не подключён</string>

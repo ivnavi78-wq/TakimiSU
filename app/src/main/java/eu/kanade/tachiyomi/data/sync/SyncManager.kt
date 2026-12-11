@@ -94,8 +94,8 @@ class SyncManager(
     }
 
     // KMK -->
-    /** Returns history rows retained remotely because their local chapters are still missing. */
-    internal suspend fun syncData(onStage: (SyncStage) -> Unit): Int {
+    internal data class SyncResult(val deferredHistory: Int, val conflictTitles: Int, val duplicateRows: Int)
+    internal suspend fun syncData(onStage: (SyncStage) -> Unit): SyncResult {
         // KMK <--
         onStage(SyncStage.LOCAL_SNAPSHOT)
         // Reset isSyncing in case it was left over or failed syncing during restore.
@@ -214,18 +214,37 @@ class SyncManager(
         )
 
         logcat(LogPriority.DEBUG) { "Begin create backup" }
-        val backupManga = backupCreator.backupMangas(databaseManga, backupOptions)
+        // KMK -->
+        val localEntries = backupCreator.backupMangas(databaseManga, backupOptions)
+        SyncSnapshotPolicy.requireUniqueManga(localEntries)
+        val conflicts = localEntries.mapNotNull { entry ->
+            val duplicates = SyncSnapshotPolicy.duplicateChapterRows(entry)
+            if (duplicates > 0) (entry.source to entry.url) to duplicates else null
+        }.toMap().toMutableMap()
+        fun finish(deferredHistory: Int): SyncResult {
+            if (deferredHistory == 0 && conflicts.isEmpty()) {
+                syncPreferences.lastSyncTimestamp().set(Date().time)
+                notifier.showSyncSuccess()
+            } else {
+                val titles = localEntries.asSequence().filter { (it.source to it.url) in conflicts }.take(7).map { it.title.take(80) }.toList()
+                notifier.showSyncPartial(deferredHistory, conflicts.size, titles)
+            }
+            return SyncResult(deferredHistory, conflicts.size, conflicts.values.sum())
+        }
+        // KMK <--
         // KMK -->
         // Chapters can be excluded while history still references a shared URL.
         // Check only those titles against all local siblings; do not add chapters to the payload.
         val historyOnlyEntries = if (syncOptions.history && !syncOptions.chapters) {
             val idsByIdentity = databaseManga.associate { (it.source to it.url) to it.id }
-            backupManga.filter { manga -> manga.history.any { it.chapterIdentity != null } }
+            localEntries.filter { manga -> manga.history.any { it.chapterIdentity != null } }
                 .map { manga -> idsByIdentity.getValue(manga.source to manga.url) to manga }
         } else {
             emptyList()
         }
-        requireUnambiguousHistoryOnlyChapters(historyOnlyEntries)
+        val originalHistoryConflicts = historyOnlyConflicts(historyOnlyEntries)
+        conflicts.putAll(originalHistoryConflicts)
+        val backupManga = SyncSnapshotPolicy.withoutConflicts(localEntries, conflicts.keys)
         // KMK <--
         val backup = Backup(
             backupManga = backupManga,
@@ -286,12 +305,13 @@ class SyncManager(
             onStage(SyncStage.PRE_UPLOAD_CHECK)
             requireUnchangedLocalState()
             // KMK -->
-            requireUnambiguousHistoryOnlyChapters(historyOnlyEntries)
+            check(historyOnlyConflicts(historyOnlyEntries) == originalHistoryConflicts) { "Local history owners changed during sync" }
             // KMK <--
             onStage(SyncStage.REMOTE_EXCHANGE)
         })
 
         checkNotNull(remoteBackup) { "Sync exchange did not complete" }
+        conflicts.putAll(checkNotNull(syncService).chapterConflicts)
         // A successful upload is not permission to overwrite changes made during it.
         onStage(SyncStage.POST_UPLOAD_CHECK)
         requireUnchangedLocalState()
@@ -299,9 +319,7 @@ class SyncManager(
         if (remoteBackup === syncData.backup) {
             // nothing changed
             logcat(LogPriority.DEBUG) { "Skip restore due to remote was overwrite from local" }
-            syncPreferences.lastSyncTimestamp().set(Date().time)
-            notifier.showSyncSuccess()
-            return 0
+            return finish(0)
         }
 
         onStage(SyncStage.PREPARE_RESTORE)
@@ -312,7 +330,16 @@ class SyncManager(
             emptyMap()
         }
         val (filteredFavorites, nonFavorites) = if (syncOptions.libraryEntries) {
-            filterFavoritesAndNonFavorites(remoteBackup, syncOptions, applyLocalManga, backupManga.associateBy { it.source to it.url })
+            // KMK --> Omitted local owners may be present in the cloud, including as tombstones.
+            val applicable = if (conflicts.isEmpty()) {
+                remoteBackup
+            } else {
+                remoteBackup.copy(
+                    backupManga = SyncSnapshotPolicy.withoutConflicts(remoteBackup.backupManga, conflicts.keys),
+                )
+            }
+            filterFavoritesAndNonFavorites(applicable, syncOptions, applyLocalManga, backupManga.associateBy { it.source to it.url })
+            // KMK <--
         } else {
             emptyList<BackupManga>() to emptyList()
         }
@@ -442,14 +469,7 @@ class SyncManager(
         currentCoroutineContext().ensureActive()
         requireCurrentSelection()
         // KMK -->
-        val deferredHistoryRows = restorer.syncDeferredHistoryRows
-        if (deferredHistoryRows == 0) {
-            syncPreferences.lastSyncTimestamp().set(Date().time)
-            notifier.showSyncSuccess()
-        } else {
-            notifier.showSyncPartial(deferredHistoryRows)
-        }
-        return deferredHistoryRows
+        return finish(restorer.syncDeferredHistoryRows)
         // KMK <--
     }
 
@@ -494,9 +514,8 @@ class SyncManager(
     }
 
     // KMK -->
-    private suspend fun requireUnambiguousHistoryOnlyChapters(entries: List<Pair<Long, BackupManga>>) {
-        var affectedTitles = 0
-        var unresolvedRows = 0
+    private suspend fun historyOnlyConflicts(entries: List<Pair<Long, BackupManga>>): Map<Pair<Long, String>, Int> {
+        val conflicts = mutableMapOf<Pair<Long, String>, Int>()
         for (batch in entries.chunked(32)) {
             currentCoroutineContext().ensureActive()
             val urls = batch.flatMap { it.second.history }.filter { it.chapterIdentity != null }.mapTo(HashSet()) { it.url }
@@ -508,18 +527,10 @@ class SyncManager(
             }
             for ((id, manga) in batch) {
                 val count = SyncChapterIdentityPolicy.unresolvedHistoryCount(manga.history, actual[id].orEmpty())
-                if (count > 0) {
-                    affectedTitles++
-                    unresolvedRows += count
-                }
+                if (count > 0) conflicts[manga.source to manga.url] = count
             }
         }
-        if (affectedTitles > 0) {
-            throw SyncSnapshotPolicy.InvalidSnapshot(
-                "ambiguous_history_chapter",
-                mapOf("ambiguous_history_titles" to affectedTitles, "ambiguous_history_rows" to unresolvedRows),
-            )
-        }
+        return conflicts
     }
     // KMK <--
 
@@ -677,9 +688,8 @@ class SyncManager(
             SyncChapterIdentityPolicy.key(it.url, it.name, it.scanlator, it.chapter_number.toFloat(), splitUrls)
         }
         val remoteChapterMap = remoteChapters.associateBy { SyncChapterIdentityPolicy.key(it, splitUrls) }
-        check(localChapterMap.size == localChapters.size && remoteChapterMap.size == remoteChapters.size) {
-            "Ambiguous chapter identity during sync apply"
-        }
+        // A shared release can have distinct publication dates. Let the full restore matcher resolve it.
+        if (localChapterMap.size != localChapters.size || remoteChapterMap.size != remoteChapters.size) return true
         // KMK <--
 
         if (localChapterMap.size != remoteChapterMap.size) {

@@ -71,8 +71,8 @@ internal data class LibraryUpdateSummary(
         }
     }
 
-    fun failureReasonText(): String = failureReasons.entries.sortedByDescending { it.value }.joinToString("\n") { (reason, count) ->
-        val label = when (reason) {
+    fun failureReasonText(labels: Map<String, String> = emptyMap()): String = failureReasons.entries.sortedByDescending { it.value }.joinToString("\n") { (reason, count) ->
+        val label = labels[reason] ?: when (reason) {
             "authentication" -> "Требуется вход"
             "empty_chapters" -> "Источник не вернул главы"
             "missing_source" -> "Расширение недоступно"

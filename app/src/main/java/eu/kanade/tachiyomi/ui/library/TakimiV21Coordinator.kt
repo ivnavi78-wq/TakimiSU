@@ -350,6 +350,47 @@ object TakimiV21Coordinator {
         if (repairs.isNotEmpty()) TakimiLibraryAudit.repairFrozenIdentities(repairs)
     }
 
+    // KMK -->
+    internal data class FrozenCandidate(val record: FrozenMangaRecord, val title: String, val source: Long, val url: String)
+
+    internal suspend fun frozenCandidates(): List<FrozenCandidate> = withIOContext {
+        val pending = TakimiLibraryAudit.exportFrozenRecordsStrict().filter { it.needsIdentityRepair }
+        val database = Injekt.get<DatabaseHandler>()
+        buildList {
+            for (batch in pending.chunked(400)) {
+                val owners = database.await {
+                    mangasQueries.getPortableMangasByIds(batch.map { it.mangaId }, MangaMapper::mapManga).executeAsList().associateBy { it.id }
+                }
+                for (record in batch) {
+                    val owner = owners[record.mangaId] ?: continue
+                    if (owner.favorite && FrozenIdentityPolicy.accept(record.sourceId, record.mangaUrl, owner.source, owner.url, true, true)) {
+                        add(FrozenCandidate(record, owner.title, owner.source, owner.url))
+                    }
+                }
+            }
+        }
+    }
+
+    internal suspend fun confirmFrozenCandidate(candidate: FrozenCandidate): Boolean = withIOContext {
+        eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate.mutex.withLock {
+            freezeMutex.withLock {
+                val record = candidate.record
+                Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                    val owner = mangasQueries.getPortableMangasByIds(listOf(record.mangaId), MangaMapper::mapManga).executeAsOneOrNull()
+                    if (owner == null || !owner.favorite || owner.source != candidate.source || owner.url != candidate.url ||
+                        owner.title != candidate.title || TakimiLibraryAudit.frozenByMangaId.value[record.mangaId] != record
+                    ) {
+                        return@await false
+                    }
+                    val replacement = record.copy(sourceId = owner.source, mangaUrl = owner.url)
+                    TakimiLibraryAudit.repairFrozenIdentities(listOf(record to replacement)) &&
+                        TakimiLibraryAudit.frozenByMangaId.value[record.mangaId] == replacement
+                }
+            }
+        }
+    }
+    // KMK <--
+
     internal suspend fun repairLegacyFrozenRecordsBeforeUpdate() = withIOContext {
         freezeMutex.withLock { repairLegacyFrozenIdentities() }
     }

@@ -46,6 +46,27 @@ internal data class SourceFailureSignal(
         private val explicitChallenge = Regex("""\b(?:cloudflare\s+(?:challenge|protection|blocked|bypass|error)|captcha\s+(?:required|failed|challenge)|(?:solve|complete|verify|blocked by)\s+(?:a\s+)?captcha|ddos\s+protection|just a moment)\b""")
         private val explicitRateLimit = Regex("""\b(?:too many requests|rate limit(?:ed| exceeded| reached)|rate-limit(?:ed| exceeded| reached))\b""")
 
+        // KMK --> Export only stable categories, never exception messages or extension identifiers.
+        fun failureKind(error: Exception): String {
+            val causes = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
+            return when {
+                causes.any { it is java.net.SocketTimeoutException } -> "timeout"
+                causes.any { it is java.net.UnknownHostException } -> "dns"
+                causes.any { it is javax.net.ssl.SSLException } -> "tls"
+                causes.any { it is java.net.ConnectException || it is java.net.SocketException } -> "connection"
+                causes.any {
+                    it is kotlinx.serialization.SerializationException || it is org.json.JSONException ||
+                        it is java.text.ParseException || it is NumberFormatException
+                } -> "parse"
+                causes.any { it is NoSuchElementException || it is IndexOutOfBoundsException } -> "missing_element"
+                causes.any { it is java.io.IOException } -> "io"
+                causes.any { it is IllegalArgumentException } -> "invalid_argument"
+                causes.any { it is IllegalStateException } -> "invalid_state"
+                else -> "other"
+            }
+        }
+        // KMK <--
+
         fun from(error: Throwable): SourceFailureSignal {
             val causes = generateSequence(error) { it.cause?.takeUnless { cause -> cause === it } }.take(8).toList()
             val messages = causes.map { urlText.replace(it.message.orEmpty().trim().lowercase(), "") }

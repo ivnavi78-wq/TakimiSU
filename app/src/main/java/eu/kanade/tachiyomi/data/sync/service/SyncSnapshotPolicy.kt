@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.sync.service
 
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import eu.kanade.tachiyomi.data.backup.restore.restorers.ReadingSessionRestorePolicy
 import eu.kanade.tachiyomi.data.backup.restore.restorers.TrackerRestorePolicy
@@ -17,16 +18,32 @@ internal object SyncSnapshotPolicy {
         return matches?.singleOrNull()
     }
 
+    // KMK -->
+    fun requireUniqueManga(entries: List<BackupManga>) {
+        validateCondition(entries.distinctBy { it.source to it.url }.size == entries.size, "duplicate_manga")
+    }
+
+    fun withoutConflicts(entries: List<BackupManga>, held: Set<Pair<Long, String>>): List<BackupManga> =
+        if (held.isEmpty()) entries else entries.filterNot { (it.source to it.url) in held }
+
+    fun duplicateChapterRows(manga: BackupManga): Int {
+        val splitUrls = SyncChapterIdentityPolicy.splitUrls(manga.chapters.map { it.url })
+        if (splitUrls.isEmpty()) return 0
+        val layout = SyncChapterIdentityPolicy.backupLayout(manga.chapters, urls = splitUrls)
+        val seen = HashSet<SyncChapterIdentityPolicy.Key>()
+        return manga.chapters.count { it.url in splitUrls && !seen.add(layout.key(it)) }
+    }
+    // KMK <--
+
     /** Validate both sides, including entries with no counterpart and initial uploads. */
     fun validate(backup: Backup) {
-        validateCondition(backup.backupManga.distinctBy { it.source to it.url }.size == backup.backupManga.size, "duplicate_manga")
+        requireUniqueManga(backup.backupManga)
         // KMK -->
         var affectedManga = 0
         var duplicateRows = 0
         for (manga in backup.backupManga) {
             TrackerRestorePolicy.validate(manga.tracking)
-            val splitUrls = SyncChapterIdentityPolicy.splitUrls(manga.chapters.map { it.url })
-            val duplicateCount = manga.chapters.size - manga.chapters.mapTo(HashSet()) { SyncChapterIdentityPolicy.key(it, splitUrls) }.size
+            val duplicateCount = duplicateChapterRows(manga)
             if (duplicateCount > 0) {
                 affectedManga++
                 duplicateRows += duplicateCount
@@ -41,7 +58,7 @@ internal object SyncSnapshotPolicy {
         for (manga in backup.backupManga) {
             if (manga.history.isEmpty()) continue
             val splitUrls = SyncChapterIdentityPolicy.splitUrlsForMerge(manga.chapters, localHistory = manga.history)
-            val index = SyncChapterIdentityPolicy.HistoryIndex(manga.chapters, splitUrls)
+            val index = SyncChapterIdentityPolicy.HistoryIndex(manga.chapters, SyncChapterIdentityPolicy.backupLayout(manga.chapters, urls = splitUrls))
             val chapterUrls = manga.chapters.mapTo(HashSet()) { it.url }
             val historyOnlyCopies = manga.history.filter { it.chapterIdentity != null && it.url !in chapterUrls }
                 .groupBy { SyncChapterIdentityPolicy.Key(it.url, SyncChapterIdentityPolicy.release(checkNotNull(it.chapterIdentity))) }
