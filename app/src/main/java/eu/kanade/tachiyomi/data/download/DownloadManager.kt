@@ -141,14 +141,9 @@ class DownloadManager(
     }
     // KMK <--
 
-    /**
-     * Reorders the download queue.
-     *
-     * @param downloads value to set the download queue to
-     */
-    fun reorderQueue(downloads: List<Download>) {
-        downloader.reorderQueue(downloads)
-    }
+    // KMK -->
+    internal fun reorderQueue(order: (List<Download>) -> List<Download>) = downloader.reorderQueue(order)
+    // KMK <--
 
     /**
      * Tells the downloader to enqueue the given list of chapters.

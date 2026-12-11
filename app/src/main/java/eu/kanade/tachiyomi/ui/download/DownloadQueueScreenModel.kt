@@ -56,24 +56,26 @@ class DownloadQueueScreenModel(
 
     fun <R : Comparable<R>> reorderQueue(selector: (Download) -> R, reverse: Boolean) {
         val order = compareBy(selector)
-        downloadManager.reorderQueue(downloadManager.queueState.value.sortedWith(if (reverse) order.reversed() else order))
+        downloadManager.reorderQueue { current -> current.sortedWith(if (reverse) order.reversed() else order) }
     }
 
     fun move(download: Download, series: Boolean, toTop: Boolean) {
-        val queue = downloadManager.queueState.value
-        if (queue.none { it === download }) return
-        val (selected, rest) = queue.partition { if (series) it.manga.id == download.manga.id else it === download }
-        downloadManager.reorderQueue(if (toTop) selected + rest else rest + selected)
+        downloadManager.reorderQueue { current ->
+            if (current.none { it === download }) return@reorderQueue current
+            val (selected, rest) = current.partition { if (series) it.manga.id == download.manga.id else it === download }
+            if (toTop) selected + rest else rest + selected
+        }
     }
 
     fun applyDrag(order: List<Download>) {
-        // Only change the slots represented by this section. Keep newly queued chapters in place.
-        val current = downloadManager.queueState.value
-        val live = current.associateBy { it.chapter.id }
-        val moved = order.filter { live[it.chapter.id] === it && it.status == Download.State.QUEUE }
-        val ids = moved.mapTo(mutableSetOf()) { it.chapter.id }
-        val iterator = moved.iterator()
-        downloadManager.reorderQueue(current.map { if (it.chapter.id in ids) iterator.next() else it })
+        downloadManager.reorderQueue { current ->
+            val live = current.associateBy { it.chapter.id }
+            val moved = order.filter { live[it.chapter.id] === it && it.status == Download.State.QUEUE }
+                .distinctBy { it.chapter.id }
+            val ids = moved.mapTo(mutableSetOf()) { it.chapter.id }
+            val iterator = moved.iterator()
+            current.map { if (it.chapter.id in ids) iterator.next() else it }
+        }
     }
 
     fun cancel(download: Download, series: Boolean) {

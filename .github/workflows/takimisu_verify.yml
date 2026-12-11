@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: chapter queue cancellation against the current selection
+# Control checkpoint: download queue mutations and final file names for chapter pages
 
 on:
   push:

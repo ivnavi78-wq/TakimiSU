@@ -624,7 +624,8 @@ class Downloader(
 
         // Try to find the image file
         val imageFile = tmpDir.listFiles()?.firstOrNull {
-            it.name!!.startsWith("$filename.") || it.name!!.startsWith("${filename}__001")
+            val name = it.name.orEmpty()
+            it.isFile && name != "$filename.tmp" && (name.startsWith("$filename.") || name == "${filename}__001.jpg")
         }
 
         try {
@@ -633,11 +634,12 @@ class Downloader(
                 imageFile != null -> imageFile
                 chapterCache.isImageInCache(page.imageUrl!!) ->
                     copyImageFromCache(chapterCache.getImageFile(page.imageUrl!!), tmpDir, filename)
+                        ?: downloadImage(page, download.source, tmpDir, filename, dataSaver)
                 else -> downloadImage(page, download.source, tmpDir, filename, dataSaver)
             }
 
             // When the page is ready, set page path, progress (just in case) and status
-            splitTallImageIfNeeded(page, tmpDir)
+            splitTallImageIfNeeded(tmpDir, file, filename)
 
             page.uri = file.uri
             page.progress = 100
@@ -668,19 +670,19 @@ class Downloader(
     ): UniFile {
         page.status = Page.State.DownloadImage
         page.progress = 0
-        return flow {
-            val response = downloadRequest(source.id) { source.getImage(page, dataSaver) }
-            val file = tmpDir.createFile("$filename.tmp")!!
-            try {
-                response.body.source().saveTo(file.openOutputStream())
-                val extension = getImageExtension(response, file)
-                file.renameTo("$filename.$extension")
-            } catch (e: Exception) {
-                response.close()
-                file.delete()
-                throw e
+        // KMK -->
+        val (file, extension) = flow {
+            val staged = downloadRequest(source.id) { source.getImage(page, dataSaver) }.use { response ->
+                val tmp = checkNotNull(tmpDir.createFile("$filename.tmp"))
+                try {
+                    response.body.source().saveTo(tmp.openOutputStream())
+                    tmp to getImageExtension(response, tmp)
+                } catch (e: Exception) {
+                    tmp.delete()
+                    throw e
+                }
             }
-            emit(file)
+            emit(staged)
         }
             // Retry 3 times, waiting 2, 4 and 8 seconds between attempts.
             .retryWhen { cause, attempt ->
@@ -696,6 +698,8 @@ class Downloader(
                 }
             }
             .first()
+        return finalizePageFile(file, "$filename.$extension")
+        // KMK <--
     }
 
     /**
@@ -705,18 +709,30 @@ class Downloader(
      * @param tmpDir the temporary directory of the download.
      * @param filename the filename of the image.
      */
-    private fun copyImageFromCache(cacheFile: File, tmpDir: UniFile, filename: String): UniFile {
-        val tmpFile = tmpDir.createFile("$filename.tmp")!!
-        cacheFile.inputStream().use { input ->
-            tmpFile.openOutputStream().use { output ->
-                input.copyTo(output)
+    private fun copyImageFromCache(cacheFile: File, tmpDir: UniFile, filename: String): UniFile? {
+        // KMK -->
+        val extension = ImageUtil.findImageType { cacheFile.inputStream() }?.extension ?: return null
+        val tmpFile = checkNotNull(tmpDir.createFile("$filename.tmp"))
+        try {
+            cacheFile.inputStream().use { input ->
+                tmpFile.openOutputStream().use { output -> input.copyTo(output) }
             }
+        } catch (e: Exception) {
+            tmpFile.delete()
+            throw e
         }
-        val extension = ImageUtil.findImageType(cacheFile.inputStream()) ?: return tmpFile
-        tmpFile.renameTo("$filename.${extension.extension}")
+        val file = finalizePageFile(tmpFile, "$filename.$extension")
         cacheFile.delete()
-        return tmpFile
+        return file
+        // KMK <--
     }
+
+    // KMK -->
+    private fun finalizePageFile(file: UniFile, name: String): UniFile {
+        check(file.renameTo(name) && file.name == name) { "Failed to finalize downloaded page: $name" }
+        return file
+    }
+    // KMK <--
 
     /**
      * Returns the extension of the downloaded image from the network response, or if it's null,
@@ -730,17 +746,11 @@ class Downloader(
         return ImageUtil.getExtensionFromMimeType(mime) { file.openInputStream() }
     }
 
-    private fun splitTallImageIfNeeded(page: Page, tmpDir: UniFile) {
+    private fun splitTallImageIfNeeded(tmpDir: UniFile, imageFile: UniFile, filenamePrefix: String) {
         if (!downloadPreferences.splitTallImages().get()) return
+        if (imageFile.name == "${filenamePrefix}__001.jpg") return
 
         try {
-            val filenamePrefix = "%03d".format(Locale.ENGLISH, page.number)
-            val imageFile = tmpDir.listFiles()?.firstOrNull { it.name.orEmpty().startsWith(filenamePrefix) }
-                ?: error(context.stringResource(MR.strings.download_notifier_split_page_not_found, page.number))
-
-            // If the original page was previously split, then skip
-            if (imageFile.name.orEmpty().startsWith("${filenamePrefix}__")) return
-
             ImageUtil.splitTallImage(
                 tmpDir,
                 imageFile,
@@ -944,19 +954,13 @@ class Downloader(
         _queueState.value = emptyList()
     }
 
-    /**
-     * A drag/sort request is a snapshot of the visible queue. Ignore removed
-     * entries and keep downloads added since the UI took that snapshot.
-     */
+    // KMK -->
     @Synchronized
-    fun reorderQueue(downloads: List<Download>) {
+    internal fun reorderQueue(order: (List<Download>) -> List<Download>) {
         val current = queueState.value
-        val byId = current.associateBy { it.chapter.id }
-        val reordered = downloads.mapNotNull { byId[it.chapter.id]?.takeIf { live -> live === it } }
-            .distinctBy { it.chapter.id }
-        val ids = reordered.map { it.chapter.id }.toSet()
-        replaceQueue(current, reordered + current.filter { it.chapter.id !in ids })
+        replaceQueue(current, order(current))
     }
+    // KMK <--
 
     /** Explicitly enqueue or promote downloads, rather than treating a UI snapshot as new work. */
     @Synchronized
