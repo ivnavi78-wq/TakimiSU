@@ -1,5 +1,5 @@
 name: TakimiSU Build
-# Device check: sync conflicts, native backups, failure phases and library grouping.
+# Feedback checkpoint for queue throughput, cancellation, diagnostic consent and reader cooldown.
 
 on:
   push:
@@ -88,6 +88,9 @@ jobs:
 
       - name: Run regression tests
         id: regression
+        env:
+          # Exercise the optional 2,000-title synthetic backup only at named performance checkpoints.
+          TAKIMISU_BACKUP_BENCHMARK: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[backup-benchmark]') && '1' || '0' }}
         run: ./gradlew -I "$RUNNER_TEMP/r7a-metadata.init.gradle" :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --daemon --profile -PtakimisuStableTestBuildTime=true
 
       - name: Summarize JVM regression timings
