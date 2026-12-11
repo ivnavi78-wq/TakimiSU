@@ -92,7 +92,7 @@ jobs:
           name: TakimiSU-formatting-fixes
           path: ${{ runner.temp }}/spotless-fixes.patch
           if-no-files-found: warn
-      - name: Resolve pinned license metadata on online runs
+      - name: Use Maven Central mirror for license metadata on online runs
         if: steps.sdk.outcome == 'success' && env.GRADLE_NETWORK_ARG != '--offline'
         run: |
           bash scripts/r7a_debug_metadata.sh

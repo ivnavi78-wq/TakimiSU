@@ -83,7 +83,7 @@ jobs:
       - name: Formatting check (before APK)
         run: ./gradlew spotlessCheck --daemon
 
-      - name: Resolve pinned license metadata
+      - name: Use Maven Central mirror for license metadata
         run: bash scripts/r7a_debug_metadata.sh
 
       - name: Run regression tests

@@ -82,7 +82,7 @@ jobs:
           set -euo pipefail
           test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "${{ matrix.api }}"
           test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = "${{ matrix.page }}"
-          adb install -g "$(find apks/debug -name '*x86_64*.apk' -print -quit)"
+          adb install --no-incremental --no-streaming -g "$(find apks/debug -name '*x86_64*.apk' -print -quit)"
           tests=$(find apks/androidTest -name '*x86_64*.apk' -print -quit)
           if [[ -z "$tests" ]]; then tests=$(find apks/androidTest -name '*universal*.apk' -print -quit); fi
           if [[ -z "$tests" ]]; then
@@ -90,15 +90,23 @@ jobs:
             test "${#unsplit[@]}" -eq 1
             tests=${unsplit[0]}
           fi
-          adb install -g "$tests"
+          adb install --no-incremental --no-streaming -g "$tests"
           adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural
           package=app.takimisu.dev
           test_class=eu.kanade.tachiyomi.r7a.PlatformContractsTest
+          failed=0
           for method in seedQueue verifyQueueInNewProcess decodeReaderFormats galleryReplacementSurvivesSourceFailure rotateLocalReader webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission; do
             adb shell am force-stop "$package"
-            adb shell am instrument -w -r -e class "$test_class#$method" "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "evidence/$method.txt"
-            grep -Eq '^OK \(1 test\)' "evidence/$method.txt"
+            if timeout 180 adb shell am instrument -w -r -e class "$test_class#$method" "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "evidence/$method.txt" &&
+              grep -Eq '^OK \(1 test\)' "evidence/$method.txt"; then
+              echo "$method PASS" | tee -a evidence/contracts.txt
+            else
+              echo "$method FAIL" | tee -a evidence/contracts.txt
+              adb logcat -d -t 350 > "evidence/$method-logcat.txt"
+              failed=1
+            fi
           done
+          exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
