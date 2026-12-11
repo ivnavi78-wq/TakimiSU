@@ -36,4 +36,7 @@ androidComponents {
     beforeVariants(selector().all()) {
         it.enable = it.buildType == "benchmark"
     }
+    onVariants { variant ->
+        variant.instrumentationRunnerArguments.put("benchmarkTargetPackage", variant.testedApplicationId)
+    }
 }
