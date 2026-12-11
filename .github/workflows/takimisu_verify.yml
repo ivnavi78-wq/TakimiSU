@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: R7A Android runtime, native decoder alignment and AGP 9 Android-KMP resource wiring
+# Control checkpoint: R7A Android runtime, native decoder alignment and Android-KMP resources and Domain compile-only Compose BOM
 
 on:
   push:
