@@ -239,9 +239,6 @@ class WebtoonPageHolder(
 
         val curPage = page ?: return
         val streamFn = curPage.stream ?: return
-        val curChId = curPage.chapter.chapter.id ?: -1L
-        val curPageIdx = curPage.index
-        TakimiBannerFilterStore.rememberPageStream(curChId, curPageIdx, streamFn)
 
         var pendingDisplay: Any? = null
         try {
@@ -268,19 +265,19 @@ class WebtoonPageHolder(
                 val isAnimated = ImageUtil.isAnimatedAndSupported(originalSource)
                 val bannerFilterOn = Injekt.get<PreferenceStore>()
                     .getBoolean(TakimiBannerFilterStore.ENABLED_PREF_KEY, true).get()
-                if (!isAnimated && bannerFilterOn && TakimiBannerFilterStore.hasBlockedHashes()) {
-                    val dHash = TakimiBannerFilterStore.computeDHash(originalSource.peek())
-                    if (dHash != null) {
-                        TakimiBannerFilterStore.rememberPageHash(curChId, curPageIdx, dHash)
-                        val scanlator = curPage.chapter.chapter.scanlator
-                        val total = curPage.chapter.pages?.size ?: -1
-                        if (TakimiBannerFilterStore.isBlocked(dHash, scanlator, curPageIdx, total)) {
-                            originalSource.close()
-                            pendingDisplay = null
-                            return@withIOContext Pair(skipBannerMarker, false)
-                        }
-                    }
+                // KMK -->
+                if (!isAnimated && bannerFilterOn && TakimiBannerFilterStore.isBlocked(
+                        originalSource,
+                        curPage.chapter.chapter.scanlator,
+                        curPage.index,
+                        curPage.chapter.pages?.size ?: -1,
+                    )
+                ) {
+                    originalSource.close()
+                    pendingDisplay = null
+                    return@withIOContext Pair(skipBannerMarker, false)
                 }
+                // KMK <--
                 val rawSource = if (isAnimated) originalSource else process(originalSource)
                 if (rawSource !== originalSource) originalSource.close()
                 pendingDisplay = rawSource

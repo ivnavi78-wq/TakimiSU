@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.AtomicFile
 import android.util.Log
-import android.util.LruCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,16 +18,6 @@ import okio.buffer
 import okio.source
 import java.io.File
 import java.io.InputStream
-import java.util.concurrent.ConcurrentHashMap
-
-@Serializable
-data class BannerHashEntry(
-    val hash: Long,
-    val label: String = "",
-    val addedAtMillis: Long = System.currentTimeMillis(),
-    val scanlator: String = "",
-    val edgeOnly: Boolean = false,
-)
 
 @Serializable
 private data class BannerFilterStateFile(
@@ -38,9 +27,6 @@ private data class BannerFilterStateFile(
 object TakimiBannerFilterStore {
     const val ENABLED_PREF_KEY = "takimisu_banner_filter_enabled_v1"
     private const val FILE_NAME = "takimisu_banner_hashes.json"
-    private const val MAX_HAMMING_DISTANCE = 0
-    private const val MAX_HAMMING_DISTANCE_SCANLATOR = 3
-
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -57,15 +43,6 @@ object TakimiBannerFilterStore {
     private val _entries = MutableStateFlow<List<BannerHashEntry>>(emptyList())
     val entries: StateFlow<List<BannerHashEntry>> = _entries.asStateFlow()
 
-    @Volatile
-    private var blockedHashes: LongArray = LongArray(0)
-
-    @Volatile
-    private var blockedEntries: List<BannerHashEntry> = emptyList()
-
-    private val recentPageHashes = LruCache<String, Long>(200)
-    private val recentPageStreams = LruCache<String, () -> InputStream>(20)
-
     fun init(context: Context) {
         synchronized(lock) {
             if (storageFile == null) {
@@ -77,9 +54,7 @@ object TakimiBannerFilterStore {
         }
     }
 
-    fun hasBlockedHashes(): Boolean = blockedHashes.isNotEmpty()
-
-    fun computeDHashFromBitmap(bmp: Bitmap): Long? {
+    private fun computeDHashFromBitmap(bmp: Bitmap): Long? {
         if (bmp.isRecycled || bmp.width < 40 || bmp.height < 40) return null
         return runCatching {
             val small = Bitmap.createScaledBitmap(bmp, 9, 8, true)
@@ -119,6 +94,7 @@ object TakimiBannerFilterStore {
         }.onFailure { if (it is CancellationException) throw it }.getOrNull()
     }
 
+    /** Consumes the supplied source. Display callers must pass a peek. */
     fun computeDHash(source: BufferedSource): Long? {
         return runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -128,7 +104,7 @@ object TakimiBannerFilterStore {
             if (w < 40 || h < 40) return null
 
             var sample = 1
-            while ((w / (sample * 2)) >= 36 && (h / (sample * 2)) >= 36) {
+            while ((w / (sample * 2)) >= 40 && (h / (sample * 2)) >= 40) {
                 sample *= 2
             }
 
@@ -139,7 +115,7 @@ object TakimiBannerFilterStore {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.RGB_565
             }
-            val decoded = source.peek().inputStream().use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+            val decoded = source.inputStream().use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
             try {
                 computeDHashFromBitmap(decoded)
             } finally {
@@ -148,129 +124,49 @@ object TakimiBannerFilterStore {
         }.onFailure { if (it is CancellationException) throw it }.getOrNull()
     }
 
-    fun rememberPageHash(chapterId: Long, pageIndex: Int, hash: Long) {
-        if (chapterId <= 0L || pageIndex < 0) return
-        recentPageHashes.put("${chapterId}_$pageIndex", hash)
+    // KMK -->
+    fun isBlocked(source: BufferedSource, group: String?, index: Int, total: Int): Boolean {
+        if (!loaded) return false
+        val rules = entries.value
+        val edge = isBannerEdge(index, total)
+        // Do not decode an entire page for another group or an edge-only rule in the middle.
+        if (rules.none { it.appliesTo(group, edge) }) return false
+        val hash = source.peek().use { computeDHash(it) } ?: return false
+        return loaded && entries.value.any { it.appliesTo(group, edge) && it.matchesHash(hash) }
     }
 
-    fun getRememberedHash(chapterId: Long, pageIndex: Int): Long? {
-        if (chapterId <= 0L || pageIndex < 0) return null
-        return recentPageHashes.get("${chapterId}_$pageIndex")
+    internal fun pageHash(stream: () -> InputStream): Long? = try {
+        stream().source().buffer().use { computeDHash(it) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
-    fun clearRecentPageStreams() {
-        synchronized(lock) {
-            recentPageStreams.evictAll()
-            recentPageHashes.evictAll()
-        }
+    private fun edit(next: List<BannerHashEntry>): BannerEdit =
+        if (updateStateLocked(next)) BannerEdit.SAVED else BannerEdit.FAILED
+
+    internal fun addRule(rule: BannerHashEntry): BannerEdit = synchronized(lock) {
+        if (!loaded) return BannerEdit.FAILED
+        val clean = rule.copy(label = rule.label.trim().take(60), scanlator = rule.scanlator.trim().take(60))
+        if (entries.value.any { it.covers(clean) }) return BannerEdit.ALREADY_COVERED
+        edit(entries.value + clean)
     }
 
-    fun rememberPageStream(chapterId: Long, pageIndex: Int, streamFn: () -> InputStream) {
-        if (chapterId <= 0L || pageIndex < 0) return
-        synchronized(lock) {
-            val key = "${chapterId}_$pageIndex"
-            if (recentPageStreams.get(key) !== streamFn) recentPageHashes.remove(key)
-            recentPageStreams.put(key, streamFn)
-        }
+    internal fun removeRule(selected: BannerHashEntry): BannerEdit = synchronized(lock) {
+        val remaining = entries.value.withoutRule(selected) ?: return BannerEdit.STALE
+        edit(remaining)
     }
 
-    fun getOrComputePageHash(chapterId: Long, pageIndex: Int): Long? {
-        if (chapterId <= 0L || pageIndex < 0) return null
-        val key = "${chapterId}_$pageIndex"
-        val streamFn = recentPageStreams.get(key) ?: return null
-        val computed = runCatching {
-            streamFn().source().buffer().use { src -> computeDHash(src) }
-        }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return null
-        synchronized(lock) {
-            if (recentPageStreams.get(key) !== streamFn) return null
-            recentPageHashes.put(key, computed)
-        }
-        return computed
+    internal fun clearRules(reviewed: List<BannerHashEntry>): BannerEdit = synchronized(lock) {
+        if (entries.value != reviewed) return BannerEdit.STALE
+        edit(emptyList())
     }
-
-    private fun normScanlator(raw: String?): String = raw?.trim()?.lowercase().orEmpty()
-
-    fun isBlocked(
-        hash: Long,
-        scanlator: String? = null,
-        pageIndex: Int = -1,
-        totalPages: Int = -1,
-    ): Boolean {
-        val list = blockedEntries
-        if (!loaded || list.isEmpty()) return false
-        val chScan = normScanlator(scanlator)
-        val isEdgePage = pageIndex >= 0 && totalPages > 0 && pageIndex < totalPages &&
-            (pageIndex <= 1 || pageIndex >= totalPages - 2)
-        for (entry in list) {
-            if (entry.edgeOnly && !isEdgePage) continue
-            val entryScan = normScanlator(entry.scanlator)
-            val dist = java.lang.Long.bitCount(entry.hash xor hash)
-            if (entryScan.isNotEmpty()) {
-                val scanMatch = chScan.isNotEmpty() && chScan == entryScan
-                if (scanMatch && dist <= MAX_HAMMING_DISTANCE_SCANLATOR) {
-                    return true
-                }
-            } else if (dist <= MAX_HAMMING_DISTANCE) {
-                return true
-            }
-        }
-        return false
-    }
-
-    fun addBannerHash(
-        hash: Long,
-        label: String = "",
-        scanlator: String = "",
-        edgeOnly: Boolean = false,
-    ): Boolean {
-        val cleanScan = scanlator.trim().take(60)
-        val normNew = normScanlator(cleanScan)
-        synchronized(lock) {
-            val alreadyExists = _entries.value.any {
-                java.lang.Long.bitCount(it.hash xor hash) <= 2 &&
-                    normScanlator(it.scanlator) == normNew &&
-                    it.edgeOnly == edgeOnly
-            }
-            if (alreadyExists) {
-                return false
-            }
-            val entry = BannerHashEntry(
-                hash = hash,
-                label = label.trim().take(60),
-                addedAtMillis = System.currentTimeMillis(),
-                scanlator = cleanScan,
-                edgeOnly = edgeOnly,
-            )
-            return updateStateLocked(_entries.value + entry)
-        }
-    }
-
-    fun removeBannerHash(hash: Long) {
-        synchronized(lock) {
-            val next = _entries.value.filterNot { it.hash == hash }
-            if (next.size != _entries.value.size) {
-                updateStateLocked(next)
-            }
-        }
-    }
-
-    fun clearAll() {
-        synchronized(lock) {
-            if (_entries.value.isNotEmpty()) {
-                updateStateLocked(emptyList())
-            }
-        }
-    }
-
-    fun exportEntries(): List<BannerHashEntry> = _entries.value
+    // KMK <--
 
     fun exportEntriesStrict(): List<BannerHashEntry> = synchronized(lock) {
         check(loaded) { "Backup store unavailable" }
         _entries.value.toList()
-    }
-
-    fun importEntries(entries: List<BannerHashEntry>) {
-        importEntriesChecked(entries)
     }
 
     fun importEntriesChecked(entries: List<BannerHashEntry>): Boolean {
@@ -282,7 +178,7 @@ object TakimiBannerFilterStore {
                 val cleanScan = entry.scanlator.trim().take(60)
                 val idx = existing.indexOfFirst {
                     it.hash == entry.hash &&
-                        normScanlator(it.scanlator) == normScanlator(cleanScan) &&
+                        it.scanlator.trim().equals(cleanScan, ignoreCase = true) &&
                         it.edgeOnly == entry.edgeOnly
                 }
                 if (idx < 0) {
@@ -298,12 +194,6 @@ object TakimiBannerFilterStore {
             }
             if (changed) updateStateLocked(existing) else true
         }
-    }
-
-    fun exportHashes(): List<Long> = _entries.value.map { it.hash }
-
-    fun importHashes(hashes: List<Long>) {
-        importHashesChecked(hashes)
     }
 
     fun importHashesChecked(hashes: List<Long>): Boolean {
@@ -324,8 +214,6 @@ object TakimiBannerFilterStore {
     private fun updateStateLocked(next: List<BannerHashEntry>): Boolean {
         if (!saveToDiskLocked(next)) return false
         _entries.value = next
-        blockedEntries = next
-        blockedHashes = next.map { it.hash }.toLongArray()
         return true
     }
 
@@ -338,8 +226,6 @@ object TakimiBannerFilterStore {
             val names = file.parentFile?.list()
             if (names != null && names.none { it == file.name || it == file.name + ".bak" || it == file.name + ".new" }) {
                 _entries.value = emptyList()
-                blockedEntries = emptyList()
-                blockedHashes = LongArray(0)
                 loaded = true
             } else {
                 Log.e("TakimiBannerFilter", "Cannot load banner hashes")
@@ -352,8 +238,6 @@ object TakimiBannerFilterStore {
             return
         }
         _entries.value = parsed.entries
-        blockedEntries = parsed.entries
-        blockedHashes = parsed.entries.map { it.hash }.toLongArray()
         loaded = true
     }
 

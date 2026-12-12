@@ -421,7 +421,6 @@ class ReaderActivity : BaseActivity() {
                     currentChapterId = state.viewerChapters?.currChapter?.chapter?.id,
                     currentChapterName = state.viewerChapters?.currChapter?.chapter?.name.orEmpty(),
                     currentChapterNumber = state.viewerChapters?.currChapter?.chapter?.chapter_number?.toDouble() ?: -1.0,
-                    currentScanlator = state.viewerChapters?.currChapter?.chapter?.scanlator.orEmpty(),
                     currentPageIndex = (state.currentPage - 1).coerceAtLeast(0),
                     onJumpToPageIndex = { moveToPageIndex(it) },
                     // KMK -->

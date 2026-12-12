@@ -186,8 +186,6 @@ class PagerPageHolder(
 
         val streamFn = page.stream ?: return
         val streamFn2 = extraPage?.stream
-        val curChId = page.chapter.chapter.id ?: -1L
-        eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore.rememberPageStream(curChId, page.index, streamFn)
 
         var pendingSource: BufferedSource? = null
         try {

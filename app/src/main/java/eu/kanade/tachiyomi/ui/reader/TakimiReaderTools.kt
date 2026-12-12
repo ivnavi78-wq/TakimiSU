@@ -95,7 +95,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import tachiyomi.core.common.preference.PreferenceStore
-import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
@@ -165,12 +164,6 @@ object TakimiReaderSession {
 
     @Volatile
     var activePageIndex: Int = 0
-
-    @Volatile
-    var activeScanlator: String = ""
-
-    @Volatile
-    var activeTotalPages: Int = 0
 
     @Volatile
     var jumpToPageInCurrentChapter: ((Int) -> Unit)? = null
@@ -452,7 +445,6 @@ fun BoxScope.TakimiReaderOverlay(
     currentChapterId: Long?,
     currentChapterName: String = "",
     currentChapterNumber: Double = -1.0,
-    currentScanlator: String = "",
     currentPageIndex: Int = 0,
     onJumpToPageIndex: (Int) -> Unit = {},
     onTimerExpired: () -> Unit,
@@ -467,11 +459,6 @@ fun BoxScope.TakimiReaderOverlay(
     val nightEnabledPref = remember { prefStore.getBoolean(TakimiReaderSession.NIGHT_ENABLED_PREF_KEY, false) }
     val nightStartPref = remember { prefStore.getInt(TakimiReaderSession.NIGHT_START_HOUR_PREF_KEY, 23) }
     val nightEndPref = remember { prefStore.getInt(TakimiReaderSession.NIGHT_END_HOUR_PREF_KEY, 7) }
-
-    LaunchedEffect(currentScanlator, totalPages) {
-        TakimiReaderSession.activeScanlator = currentScanlator
-        TakimiReaderSession.activeTotalPages = totalPages
-    }
 
     val nightAlphaPref = remember { prefStore.getFloat(TakimiReaderSession.NIGHT_ALPHA_PREF_KEY, 0.25f) }
     val nightWarmPref = remember { prefStore.getBoolean(TakimiReaderSession.NIGHT_WARM_PREF_KEY, true) }
@@ -541,7 +528,6 @@ fun BoxScope.TakimiReaderOverlay(
         TakimiReaderSession.activeSessionToken = sessionToken
         onDispose {
             if (TakimiReaderSession.activeSessionToken == sessionToken) {
-                TakimiBannerFilterStore.clearRecentPageStreams()
                 if (!changingConfiguration() && !TakimiReaderSession.shouldPreserveSessionOnDispose()) {
                     TakimiReaderSession.cancel()
                     TakimiScanEnhancer.clearCurrentManga()
@@ -1268,102 +1254,9 @@ fun TakimiControlsPage(
         }
     }
 
-    ReaderControlSection("Баннеры переводчиков", "Фильтр повторяющихся страниц") {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val bannerEnabledPref = remember { prefStore.getBoolean(TakimiBannerFilterStore.ENABLED_PREF_KEY, true) }
-            val bannerEnabled by bannerEnabledPref.changes().collectAsState(initial = bannerEnabledPref.get())
-            val bannerEntries by TakimiBannerFilterStore.entries.collectAsState()
-            val bannerScope = rememberCoroutineScope()
-
-            Text(
-                text = "Записей фильтра: ${bannerEntries.size}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            TakimiSheetSwitchRow(
-                title = "Авто-скрытие совпавших баннеров",
-                checked = bannerEnabled,
-                onCheckedChange = { bannerEnabledPref.set(it) },
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        val chId = TakimiReaderSession.activeChapterId
-                        val pIdx = TakimiReaderSession.activePageIndex
-                        bannerScope.launch {
-                            val hash = withIOContext {
-                                TakimiBannerFilterStore.getOrComputePageHash(chId, pIdx)
-                            }
-                            if (hash == null) {
-                                context.toast("Дождитесь загрузки страницы или страница однотонная")
-                            } else {
-                                TakimiBannerFilterStore.addBannerHash(
-                                    hash = hash,
-                                    label = "Стр. ${pIdx + 1}",
-                                )
-                                TakimiScanEnhancer.requestChapterReload()
-                                onDismissSheet()
-                                context.toast("Баннер добавлен в фильтр (скрывается везде)")
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text("Скрыть стр. ${TakimiReaderSession.activePageIndex + 1} как баннер")
-                }
-                if (bannerEntries.isNotEmpty()) {
-                    TextButton(
-                        onClick = {
-                            TakimiBannerFilterStore.clearAll()
-                            TakimiScanEnhancer.requestChapterReload()
-                            context.toast("Список баннеров очищен")
-                        },
-                    ) {
-                        Text("Сброс")
-                    }
-                }
-            }
-
-            val curScanlator = TakimiReaderSession.activeScanlator.trim()
-            val curTotal = TakimiReaderSession.activeTotalPages
-            val curIdx = TakimiReaderSession.activePageIndex
-            val isEdgePage = curTotal <= 0 || curIdx <= 1 || curIdx >= curTotal - 2
-            if (curScanlator.isNotBlank() && isEdgePage) {
-                OutlinedButton(
-                    onClick = {
-                        val chId = TakimiReaderSession.activeChapterId
-                        bannerScope.launch {
-                            val hash = withIOContext {
-                                TakimiBannerFilterStore.getOrComputePageHash(chId, curIdx)
-                            }
-                            if (hash == null) {
-                                context.toast("Дождитесь загрузки страницы или страница однотонная")
-                            } else {
-                                TakimiBannerFilterStore.addBannerHash(
-                                    hash = hash,
-                                    label = "Кредиты: ${curScanlator.take(24)}",
-                                    scanlator = curScanlator,
-                                    edgeOnly = true,
-                                )
-                                TakimiScanEnhancer.requestChapterReload()
-                                onDismissSheet()
-                                context.toast("Умный пропуск концовки/шапки включён для $curScanlator")
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Концовка/шапка (${curScanlator.take(20)}) — только края главы")
-                }
-            }
-        }
-    }
+    // KMK -->
+    BannerFilterControls(screenModel, prefStore, onDismissSheet)
+    // KMK <--
 
     ReaderControlSection("Восстановление чтения", "Найти текущую главу на другом источнике") {
         Column(

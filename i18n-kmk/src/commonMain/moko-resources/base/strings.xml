@@ -533,4 +533,28 @@
     <string name="takimi_scroll_pause">Приостановить автопрокрутку</string>
     <string name="takimi_scroll_resume">Продолжить автопрокрутку</string>
     <!-- KMK -->
+    <!-- KMK -->
+    <string name="takimi_banner_title">Баннеры переводчиков</string>
+    <string name="takimi_banner_hint">Выбери, где скрывать повторяющиеся страницы в режиме ленты.</string>
+    <string name="takimi_banner_switch">Скрывать совпадения в ленте</string>
+    <string name="takimi_banner_saved">Фильтр баннеров сохранён</string>
+    <string name="takimi_banner_page">Страница %1$d</string>
+    <string name="takimi_banner_covered">Такое правило уже есть</string>
+    <string name="takimi_banner_stale">Страница или список изменились. Проверь выбор ещё раз.</string>
+    <string name="takimi_banner_failed">Не удалось сохранить фильтр. Проверь доступ к хранилищу.</string>
+    <string name="takimi_banner_unavailable">Дождись загрузки страницы. Для однотонного изображения правило создать нельзя.</string>
+    <string name="takimi_banner_group">%1$s · только первые и последние две страницы</string>
+    <string name="takimi_banner_global">Скрывать страницу %1$d при точном совпадении у всех</string>
+    <string name="takimi_banner_manage">Правила фильтра (%1$d)</string>
+    <string name="takimi_banner_confirm">Удалить все правила (%1$d)?</string>
+    <string name="takimi_banner_clear_hint">После обновления главы скрытые страницы снова появятся. Файлы и прогресс чтения сохранятся.</string>
+    <string name="takimi_banner_clear">Удалить все</string>
+    <string name="takimi_banner_cancel">Отмена</string>
+    <string name="takimi_banner_done">Готово</string>
+    <string name="takimi_banner_unnamed">Баннер</string>
+    <string name="takimi_banner_any">Все переводчики</string>
+    <string name="takimi_banner_edges">Края главы</string>
+    <string name="takimi_banner_all">Вся глава</string>
+    <string name="takimi_banner_remove">Удалить правило «%1$s», %2$s, %3$s</string>
+    <!-- KMK -->
 </resources>
