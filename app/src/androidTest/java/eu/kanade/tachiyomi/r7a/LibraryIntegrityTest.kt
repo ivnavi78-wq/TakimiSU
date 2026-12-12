@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.download.SmartAheadCompletion
 import eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner
+import eu.kanade.tachiyomi.data.sync.applyRemoteRemoval
 import eu.kanade.tachiyomi.ui.library.AuditMangaSnapshot
 import eu.kanade.tachiyomi.ui.library.CategoryAutoRule
 import eu.kanade.tachiyomi.ui.library.CategoryMangaCandidate
@@ -13,11 +14,13 @@ import eu.kanade.tachiyomi.ui.library.CategoryRuleStatusFilter
 import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
 import eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit
 import eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor
+import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
 import eu.kanade.tachiyomi.ui.library.releasePredictionIdentity
 import eu.kanade.tachiyomi.ui.manga.RadarIdentityPolicy
 import eu.kanade.tachiyomi.ui.manga.RadarSourceHealth
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
+import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -27,6 +30,10 @@ import kotlinx.coroutines.withTimeout
 import mihon.domain.migration.usecases.TakimiMigrationJournal
 import mihon.domain.migration.usecases.TakimiMigrationJournal.Stage
 import org.junit.Test
+import tachiyomi.data.DatabaseHandler
+import tachiyomi.domain.category.interactor.CreateCategoryWithName
+import tachiyomi.domain.category.interactor.GetCategories
+import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.manga.interactor.GetDuplicateLibraryManga
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
@@ -140,7 +147,7 @@ class LibraryIntegrityTest {
         )
         check(audit.planAutoFreeze(invalid, 5, nowMillis = 100 * day).isEmpty())
         check(audit.planAutoFreeze(listOf(item), 5, nowMillis = 100 * day).single().mangaId == 50L)
-        check(audit.commitFrozen(item, 5, 100 * day))
+        check(audit.commitFrozen(item, 5, 100 * day) != null)
         rules.saveRule(CategoryAutoRule(4, includeTags = listOf("Action"), excludeTags = listOf("Horror")))
         check(rules.evaluateOnAdd(candidate, options).matchedCategoryIds == listOf(4L))
         check(rules.evaluateOnAdd(candidate.copy(genres = listOf("Action", "Horror")), options).matchedCategoryIds.isEmpty())
@@ -243,7 +250,7 @@ class LibraryIntegrityTest {
         val frozenBefore = audit.exportFrozenRecordsStrict()
         val lockedBefore = rules.exportManualLockedIdsStrict()
         failWrite("library_audit") {
-            check(!audit.commitFrozen(snapshot(52), 5))
+            check(audit.commitFrozen(snapshot(52), 5) == null)
             check(audit.isFrozen(50) && !audit.isFrozen(52))
             check(audit.exportFrozenRecordsStrict() == frozenBefore)
         }
@@ -251,7 +258,7 @@ class LibraryIntegrityTest {
             check(!rules.importManualLockedIds(setOf(52)))
             check(rules.exportManualLockedIdsStrict() == lockedBefore)
         }
-        check(audit.commitFrozen(snapshot(52), 5))
+        check(audit.commitFrozen(snapshot(52), 5) != null)
         check(audit.exportFrozenRecordsStrict().any { it.mangaId == 52L })
         check(rules.importManualLockedIds(setOf(52)))
         check(52L in rules.exportManualLockedIdsStrict())
@@ -259,6 +266,48 @@ class LibraryIntegrityTest {
             ahead.recordMangaOpened(52)
             check(52L !in ahead.getActiveMangaIds())
         }
+    }
+
+    @Test
+    fun competingShelfChanges() = runBlocking {
+        init()
+        val categories = Injekt.get<GetCategories>()
+        val set = Injekt.get<SetMangaCategories>()
+        val coordinator = TakimiV21Coordinator
+        val target = coordinator.ensureFrozenCategoryId()
+        Injekt.get<CreateCategoryWithName>().await("Manual fixture")
+        val manualId = categories.await().single { it.name == "Manual fixture" }.id
+        check(target > 0 && target != manualId)
+        val row = BackupManga(12, "/shelf", "Series", favoriteModifiedAt = 100)
+        MangaRestorer(true).restore(row, emptyList())
+        val owner = manga("/shelf")
+        val id = owner.id
+        val snap = snapshot(id).copy(mangaUrl = owner.url, categoryIds = emptyList())
+        fun reserve() = checkNotNull(audit.commitFrozen(snap, target))
+
+        val pinned = reserve()
+        check(TakimiMetadataStore.togglePin(id))
+        check(!coordinator.applyPendingFreeze(pinned, true) && !audit.isFrozen(id))
+        check(!TakimiMetadataStore.togglePin(id))
+        val changed = reserve()
+        set.awaitStrict(id, listOf(manualId))
+        check(!coordinator.applyPendingFreeze(changed, true) && !audit.isFrozen(id))
+        check(categories.await(id).single().id == manualId)
+        val current = checkNotNull(audit.commitFrozen(snap.copy(categoryIds = listOf(manualId)), target))
+        check(!audit.finishFrozenRecord(changed))
+        check(coordinator.applyPendingFreeze(current, true))
+        check(categories.await(id).single().id == target)
+        coordinator.onMangaChaptersUpdated(owner, 1)
+        check(!audit.isFrozen(id) && categories.await(id).single().id == manualId)
+
+        set.awaitStrict(id, emptyList())
+        val removed = reserve()
+        val live = manga("/shelf")
+        Injekt.get<DatabaseHandler>().await(true) {
+            applyRemoteRemoval(live, live, BackupManga(12, "/shelf", "Series", favorite = false, favoriteModifiedAt = 200))
+        }
+        check(!coordinator.applyPendingFreeze(removed, true))
+        check(!audit.isFrozen(id) && categories.await(id).none { it.id == target })
     }
 
     @Test

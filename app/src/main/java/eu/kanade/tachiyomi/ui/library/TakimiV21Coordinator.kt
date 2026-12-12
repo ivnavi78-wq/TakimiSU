@@ -406,7 +406,6 @@ object TakimiV21Coordinator {
 
         val getLibraryManga = Injekt.get<GetLibraryManga>()
         val getChapters = Injekt.get<GetChaptersByMangaId>()
-        val setMangaCategories = Injekt.get<SetMangaCategories>()
 
         repairLegacyFrozenIdentities()
         val library = getLibraryManga.await().distinctBy { it.manga.id }
@@ -471,14 +470,37 @@ object TakimiV21Coordinator {
             val latestDate = latestChapters.maxOfOrNull { ch -> if (ch.dateUpload > 0L) ch.dateUpload else ch.dateFetch } ?: 0L
             if (latestNumber != snap.latestChapterNumber || latestDate != snap.latestChapterTimestamp) continue
             if (!force && !preferenceStore.getBoolean(TakimiLibraryAudit.AUTO_FREEZE_ENABLED_PREF_KEY, false).get()) break
-            if (!TakimiLibraryAudit.commitFrozen(snap, frozenCatId)) continue
-            if (!setMangaCategories.awaitIfUnchanged(live.id, live.source, live.url, currentCategories, plan.targetCategoryIds)) continue
-            val actualCategories = Injekt.get<GetCategories>().await(plan.mangaId)
-                .filterNot(Category::isSystemCategory).map { it.id }.toSet()
-            if (actualCategories == plan.targetCategoryIds.toSet()) frozenCount++
+            // KMK -->
+            val record = TakimiLibraryAudit.commitFrozen(snap, frozenCatId) ?: continue
+            if (applyPendingFreeze(record, skipPinned)) frozenCount++
+            // KMK <--
         }
         frozenCount to library.size
     }
+
+    // KMK -->
+    internal suspend fun applyPendingFreeze(record: FrozenMangaRecord, skipPinned: Boolean): Boolean {
+        val id = record.mangaId
+        val source = record.sourceId ?: return false
+        val url = record.mangaUrl ?: return false
+        if (TakimiLibraryAudit.frozenByMangaId.value[id] !== record) return false
+        // Pinning, a bridge or a manual shelf change may have happened during the file write.
+        val eligible = (!skipPinned || !TakimiMetadataStore.isPinned(id)) &&
+            TakimiChapterBridgeStore.getLinkForPrimary(id) == null
+        val moved = eligible && Injekt.get<SetMangaCategories>().awaitIfUnchanged(
+            id,
+            source,
+            url,
+            record.originalCategoryIds.toSet(),
+            listOf(record.frozenCategoryId),
+        )
+        // If a query fails or the coroutine is cancelled, leave the journal for recovery.
+        val actual = Injekt.get<GetCategories>().await(id).filterNot(Category::isSystemCategory).map { it.id }.toSet()
+        if (record.frozenCategoryId !in actual) TakimiLibraryAudit.finishFrozenRecord(record)
+        return moved && actual == setOf(record.frozenCategoryId) &&
+            TakimiLibraryAudit.frozenByMangaId.value[id] === record
+    }
+    // KMK <--
 
     suspend fun onMangaChaptersUpdated(manga: Manga, addedChaptersCount: Int) {
         onMangaChaptersUpdatedReturningBridgeReadIds(manga, addedChaptersCount)
@@ -554,7 +576,9 @@ object TakimiV21Coordinator {
                         }
                         val actual = Injekt.get<GetCategories>().await(manga.id)
                             .filterNot(Category::isSystemCategory).map { it.id }.toSet()
-                        if (actual == plan.restoreCategoryIds.toSet()) TakimiLibraryAudit.commitRestored(manga.id)
+                        // KMK -->
+                        if (actual == plan.restoreCategoryIds.toSet()) TakimiLibraryAudit.finishFrozenRecord(record)
+                        // KMK <--
                     }
                 }
             }

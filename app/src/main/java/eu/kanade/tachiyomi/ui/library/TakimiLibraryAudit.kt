@@ -295,20 +295,21 @@ object TakimiLibraryAudit {
     /**
      * Сохраняет исходные категории до изменения категорий в БД.
      */
+    // KMK -->
     fun commitFrozen(
         snapshot: AuditMangaSnapshot,
         frozenCategoryId: Long,
         nowMillis: Long = System.currentTimeMillis(),
-    ): Boolean {
+    ): FrozenMangaRecord? {
         synchronized(lock) {
             if (!loaded || snapshot.mangaId <= 0L || frozenCategoryId <= 0L ||
                 snapshot.mangaUrl.isNullOrBlank() || snapshot.latestChapterTimestamp !in 1L..nowMillis ||
                 snapshot.mangaId in _frozenByMangaId.value || snapshot.mangaId in _exemptIds.value
             ) {
-                return false
+                return null
             }
             if (!snapshot.isOngoing || !snapshot.latestChapterNumber.isFinite() || frozenCategoryId in snapshot.categoryIds) {
-                return false
+                return null
             }
             val cleanOriginal = snapshot.categoryIds.filter { it != frozenCategoryId && it > 0L }.distinct()
             val record = FrozenMangaRecord(
@@ -321,12 +322,14 @@ object TakimiLibraryAudit {
                 sourceId = snapshot.sourceId,
                 mangaUrl = snapshot.mangaUrl,
             )
-            return updateStateLocked(
+            val saved = updateStateLocked(
                 frozen = _frozenByMangaId.value + (snapshot.mangaId to record),
                 exempt = _exemptIds.value - snapshot.mangaId,
             )
+            return record.takeIf { saved }
         }
     }
+    // KMK <--
 
     /**
      * Вызывается из LibraryUpdateJob после обновления тайтла.
@@ -360,18 +363,16 @@ object TakimiLibraryAudit {
         )
     }
 
-    /**
-     * Удаляет запись заморозки после того, как БД вернула тайтл на прежние полки.
-     */
-    fun commitRestored(mangaId: Long) {
-        synchronized(lock) {
-            if (!_frozenByMangaId.value.containsKey(mangaId)) return
-            updateStateLocked(
-                frozen = _frozenByMangaId.value - mangaId,
-                exempt = _exemptIds.value - mangaId,
-            )
-        }
+    // KMK -->
+    /** Complete a thaw or withdraw just the reservation whose shelf move did not happen. */
+    internal fun finishFrozenRecord(expected: FrozenMangaRecord): Boolean = synchronized(lock) {
+        if (_frozenByMangaId.value[expected.mangaId] !== expected) return@synchronized false
+        updateStateLocked(
+            frozen = _frozenByMangaId.value - expected.mangaId,
+            exempt = _exemptIds.value,
+        )
     }
+    // KMK <--
 
     /**
      * Вызывается, если пользователь сам убрал тайтл из полки «На паузе» —

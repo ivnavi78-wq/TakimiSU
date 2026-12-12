@@ -110,10 +110,10 @@ jobs:
           server=$!
           trap 'kill "$server" || true' EXIT
           adb reverse tcp:18673 tcp:18673
-          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats archiveModesAndEpub readerDiskCache readerChapterOwnership nativeSpread selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader seedMarathonQueue marathonQueueAfterRestart readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore seedNativeRotation verifyNativeRotation restoreEditAndExchange interruptAndReenter legacyDuplicates mergeOwnershipAndHistory concurrentFavoriteEvents historyReplayAndReset seedDurableEdits recoverDurableEdits upgradeBothDrivers aliasAndBridge retireBridgeAndSeedRules restoredRulesAndPrediction journalAndRadarEvidence verifyJournalAndStorageFailures expireRadarWhileOpen consentAndPrivateBackup rotationAndQueuedSync stopOnlyImmediateSync failedMigrationConfirmation demandAndInvalidation sendFirstSnapshot removeFromSecondProfile replayAndReAdd confirmAndCancelPeriodic; do
+          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats archiveModesAndEpub readerDiskCache readerChapterOwnership nativeSpread selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader seedMarathonQueue marathonQueueAfterRestart readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore seedNativeRotation verifyNativeRotation restoreEditAndExchange interruptAndReenter legacyDuplicates mergeOwnershipAndHistory concurrentFavoriteEvents historyReplayAndReset seedDurableEdits recoverDurableEdits upgradeBothDrivers aliasAndBridge retireBridgeAndSeedRules restoredRulesAndPrediction journalAndRadarEvidence verifyJournalAndStorageFailures expireRadarWhileOpen competingShelfChanges consentAndPrivateBackup rotationAndQueuedSync stopOnlyImmediateSync failedMigrationConfirmation demandAndInvalidation sendFirstSnapshot removeFromSecondProfile replayAndReAdd confirmAndCancelPeriodic; do
             adb shell am force-stop "$package"
             case "$method" in
-              seedNativeRotation|aliasAndBridge|consentAndPrivateBackup|demandAndInvalidation|sendFirstSnapshot|removeFromSecondProfile|replayAndReAdd|confirmAndCancelPeriodic)
+              seedNativeRotation|aliasAndBridge|competingShelfChanges|consentAndPrivateBackup|demandAndInvalidation|sendFirstSnapshot|removeFromSecondProfile|replayAndReAdd|confirmAndCancelPeriodic)
                 adb shell pm clear "$package"
                 adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
                 ;;
@@ -121,7 +121,7 @@ jobs:
             case "$method" in
               sendFirstSnapshot|removeFromSecondProfile|replayAndReAdd|confirmAndCancelPeriodic) suite=eu.kanade.tachiyomi.r7a.SyncExchangeTest ;;
               seedNativeRotation|verifyNativeRotation|restoreEditAndExchange|interruptAndReenter|legacyDuplicates|mergeOwnershipAndHistory|concurrentFavoriteEvents|historyReplayAndReset|seedDurableEdits|recoverDurableEdits) suite=eu.kanade.tachiyomi.r7a.RestoreContractsTest ;;
-              aliasAndBridge|retireBridgeAndSeedRules|restoredRulesAndPrediction|journalAndRadarEvidence|verifyJournalAndStorageFailures|expireRadarWhileOpen) suite=eu.kanade.tachiyomi.r7a.LibraryIntegrityTest ;;
+              aliasAndBridge|retireBridgeAndSeedRules|restoredRulesAndPrediction|journalAndRadarEvidence|verifyJournalAndStorageFailures|expireRadarWhileOpen|competingShelfChanges) suite=eu.kanade.tachiyomi.r7a.LibraryIntegrityTest ;;
               consentAndPrivateBackup|rotationAndQueuedSync|stopOnlyImmediateSync) suite=eu.kanade.tachiyomi.r7a.PrivacyAndSyncTest ;;
               demandAndInvalidation) suite=eu.kanade.tachiyomi.r7a.RadarDemandTest ;;
               failedMigrationConfirmation) suite=eu.kanade.tachiyomi.r7a.LibrarySettingsTest ;;
