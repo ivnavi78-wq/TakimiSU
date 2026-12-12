@@ -1,5 +1,5 @@
 name: TakimiSU Build
-# Private phone build after the 70.3% audit, verified by Verify 101 and Android 33.
+# Test-channel update after Verify 111 and Android 43: diagnostic reports, library, storage and compact reader controls.
 
 on:
   push:
