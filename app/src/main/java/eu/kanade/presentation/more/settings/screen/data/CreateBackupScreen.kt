@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
@@ -49,10 +50,12 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.WarningBanner
+import eu.kanade.presentation.more.settings.screen.FrozenReviewDialog
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.backup.create.BackupCreateJob
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
+import eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.ImmutableList
@@ -75,6 +78,12 @@ class CreateBackupScreen : Screen() {
         val state by model.state.collectAsState()
 
         val active by remember(context) { BackupCreateJob.manualWork(context) }.collectAsState(initial = null)
+        // KMK -->
+        val frozen by TakimiLibraryAudit.frozenByMangaId.collectAsState()
+        val pending = remember(frozen) { frozen.values.count { it.needsIdentityRepair } }
+        var reviewFrozen by remember { mutableStateOf(false) }
+        if (reviewFrozen) FrozenReviewDialog { reviewFrozen = false }
+        // KMK <--
         val scope = rememberCoroutineScope()
         var submitting by remember { mutableStateOf(false) }
         var picking by rememberSaveable { mutableStateOf(false) }
@@ -131,6 +140,18 @@ class CreateBackupScreen : Screen() {
                     }
                 }
 
+                // KMK --> Review is optional. The writer still independently validates all records.
+                if (state.options.appSettings && pending > 0) {
+                    item(key = "review_freeze") {
+                        Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                            Text(stringResource(KMR.strings.takimi_freeze_review_backup, pending))
+                            TextButton(onClick = { reviewFrozen = true }, enabled = !submitting && active == false) {
+                                Text(stringResource(KMR.strings.takimi_freeze_review))
+                            }
+                        }
+                    }
+                }
+                // KMK <--
                 item(key = "library") {
                     BackupGroup(
                         title = stringResource(MR.strings.label_library),

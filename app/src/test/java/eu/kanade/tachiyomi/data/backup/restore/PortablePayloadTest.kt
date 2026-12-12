@@ -12,6 +12,16 @@ import org.junit.jupiter.api.Test
 class PortablePayloadTest {
     private val key = TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY
 
+    // KMK -->
+    @Test
+    fun `omissions in the file do not create a new error or mask a real failure`() {
+        assertEquals("worker_success", restoreOutcome(0, 0))
+        assertEquals("restored_partial_backup", restoreOutcome(0, 15))
+        assertEquals("worker_failure", restoreOutcome(1, 15))
+        assertEquals("worker_failure", restoreOutcome(1, 0))
+    }
+    // KMK <--
+
     @Test
     fun `native legacy backup without portable data remains supported`() {
         assertNull(portablePayload(listOf(BackupPreference("reader_orientation", IntPreferenceValue(1)))))

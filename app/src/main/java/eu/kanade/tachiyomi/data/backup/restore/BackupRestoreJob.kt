@@ -104,7 +104,9 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
                 val operation = BackupRestorer(context, notifier, isSync)
                 restorer = operation
                 val errors = operation.restore(uri, options)
-                report(if (errors == 0) "worker_success" else "worker_failure", operation.diagnosticCounts())
+                // KMK -->
+                report(restoreOutcome(errors, operation.omittedFrozen), operation.diagnosticCounts())
+                // KMK <--
                 if (errors == 0) Result.success() else Result.failure()
             } catch (e: CancellationException) {
                 notifier.showRestoreError(context.stringResource(MR.strings.restoring_backup_canceled))
@@ -197,3 +199,11 @@ private const val STAGED_INPUT_KEY = "private_staged_input"
 private const val LOCATION_URI_KEY = "location_uri" // String
 private const val SYNC_KEY = "sync" // Boolean
 private const val OPTIONS_KEY = "options" // BooleanArray
+
+// KMK -->
+internal fun restoreOutcome(errors: Int, omittedFrozen: Int): String = when {
+    errors > 0 -> "worker_failure"
+    omittedFrozen > 0 -> "restored_partial_backup"
+    else -> "worker_success"
+}
+// KMK <--

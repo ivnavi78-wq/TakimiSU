@@ -45,13 +45,16 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
 
     private val notifier = BackupNotifier(context)
 
-    override suspend fun doWork(): Result = TakimiTimings.measureWorker(
-        TakimiTimings.Metric.BACKUP_CREATE,
-    ) {
-        runMeasuredWork()
+    // KMK --> A verified partial archive still must not count as a complete backup.
+    override suspend fun doWork(): Result {
+        var outcome = "worker_failure"
+        return TakimiTimings.measureWorker(TakimiTimings.Metric.BACKUP_CREATE, failureOutcome = { outcome }) {
+            runMeasuredWork { outcome = "partial_backup" }
+        }
     }
 
-    private suspend fun runMeasuredWork(): Result {
+    private suspend fun runMeasuredWork(onPartial: () -> Unit): Result {
+        // KMK <--
         val failureTiming = TakimiTimings.begin(TakimiTimings.Metric.BACKUP_FAILURE)
         val isAutoBackup = inputData.getBoolean(IS_AUTO_BACKUP_KEY, true)
         val preferences = Injekt.get<BackupPreferences>()
@@ -96,7 +99,10 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
             val unconfirmedFrozenCount = creator.unconfirmedFrozenCount
             if (unconfirmedFrozenCount > 0) {
                 TakimiTimings.finish(failureTiming, "partial_backup", units = unconfirmedFrozenCount, reasonCounts = mapOf("frozen_legacy_unconfirmed" to unconfirmedFrozenCount))
+                // KMK -->
+                onPartial()
                 notifier.showPartialBackup(unconfirmedFrozenCount)
+                // KMK <--
                 return Result.failure()
             }
             if (!isAutoBackup) {

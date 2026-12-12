@@ -351,40 +351,32 @@ object TakimiV21Coordinator {
     }
 
     // KMK -->
-    internal data class FrozenCandidate(val record: FrozenMangaRecord, val title: String, val source: Long, val url: String)
-
-    internal suspend fun frozenCandidates(): List<FrozenCandidate> = withIOContext {
-        val pending = TakimiLibraryAudit.exportFrozenRecordsStrict().filter { it.needsIdentityRepair }
-        val database = Injekt.get<DatabaseHandler>()
-        buildList {
-            for (batch in pending.chunked(400)) {
-                val owners = database.await {
-                    mangasQueries.getPortableMangasByIds(batch.map { it.mangaId }, MangaMapper::mapManga).executeAsList().associateBy { it.id }
-                }
-                for (record in batch) {
-                    val owner = owners[record.mangaId] ?: continue
-                    if (owner.favorite && FrozenIdentityPolicy.accept(record.sourceId, record.mangaUrl, owner.source, owner.url, true, true)) {
-                        add(FrozenCandidate(record, owner.title, owner.source, owner.url))
-                    }
-                }
+    private suspend fun tachiyomi.data.Database.reviewEntries(records: List<FrozenMangaRecord>): List<FrozenReviewEntry> = buildList {
+        for (batch in records.chunked(400)) {
+            currentCoroutineContext().ensureActive()
+            val ids = batch.map { it.mangaId }
+            val owners = mangasQueries.getPortableMangasByIds(ids, MangaMapper::mapManga).executeAsList().associateBy { it.id }
+            val categories = categoriesQueries.getSyncCategoryIdsByMangaIds(ids).executeAsList().groupBy { it.manga_id }
+            for (record in batch) {
+                val owner = owners[record.mangaId] ?: continue
+                val shelves = categories[owner.id].orEmpty().map { it.category_id }.filter { it > 0L }.toSet()
+                val entry = FrozenReviewEntry(record, owner.title, owner.source, owner.url, owner.favorite, shelves)
+                if (entry.canDiscard || entry.repair != null) add(entry)
             }
         }
     }
 
-    internal suspend fun confirmFrozenCandidate(candidate: FrozenCandidate): Boolean = withIOContext {
+    internal suspend fun frozenCandidates(): List<FrozenReviewEntry> = withIOContext {
+        val pending = TakimiLibraryAudit.exportFrozenRecordsStrict().filter { it.needsIdentityRepair }
+        Injekt.get<DatabaseHandler>().await(inTransaction = true) { reviewEntries(pending) }
+    }
+
+    internal suspend fun confirmFrozenReview(selected: List<FrozenReviewEntry>): Boolean = withIOContext {
         eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate.mutex.withLock {
             freezeMutex.withLock {
-                val record = candidate.record
                 Injekt.get<DatabaseHandler>().await(inTransaction = true) {
-                    val owner = mangasQueries.getPortableMangasByIds(listOf(record.mangaId), MangaMapper::mapManga).executeAsOneOrNull()
-                    if (owner == null || !owner.favorite || owner.source != candidate.source || owner.url != candidate.url ||
-                        owner.title != candidate.title || TakimiLibraryAudit.frozenByMangaId.value[record.mangaId] != record
-                    ) {
-                        return@await false
-                    }
-                    val replacement = record.copy(sourceId = owner.source, mangaUrl = owner.url)
-                    TakimiLibraryAudit.repairFrozenIdentities(listOf(record to replacement)) &&
-                        TakimiLibraryAudit.frozenByMangaId.value[record.mangaId] == replacement
+                    val live = reviewEntries(selected.map { it.record })
+                    live == selected && TakimiLibraryAudit.applyFrozenReview(live)
                 }
             }
         }

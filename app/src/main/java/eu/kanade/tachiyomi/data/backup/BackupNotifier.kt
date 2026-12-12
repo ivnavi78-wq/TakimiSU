@@ -17,6 +17,7 @@ import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.displayablePath
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -83,7 +84,9 @@ class BackupNotifier(private val context: Context) {
 
     fun showPartialBackup(unconfirmedFrozenCount: Int) {
         context.cancelNotification(Notifications.ID_BACKUP_PROGRESS)
-        val message = "Библиотека и сопоставленные данные записаны. Не перенесено записей заморозки: $unconfirmedFrozenCount. Исходные записи сохранены на устройстве. Это частичная копия."
+        // KMK -->
+        val message = context.stringResource(KMR.strings.takimi_backup_partial_freeze, unconfirmedFrozenCount)
+        // KMK <--
         with(completeNotificationBuilder) {
             setContentTitle("Резервная копия создана частично")
             setContentText(message)
@@ -183,9 +186,15 @@ class BackupNotifier(private val context: Context) {
         file: String?,
         sync: Boolean,
         progressNotificationId: Int = Notifications.ID_RESTORE_PROGRESS,
+        // KMK -->
+        omittedFrozen: Int = 0,
+        // KMK <--
     ) {
         val contentTitle = when {
             errorCount > 0 -> context.stringResource(MR.strings.restoring_backup_error)
+            // KMK -->
+            omittedFrozen > 0 -> context.stringResource(KMR.strings.takimi_restore_partial_title)
+            // KMK <--
             sync -> context.stringResource(MR.strings.library_sync_complete)
             else -> context.stringResource(MR.strings.restore_completed)
         }
@@ -202,14 +211,21 @@ class BackupNotifier(private val context: Context) {
 
         with(completeNotificationBuilder) {
             setContentTitle(contentTitle)
-            setContentText(
-                context.pluralStringResource(
-                    MR.plurals.restore_completed_message,
-                    errorCount,
-                    timeString,
-                    errorCount,
-                ),
+            // KMK -->
+            val summary = context.pluralStringResource(
+                MR.plurals.restore_completed_message,
+                errorCount,
+                timeString,
+                errorCount,
             )
+            val message = if (omittedFrozen > 0) {
+                summary + "\n" + context.stringResource(KMR.strings.takimi_restore_omitted_freeze, omittedFrozen)
+            } else {
+                summary
+            }
+            setContentText(message)
+            setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            // KMK <--
 
             clearActions()
             if (errorCount > 0 && !path.isNullOrEmpty() && !file.isNullOrEmpty()) {

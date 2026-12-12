@@ -74,10 +74,23 @@ class BackupRestorer(
         private set
     // KMK <--
 
+    // KMK -->
+    internal var omittedFrozen = 0
+        private set
+
+    private fun recordError(code: String, description: String, count: Int = 1) {
+        failuresByReason[code] = (failuresByReason[code] ?: 0) + count
+        errors.add(Date() to description)
+    }
+    // KMK <--
+
     internal fun diagnosticCounts(): Map<String, Int> = buildMap {
         put("favorites_attempted", attemptedFavorites)
         put("favorites_restored", restoredFavorites)
         put("errors_total", errors.size)
+        // KMK -->
+        if (omittedFrozen > 0) put("backup_frozen_omitted", omittedFrozen)
+        // KMK <--
         putAll(failuresByReason)
     }
 
@@ -101,6 +114,7 @@ class BackupRestorer(
         restoredFavorites = 0
         // KMK -->
         syncDeferredHistoryRows = 0
+        omittedFrozen = 0
         // KMK <--
         failuresByReason.clear()
         restoreAmount = 0
@@ -123,7 +137,7 @@ class BackupRestorer(
                 throw e
             } catch (e: Exception) {
                 // Optional Takimi metadata must not prevent restoration of native library entries.
-                errors.add(Date() to "Portable metadata decode: ${crashCategory(e)}")
+                recordError("portable_decode", "Portable metadata decode: ${crashCategory(e)}")
                 null
             }
         } else {
@@ -133,7 +147,7 @@ class BackupRestorer(
         if (options.appSettings && !isSync && snapshot == null &&
             backup.backupPreferences.any { BackupPreferencePolicy.isLocalIdentityKey(it.key) }
         ) {
-            errors.add(Date() to "TakimiSU: legacy local-ID metadata cannot be safely restored without a portable snapshot")
+            recordError("legacy_local_metadata", "TakimiSU: legacy local-ID metadata cannot be safely restored without a portable snapshot")
         }
 
         val portablePreferenceKeys = snapshot?.prefs?.let {
@@ -144,11 +158,17 @@ class BackupRestorer(
         if (snapshot != null) {
             stage = "portable_apply"
             try {
-                TakimiBackupManager.restorePortableSnapshot(snapshot, Injekt.get<GetFavorites>().await())
+                // KMK --> The archive never contained the omitted records. Report them even if another operation fails.
+                omittedFrozen = snapshot.unconfirmedFrozenCount
+                val result = TakimiBackupManager.restorePortableSnapshot(snapshot, Injekt.get<GetFavorites>().await())
+                for ((code, count) in result.restoreFailures) {
+                    recordError(code, "Portable metadata: $code ($count)", count)
+                }
+                // KMK <--
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                errors.add(Date() to "Portable metadata: ${crashCategory(e)}")
+                recordError("portable_apply", "Portable metadata: ${crashCategory(e)}")
             }
         }
         if (options.appSettings) {
@@ -158,7 +178,7 @@ class BackupRestorer(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                errors.add(Date() to "Library schedule: ${crashCategory(e)}")
+                recordError("library_schedule", "Library schedule: ${crashCategory(e)}")
             }
         }
 
@@ -167,7 +187,7 @@ class BackupRestorer(
         stage = "completion"
         val logFile = writeErrorLog()
         if (notifyCompletion || errors.isNotEmpty()) {
-            notifier.showRestoreComplete(time, errors.size, logFile.parent, logFile.name, isSync, progressNotificationId)
+            notifier.showRestoreComplete(time, errors.size, logFile.parent, logFile.name, isSync, progressNotificationId, omittedFrozen)
         }
         return errors.size
     }
@@ -318,16 +338,14 @@ class BackupRestorer(
                         "library_history_identity_conflict" to mangaRestorer.manualHistoryConflicts,
                     )) {
                         if (conflicts > 0) {
-                            failuresByReason[reason] = (failuresByReason[reason] ?: 0) + conflicts
-                            errors.add(Date() to "Library entry: $reason ($conflicts)")
+                            recordError(reason, "Library entry: $reason ($conflicts)", conflicts)
                         }
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     val reason = "library_${mangaRestorer.restoreStage}_${crashCategory(e)}"
-                    failuresByReason[reason] = (failuresByReason[reason] ?: 0) + 1
-                    errors.add(Date() to "Library entry: $reason")
+                    recordError(reason, "Library entry: $reason")
                 }
 
                 restoreProgress += 1
@@ -346,7 +364,7 @@ class BackupRestorer(
     ) {
         ensureActive()
         val failureCount = preferenceRestorer.restoreApp(preferences, categories)
-        repeat(failureCount) { errors.add(Date() to "App preference: failed") }
+        repeat(failureCount) { recordError("app_preference", "App preference: failed") }
 
         restoreProgress += 1
         with(notifier) {
@@ -366,7 +384,7 @@ class BackupRestorer(
     private suspend fun CoroutineScope.restoreSourcePreferences(preferences: List<BackupSourcePreferences>) {
         ensureActive()
         val failureCount = preferenceRestorer.restoreSource(preferences)
-        repeat(failureCount) { errors.add(Date() to "Source preference: failed") }
+        repeat(failureCount) { recordError("source_preference", "Source preference: failed") }
 
         restoreProgress += 1
         with(notifier) {
@@ -395,7 +413,7 @@ class BackupRestorer(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    errors.add(Date() to "Extension store: ${crashCategory(e)}")
+                    recordError("extension_store", "Extension store: ${crashCategory(e)}")
                 }
 
                 restoreProgress += 1

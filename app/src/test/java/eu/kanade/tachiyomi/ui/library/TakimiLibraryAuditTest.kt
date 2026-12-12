@@ -49,6 +49,36 @@ class TakimiLibraryAuditTest {
         assertNull(original.copy(mangaUrl = "/other").recoverIdentity(2, "/fixture", true, setOf(shelf)))
     }
 
+    // KMK -->
+    @Test
+    fun `review only removes selected obsolete marks and preserves the other records`() {
+        val original = FrozenMangaRecord(101, listOf(3, 9), shelf, 12.0, now, now)
+        val current = (101L..115L).associateWith { original.copy(mangaId = it) }
+        val link = FrozenReviewEntry(original, "Fixture", 2, "/fixture", true, setOf(shelf))
+        val moved = link.copy(record = current.getValue(102), shelves = setOf(3, 9))
+        val removed = link.copy(record = current.getValue(103), favorite = false)
+        val next = checkNotNull(reviewedFrozenState(current, listOf(link, moved, removed)))
+        assertEquals(original.copy(sourceId = 2L, mangaUrl = "/fixture"), next[101])
+        assertEquals(current.filterKeys { it >= 104 }, next - 101L)
+        assertEquals(15, current.size)
+        assertNull(moved.repair)
+        assertNull(removed.repair)
+    }
+
+    @Test
+    fun `stale duplicate and conflicting reviews reject the entire batch`() {
+        val original = FrozenMangaRecord(101, listOf(3, 9), shelf, 12.0, now, now)
+        val moved = FrozenReviewEntry(original, "Fixture", 2, "/fixture", true, setOf(9))
+        val another = original.copy(mangaId = 102, sourceId = 3)
+        val current = mapOf(101L to original, 102L to another)
+        assertNull(reviewedFrozenState(current, listOf(moved, moved.copy(record = another))))
+        assertNull(reviewedFrozenState(current, listOf(moved, moved)))
+        assertNull(reviewedFrozenState(current, listOf(moved.copy(record = original.copy(frozenAtMillis = now + 1)))))
+        assertNull(reviewedFrozenState(current, listOf(moved.copy(url = ""))))
+        assertNull(reviewedFrozenState(current, emptyList()))
+    }
+    // KMK <--
+
     @Test
     fun `invalid target shelf never produces a freeze action`() {
         assertTrue(TakimiLibraryAudit.planAutoFreeze(listOf(manga(108, 200)), 0L, nowMillis = now).isEmpty())

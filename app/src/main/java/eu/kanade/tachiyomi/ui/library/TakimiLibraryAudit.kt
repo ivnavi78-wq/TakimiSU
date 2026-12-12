@@ -43,7 +43,49 @@ data class FrozenMangaRecord(
     }
 }
 
+// KMK --> Capture the live owner and exact shelves shown in a review. Never infer a moved title from a local ID.
+internal data class FrozenReviewEntry(
+    val record: FrozenMangaRecord,
+    val title: String,
+    val source: Long,
+    val url: String,
+    val favorite: Boolean,
+    val shelves: Set<Long>,
+) {
+    val repair: FrozenMangaRecord?
+        get() = record.recoverIdentity(source, url, favorite, shelves)
+
+    val canDiscard: Boolean
+        get() = record.needsIdentityRepair && (!favorite || shelves != setOf(record.frozenCategoryId)) &&
+            FrozenIdentityPolicy.matchesKnownFields(record.sourceId, record.mangaUrl, source, url)
+}
+
+internal fun reviewedFrozenState(
+    current: Map<Long, FrozenMangaRecord>,
+    selected: List<FrozenReviewEntry>,
+): Map<Long, FrozenMangaRecord>? {
+    if (selected.isEmpty()) return null
+    val next = current.toMutableMap()
+    for (entry in selected) {
+        val record = entry.record
+        if (next[record.mangaId] != record || !record.needsIdentityRepair) return null
+        if (entry.canDiscard) {
+            next.remove(record.mangaId)
+        } else {
+            next[record.mangaId] = entry.repair ?: return null
+        }
+    }
+    return next
+}
+// KMK <--
+
 internal object FrozenIdentityPolicy {
+    // KMK -->
+    fun matchesKnownFields(recordedSource: Long?, recordedUrl: String?, actualSource: Long, actualUrl: String): Boolean =
+        actualUrl.isNotBlank() && (recordedSource == null || recordedSource == actualSource) &&
+            (recordedUrl.isNullOrBlank() || recordedUrl == actualUrl)
+    // KMK <--
+
     fun accept(
         recordedSource: Long?,
         recordedUrl: String?,
@@ -52,11 +94,9 @@ internal object FrozenIdentityPolicy {
         favorite: Boolean,
         onRecordedShelf: Boolean,
     ): Boolean {
-        if (actualUrl.isBlank() || (recordedSource != null && recordedSource != actualSource) ||
-            (!recordedUrl.isNullOrBlank() && recordedUrl != actualUrl)
-        ) {
-            return false
-        }
+        // KMK -->
+        if (!matchesKnownFields(recordedSource, recordedUrl, actualSource, actualUrl)) return false
+        // KMK <--
         return (recordedSource != null && !recordedUrl.isNullOrBlank()) || (favorite && onRecordedShelf)
     }
 }
@@ -552,6 +592,14 @@ object TakimiLibraryAudit {
         next == _frozenByMangaId.value || updateStateLocked(next, _exemptIds.value)
     }
 
+    // KMK -->
+    internal fun applyFrozenReview(entries: List<FrozenReviewEntry>): Boolean = synchronized(lock) {
+        if (!loaded) return@synchronized false
+        val next = reviewedFrozenState(_frozenByMangaId.value, entries) ?: return@synchronized false
+        updateStateLocked(next, _exemptIds.value)
+    }
+    // KMK <--
+
     fun exportFrozenRecords(): List<FrozenMangaRecord> = _frozenByMangaId.value.values.toList()
 
     fun exportFrozenRecordsStrict(): List<FrozenMangaRecord> = synchronized(lock) {
@@ -572,7 +620,14 @@ object TakimiLibraryAudit {
                     return false
                 }
                 val previous = merged[record.mangaId]
-                if (previous != null && previous != record) return false
+                // KMK --> A verified copy may fill missing identity fields on the same device.
+                // The importer already checked the unique owner and exact frozen shelf.
+                if (previous != null && previous != record &&
+                    previous.recoverIdentity(record.sourceId, record.mangaUrl, true, setOf(record.frozenCategoryId)) != record
+                ) {
+                    return false
+                }
+                // KMK <--
                 if (record.mangaId in _exemptIds.value) return false
                 merged[record.mangaId] = record
             }

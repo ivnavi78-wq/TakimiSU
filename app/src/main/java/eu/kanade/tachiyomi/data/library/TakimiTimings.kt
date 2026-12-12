@@ -507,13 +507,19 @@ internal object TakimiTimings {
         }
     }
 
-    suspend fun measureWorker(metric: Metric, block: suspend () -> ListenableWorker.Result): ListenableWorker.Result {
+    // KMK -->
+    suspend fun measureWorker(
+        metric: Metric,
+        failureOutcome: () -> String = { "worker_failure" },
+        block: suspend () -> ListenableWorker.Result,
+    ): ListenableWorker.Result {
+        // KMK <--
         val token = begin(metric)
         return try {
             block().also { result ->
                 val outcome = when (result) {
                     ListenableWorker.Result.retry() -> "retry"
-                    ListenableWorker.Result.failure() -> "worker_failure"
+                    ListenableWorker.Result.failure() -> failureOutcome()
                     else -> "returned"
                 }
                 finish(token, outcome)

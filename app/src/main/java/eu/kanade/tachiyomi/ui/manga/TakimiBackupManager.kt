@@ -86,6 +86,9 @@ data class TakimiBackupImportResult(
     val schemaVersion: Int = 0,
     val matchedMangaCount: Int = 0,
     val unmatchedMangaCount: Int = 0,
+    // KMK --> Only problems encountered while applying data that was actually present.
+    val restoreFailures: Map<String, Int> = emptyMap(),
+    // KMK <--
 )
 
 @Serializable
@@ -387,16 +390,16 @@ object TakimiBackupManager {
         return parseJson.decodeFromJsonElement<TakimiPortableTachibkSnapshot>(root).also(PortableSnapshotPolicy::validate)
     }
 
+    // KMK --> Let native restore distinguish inherited omissions from new write failures.
     internal suspend fun restorePortableSnapshot(
         snapshot: TakimiPortableTachibkSnapshot,
         restoredMangas: List<Manga>,
         preferenceStore: PreferenceStore = Injekt.get(),
-    ): Int {
+    ): TakimiBackupImportResult {
         RestoreMutationGate.requireNoPendingMigration()
-        val result = applyPortableSnapshot(snapshot, restoredMangas, preferenceStore)
-        check(result.success) { "Portable metadata restore failed" }
-        return result.matchedMangaCount
+        return applyPortableSnapshot(snapshot, restoredMangas, preferenceStore)
     }
+    // KMK <--
 
     private inline fun <reified T> snapshotPreference(values: Map<String, *>, key: String, default: T): T {
         if (key !in values) return default
@@ -821,8 +824,15 @@ object TakimiBackupManager {
         PortableSnapshotPolicy.validate(snapshot)
         val stats = mutableListOf<String>()
         val warnings = mutableListOf<String>()
-        if (snapshot.unconfirmedFrozenCount > 0) warnings += "в исходной копии не сопоставлено записей заморозки: ${snapshot.unconfirmedFrozenCount}"
+        // KMK --> Count by stable keys. The translated text stays on the device.
+        val failures = linkedMapOf<String, Int>()
+        fun warn(key: String, message: String) {
+            warnings += message
+            failures[key] = (failures[key] ?: 0) + 1
+        }
         val prefCount = applyPrefs(snapshot.prefs, preferenceStore, skipNonPortable = true, warnings = warnings)
+        if (warnings.isNotEmpty()) failures["portable_preferences"] = warnings.size
+        // KMK <--
         if (prefCount > 0) stats += "настроек: $prefCount"
 
         val getManga = Injekt.get<GetManga>()
@@ -889,36 +899,36 @@ object TakimiBackupManager {
 
         val currentAdapters = adapters
         if (notesMap.isNotEmpty() && !currentAdapters.importNotes(notesMap, preferenceStore)) {
-            warnings += "не удалось сохранить заметки"
+            warn("portable_notes", "не удалось сохранить заметки")
         }
         if (pinnedSet.isNotEmpty() && !currentAdapters.importPinnedIds(pinnedSet, preferenceStore)) {
-            warnings += "не удалось сохранить закрепления"
+            warn("portable_pins", "не удалось сохранить закрепления")
         }
         if (ratingsMap.isNotEmpty() && !currentAdapters.importRatings(ratingsMap, preferenceStore)) {
-            warnings += "не удалось сохранить оценки"
+            warn("portable_ratings", "не удалось сохранить оценки")
         }
         if (queriesMap.isNotEmpty() && !currentAdapters.importRadarQueries(queriesMap, preferenceStore)) {
-            warnings += "не удалось сохранить запросы Радара"
+            warn("portable_radar_queries", "не удалось сохранить запросы Радара")
         }
         if (presetsMap.isNotEmpty() && !currentAdapters.importScanPresets(presetsMap, preferenceStore)) {
-            warnings += "не удалось сохранить пресеты сканов"
+            warn("portable_scan_presets", "не удалось сохранить пресеты сканов")
         }
         if (speedsMap.isNotEmpty() && !currentAdapters.importAutoScrollSpeeds(speedsMap, preferenceStore)) {
-            warnings += "не удалось сохранить скорости автопрокрутки"
+            warn("portable_auto_scroll", "не удалось сохранить скорости автопрокрутки")
         }
         if (scanlatorPins.isNotEmpty() && !TakimiScanlatorPinStore.importPinsChecked(scanlatorPins)) {
-            warnings += "не удалось сохранить закрепления переводчиков"
+            warn("portable_scanlator_pins", "не удалось сохранить закрепления переводчиков")
         }
         if (radarIgnoredIds.isNotEmpty()) {
             val pref = preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet())
             if (!commitBackupPreference(pref, pref.get() + radarIgnoredIds)) {
-                warnings += "не удалось сохранить исключения Радара"
+                warn("portable_radar_ignored", "не удалось сохранить исключения Радара")
             }
         }
         if (freezeExemptIds.isNotEmpty() && !TakimiLibraryAudit.importExemptIdsChecked(freezeExemptIds)) {
-            warnings += "не удалось сохранить исключения заморозки"
+            warn("portable_freeze_exempt", "не удалось сохранить исключения заморозки")
         }
-        if (!TakimiCategoryRuleEngine.importManualLockedIds(categoryLockedIds)) warnings += "ручные блокировки не сохранены"
+        if (!TakimiCategoryRuleEngine.importManualLockedIds(categoryLockedIds)) warn("portable_manual_locks", "ручные блокировки не сохранены")
         if (matchedCount > 0) stats += "тайтлов: $matchedCount"
 
         // Категории: автоправила и пакетный скан Радара по имени категории
@@ -937,34 +947,34 @@ object TakimiBackupManager {
         if (remappedRules.isNotEmpty() && TakimiCategoryRuleEngine.importRules(remappedRules)) {
             stats += "правил: ${remappedRules.size}"
         } else if (remappedRules.isNotEmpty()) {
-            warnings += "конфликт или ошибка сохранения правил"
+            warn("portable_rules", "конфликт или ошибка сохранения правил")
         }
-        if (remappedRules.size != snapshot.categoryRules.size) warnings += "не все категории правил найдены однозначно"
+        if (remappedRules.size != snapshot.categoryRules.size) warn("portable_rules_categories", "не все категории правил найдены однозначно")
 
         if (snapshot.radarBatchCategoryNames.isNotEmpty()) {
             val remappedBatchCatIds = snapshot.radarBatchCategoryNames
                 .mapNotNull { catIdByLowerName[it.trim().lowercase()]?.toString() }
                 .toSet()
             if (remappedBatchCatIds.size != snapshot.radarBatchCategoryNames.size) {
-                warnings += "не все категории пакетного Радара сопоставлены"
+                warn("portable_radar_categories", "не все категории пакетного Радара сопоставлены")
             } else if (!commitBackupPreference(
                     preferenceStore.getStringSet(SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY, emptySet()),
                     remappedBatchCatIds,
                 )
             ) {
-                warnings += "не удалось сохранить категории пакетного Радара"
+                warn("portable_radar_categories", "не удалось сохранить категории пакетного Радара")
             }
         }
         if (snapshot.frozenCategoryName.isNotBlank()) {
             val newFrozenCatId = catIdByLowerName[snapshot.frozenCategoryName.trim().lowercase()]
             if (newFrozenCatId == null) {
-                warnings += "категория заморозки не сопоставлена"
+                warn("portable_freeze_category", "категория заморозки не сопоставлена")
             } else if (!commitBackupPreference(
                     preferenceStore.getLong(TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1L),
                     newFrozenCatId,
                 )
             ) {
-                warnings += "не удалось сохранить категорию заморозки"
+                warn("portable_freeze_category", "не удалось сохранить категорию заморозки")
             }
         }
 
@@ -998,11 +1008,11 @@ object TakimiBackupManager {
                 if (TakimiPageBookmarkStore.importAllChecked(remappedBookmarks)) {
                     stats += "закладок: ${remappedBookmarks.size}"
                 } else {
-                    warnings += "не удалось сохранить закладки страниц"
+                    warn("portable_bookmarks", "не удалось сохранить закладки страниц")
                 }
             }
             if (remappedBookmarks.size != snapshot.pageBookmarks.size) {
-                warnings += "сопоставлено закладок ${remappedBookmarks.size} из ${snapshot.pageBookmarks.size}"
+                warn("portable_bookmarks", "сопоставлено закладок ${remappedBookmarks.size} из ${snapshot.pageBookmarks.size}")
             }
         }
 
@@ -1108,9 +1118,9 @@ object TakimiBackupManager {
             if (remappedFrozen.isNotEmpty() && TakimiLibraryAudit.importFrozenRecords(remappedFrozen)) {
                 stats += "замороженных: ${remappedFrozen.size}"
             } else if (remappedFrozen.isNotEmpty()) {
-                warnings += "конфликт или ошибка сохранения заморозки"
+                warn("portable_frozen_write", "конфликт или ошибка сохранения заморозки")
             }
-            if (remappedFrozen.size != snapshot.frozenRecords.size) warnings += "не все записи заморозки сопоставлены"
+            if (remappedFrozen.size != snapshot.frozenRecords.size) warn("portable_frozen_match", "не все записи заморозки сопоставлены")
         }
 
         // Исключения «Не дубль»
@@ -1124,11 +1134,11 @@ object TakimiBackupManager {
                 if (TakimiLibraryAudit.importDismissedDuplicatePairsChecked(remappedPairs)) {
                     stats += "не-дублей: ${remappedPairs.size}"
                 } else {
-                    warnings += "не удалось сохранить исключения дублей"
+                    warn("portable_duplicates", "не удалось сохранить исключения дублей")
                 }
             }
             if (remappedPairs.size != snapshot.dismissedDuplicatePairs.size) {
-                warnings += "не все исключения дублей сопоставлены"
+                warn("portable_duplicates", "не все исключения дублей сопоставлены")
             }
         }
 
@@ -1141,11 +1151,11 @@ object TakimiBackupManager {
                 if (TakimiMarathonStore.importQueueChecked(remappedMarathon)) {
                     stats += "марафон: ${remappedMarathon.size}"
                 } else {
-                    warnings += "не удалось сохранить очередь марафона"
+                    warn("portable_marathon", "не удалось сохранить очередь марафона")
                 }
             }
             if (remappedMarathon.size != snapshot.marathonQueue.size) {
-                warnings += "не все тайтлы марафона сопоставлены"
+                warn("portable_marathon", "не все тайтлы марафона сопоставлены")
             }
         }
 
@@ -1154,13 +1164,13 @@ object TakimiBackupManager {
             if (TakimiBannerFilterStore.importEntriesChecked(snapshot.bannerEntries)) {
                 stats += "баннеров: ${snapshot.bannerEntries.size}"
             } else {
-                warnings += "не удалось сохранить баннер-фильтр"
+                warn("portable_banner", "не удалось сохранить баннер-фильтр")
             }
         } else if (snapshot.bannerHashes.isNotEmpty()) {
             if (TakimiBannerFilterStore.importHashesChecked(snapshot.bannerHashes)) {
                 stats += "баннеров: ${snapshot.bannerHashes.size}"
             } else {
-                warnings += "не удалось сохранить баннер-фильтр"
+                warn("portable_banner", "не удалось сохранить баннер-фильтр")
             }
         }
 
@@ -1177,15 +1187,23 @@ object TakimiBackupManager {
         } else {
             baseMsg
         }
-        if (restoredBridges != snapshot.bridges.size) warnings += "мостов $restoredBridges из ${snapshot.bridges.size}"
-        if (unmatchedCount > 0) warnings += "несопоставленные тайтлы: $unmatchedCount"
-        if (ambiguousKeys.isNotEmpty()) warnings += "неоднозначные локальные тайтлы: ${ambiguousKeys.size}"
+        if (restoredBridges != snapshot.bridges.size) warn("portable_bridges", "мостов $restoredBridges из ${snapshot.bridges.size}")
+        if (unmatchedCount > 0) warn("portable_unmatched", "несопоставленные тайтлы: $unmatchedCount")
+        if (ambiguousKeys.isNotEmpty()) warn("portable_ambiguous", "неоднозначные локальные тайтлы: ${ambiguousKeys.size}")
+        // KMK --> Standalone imports still report a partial archive as partial.
+        if (snapshot.unconfirmedFrozenCount > 0) {
+            warnings += "в исходной копии не сопоставлено записей заморозки: ${snapshot.unconfirmedFrozenCount}"
+        }
+        // KMK <--
         TakimiBackupImportResult(
             success = warnings.isEmpty(),
             message = if (warnings.isEmpty()) finalMsg else "Частичное восстановление: $finalMsg; ${warnings.joinToString("; ")}",
             schemaVersion = snapshot.schemaVersion,
             matchedMangaCount = matchedCount,
             unmatchedMangaCount = unmatchedCount,
+            // KMK -->
+            restoreFailures = failures,
+            // KMK <--
         )
     }
 

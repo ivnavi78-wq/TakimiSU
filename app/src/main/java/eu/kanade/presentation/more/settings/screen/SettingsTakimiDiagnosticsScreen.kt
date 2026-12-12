@@ -109,7 +109,13 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         else -> "Не проверено"
     }
 
+    // KMK -->
+    @Composable
     private fun outcomeLabel(outcome: String): String = when (outcome) {
+        "restored_partial_backup" -> stringResource(KMR.strings.takimi_restore_partial_title)
+        "partial_backup" -> stringResource(KMR.strings.takimi_backup_partial_status)
+        "worker_success" -> stringResource(KMR.strings.takimi_backup_success_status)
+        // KMK <--
         "returned" -> "Операция завершилась"
         "cancelled" -> "Отменено"
         "threw", "worker_failure" -> "Ошибка выполнения"

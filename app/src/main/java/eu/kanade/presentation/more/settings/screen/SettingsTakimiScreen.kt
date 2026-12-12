@@ -80,6 +80,7 @@ import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
 import eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner
 import eu.kanade.tachiyomi.data.download.TakimiDownloadCleaner
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
+import eu.kanade.tachiyomi.ui.library.FrozenReviewEntry
 import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
 import eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit
 import eu.kanade.tachiyomi.ui.library.TakimiLibraryDuplicatesDialog
@@ -825,12 +826,14 @@ object SettingsTakimiRadarScreen : Screen() {
 
 // KMK -->
 @Composable
-private fun FrozenReviewDialog(onClose: () -> Unit) {
-    var entries by remember { mutableStateOf<List<TakimiV21Coordinator.FrozenCandidate>?>(null) }
-    var chosen by remember { mutableStateOf<TakimiV21Coordinator.FrozenCandidate?>(null) }
+internal fun FrozenReviewDialog(onClose: () -> Unit) {
+    var entries by remember { mutableStateOf<List<FrozenReviewEntry>?>(null) }
+    var chosen by remember { mutableStateOf(emptySet<Long>()) }
+    var confirming by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val records by TakimiLibraryAudit.frozenByMangaId.collectAsState()
     LaunchedEffect(Unit) {
         try {
             entries = TakimiV21Coordinator.frozenCandidates()
@@ -840,32 +843,82 @@ private fun FrozenReviewDialog(onClose: () -> Unit) {
             failed = true
         }
     }
-    val selected = chosen
+    val selected = entries.orEmpty().filter { it.record.mangaId in chosen }
+    val discarded = selected.count { it.canDiscard }
+    val unavailable = records.values.count { it.needsIdentityRepair } - entries.orEmpty().size
+    fun dismiss() {
+        if (saving) return
+        if (confirming && !failed) confirming = false else onClose()
+    }
     AlertDialog(
-        onDismissRequest = { if (!saving) onClose() },
+        onDismissRequest = ::dismiss,
         title = { Text(stringResource(KMR.strings.takimi_freeze_review)) },
         text = {
-            Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
-                when {
-                    failed -> Text(stringResource(KMR.strings.takimi_freeze_review_failed))
-                    selected != null -> Text(stringResource(KMR.strings.takimi_freeze_confirm, selected.title, selected.url))
-                    entries == null -> androidx.compose.material3.CircularProgressIndicator()
-                    entries.orEmpty().isEmpty() -> Text(stringResource(KMR.strings.takimi_freeze_no_candidates))
-                    else -> entries.orEmpty().forEach { candidate ->
-                        TextButton(onClick = { chosen = candidate }) { Text(candidate.title) }
+            when {
+                failed -> Text(stringResource(KMR.strings.takimi_freeze_review_failed))
+                entries == null -> androidx.compose.material3.CircularProgressIndicator()
+                else -> LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                    if (confirming) {
+                        item {
+                            Text(stringResource(KMR.strings.takimi_freeze_review_summary, selected.size - discarded, discarded))
+                        }
+                    } else if (unavailable > 0) {
+                        item { Text(stringResource(KMR.strings.takimi_freeze_review_unavailable, unavailable)) }
+                    } else if (entries.orEmpty().isEmpty()) {
+                        item { Text(stringResource(KMR.strings.takimi_freeze_no_candidates)) }
+                    }
+                    val rows = if (confirming) selected else entries.orEmpty()
+                    items(rows.size, key = { rows[it].record.mangaId }) { index ->
+                        val entry = rows[index]
+                        val id = entry.record.mangaId
+                        val checked = id in chosen
+                        val toggle = if (confirming) {
+                            Modifier
+                        } else {
+                            Modifier.toggleable(checked, role = Role.Checkbox) {
+                                chosen = if (it) chosen + id else chosen - id
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().then(toggle).heightIn(min = 48.dp).padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (!confirming) Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(end = 12.dp))
+                            Column {
+                                Text(entry.title, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    stringResource(
+                                        when {
+                                            !entry.favorite -> KMR.strings.takimi_freeze_review_removed
+                                            entry.canDiscard -> KMR.strings.takimi_freeze_review_moved
+                                            else -> KMR.strings.takimi_freeze_link
+                                        },
+                                    ),
+                                    color = if (entry.canDiscard) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                if (confirming) Text(entry.url, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                     }
                 }
             }
         },
         confirmButton = {
-            if (selected != null && !failed) {
+            if (selected.isNotEmpty() && !failed) {
                 TextButton(enabled = !saving, onClick = {
+                    if (!confirming) {
+                        confirming = true
+                        return@TextButton
+                    }
                     saving = true
                     scope.launch {
                         try {
-                            if (TakimiV21Coordinator.confirmFrozenCandidate(selected)) {
-                                entries = entries.orEmpty() - selected
-                                chosen = null
+                            if (TakimiV21Coordinator.confirmFrozenReview(selected)) {
+                                entries = entries.orEmpty() - selected.toSet()
+                                chosen = emptySet()
+                                confirming = false
+                                if (entries.orEmpty().isEmpty() && unavailable <= 0) onClose()
                             } else {
                                 failed = true
                             }
@@ -877,10 +930,22 @@ private fun FrozenReviewDialog(onClose: () -> Unit) {
                             saving = false
                         }
                     }
-                }) { Text(stringResource(KMR.strings.takimi_freeze_link)) }
+                }) {
+                    Text(
+                        if (confirming) {
+                            stringResource(KMR.strings.takimi_freeze_review_apply)
+                        } else {
+                            stringResource(KMR.strings.takimi_freeze_review_selected, selected.size)
+                        },
+                    )
+                }
             }
         },
-        dismissButton = { TextButton(enabled = !saving, onClick = onClose) { Text(stringResource(MR.strings.action_close)) } },
+        dismissButton = {
+            TextButton(enabled = !saving, onClick = ::dismiss) {
+                Text(stringResource(if (confirming && !failed) MR.strings.action_cancel else MR.strings.action_close))
+            }
+        },
     )
 }
 // KMK <--
@@ -1017,6 +1082,9 @@ object SettingsTakimiLibraryScreen : Screen() {
                         ),
                         Preference.PreferenceItem.TextPreference(
                             title = stringResource(KMR.strings.takimi_freeze_review),
+                            // KMK -->
+                            subtitle = stringResource(KMR.strings.takimi_freeze_review_count, frozenMap.values.count { it.needsIdentityRepair }),
+                            // KMK <--
                             enabled = frozenMap.values.any { it.needsIdentityRepair },
                             onClick = { reviewFrozen = true },
                         ),
