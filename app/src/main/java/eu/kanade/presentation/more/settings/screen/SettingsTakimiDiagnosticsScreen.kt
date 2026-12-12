@@ -54,7 +54,10 @@ import eu.kanade.tachiyomi.data.library.TakimiTimings.Metric
 import eu.kanade.tachiyomi.data.library.manualRuns
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import tachiyomi.core.common.preference.PreferenceStore
@@ -477,6 +480,30 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         var preparingReport by remember { mutableStateOf(false) }
         var savingReport by remember { mutableStateOf(false) }
         var confirmClear by remember(consent) { mutableStateOf(false) }
+        // KMK -->
+        var changingConsent by remember { mutableStateOf(false) }
+        var consentError by remember { mutableStateOf(false) }
+        fun changeDiagnostics(clearOnly: Boolean) {
+            if (changingConsent || consentPreference.get() != consent) return
+            val enable = !enabled
+            changingConsent = true
+            consentError = false
+            scope.launch {
+                try {
+                    val saved = withContext(Dispatchers.IO + NonCancellable) {
+                        if (clearOnly) LibraryUpdateSummary.clear(store) else LibraryUpdateSummary.setEnabled(store, enable)
+                    }
+                    diagnosticApp?.refreshDiagnosticFrames()
+                    consentError = !saved
+                    preview = null
+                    stagedExport = null
+                    message = if (saved && clearOnly) "Локальные результаты очищены" else ""
+                } finally {
+                    changingConsent = false
+                }
+            }
+        }
+        // KMK <--
         val export = rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("application/json"),
         ) { uri ->
@@ -534,20 +561,17 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Text(stringResource(KMR.strings.takimi_diagnostics_retention), style = MaterialTheme.typography.bodyMedium)
-                        Button(onClick = {
-                            LibraryUpdateSummary.setEnabled(store, !enabled)
-                            diagnosticApp?.refreshDiagnosticFrames()
-                            resetSession(store, consentPreference.get())
-                            timings = emptyMap()
-                            history = emptyList()
-                            preview = null
-                            stagedExport = null
-                        }) {
+                        // KMK -->
+                        Button(enabled = !changingConsent, onClick = { changeDiagnostics(clearOnly = false) }) {
                             Text(stringResource(if (enabled) KMR.strings.takimi_diagnostics_disable else KMR.strings.takimi_diagnostics_enable))
                         }
+                        if (consentError) {
+                            Text(stringResource(KMR.strings.takimi_diagnostics_consent_error), color = MaterialTheme.colorScheme.error)
+                        }
+                        // KMK <--
                     }
                 }
-                if (enabled && sameSession) {
+                if (enabled && sameSession && !changingConsent) {
                     item {
                         DiagnosticCard(stringResource(KMR.strings.takimi_diagnostics_export)) {
                             Text(stringResource(KMR.strings.takimi_diagnostics_export_hint))
@@ -1091,18 +1115,9 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         enabled = !preparingReport && !savingReport && stagedExport == null && !busy && writingCheck == null,
                         onClick = {
                             confirmClear = false
-                            if (consentPreference.get() == consent) {
-                                LibraryUpdateSummary.clear(store)
-                                diagnosticApp?.refreshDiagnosticFrames()
-                                resetSession(store, consentPreference.get())
-                                timings = emptyMap()
-                                history = emptyList()
-                                preview = null
-                                stagedExport = null
-                                probeMessage = ""
-                                writeError = null
-                                message = "Локальные результаты очищены"
-                            }
+                            // KMK -->
+                            changeDiagnostics(clearOnly = true)
+                            // KMK <--
                         },
                     ) { Text("Очистить") }
                 },

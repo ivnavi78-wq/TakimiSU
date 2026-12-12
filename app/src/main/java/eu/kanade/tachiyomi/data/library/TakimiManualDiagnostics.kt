@@ -22,7 +22,9 @@ internal data class TakimiManualDiagnostics(
     data class MemoryProbe(val javaUsedBytes: Long, val nativeAllocatedBytes: Long, val pssKb: Int)
 
     companion object {
-        private val key = Preference.appStateKey("takimisu_manual_diagnostics_v1")
+        // KMK -->
+        internal val key = Preference.appStateKey("takimisu_manual_diagnostics_v1")
+        // KMK <--
         // Always persist versionCode, even when it equals the current build default.
         private val codec = Json { encodeDefaults = true }
 
@@ -64,10 +66,6 @@ internal data class TakimiManualDiagnostics(
                 result = updated
             }
             return result
-        }
-
-        internal fun clear(store: PreferenceStore) {
-            preference(store).delete()
         }
     }
 }

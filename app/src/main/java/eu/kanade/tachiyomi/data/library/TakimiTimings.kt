@@ -290,18 +290,19 @@ internal object TakimiTimings {
     private fun readHistory(store: PreferenceStore, metric: Metric): List<Bucket> =
         runCatching { Json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(Bucket.serializer()), historyPreference(store, metric).get()) }.getOrDefault(emptyList())
 
-    internal fun clear(store: PreferenceStore) {
+    // KMK -->
+    internal fun clearMemoryAndListKeys(store: PreferenceStore): List<String> {
         conditionsSnapshot = null
         previousCounters = null
         storageCost = StorageCost()
         droppedSamples.set(0L)
         cachedStore = null
         decodedBuckets.clear()
-        Metric.entries.forEach {
-            preference(store, it).delete()
-            historyPreference(store, it).delete()
+        return Metric.entries.flatMap {
+            listOf(preference(store, it).key(), historyPreference(store, it).key())
         }
     }
+    // KMK <--
 
     // Called under the existing consent lock. The raw preference remains authoritative.
     private fun read(store: PreferenceStore, metric: Metric): Bucket? {

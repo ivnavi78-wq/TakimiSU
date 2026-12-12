@@ -77,6 +77,15 @@ class AndroidPreferenceStore(
         )
     }
 
+    // KMK -->
+    /** Replace a string and remove dependent values in the same disk commit. Call off the main thread. */
+    fun replaceStringCommitted(key: String, value: String?, removeKeys: Collection<String>): Boolean {
+        val editor = sharedPreferences.edit()
+        for (obsolete in removeKeys) editor.remove(obsolete)
+        return editor.putString(key, value).commit()
+    }
+    // KMK <--
+
     override fun getAll(): Map<String, *> {
         return sharedPreferences.all ?: emptyMap<String, Any>()
     }

@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.library
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import tachiyomi.core.common.preference.AndroidPreferenceStore
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import java.util.UUID
@@ -209,29 +210,34 @@ internal data class LibraryUpdateSummary(
         // recreating a report after consent was withdrawn or data was deleted.
         fun consentPreference(store: PreferenceStore) = store.getString(consentKey, "")
 
-        fun setEnabled(store: PreferenceStore, enabled: Boolean) = synchronized(lock) {
-            localSources = null
-            preference(store).delete()
-            historyPreference(store).delete()
-            TakimiTimings.clear(store)
-            TakimiManualDiagnostics.clear(store)
-            if (enabled) {
-                consentPreference(store).set(UUID.randomUUID().toString())
-            } else {
-                consentPreference(store).delete()
-            }
+        // KMK -->
+        fun setEnabled(store: PreferenceStore, enabled: Boolean): Boolean = synchronized(lock) {
+            resetLocked(store, enabled)
         }
 
-        fun clear(store: PreferenceStore) = synchronized(lock) {
-            localSources = null
-            preference(store).delete()
-            historyPreference(store).delete()
-            TakimiTimings.clear(store)
-            TakimiManualDiagnostics.clear(store)
-            if (consentPreference(store).get().isNotEmpty()) {
-                consentPreference(store).set(UUID.randomUUID().toString())
-            }
+        fun clear(store: PreferenceStore): Boolean = synchronized(lock) {
+            resetLocked(store, consentPreference(store).get().isNotEmpty())
         }
+
+        // A force-stop can interrupt apply() between the last measurement and consent revocation.
+        private fun resetLocked(store: PreferenceStore, enabled: Boolean): Boolean {
+            localSources = null
+            val keys = TakimiTimings.clearMemoryAndListKeys(store) +
+                listOf(key, historyPreference(store).key(), TakimiManualDiagnostics.key)
+            val next = if (enabled) UUID.randomUUID().toString() else null
+            if (store is AndroidPreferenceStore) {
+                if (store.replaceStringCommitted(consentKey, next, keys)) return true
+                // SharedPreferences updates memory even when the disk commit fails.
+                // Do not continue recording with a token that was never confirmed.
+                consentPreference(store).delete()
+                return false
+            }
+            keys.forEach { store.getString(it, "").delete() }
+            val pref = consentPreference(store)
+            if (next == null) pref.delete() else pref.set(next)
+            return pref.get() == next.orEmpty()
+        }
+        // KMK <--
 
         fun begin(store: PreferenceStore): String? = synchronized(lock) {
             consentPreference(store).get().takeIf { it.isNotEmpty() }.also {

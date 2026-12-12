@@ -46,9 +46,9 @@ class PrivacyAndSyncTest {
     @Test
     fun consentAndPrivateBackup() = runBlocking {
         check(LibraryUpdateSummary.begin(store) == null)
-        LibraryUpdateSummary.setEnabled(store, true)
+        check(LibraryUpdateSummary.setEnabled(store, true))
         val consent = checkNotNull(LibraryUpdateSummary.begin(store))
-        LibraryUpdateSummary.clear(store)
+        check(LibraryUpdateSummary.clear(store))
         check(LibraryUpdateSummary.begin(store) != consent)
         LibraryUpdateSummary.withConsent(store, consent) { error("Expired consent accepted") }
         val fresh = checkNotNull(LibraryUpdateSummary.begin(store))
@@ -88,7 +88,7 @@ class PrivacyAndSyncTest {
                 file.delete()
             }
         }
-        LibraryUpdateSummary.setEnabled(store, false)
+        check(LibraryUpdateSummary.setEnabled(store, false))
         check(LibraryUpdateSummary.begin(store) == null)
     }
 

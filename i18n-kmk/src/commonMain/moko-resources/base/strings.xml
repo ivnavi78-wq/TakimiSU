@@ -477,6 +477,7 @@
     <string name="takimi_diagnostics_enabled">Диагностика включена · сборка %1$d</string>
     <string name="takimi_diagnostics_disabled">Диагностика выключена</string>
     <string name="takimi_diagnostics_retention">Замеры хранятся на устройстве, до 24 на показатель для каждой из трёх сборок. Сохраняются последний отчёт библиотеки, два ручных обновления всей библиотеки и по одному отчёту за две предыдущие сборки. Ручные отметки относятся к текущей сборке.</string>
+    <string name="takimi_diagnostics_consent_error">Не удалось подтвердить запись на диск. Сбор замеров остановлен. После перезапуска проверьте состояние диагностики.</string>
     <string name="takimi_diagnostics_disable">Выключить и очистить</string>
     <string name="takimi_diagnostics_enable">Включить диагностику</string>
     <string name="takimi_diagnostics_export">Экспорт отчёта</string>
