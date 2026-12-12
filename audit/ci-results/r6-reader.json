@@ -1,0 +1,293 @@
+{
+  "branch": "fix/build187-feedback",
+  "commit": "dda96d97c21ca50ea63316861a1b6483247140fd",
+  "runs": [
+    {
+      "sha": "0dd9c7b0ee4a2134d48f74bd76195c4d19f6a335",
+      "verify": {
+        "id": 48965906044,
+        "number": 91,
+        "result": "success"
+      },
+      "android": {
+        "id": 48965906037,
+        "number": 23,
+        "result": "success"
+      }
+    },
+    {
+      "sha": "e64b50a307f47478d8b5229fa213dd0fff015dfc",
+      "verify": {
+        "id": 48967494172,
+        "number": 92,
+        "result": "success"
+      },
+      "android": {
+        "id": 48967494159,
+        "number": 24,
+        "result": "success"
+      }
+    },
+    {
+      "sha": "7c68845ae6e2fcafd5a07b285147640e9b9dd1a2",
+      "verify": {
+        "id": 48968519869,
+        "number": 93,
+        "result": "success"
+      },
+      "android": {
+        "id": 48968519865,
+        "number": 25,
+        "result": "success"
+      }
+    },
+    {
+      "sha": "0aa283c16b0843b66ad9a9e894b4584ac2094b85",
+      "verify": {
+        "id": 48969640045,
+        "number": 94,
+        "result": "success"
+      },
+      "android": {
+        "id": 48969640043,
+        "number": 26,
+        "result": "success"
+      }
+    },
+    {
+      "sha": "dda96d97c21ca50ea63316861a1b6483247140fd",
+      "verify": {
+        "id": 48970733324,
+        "number": 95,
+        "result": "success"
+      },
+      "android": {
+        "id": 48970733311,
+        "number": 27,
+        "result": "success"
+      }
+    }
+  ],
+  "verification": {
+    "modules": {
+      "app": {
+        "files": 100,
+        "passed": 518,
+        "skipped": 0
+      },
+      "core/common": {
+        "files": 6,
+        "passed": 25,
+        "skipped": 0
+      },
+      "domain": {
+        "files": 16,
+        "passed": 148,
+        "skipped": 0
+      }
+    },
+    "passed": 691,
+    "skipped": 0,
+    "failures": 0,
+    "selected_suites": {
+      "BannerRuleTest": 4,
+      "MarathonQueueTest": 3,
+      "PageBufferTest": 4,
+      "PageListCacheSessionsTest": 5,
+      "PageRequestQueueTest": 11,
+      "ReaderChapterOwnershipTest": 9,
+      "ReaderMotionTest": 6,
+      "ReaderTimerTest": 4,
+      "VerifiedPayloadWriterTest": 6
+    },
+    "backup": {
+      "mode": "whole",
+      "titles": 2000,
+      "chapters_per_title": 32,
+      "max_heap_bytes": 536870912,
+      "encode": {
+        "elapsed_ms": 515,
+        "heap_start_bytes": 31380288,
+        "heap_peak_sampled_bytes": 90100544
+      },
+      "payload_bytes": 2670806,
+      "sha256": "4afef90584d9f9df0551da43c541358276e2b7018c9fba255816997f5a138c7d",
+      "decode": {
+        "elapsed_ms": 744,
+        "heap_start_bytes": 34582088,
+        "heap_peak_sampled_bytes": 84913736
+      }
+    }
+  },
+  "backup_batch_verify_94": {
+    "mode": "batch",
+    "titles": 2000,
+    "chapters_per_title": 32,
+    "max_heap_bytes": 536870912,
+    "encode": {
+      "elapsed_ms": 475,
+      "heap_start_bytes": 31293960,
+      "heap_peak_sampled_bytes": 84771336
+    },
+    "payload_bytes": 2670806,
+    "sha256": "4afef90584d9f9df0551da43c541358276e2b7018c9fba255816997f5a138c7d",
+    "decode": {
+      "elapsed_ms": 289,
+      "heap_start_bytes": 34552792,
+      "heap_peak_sampled_bytes": 84360152
+    }
+  },
+  "android": {
+    "abi": "x86_64",
+    "isolated": [
+      "seedQueue",
+      "verifyQueueInNewProcess",
+      "decodeReaderFormats",
+      "archiveModesAndEpub",
+      "readerDiskCache",
+      "readerChapterOwnership",
+      "nativeSpread",
+      "selectedPageDecodeFailure",
+      "galleryReplacementSurvivesSourceFailure",
+      "rotateLocalReader",
+      "seedMarathonQueue",
+      "marathonQueueAfterRestart",
+      "readerImageRules",
+      "cruiseLocalReader",
+      "readerCooldownSurvivesRotation",
+      "webViewRecoversAfterRendererExit",
+      "rotatedExtensionLoadsAcrossGenerations",
+      "tlsToLocalSource",
+      "loseAndRegainDownloadNetwork",
+      "cancelForegroundRestore",
+      "revokedDocumentGrantAfterAdmission",
+      "systemTimeoutForegroundRestore"
+    ],
+    "additional": [
+      "library-workload",
+      "settings-night-no",
+      "settings-night-yes",
+      "full-library"
+    ],
+    "devices": [
+      {
+        "api": 36,
+        "page_bytes": 4096,
+        "passed": 26,
+        "full_library": {
+          "mode": 2,
+          "queued": 1805,
+          "ok": 1805,
+          "elapsed_ms": 387535
+        },
+        "rotation_frames": [
+          {
+            "timed": 174,
+            "missed": 126,
+            "dropped": 0,
+            "p95_us": 100927,
+            "deadline_p95_us": 99999
+          },
+          {
+            "timed": 198,
+            "missed": 146,
+            "dropped": 0,
+            "p95_us": 102554,
+            "deadline_p95_us": 99999
+          }
+        ]
+      },
+      {
+        "api": 37,
+        "page_bytes": 4096,
+        "passed": 26,
+        "full_library": {
+          "mode": 2,
+          "queued": 1805,
+          "ok": 1805,
+          "elapsed_ms": 387288
+        },
+        "rotation_frames": [
+          {
+            "timed": 216,
+            "missed": 106,
+            "dropped": 0,
+            "p95_us": 84710,
+            "deadline_p95_us": 83338
+          },
+          {
+            "timed": 263,
+            "missed": 122,
+            "dropped": 0,
+            "p95_us": 84411,
+            "deadline_p95_us": 83338
+          }
+        ]
+      },
+      {
+        "api": 37,
+        "page_bytes": 16384,
+        "passed": 26,
+        "full_library": {
+          "mode": 0,
+          "queued": 1805,
+          "ok": 1805,
+          "elapsed_ms": 277584
+        },
+        "rotation_frames": [
+          {
+            "timed": 210,
+            "missed": 126,
+            "dropped": 0,
+            "p95_us": 97982,
+            "deadline_p95_us": 99994
+          },
+          {
+            "timed": 232,
+            "missed": 135,
+            "dropped": 0,
+            "p95_us": 85928,
+            "deadline_p95_us": 83338
+          }
+        ]
+      }
+    ]
+  },
+  "synthetic_density": {
+    "bubble_over_hatching": {
+      "samples": 27,
+      "base_above_0_12": 2,
+      "final_above_0_18": 27
+    },
+    "bubble_two_line": {
+      "samples": 54,
+      "base_above_0_12": 0,
+      "final_above_0_18": 54
+    },
+    "empty_bubble_over_hatching": {
+      "samples": 27,
+      "base_above_0_12": 0,
+      "final_above_0_18": 11
+    },
+    "initial_controls": {
+      "samples": 162,
+      "base_above_0_12": 1,
+      "final_above_0_18": 0
+    },
+    "pattern_controls": {
+      "samples": 189,
+      "base_above_0_12": 44,
+      "final_above_0_18": 2
+    },
+    "short": {
+      "samples": 27,
+      "base_above_0_12": 0,
+      "final_above_0_18": 20
+    },
+    "two_line": {
+      "samples": 162,
+      "base_above_0_12": 3,
+      "final_above_0_18": 162
+    }
+  }
+}

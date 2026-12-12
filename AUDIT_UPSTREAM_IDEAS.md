@@ -1,5 +1,19 @@
 # TakimiSU — полезные upstream-идеи и решения о переносе
 
+<a id="r6-reader"></a>
+## R6 · читалка и Android 16/17 · 12 декабря 2026 года
+
+| Проект и ревизия | Просмотренные файлы |
+|---|---|
+| komikku-app/komikku `fe0805744` | [Pager](https://github.com/komikku-app/komikku/blob/fe08057440d1cab4e400e3a1919cfbe7bbbd8cbb/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/pager/PagerPageHolder.kt) · [Webtoon](https://github.com/komikku-app/komikku/blob/fe08057440d1cab4e400e3a1919cfbe7bbbd8cbb/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webtoon/WebtoonPageHolder.kt) · [Архив](https://github.com/komikku-app/komikku/blob/fe08057440d1cab4e400e3a1919cfbe7bbbd8cbb/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ArchivePageLoader.kt) |
+| jobobby04/TachiyomiSY `c66aa2299` | [Pager](https://github.com/jobobby04/TachiyomiSY/blob/c66aa229944b015a28a0a8b92579be8c36178fe1/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/pager/PagerPageHolder.kt) · [Webtoon](https://github.com/jobobby04/TachiyomiSY/blob/c66aa229944b015a28a0a8b92579be8c36178fe1/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webtoon/WebtoonPageHolder.kt) · [Архив](https://github.com/jobobby04/TachiyomiSY/blob/c66aa229944b015a28a0a8b92579be8c36178fe1/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ArchivePageLoader.kt) |
+| mihonapp/mihon `f7f294511` | [Pager](https://github.com/mihonapp/mihon/blob/f7f294511bd6ffaf67cd9bd4dec5f643888c8346/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/pager/PagerPageHolder.kt) · [Webtoon](https://github.com/mihonapp/mihon/blob/f7f294511bd6ffaf67cd9bd4dec5f643888c8346/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webtoon/WebtoonPageHolder.kt) · [Архив](https://github.com/mihonapp/mihon/blob/f7f294511bd6ffaf67cd9bd4dec5f643888c8346/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ArchivePageLoader.kt) |
+
+- Pager и Webtoon. У Komikku и TachiyomiSY две подписки для половин разворота могут обе инициировать отрисовку. В Mihon более простой путь для одной страницы. В `a5fb1a6bb` оставлена поддержка разворотов с одним сборщиком состояния и повтором нужной половины. Вместо чтения потока до конца одним вызовом добавлена точка отмены между порциями. Открытый вопрос — расход памяти при больших страницах и медленном источнике.
+- Архивы. Полезна простая выдача потока из Mihon. В TakimiSU обращение только по имени оказалось неоднозначным для дублей. В `b7fd2208e` используем позицию и имя. Сохранены временная папка на экземпляр загрузчика и выбор из трёх режимов. Варианты с хешем архива и именем файла для временного пути и лишней копией массива при чтении из памяти не переносим. Риск коллизии и лишнего расхода памяти проверяется на одних и тех же файлах CBZ.
+
+[Отчёт R6](audit/r6-reader.md) · [Сводка проверок](audit/ci-results/r6-reader.json) · [Verify № 95](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48970733324) · [Android № 27](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48970733311)
+
 ## R7 · Архитектура и сравнение форков
 
 Разобраны ARCH-01, P-040, P-041 и P-042. Точная база TakimiSU — Komikku 15610e67e. Проверены 16 модулей, 41 прямая связь Gradle и пять внешних проектов. Читалка передаёт финальную запись списков страниц владельцу кэша. Каталог отменяет подписки прежней выдачи. Рекомендации читают тайтл в suspend-загрузке. Списки источников со счётчиками и доноры объединений используют suspend-разрешение заглушек. Локально прошли 43 SQLite-проверки. Предыдущий [Verification Only 48765153369](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48765153369) успешен на 89fa1ed7. Приёмка Android и проверка большого бэкапа на устройстве открыты. [Решения и исходники](audit/r7-architecture.md).

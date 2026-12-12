@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-12",
-  "snapshot": "P-010 и P-013 · интеграция после 199, audit/feedback-197-after-199.md. R3 и R8 · feedback 199, audit/r3-r8-feedback-199.md. R3 и R8 · feedback, проверка 198. audit/r3-r8-library.md. R7A 197: 12 инструментальных сценариев на каждой из трёх конфигураций; подписанное обновление 190 → 197 подтверждено на Android 16/17 (4 КБ и 16 КБ). V=8/8, C=4/8. Открыты P-043/044/046/049; облачный SAF с учётной записью, различимость AMOLED, плавность и батарея на телефоне. audit/r7a-android-16-17.md. R7 проверен Verification Only 48768990555, job 149928127028, SHA 46217d23d69f50254ef81e9bf3a0a792aa56fe93: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48768990555. Приёмка Android открыта. R7: точная база Komikku, граф Gradle, пять сравнений, адаптация кэша, каталога и рекомендаций. audit/r7-architecture.md. Приёмка Android открыта. UP-003 overdue release handling and bounded estimator tested in isolation; grouped Android Gradle open. UP-002 stored metadata export/atomic restore: 0b9eaac, 40 SQLite checks passed. Joint verification run 48718010518 blocked on Maven HTTP 429. UP-001 compressed batches at 1caa661: local 14 JVM checks and synthetic 64 MiB roundtrip passed. Full CI blocked before compilation by Maven HTTP 429, Android heap and SAF acceptance open. Merged donor refresh/cancellation and release planning verified by Verify #46 at 4a40fc5; device acceptance open. Release calendar/queue preflight implementation and local SQL evidence: AUDIT_PROGRESS.md#release-date-batches. Branch previously reconciled through 1ea468b. Verify #42 covers bc3a5c5. Those subsequent application commits are included in Verify #46. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
+  "snapshot": "R6 · читалка dda96d97c, audit/r6-reader.md. Девять пакетов разобраны, проверены отдельные сценарии на API 36 и 37. Приёмка открыта. P-010 и P-013 · интеграция после 199, audit/feedback-197-after-199.md. R3 и R8 · feedback 199, audit/r3-r8-feedback-199.md. R3 и R8 · feedback, проверка 198. audit/r3-r8-library.md. R7A 197: 12 инструментальных сценариев на каждой из трёх конфигураций; подписанное обновление 190 → 197 подтверждено на Android 16/17 (4 КБ и 16 КБ). V=8/8, C=4/8. Открыты P-043/044/046/049; облачный SAF с учётной записью, различимость AMOLED, плавность и батарея на телефоне. audit/r7a-android-16-17.md. R7 проверен Verification Only 48768990555, job 149928127028, SHA 46217d23d69f50254ef81e9bf3a0a792aa56fe93: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48768990555. Приёмка Android открыта. R7: точная база Komikku, граф Gradle, пять сравнений, адаптация кэша, каталога и рекомендаций. audit/r7-architecture.md. Приёмка Android открыта. UP-003 overdue release handling and bounded estimator tested in isolation; grouped Android Gradle open. UP-002 stored metadata export/atomic restore: 0b9eaac, 40 SQLite checks passed. Joint verification run 48718010518 blocked on Maven HTTP 429. UP-001 compressed batches at 1caa661: local 14 JVM checks and synthetic 64 MiB roundtrip passed. Full CI blocked before compilation by Maven HTTP 429, Android heap and SAF acceptance open. Merged donor refresh/cancellation and release planning verified by Verify #46 at 4a40fc5; device acceptance open. Release calendar/queue preflight implementation and local SQL evidence: AUDIT_PROGRESS.md#release-date-batches. Branch previously reconciled through 1ea468b. Verify #42 covers bc3a5c5. Those subsequent application commits are included in Verify #46. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
   "phases": [
     "audit",
     "implementation",
@@ -4630,45 +4630,54 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-031, v1 A=1; [TODO:386](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L386); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PageRequestQueueTest; ReaderCooldownTest https://github.com/ivnavi78-wq/TakimiSU/compare/fe4ca040ea069727fd4d1068e9936f8406574aa3...a19bcf9d6c83b08f70422f5cc66a5ace1c59fde2 reader queue/archive/cancellation/cache lifecycle; CI/device pending."
+            "task": "Проследить смену приоритета и состояния до освобождения ключа в очереди",
+            "state": "done",
+            "evidence": "audit/r6-reader.md · 298139b38, a5fb1a6bb"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-031, v1 I=1; [TODO:386](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L386); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PageRequestQueueTest; ReaderCooldownTest https://github.com/ivnavi78-wq/TakimiSU/compare/fe4ca040ea069727fd4d1068e9936f8406574aa3...a19bcf9d6c83b08f70422f5cc66a5ace1c59fde2 reader queue/archive/cancellation/cache lifecycle; CI/device pending."
+            "task": "Сбрасывать состояние страницы только при приёме заявки. Повторять нужную половину разворота и прерывать чтение при отмене",
+            "state": "done",
+            "evidence": "298139b38, a5fb1a6bb"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-031; [TODO:386](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L386); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PageRequestQueueTest; ReaderCooldownTest"
+            "task": "Проверить порядок очереди, независимую отмену требований, отказ повторной заявки и чтение без прогресса",
+            "state": "done",
+            "evidence": "PageRequestQueueTest, PageBufferTest"
+          },
+          {
+            "task": "Воспроизвести границу публикации ошибки и завершения активного сетевого запроса в полном загрузчике",
+            "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-031, historical V=1; [TODO:386](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L386); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PageRequestQueueTest; ReaderCooldownTest"
+            "task": "Проверить сборку, тесты, форматирование и lint",
+            "state": "done",
+            "evidence": "dda96d97c · Verify 48970733324, Android 48970733311 · audit/ci-results/r6-reader.json"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Preemption, fairness, active cancellation, device Webtoon/Pager",
+            "task": "Проверить чтение Webtoon, ошибку декодирования и восстановление при повороте",
+            "state": "done",
+            "evidence": "Android 48970733311 · API 36/4 КБ, 37/4 и 16 КБ · audit/r6-reader.md"
+          },
+          {
+            "task": "Проверить отмену активного HTTP при конкурирующих запросах Webtoon и Pager",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Preemption, fairness, active cancellation, device Webtoon/Pager",
+            "task": "Подтвердить порядок при вытеснении, отсутствие голодания и зависших страниц",
             "state": "open"
           }
         ]
@@ -4692,45 +4701,54 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-032, v1 A=1; [TODO:606](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L606); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PageListCacheSessionsTest https://github.com/ivnavi78-wq/TakimiSU/compare/2b416f66bbc43663868bb91c702c8cba87ab1f3d...0179784a35b11838d44aa02810f750b0c7f83e07 cache/response ownership and UTF-8 allocation cleanup, pinned upstream review; device/CI pending. https://github.com/ivnavi78-wq/TakimiSU/compare/fe4ca040ea069727fd4d1068e9936f8406574aa3...a19bcf9d6c83b08f70422f5cc66a5ace1c59fde2 reader queue/archive/cancellation/cache lifecycle; CI/device pending. https://github.com/ivnavi78-wq/TakimiSU/compare/d1e70f1fd444e2f72166abb60782d3824993498f...4b0562b8d371b175fbe18cb5c245c14935cb5bee bounded preview buffer / archive extraction ownership and cancellation; CI/device pending."
+            "task": "Сверить ключи и сеансы старой и новой главы, пути удаления и перезаписи",
+            "state": "done",
+            "evidence": "audit/r6-reader.md · b828bfb60, 298139b38"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-032, v1 I=1; [TODO:606](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L606); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PageListCacheSessionsTest https://github.com/ivnavi78-wq/TakimiSU/compare/2b416f66bbc43663868bb91c702c8cba87ab1f3d...0179784a35b11838d44aa02810f750b0c7f83e07 cache/response ownership and UTF-8 allocation cleanup, pinned upstream review; device/CI pending. https://github.com/ivnavi78-wq/TakimiSU/compare/fe4ca040ea069727fd4d1068e9936f8406574aa3...a19bcf9d6c83b08f70422f5cc66a5ace1c59fde2 reader queue/archive/cancellation/cache lifecycle; CI/device pending. https://github.com/ivnavi78-wq/TakimiSU/compare/d1e70f1fd444e2f72166abb60782d3824993498f...4b0562b8d371b175fbe18cb5c245c14935cb5bee bounded preview buffer / archive extraction ownership and cancellation; CI/device pending."
+            "task": "Развести ключи списков страниц, при очистке снять право отложенной записи и прерывать чтение без прогресса",
+            "state": "done",
+            "evidence": "b828bfb60, 298139b38"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-032; [TODO:606](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L606); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PageListCacheSessionsTest"
+            "task": "Проверить коллизию ключей и аннулирование сеанса очисткой",
+            "state": "done",
+            "evidence": "PageListCacheSessionsTest, readerDiskCache"
+          },
+          {
+            "task": "Смоделировать отказ диска при одновременных clear и commit",
+            "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-032, historical V=1; [TODO:606](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L606); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PageListCacheSessionsTest"
+            "task": "Проверить сборку, тесты, форматирование и lint",
+            "state": "done",
+            "evidence": "dda96d97c · Verify 48970733324, Android 48970733311 · audit/ci-results/r6-reader.json"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: DiskLruCache failure, stale generations, clear/save races, real decoder",
+            "task": "Прочитать разные списки при старой коллизии, сохранить прежнее изображение при пустом ответе и отмене",
+            "state": "done",
+            "evidence": "Android 48970733311 · API 36/4 КБ, 37/4 и 16 КБ · audit/r6-reader.md"
+          },
+          {
+            "task": "Свести параллельно очистку, запись на диск и чтение реальным декодером при нехватке места",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: DiskLruCache failure, stale generations, clear/save races, real decoder",
+            "task": "Подтвердить отсутствие повреждения и возврата старых ссылок при ошибках DiskLruCache и HTTP-кэша",
             "state": "open"
           }
         ]
@@ -4754,45 +4772,50 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-033, v1 A=1; [TODO:606](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L606); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ReaderChapterOwnershipTest"
+            "task": "Сверить владельцев при загрузке, публикации, отмене и повторном входе",
+            "state": "done",
+            "evidence": "audit/r6-reader.md · e7534cff0, f7d88c61c"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-033, v1 I=1; [TODO:606](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L606); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ReaderChapterOwnershipTest"
+            "task": "Держать главу до передачи читалке, отклонять устаревшую предзагрузку и сохранять позицию при сбое перехода",
+            "state": "done",
+            "evidence": "e7534cff0, f7d88c61c"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-033; [TODO:606](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L606); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ReaderChapterOwnershipTest"
+            "task": "Проверить позднее завершение загрузки и передачу глав при смене соседей",
+            "state": "done",
+            "evidence": "ReaderChapterOwnershipTest, readerChapterOwnership"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-033, historical V=1; [TODO:606](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L606); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ReaderChapterOwnershipTest"
+            "task": "Проверить сборку, тесты, форматирование и lint",
+            "state": "done",
+            "evidence": "dda96d97c · Verify 48970733324, Android 48970733311 · audit/ci-results/r6-reader.json"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Быстрое переключение, prefetch/cancel, retired init, device",
+            "task": "Пройти 13 смен ViewerChapters с CBZ, отменить публикацию и проверить освобождение каждого загрузчика",
+            "state": "done",
+            "evidence": "Android 48970733311 · API 36/4 КБ, 37/4 и 16 КБ · audit/r6-reader.md"
+          },
+          {
+            "task": "Совместить быстрые переходы через UI с запаздывающим источником и уходом в фон. Проверить дочернюю главу через SAF",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Быстрое переключение, prefetch/cancel, retired init, device",
+            "task": "Подтвердить актуальность главы и страницы в UI после отмены, повторного открытия и позднего завершения",
             "state": "open"
           }
         ]
@@ -4820,46 +4843,57 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-034, v1 A=1; [TODO:62](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L62) https://github.com/ivnavi78-wq/TakimiSU/compare/fe4ca040ea069727fd4d1068e9936f8406574aa3...a19bcf9d6c83b08f70422f5cc66a5ace1c59fde2 reader queue/archive/cancellation/cache lifecycle; CI/device pending. https://github.com/ivnavi78-wq/TakimiSU/compare/d1e70f1fd444e2f72166abb60782d3824993498f...4b0562b8d371b175fbe18cb5c245c14935cb5bee bounded preview buffer / archive extraction ownership and cancellation; CI/device pending."
+            "task": "Проверить сортировку и повторное открытие одинаковых имён, владение PFD и потоками",
+            "state": "done",
+            "evidence": "audit/r6-reader.md · b7fd2208e"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-034, v1 I=1; [TODO:62](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L62) https://github.com/ivnavi78-wq/TakimiSU/compare/fe4ca040ea069727fd4d1068e9936f8406574aa3...a19bcf9d6c83b08f70422f5cc66a5ace1c59fde2 reader queue/archive/cancellation/cache lifecycle; CI/device pending. https://github.com/ivnavi78-wq/TakimiSU/compare/d1e70f1fd444e2f72166abb60782d3824993498f...4b0562b8d371b175fbe18cb5c245c14935cb5bee bounded preview buffer / archive extraction ownership and cancellation; CI/device pending."
+            "task": "Сопоставлять файл по позиции и пути, в том числе для обложки, сохранить три режима CBZ",
+            "state": "done",
+            "evidence": "b7fd2208e"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
+            "task": "Сравнить записи с одинаковыми именами, порядок EPUB, отмену и чтение при закрытии",
+            "state": "done",
+            "evidence": "archiveModesAndEpub"
+          },
+          {
+            "task": "Добавить зашифрованные архивы и ошибку чтения посредине файла",
             "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Проверить сборку, тесты, форматирование и lint",
+            "state": "done",
+            "evidence": "dda96d97c · Verify 48970733324, Android 48970733311 · audit/ci-results/r6-reader.json"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Все форматы, одинаковые имена, invalid password, mmap/PFD, concurrent close",
+            "task": "Сверить байты повторяющихся имён во всех режимах, чтение после close, порядок EPUB и отмену",
+            "state": "done",
+            "evidence": "Android 48970733311 · API 36/4 КБ, 37/4 и 16 КБ · audit/r6-reader.md"
+          },
+          {
+            "task": "Проверить 7z, RAR, пароли, mmap и конкурентное закрытие при реальном SAF",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Все форматы, одинаковые имена, invalid password, mmap/PFD, concurrent close",
+            "task": "Все поддерживаемые форматы открываются в правильном порядке, неверный пароль и закрытие не теряют данные",
             "state": "open"
           }
         ]
@@ -4880,46 +4914,53 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-035, v1 A=1; [TODO:325](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L325)"
+            "task": "Проверить страницу, границы, владельца правила и восстановление dHash",
+            "state": "done",
+            "evidence": "audit/r6-reader.md · 8c854c8c2, 1adf1079f"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-035, v1 I=1; [TODO:325](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L325)"
+            "task": "Отвязать потоки от глобального кэша, удалять ровно выбранное правило, сохранять длинное имя группы",
+            "state": "done",
+            "evidence": "8c854c8c2, 1adf1079f"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Отличить глобальное правило от группового и проверить точное удаление с переносом старых хешей",
+            "state": "done",
+            "evidence": "BannerRuleTest, readerImageRules"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Проверить сборку, тесты, форматирование и lint",
+            "state": "done",
+            "evidence": "dda96d97c · Verify 48970733324, Android 48970733311 · audit/ci-results/r6-reader.json"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: False positives, animation, длинные страницы, перенос хешей",
+            "task": "Проверить глобальное и групповое правила, устаревшую очистку и сохранность исходных байтов",
+            "state": "done",
+            "evidence": "Android 48970733311 · API 36/4 КБ, 37/4 и 16 КБ · audit/r6-reader.md"
+          },
+          {
+            "task": "Проверить разделённые и повёрнутые страницы, анимацию, перенос хешей и прогресс на длинной главе",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: False positives, animation, длинные страницы, перенос хешей",
+            "task": "Сверить ложные скрытия на реальных страницах, в том числе при смене группы",
             "state": "open"
           }
         ]
@@ -4939,46 +4980,54 @@
       },
       "coverage": {
         "A": 1,
-        "I": 0,
-        "V": 0,
+        "I": 1,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-036, v1 A=1; [TODO:49](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L49)"
+            "task": "Воспроизвести пропуски коротких реплик и ложные замедления на рисунках",
+            "state": "done",
+            "evidence": "audit/r6-reader.md · c0c9ce9b4, 29535520d, 8abd675a4"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
-            "state": "open"
+            "task": "Считать штрихи и интервалы в видимой полосе с учётом масштаба и соседних страниц. Отменять анализ при замене изображения",
+            "state": "done",
+            "evidence": "c0c9ce9b4, 29535520d, 8abd675a4"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Измерить реакцию на реплики, масштаб, стык полос, штриховку и цвет фона",
+            "state": "done",
+            "evidence": "ReaderMotionTest, cruiseLocalReader, синтетические страницы в audit/r6-reader.md"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Проверить сборку, тесты, форматирование и lint",
+            "state": "done",
+            "evidence": "dda96d97c · Verify 48970733324, Android 48970733311 · audit/ci-results/r6-reader.json"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Воспроизвести дефект и подтвердить slowdown/return на манге и манхве",
+            "task": "Проверить штриховку, замедление на тексте и возврат скорости на пустом участке Webtoon",
+            "state": "done",
+            "evidence": "Android 48970733311 · API 36/4 КБ, 37/4 и 16 КБ · audit/r6-reader.md"
+          },
+          {
+            "task": "Сопоставить три уровня чувствительности на реальной манге и манхве, включая SFX, пустые облачка и короткие реплики",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Воспроизвести дефект и подтвердить slowdown/return на манге и манхве",
+            "task": "Подтвердить на телефоне замедление и возврат без помех чтению",
             "state": "open"
           }
         ]
@@ -4997,46 +5046,55 @@
         "C": 0
       },
       "coverage": {
-        "A": 0,
-        "I": 0,
-        "V": 0,
+        "A": 1,
+        "I": 1,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "open"
+            "task": "Проверить одновременный запуск двух прокруток, часы, касания и границы глав",
+            "state": "done",
+            "evidence": "audit/r6-reader.md · fb947c6eb, 9bdd26aed, f6e182333, f7d88c61c"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
-            "state": "open"
+            "task": "Оставить одну активную прокрутку, считать время по монотонным часам, разделить ожидание и конец книги. Учесть ARR и доступные частоты",
+            "state": "done",
+            "evidence": "fb947c6eb, 9bdd26aed, f6e182333, f7d88c61c"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Проверить интервалы, частоту кадров, паузу, дубли скоростей и конец книги",
+            "state": "done",
+            "evidence": "ReaderTimerTest, ReaderMotionTest, cruiseLocalReader"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Проверить сборку, тесты, форматирование и lint",
+            "state": "done",
+            "evidence": "dda96d97c · Verify 48970733324, Android 48970733311 · audit/ci-results/r6-reader.json"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Lifecycle, pause/resume, UI, accessibility, no regressions",
+            "task": "Проверить паузу, громкость, возврат движения, истечение времени и завершение последней главы",
+            "state": "done",
+            "evidence": "Android 48970733311 · API 36/4 КБ, 37/4 и 16 КБ · audit/r6-reader.md"
+          },
+          {
+            "task": "Проверить TalkBack, жесты, ETA, таймер при сворачивании и физический экран с адаптивной частотой",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Lifecycle, pause/resume, UI, accessibility, no regressions",
+            "task": "Подтвердить доступность управления и плавность при смене частоты на устройстве",
             "state": "open"
           }
         ]
@@ -5057,46 +5115,53 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-038, v1 A=1; [TODO:110](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L110) (checked writes for marathon queue)"
+            "task": "Сверить порядок обхода очереди, условия перехода и места записи",
+            "state": "done",
+            "evidence": "audit/r6-reader.md · ecdc786ae"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-038, v1 I=1; [TODO:110](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L110) (checked writes for marathon queue)"
+            "task": "Сохранять проверенную очередь до смены UI, обходить от текущего тайтла, защищать очистку и обработать устаревший выбор",
+            "state": "done",
+            "evidence": "ecdc786ae"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Проверить порядок очереди, смену ID, устаревшее редактирование и сохранность данных после перезапуска",
+            "state": "done",
+            "evidence": "MarathonQueueTest, VerifiedPayloadWriterTest, seedMarathonQueue, marathonQueueAfterRestart"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Проверить сборку, тесты, форматирование и lint",
+            "state": "done",
+            "evidence": "dda96d97c · Verify 48970733324, Android 48970733311 · audit/ci-results/r6-reader.json"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Реальные переходы и отказ записи, перенос и rollback",
+            "task": "Перенести ID и проверить порядок после остановки процесса, отклонить устаревшую команду",
+            "state": "done",
+            "evidence": "Android 48970733311 · API 36/4 КБ, 37/4 и 16 КБ · audit/r6-reader.md"
+          },
+          {
+            "task": "Открыть непрочитанную главу через реальный мост и прервать запись очереди во время миграции",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Реальные переходы и отказ записи, перенос и rollback",
+            "task": "Подтвердить переходы между тайтлами и откат при отказе диска",
             "state": "open"
           }
         ]
@@ -5117,46 +5182,53 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-039, v1 A=1; [TODO:308](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L308)"
+            "task": "Сверить обработку альфа-канала, фон, поворот, время жизни bitmap и декодера",
+            "state": "done",
+            "evidence": "audit/r6-reader.md · 9e7089521, 8b250b363"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-039, v1 I=1; [TODO:308](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L308)"
+            "task": "Сохранить непрозрачность при обрезке, освободить ресурсы разворота и ограничить декодирование для фона",
+            "state": "done",
+            "evidence": "9e7089521, 8b250b363"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Сверить пиксели, прозрачность и освобождение ресурсов при отмене",
+            "state": "done",
+            "evidence": "readerImageRules, nativeSpread, PageBufferTest"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Проверить сборку, тесты, форматирование и lint",
+            "state": "done",
+            "evidence": "dda96d97c · Verify 48970733324, Android 48970733311 · audit/ci-results/r6-reader.json"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Peak memory, original fallback, animation, visual quality, cancellation",
+            "task": "Проверить пиксели и прозрачность, копию PNG, возврат оригинала, отмену и размер разворота",
+            "state": "done",
+            "evidence": "Android 48970733311 · API 36/4 КБ, 37/4 и 16 КБ · audit/r6-reader.md"
+          },
+          {
+            "task": "Замерить пик памяти и время на длинных страницах, проверить анимацию и сохранение в галерею",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Peak memory, original fallback, animation, visual quality, cancellation",
+            "task": "Сверить исходник и результат на дисплее, подтвердить отсутствие утечек и визуальных дефектов",
             "state": "open"
           }
         ]

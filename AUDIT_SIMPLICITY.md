@@ -1,5 +1,15 @@
 # TakimiSU — обоснованность и упрощение всего приложения
 
+<a id="r6-reader"></a>
+## R6 · читалка и Android 16/17 · 12 декабря 2026 года
+
+- Удалено в `bd9920bae`. При minSdk 36 система уже скругляет виджет. Убраны старое преобразование обложки, недостижимые вызовы Shizuku и регистрация неиспользуемого UniFileTempFileManager. Путь установки с действующими параметрами сохранён. Доступ к текущим архивам обеспечивает ArchiveReader. Оставлены раздельные варианты обработки дескрипторов и проверка пароля.
+- Упрощено в `a5fb1a6bb` и `8c854c8c2`. У разворота один наблюдатель готовности. Вычисление хеша использует текущую страницу. Глобальные ссылки на потоки старых глав больше не нужны. Цена повторного открытия редактора — повторный расчёт одного хеша.
+- Сохранено в `fb947c6eb`. Поддержка ARR зависит от дисплея. Режим с текущим разрешением нужен обычным экранам. На Android 17 в выгрузке доступны пороги скорости. На Android 16 их чтение пропускается.
+- Добавлено по измерению в `8abd675a4`. При анализе всей строки штриховка за облачком скрывала все 27 контрольных реплик. Раздельная проверка просветов в окнах возвращает 27 из 27, добавляя до 16 КиБ временных массивов. У пустых облачков остаются ложные срабатывания. Следующий критерий — качество и расход батареи на реальном материале.
+
+[Отчёт R6](audit/r6-reader.md) · [Сводка проверок](audit/ci-results/r6-reader.json) · [Verify № 95](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48970733324) · [Android № 27](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48970733311)
+
 ## 2026-12-10 — Cloud sync release identity (verification GREEN; device acceptance OPEN)
 
 MERGE: 6a4f653 uses one release-key policy across sync merge, snapshot validation, no-op and restore instead of independent URL-only interpretations. Keeps URL matching for ordinary unique chapters and only adds release fields when needed. Existing protobuf identity reused; no GUID registry, extra mutex, migration, wire-version layer or row deletion.
