@@ -1,0 +1,75 @@
+"""Disposable SyncYomi fixture for isolated emulator profiles. Loopback, RAM only."""
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+LOCK = threading.Lock()
+WAITING = threading.Event()
+SNAPSHOT = None
+VERSION = 0
+MARKER = "synthetic-sync-credential"
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def reply(self, status, body=b"", etag=None):
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body)))
+        if etag:
+            self.send_header("ETag", etag)
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    def authorized(self):
+        return self.headers.get("X-API-Token") == MARKER
+
+    def do_POST(self):
+        self.reply(204 if self.authorized() and self.path.endswith("/api/sync/event") else 403)
+
+    def do_GET(self):
+        if self.path == "/waiting":
+            return self.reply(200, b"yes" if WAITING.is_set() else b"no")
+        if not self.authorized() or not self.path.endswith("/api/sync/content"):
+            return self.reply(403)
+        if self.path.startswith("/hold/"):
+            WAITING.set()
+            self.connection.settimeout(20)
+            try:
+                self.connection.recv(1)
+            except OSError:
+                pass
+            return
+        with LOCK:
+            if SNAPSHOT is None:
+                return self.reply(404)
+            self.reply(200, SNAPSHOT, f'"{VERSION}"')
+
+    def do_PUT(self):
+        global SNAPSHOT, VERSION
+        if not self.authorized() or not self.path.endswith("/api/sync/content"):
+            return self.reply(403)
+        size = int(self.headers.get("Content-Length", -1))
+        if not 0 < size < 1024 * 1024:
+            return self.reply(400)
+        data = self.rfile.read(size)
+        if len(data) != size or MARKER.encode() in data or b"/excluded-entry" in data:
+            return self.reply(422)
+        with LOCK:
+            if SNAPSHOT is None:
+                if self.headers.get("If-None-Match") != "*":
+                    return self.reply(428)
+            elif self.headers.get("If-Match") != f'"{VERSION}"':
+                return self.reply(412)
+            if self.path.startswith("/conflict/"):
+                return self.reply(412)
+            SNAPSHOT = data
+            VERSION += 1
+            if self.path.startswith("/lost/"):
+                return
+            self.reply(204)
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("127.0.0.1", 18673), Handler).serve_forever()
