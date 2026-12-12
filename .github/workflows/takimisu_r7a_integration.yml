@@ -9,6 +9,7 @@ on:
       - 'scripts/r7a_extension_fixtures.sh'
       - 'scripts/r7a_debug_metadata.sh'
       - 'scripts/r7a_sync_fixture.py'
+      - 'scripts/check_scan_rendering.py'
       - 'app/src/androidTest/**'
 
 permissions:
@@ -111,15 +112,17 @@ jobs:
           trap 'kill "$server" || true' EXIT
           curl --silent --show-error --fail --retry 3 --retry-connrefused http://127.0.0.1:18673/waiting | grep -qx no
           adb reverse tcp:18673 tcp:18673
-          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats archiveModesAndEpub readerDiskCache readerChapterOwnership nativeSpread selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader seedMarathonQueue marathonQueueAfterRestart readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore seedNativeRotation verifyNativeRotation restoreEditAndExchange interruptAndReenter legacyDuplicates mergeOwnershipAndHistory concurrentFavoriteEvents historyReplayAndReset seedDurableEdits recoverDurableEdits upgradeBothDrivers aliasAndBridge retireBridgeAndSeedRules restoredRulesAndPrediction journalAndRadarEvidence verifyJournalAndStorageFailures expireRadarWhileOpen competingShelfChanges consentAndPrivateBackup rotationAndQueuedSync stopOnlyImmediateSync failedMigrationConfirmation demandAndInvalidation switchStorageRoots reopenStorageRoot sendFirstSnapshot removeFromSecondProfile replayAndReAdd confirmAndCancelPeriodic; do
+          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats archiveModesAndEpub readerDiskCache readerChapterOwnership nativeSpread selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader seedMarathonQueue marathonQueueAfterRestart readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore seedNativeRotation verifyNativeRotation restoreEditAndExchange interruptAndReenter legacyDuplicates mergeOwnershipAndHistory concurrentFavoriteEvents historyReplayAndReset seedDurableEdits recoverDurableEdits upgradeBothDrivers aliasAndBridge retireBridgeAndSeedRules restoredRulesAndPrediction journalAndRadarEvidence verifyJournalAndStorageFailures expireRadarWhileOpen competingShelfChanges consentAndPrivateBackup rotationAndQueuedSync stopOnlyImmediateSync failedMigrationConfirmation demandAndInvalidation switchStorageRoots reopenStorageRoot sendFirstSnapshot removeFromSecondProfile replayAndReAdd confirmAndCancelPeriodic verifyDocuments documentProviderFailures seedMigrationCheckpoints recoverMigrationCheckpoints compareScanRendering; do
             adb shell am force-stop "$package"
             case "$method" in
-              seedNativeRotation|aliasAndBridge|competingShelfChanges|consentAndPrivateBackup|demandAndInvalidation|switchStorageRoots|sendFirstSnapshot|removeFromSecondProfile|replayAndReAdd|confirmAndCancelPeriodic)
+              verifyDocuments|seedMigrationCheckpoints|compareScanRendering|seedNativeRotation|aliasAndBridge|competingShelfChanges|consentAndPrivateBackup|demandAndInvalidation|switchStorageRoots|sendFirstSnapshot|removeFromSecondProfile|replayAndReAdd|confirmAndCancelPeriodic)
                 adb shell pm clear "$package"
                 adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
                 ;;
             esac
             case "$method" in
+              compareScanRendering) suite=eu.kanade.tachiyomi.r7a.ScanRenderingTest ;;
+              verifyDocuments|documentProviderFailures|seedMigrationCheckpoints|recoverMigrationCheckpoints) suite=eu.kanade.tachiyomi.r7a.TransferContractsTest ;;
               sendFirstSnapshot|removeFromSecondProfile|replayAndReAdd|confirmAndCancelPeriodic) suite=eu.kanade.tachiyomi.r7a.SyncExchangeTest ;;
               seedNativeRotation|verifyNativeRotation|restoreEditAndExchange|interruptAndReenter|legacyDuplicates|mergeOwnershipAndHistory|concurrentFavoriteEvents|historyReplayAndReset|seedDurableEdits|recoverDurableEdits) suite=eu.kanade.tachiyomi.r7a.RestoreContractsTest ;;
               aliasAndBridge|retireBridgeAndSeedRules|restoredRulesAndPrediction|journalAndRadarEvidence|verifyJournalAndStorageFailures|expireRadarWhileOpen|competingShelfChanges) suite=eu.kanade.tachiyomi.r7a.LibraryIntegrityTest ;;
@@ -145,7 +148,10 @@ jobs:
             if [[ "$suite" == *.PrivacyAndSyncTest || "$suite" == *.SyncExchangeTest ]]; then
               adb logcat -b main -d -v raw | python3 scripts/r7a_sync_fixture.py --check-logs "$method" >> evidence/private-logs.txt || failed=1
             fi
-            if [[ "$method" == rotateLocalReader ]]; then
+            if [[ "$method" == compareScanRendering ]]; then
+              adb exec-out run-as "$package" cat files/scan-rendering.json > evidence/scan-rendering.json || failed=1
+              python3 scripts/check_scan_rendering.py evidence/scan-rendering.json > evidence/scan-summary.json || failed=1
+            elif [[ "$method" == rotateLocalReader ]]; then
               adb logcat -d -s R7A-frames:I > evidence/reader-frames.txt
             elif [[ "$method" == upgradeBothDrivers ]]; then
               adb logcat -d -s R1-upgrade:I > evidence/upgrade.txt

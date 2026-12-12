@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Verify Drive availability, preserved sync selection and independent manual chapter updates.
+# Verify persisted documents, migration metadata, cache invalidation and reader scan processing.
 
 on:
   push:

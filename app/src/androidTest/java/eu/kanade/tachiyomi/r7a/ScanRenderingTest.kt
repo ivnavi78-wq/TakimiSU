@@ -1,0 +1,263 @@
+package eu.kanade.tachiyomi.r7a
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RenderEffect
+import android.graphics.RuntimeShader
+import android.graphics.Shader
+import android.os.Debug
+import android.os.Handler
+import android.os.PowerManager
+import android.view.FrameMetrics
+import android.view.Gravity
+import android.view.PixelCopy
+import android.view.View
+import android.view.Window
+import android.widget.FrameLayout
+import androidx.test.platform.app.InstrumentationRegistry
+import eu.kanade.tachiyomi.ui.reader.ScanBenchmarkActivity
+import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Test
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+
+// KMK -->
+/** Test-only comparison. Render the same opaque image at native scale for each implementation. */
+class ScanRenderingTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val power = checkNotNull(context.getSystemService(PowerManager::class.java))
+    private val width = 384
+    private val height = 513
+    private val size = width * height
+
+    private enum class Mode { OFF, CPU, AGSL, EFFECT }
+
+    private val program = """
+        uniform shader image;
+        uniform float2 extent;
+        half4 main(float2 p) {
+            half4 c = image.eval(p);
+            if (p.x < 1.0 || p.y < 1.0 || p.x >= extent.x-1.0 || p.y >= extent.y-1.0) return c;
+            float3 adjacent = float3(image.eval(p + float2(1,0)).rgb) + float3(image.eval(p - float2(1,0)).rgb)
+                            + float3(image.eval(p + float2(0,1)).rgb) + float3(image.eval(p - float2(0,1)).rgb);
+            float3 result = (float3(c.rgb)*36.0 - adjacent*5.0)/16.0;
+            return half4(clamp(result, 0.0, 1.0), c.a);
+        }
+    """.trimIndent()
+
+    private fun chart(): IntArray = IntArray(size) { i ->
+        val x = i % width
+        val y = i / width
+        val v = (3 * x + 7 * y) % 256
+        when {
+            y < 128 -> Color.rgb(v, v, v)
+            x % 39 < 2 || y % 64 == 0 -> Color.BLACK
+            x % 39 < 8 || y % 64 < 5 -> Color.WHITE
+            else -> Color.rgb(v, 255 - v, (x xor y) % 256)
+        }
+    }
+
+    // Independent one-pass reference, including the original outer border and 64-row boundaries.
+    private fun reference(pixels: IntArray) = IntArray(size) { i ->
+        if (i < width || i >= size - width || i % width == 0 || i % width == width - 1) {
+            pixels[i]
+        } else {
+            fun channel(shift: Int): Int {
+                fun value(j: Int) = (pixels[j] ushr shift) and 255
+                val neighbours = value(i - 1) + value(i + 1) + value(i - width) + value(i + width)
+                return ((36 * value(i) - 5 * neighbours + 8) shr 4).coerceIn(0, 255)
+            }
+            Color.rgb(channel(16), channel(8), channel(0))
+        }
+    }
+
+    private fun bitmap(pixels: IntArray) = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+        setHasAlpha(false)
+        density = Bitmap.DENSITY_NONE
+        setPixels(pixels, 0, width, 0, 0, width, height)
+    }
+
+    private fun pixels(bmp: Bitmap) = IntArray(size).also { bmp.getPixels(it, 0, width, 0, 0, width, height) }
+
+    private inner class ScanView(activity: ScanBenchmarkActivity) : View(activity) {
+        private val brush = Paint(0)
+        private var page: Bitmap? = null
+
+        fun show(mode: Mode, bitmap: Bitmap) {
+            page = bitmap
+            brush.shader = null
+            setRenderEffect(null)
+            if (mode == Mode.AGSL || mode == Mode.EFFECT) {
+                val shader = RuntimeShader(program)
+                shader.setFloatUniform("extent", bitmap.width.toFloat(), bitmap.height.toFloat())
+                if (mode == Mode.AGSL) {
+                    val input = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                    input.filterMode = BitmapShader.FILTER_MODE_NEAREST
+                    shader.setInputShader("image", input)
+                    brush.shader = shader
+                } else {
+                    setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "image"))
+                }
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            if (brush.shader == null) {
+                page?.let { canvas.drawBitmap(it, 0f, 0f, brush) }
+            } else {
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), brush)
+            }
+        }
+    }
+
+    private fun frame(view: ScanView, configure: () -> Unit = {}) {
+        val done = CountDownLatch(1)
+        instrumentation.runOnMainSync {
+            configure()
+            view.viewTreeObserver.registerFrameCommitCallback { done.countDown() }
+            view.invalidate()
+        }
+        check(done.await(10, TimeUnit.SECONDS)) { "Missing render commit" }
+    }
+
+    private fun copy(window: Window, view: ScanView): IntArray {
+        val done = CountDownLatch(1)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        var status = -1
+        instrumentation.runOnMainSync {
+            val pos = IntArray(2)
+            view.getLocationInWindow(pos)
+            val bounds = Rect(pos[0], pos[1], pos[0] + width, pos[1] + height)
+            val request = PixelCopy.Request.Builder.ofWindow(window)
+                .setSourceRect(bounds)
+                .setDestinationBitmap(bitmap)
+                .build()
+            PixelCopy.request(request, context.mainExecutor) { result ->
+                status = result.status
+                done.countDown()
+            }
+        }
+        check(done.await(10, TimeUnit.SECONDS) && status == PixelCopy.SUCCESS) { "PixelCopy failed: $status" }
+        return try {
+            pixels(bitmap)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun quality(expected: IntArray, actual: IntArray): JSONObject {
+        var worst = 0
+        var changed = 0
+        var aboveOne = 0
+        var sum = 0L
+        for (i in actual.indices) {
+            var error = 0
+            for (shift in 0..24 step 8) {
+                val delta = abs(((expected[i] ushr shift) and 255) - ((actual[i] ushr shift) and 255))
+                sum += delta
+                error = maxOf(error, delta)
+            }
+            if (error > 0) changed++
+            if (error > 1) aboveOne++
+            worst = maxOf(worst, error)
+        }
+        return JSONObject().put("max", worst).put("changed", changed).put("aboveOne", aboveOne).put("sum", sum)
+    }
+
+    private fun sample(activity: ScanBenchmarkActivity, view: ScanView, mode: Mode, page: Bitmap, target: IntArray): JSONObject {
+        val start = System.nanoTime()
+        frame(view) { view.show(mode, page) }
+        val firstUs = (System.nanoTime() - start) / 1000
+        repeat(5) { frame(view) }
+        val quality = quality(target, copy(activity.window, view))
+        val frames = mutableListOf<FrameMetrics>()
+        var lost = 0
+        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, dropped ->
+            lost += dropped
+            if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 0L) frames.add(FrameMetrics(metrics))
+        }
+        val memory = JSONArray()
+        fun sampleMemory() {
+            val info = Debug.MemoryInfo()
+            Debug.getMemoryInfo(info)
+            memory.put(JSONArray().put(info.totalPss).put(info.getMemoryStat("summary.graphics")?.toLongOrNull() ?: -1))
+        }
+        sampleMemory()
+        val thermal = power.currentThermalStatus
+        instrumentation.runOnMainSync {
+            activity.window.addOnFrameMetricsAvailableListener(listener, Handler(activity.mainLooper))
+        }
+        val drawStart = System.nanoTime()
+        try {
+            repeat(36) { frame(view) }
+        } finally {
+            instrumentation.runOnMainSync { activity.window.removeOnFrameMetricsAvailableListener(listener) }
+        }
+        val elapsedUs = (System.nanoTime() - drawStart) / 1000
+        sampleMemory()
+        val timings = JSONArray()
+        frames.forEach {
+            val total = it.getMetric(FrameMetrics.TOTAL_DURATION)
+            val deadline = it.getMetric(FrameMetrics.DEADLINE)
+            val gpu = it.getMetric(FrameMetrics.GPU_DURATION)
+            if (total > 0 && deadline > 0) timings.put(JSONArray().put(total).put(deadline).put(gpu))
+        }
+        check(timings.length() > 0) { "No valid FrameMetrics samples" }
+        return JSONObject().put("mode", mode.name).put("firstUs", firstUs).put("quality", quality)
+            .put("framesNs", timings).put("lost", lost).put("elapsedUs", elapsedUs)
+            .put("memoryKiB", memory).put("thermal", JSONArray().put(thermal).put(power.currentThermalStatus))
+    }
+
+    @Test
+    fun compareScanRendering() {
+        val raw = chart()
+        val expected = reference(raw)
+        val original = bitmap(raw)
+        val cpu = bitmap(raw)
+        val kernel = JSONArray()
+        repeat(5) {
+            cpu.setPixels(raw, 0, width, 0, 0, width, height)
+            val start = System.nanoTime()
+            TakimiScanEnhancer.applyLightSharpenStreaming(cpu) {}
+            kernel.put((System.nanoTime() - start) / 1000)
+            check(pixels(cpu).contentEquals(expected)) { "CPU sharpening differs at chunk boundaries or edges" }
+        }
+        check(raw.count { it == Color.BLACK } != expected.count { it == Color.BLACK })
+        val intent = Intent(context, ScanBenchmarkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val activity = instrumentation.startActivitySync(intent) as ScanBenchmarkActivity
+        try {
+            lateinit var view: ScanView
+            instrumentation.runOnMainSync {
+                view = ScanView(activity)
+                activity.setContentView(view, FrameLayout.LayoutParams(width, height, Gravity.CENTER))
+            }
+            instrumentation.waitForIdleSync()
+            check(view.isHardwareAccelerated && view.width == width && view.height == height)
+            val rows = JSONArray()
+            repeat(3) { round ->
+                for (index in Mode.entries.indices) {
+                    val mode = Mode.entries[(index + round) % Mode.entries.size]
+                    val page = if (mode == Mode.CPU) cpu else original
+                    val target = if (mode == Mode.OFF) raw else expected
+                    rows.put(sample(activity, view, mode, page, target))
+                }
+            }
+            val report = JSONObject().put("width", width).put("height", height)
+                .put("cpuKernelUs", kernel).put("runs", rows)
+            File(context.filesDir, "scan-rendering.json").writeText(report.toString())
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+}
+// KMK <--
