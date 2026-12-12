@@ -374,16 +374,18 @@ open class ReaderPageImageView @JvmOverloads constructor(
         setMinimumScaleType(config.minimumScaleType)
         setMinimumDpi(1) // Just so that very small image will be fit for initial load
         setCropBorders(config.cropBorders)
+        val generation = imageGeneration
         setOnImageEventListener(
             object : SubsamplingScaleImageView.DefaultOnImageEventListener() {
                 override fun onReady() {
+                    if (generation != imageGeneration) return
                     setupZoom(config)
                     if (isVisibleOnScreen()) landscapeZoom(true)
                     this@ReaderPageImageView.onImageLoaded()
                 }
 
                 override fun onImageLoadError(e: Exception) {
-                    this@ReaderPageImageView.onImageLoadError(e)
+                    if (generation == imageGeneration) this@ReaderPageImageView.onImageLoadError(e)
                 }
             },
         )
@@ -401,7 +403,6 @@ open class ReaderPageImageView @JvmOverloads constructor(
                     return@apply
                 }
 
-                val generation = imageGeneration
                 pendingImageRequest = ImageRequest.Builder(context)
                     .data(data)
                     .memoryCachePolicy(CachePolicy.DISABLED)

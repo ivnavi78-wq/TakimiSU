@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okio.BufferedSource
 import okio.buffer
 import okio.source
 import tachiyomi.core.common.preference.PreferenceStore
@@ -113,30 +114,7 @@ internal class CruisePage(private var profile: FloatArray? = null) {
                 profile = withContext(decoder) {
                     val context = currentCoroutineContext()
                     optionalProfile {
-                        stream().source().buffer().use { src ->
-                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                            src.peek().inputStream().use { BitmapFactory.decodeStream(it, null, bounds) }
-                            context.ensureActive()
-                            val w = bounds.outWidth
-                            val h = bounds.outHeight
-                            if (w < 48 || h < 48) return@optionalProfile FloatArray(0)
-                            var sample = 1
-                            while (w / sample >= 720 || (w.toLong() / sample) * (h / sample) > 4_000_000L) {
-                                sample *= 2
-                            }
-                            val options = BitmapFactory.Options().apply {
-                                inSampleSize = sample
-                                inPreferredConfig = Bitmap.Config.RGB_565
-                            }
-                            // Consume our own stream. Peeking the payload would retain all encoded bytes.
-                            val bmp = BitmapFactory.decodeStream(src.inputStream(), null, options)
-                                ?: return@optionalProfile FloatArray(0)
-                            try {
-                                readBitmap(bmp) { context.ensureActive() }
-                            } finally {
-                                bmp.recycle()
-                            }
-                        }
+                        stream().source().buffer().use { src -> decode(src) { context.ensureActive() } }
                     }
                 }
             }
@@ -156,6 +134,36 @@ internal class CruisePage(private var profile: FloatArray? = null) {
             FloatArray(0)
         } catch (_: OutOfMemoryError) {
             FloatArray(0)
+        }
+
+        suspend fun fromTransformed(source: BufferedSource): FloatArray = withContext(decoder) {
+            val context = currentCoroutineContext()
+            optionalProfile { source.peek().use { src -> decode(src) { context.ensureActive() } } }
+        }
+
+        private fun decode(src: BufferedSource, checkActive: () -> Unit): FloatArray {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            src.peek().inputStream().use { BitmapFactory.decodeStream(it, null, bounds) }
+            checkActive()
+            val w = bounds.outWidth
+            val h = bounds.outHeight
+            if (w < 48 || h < 48) return FloatArray(0)
+            var sample = 1
+            while (w / sample >= 720 || (w.toLong() / sample) * (h / sample) > 4_000_000L) {
+                sample *= 2
+            }
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            // Consume our own stream. Peeking the payload would retain all encoded bytes.
+            val bmp = BitmapFactory.decodeStream(src.inputStream(), null, options)
+                ?: return FloatArray(0)
+            return try {
+                readBitmap(bmp, checkActive)
+            } finally {
+                bmp.recycle()
+            }
         }
 
         fun fromRenderedBitmap(bitmap: Bitmap, checkActive: () -> Unit): FloatArray =

@@ -508,7 +508,7 @@ object TakimiScanEnhancer {
     }
 
     /**
-     * Direct BitmapDrawable return path: skips double JPEG encode/decode whenever
+     * Direct BitmapDrawable return path: skips PNG encode/decode whenever
      * bitmap dimensions safely fit GPU texture limits.
      */
     fun processImageForDisplay(
@@ -517,7 +517,6 @@ object TakimiScanEnhancer {
         isWebtoon: Boolean,
         preferenceStore: PreferenceStore = Injekt.get(),
         skipAnimatedCheck: Boolean = false,
-        onOriginalBitmap: ((Bitmap) -> Unit)? = null,
         onFinalBitmap: ((Bitmap) -> Unit)? = null,
         checkActive: () -> Unit = {},
     ): Any {
@@ -526,29 +525,22 @@ object TakimiScanEnhancer {
             isWebtoon = isWebtoon,
             preferenceStore = preferenceStore,
             skipAnimatedCheck = skipAnimatedCheck,
-            onOriginalBitmap = onOriginalBitmap,
             onFinalBitmap = onFinalBitmap,
             checkActive = checkActive,
         ) ?: return imageSource
 
-        if (modifiedBmp.width <= DIRECT_DRAWABLE_MAX_WIDTH &&
-            modifiedBmp.height <= DIRECT_DRAWABLE_MAX_HEIGHT
-        ) {
-            runCatching { imageSource.close() }
-            return BitmapDrawable(resources, modifiedBmp)
+        // KMK -->
+        if (modifiedBmp.width > DIRECT_DRAWABLE_MAX_WIDTH || modifiedBmp.height > DIRECT_DRAWABLE_MAX_HEIGHT) {
+            return encodeOrOriginal(modifiedBmp, imageSource, checkActive)
         }
-
         return try {
             checkActive()
-            val out = Buffer()
-            check(modifiedBmp.compress(Bitmap.CompressFormat.PNG, 100, out.outputStream()))
-            checkActive()
-            modifiedBmp.recycle()
+            val drawable = BitmapDrawable(resources, modifiedBmp)
             runCatching { imageSource.close() }
-            out
+            drawable
         } catch (e: Throwable) {
             modifiedBmp.recycle()
-            if (e is CancellationException) throw e
+            if (e is CancellationException || (e !is Exception && e !is OutOfMemoryError)) throw e
             imageSource
         }
     }
@@ -562,25 +554,32 @@ object TakimiScanEnhancer {
         val modifiedBmp = runPixelPipeline(imageSource, isWebtoon, preferenceStore, checkActive = checkActive)
             ?: return imageSource
 
+        return encodeOrOriginal(modifiedBmp, imageSource, checkActive)
+    }
+
+    private fun encodeOrOriginal(bitmap: Bitmap, original: BufferedSource, checkActive: () -> Unit): BufferedSource {
         return try {
+            checkActive()
             val out = Buffer()
-            check(modifiedBmp.compress(Bitmap.CompressFormat.PNG, 100, out.outputStream()))
-            modifiedBmp.recycle()
-            runCatching { imageSource.close() }
+            val encoded = bitmap.compress(Bitmap.CompressFormat.PNG, 100, out.outputStream())
+            checkActive()
+            if (!encoded) return original
+            runCatching { original.close() }
             out
         } catch (e: Throwable) {
-            modifiedBmp.recycle()
-            if (e is CancellationException) throw e
-            imageSource
+            if (e is CancellationException || (e !is Exception && e !is OutOfMemoryError)) throw e
+            original
+        } finally {
+            bitmap.recycle()
         }
     }
+    // KMK <--
 
     private fun runPixelPipeline(
         imageSource: BufferedSource,
         isWebtoon: Boolean,
         preferenceStore: PreferenceStore,
         skipAnimatedCheck: Boolean = false,
-        onOriginalBitmap: ((Bitmap) -> Unit)? = null,
         onFinalBitmap: ((Bitmap) -> Unit)? = null,
         checkActive: () -> Unit = {},
     ): Bitmap? {
@@ -620,10 +619,6 @@ object TakimiScanEnhancer {
             currentBmp = bmp
             checkActive()
 
-            if (onOriginalBitmap != null) {
-                runCatching { onOriginalBitmap(bmp) }.onFailure { if (it is CancellationException) throw it }
-            }
-
             var modified = false
 
             if (seamTrim && bmp.height > 40) {
@@ -657,15 +652,12 @@ object TakimiScanEnhancer {
             }
 
             checkActive()
-            if (onFinalBitmap != null) {
-                runCatching { onFinalBitmap(bmp) }.onFailure { if (it is CancellationException) throw it }
-            }
-
             if (!modified) {
                 bmp.recycle()
                 currentBmp = null
                 return null
             }
+            onFinalBitmap?.invoke(bmp)
             currentBmp = null
             bmp
         } catch (e: Throwable) {
@@ -739,6 +731,9 @@ object TakimiScanEnhancer {
         val result = Bitmap.createBitmap(w, newH, Bitmap.Config.ARGB_8888)
         try {
             Canvas(result).drawBitmap(bmp, Rect(0, topCut, w, h - botCut), Rect(0, 0, w, newH), null)
+            // KMK --> The canvas is fully covered. Preserve eligibility for opaque-only filters.
+            result.setHasAlpha(bmp.hasAlpha())
+            // KMK <--
             return result
         } catch (e: Throwable) {
             result.recycle()
@@ -863,6 +858,9 @@ object TakimiScanEnhancer {
                 canvas.drawBitmap(bmp, srcRect, dstRect, null)
                 dstY += segH
             }
+            // KMK --> The canvas is fully covered. Preserve eligibility for opaque-only filters.
+            result.setHasAlpha(bmp.hasAlpha())
+            // KMK <--
             return result
         } catch (e: Throwable) {
             result.recycle()
@@ -875,13 +873,15 @@ object TakimiScanEnhancer {
         val h = bmp.height
         val stepX = (w / 32).coerceAtLeast(1)
         val stepY = (h / 48).coerceAtLeast(1)
+        val row = IntArray(w)
         var sampled = 0
         var colored = 0
         var y = 0
         while (y < h) {
+            bmp.getPixels(row, 0, w, 0, y, w, 1)
             var x = 0
             while (x < w) {
-                val c = bmp.getPixel(x, y)
+                val c = row[x]
                 val r = Color.red(c)
                 val g = Color.green(c)
                 val b = Color.blue(c)

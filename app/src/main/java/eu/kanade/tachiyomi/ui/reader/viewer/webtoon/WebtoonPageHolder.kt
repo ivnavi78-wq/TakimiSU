@@ -16,7 +16,6 @@ import eu.kanade.tachiyomi.databinding.ReaderErrorBinding
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.CruisePage
 import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
-import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
 import eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl
 import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
@@ -281,6 +280,7 @@ class WebtoonPageHolder(
                 val rawSource = if (isAnimated) originalSource else process(originalSource)
                 if (rawSource !== originalSource) originalSource.close()
                 pendingDisplay = rawSource
+                val cruise = !isAnimated && TakimiTextCruiseControl.isEnabled()
                 val data: Any = if (!isAnimated) {
                     eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.processImageForDisplay(
                         resources = context.resources,
@@ -289,9 +289,7 @@ class WebtoonPageHolder(
                         skipAnimatedCheck = true,
                         checkActive = { processingContext.ensureActive() },
                         // KMK -->
-                        onFinalBitmap = if (TakimiTextCruiseControl.isEnabled() &&
-                            TakimiReaderSession.autoScrollActive.value && !TakimiReaderSession.autoScrollPausedByButton.value
-                        ) {
+                        onFinalBitmap = if (cruise) {
                             { bmp ->
                                 renderedProfile = CruisePage.fromRenderedBitmap(bmp) { processingContext.ensureActive() }
                             }
@@ -304,6 +302,15 @@ class WebtoonPageHolder(
                     rawSource
                 }
                 pendingDisplay = data
+                // KMK --> A split/rotated page no longer shares the coordinates of the file on disk.
+                if (data === rawSource) {
+                    renderedProfile = if (cruise && rawSource !== originalSource) {
+                        CruisePage.fromTransformed(rawSource)
+                    } else {
+                        null
+                    }
+                }
+                // KMK <--
                 Pair(data, isAnimated)
             }
             if (page !== curPage || displayData === Unit) return
