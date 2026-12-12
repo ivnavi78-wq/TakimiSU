@@ -34,7 +34,7 @@ internal object SyncChapterRestorePolicy {
             version = maxOf(incoming.version, local.version),
             memo = winner.memo,
             sourceOrder = maxOf(incoming.sourceOrder, local.sourceOrder),
-            dateUpload = minOf(incoming.dateUpload, local.dateUpload),
+            dateUpload = RestoreConflictPolicy.publicationDate(incoming.dateUpload, local.dateUpload),
         )
     }
 

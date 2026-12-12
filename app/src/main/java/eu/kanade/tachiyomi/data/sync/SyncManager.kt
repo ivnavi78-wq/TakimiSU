@@ -19,6 +19,7 @@ import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.backup.restore.restorers.CustomMetadataPolicy
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
+import eu.kanade.tachiyomi.data.backup.restore.restorers.RestoreConflictPolicy
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
 import eu.kanade.tachiyomi.data.sync.service.SyncApplyPolicy
@@ -705,6 +706,7 @@ class SyncManager(
                 localChapter.bookmark != remoteChapter.bookmark ||
                 localChapter.last_page_read != remoteChapter.lastPageRead ||
                 // KMK -->
+                localChapter.date_upload != RestoreConflictPolicy.publicationDate(localChapter.date_upload, remoteChapter.dateUpload) ||
                 localChapter.name != remoteChapter.name ||
                 localChapter.scanlator?.ifBlank { null } != remoteChapter.scanlator?.ifBlank { null } ||
                 localChapter.chapter_number.toFloat() != remoteChapter.chapterNumber

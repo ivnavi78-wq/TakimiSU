@@ -336,6 +336,9 @@ class BackupRestorer(
                     for ((reason, conflicts) in listOf(
                         "library_chapter_identity_conflict" to mangaRestorer.manualChapterConflicts,
                         "library_history_identity_conflict" to mangaRestorer.manualHistoryConflicts,
+                        // KMK -->
+                        "library_history_chapter_missing" to mangaRestorer.missingHistoryChapters,
+                        // KMK <--
                     )) {
                         if (conflicts > 0) {
                             recordError(reason, "Library entry: $reason ($conflicts)", conflicts)

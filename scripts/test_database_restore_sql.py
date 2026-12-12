@@ -373,7 +373,7 @@ class RestoreSqlTest(unittest.TestCase):
                                            "bookmarkUnmask": 0, "bookmarkMask": 0})
             names = [column[0] for column in cursor.description]
             columns = [names.index(name) for name in (
-                "url", "name", "scanlator", "chapter_number", "version", "read", "bookmark", "last_page_read"
+                "url", "name", "scanlator", "chapter_number", "version", "read", "bookmark", "last_page_read", "date_upload"
             )]
             expected = sorted(tuple(row[i] for i in columns) for row in cursor.fetchall())
             actual = sorted(self.db.execute(new, {"mangaId": manga_id}).fetchall())

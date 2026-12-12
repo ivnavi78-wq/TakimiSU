@@ -97,7 +97,7 @@ ORDER BY C.manga_id, C._id;
 -- Intentionally retain duplicates so the caller can detect ambiguous identities.
 getSyncChapterComparisonByMangaId:
 -- KMK -->
-SELECT url, name, scanlator, chapter_number, version, read, bookmark, last_page_read
+SELECT url, name, scanlator, chapter_number, version, read, bookmark, last_page_read, date_upload
 -- KMK <--
 FROM chapters
 WHERE manga_id = :mangaId;

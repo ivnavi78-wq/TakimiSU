@@ -34,7 +34,6 @@ import uy.kohesive.injekt.api.get
 import java.time.ZonedDateTime
 import java.util.Date
 import kotlin.math.max
-import kotlin.math.min
 
 class MangaRestorer(
     private var isSync: Boolean = false,
@@ -58,6 +57,10 @@ class MangaRestorer(
         private set
     internal var manualChapterConflicts = 0
         private set
+    // KMK -->
+    internal var missingHistoryChapters = 0
+        private set
+    // KMK <--
     internal var manualHistoryConflicts = 0
         private set
     private val manualIncomingIdentities = mutableMapOf<String, List<BackupHistoryChapterIdentity>>()
@@ -111,6 +114,9 @@ class MangaRestorer(
         restoreStage = "identity"
         manualChapterConflicts = 0
         manualHistoryConflicts = 0
+        // KMK -->
+        missingHistoryChapters = 0
+        // KMK <--
         manualIncomingIdentities.clear()
         manualAmbiguousHistoryUrls.clear()
         // KMK -->
@@ -335,7 +341,7 @@ class MangaRestorer(
                 when {
                     dbChapter == null -> chapter // New chapter
                     chapter.forComparison() == dbChapter.forComparison() -> {
-                        if (isSync && chapter.version > dbChapter.version) {
+                        if (chapter.version > dbChapter.version) {
                             chapter.copy(id = dbChapter.id)
                         } else {
                             null // Same state; skip
@@ -372,7 +378,9 @@ class MangaRestorer(
                 .copy(
                     id = dbChapter.id,
                     sourceOrder = max(chapter.sourceOrder, dbChapter.sourceOrder),
-                    dateUpload = min(chapter.dateUpload, dbChapter.dateUpload),
+                    // KMK -->
+                    dateUpload = RestoreConflictPolicy.publicationDate(chapter.dateUpload, dbChapter.dateUpload),
+                    // KMK <--
                 )
         }
     }
@@ -639,8 +647,11 @@ class MangaRestorer(
                     }
                     if (target == null) {
                         // The remote snapshot retains history until this device has its chapter.
-                        if (isSync) syncDeferredHistoryRows++
-                        if (!isSync && (ambiguous || identity != null)) manualHistoryConflicts++
+                        when {
+                            isSync -> syncDeferredHistoryRows++
+                            ids.isEmpty() -> missingHistoryChapters++
+                            else -> manualHistoryConflicts++
+                        }
                         continue
                     }
                     if (!isSync && copy.readingSessions.any { session ->

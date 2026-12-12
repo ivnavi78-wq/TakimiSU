@@ -8,6 +8,18 @@ import org.junit.jupiter.api.Test
 import tachiyomi.domain.chapter.model.Chapter
 
 class RestoreConflictPolicyTest {
+    // KMK -->
+    @Test
+    fun `a missing date cannot erase release identity during import or exchange`() {
+        for (missing in listOf(0L, -1L)) {
+            assertEquals(37L, RestoreConflictPolicy.publicationDate(missing, 37))
+            assertEquals(37L, RestoreConflictPolicy.publicationDate(37, missing))
+        }
+        assertEquals(21L, RestoreConflictPolicy.publicationDate(37, 21))
+        assertEquals(0L, RestoreConflictPolicy.publicationDate(-1, 0))
+    }
+    // KMK <--
+
     @Test
     fun `older or tied incoming favorite cannot undo a recorded removal`() {
         assertTrue(RestoreConflictPolicy.conflictsWithLocalRemoval(false, 20, true, 10))

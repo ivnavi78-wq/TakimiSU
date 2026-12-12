@@ -148,7 +148,9 @@ internal object SyncMergePolicy {
             bookmark = RestoreConflictPolicy.syncedBookmark(local.bookmark, local.version, remote.bookmark, remote.version),
             lastPageRead = if (tied) maxOf(local.lastPageRead, remote.lastPageRead) else winner.lastPageRead,
             dateFetch = winner.dateFetch,
-            dateUpload = winner.dateUpload,
+            // KMK -->
+            dateUpload = RestoreConflictPolicy.publicationDate(local.dateUpload, remote.dateUpload),
+            // KMK <--
             chapterNumber = winner.chapterNumber,
             sourceOrder = if (preferRemoteOrder) remote.sourceOrder else winner.sourceOrder,
             lastModifiedAt = winner.lastModifiedAt,

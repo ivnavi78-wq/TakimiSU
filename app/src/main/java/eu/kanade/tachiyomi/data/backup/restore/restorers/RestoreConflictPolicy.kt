@@ -21,6 +21,12 @@ internal object RestoreConflictPolicy {
     fun favoriteTimestamp(localTime: Long?, incomingTime: Long?): Long? =
         listOfNotNull(localTime, incomingTime).maxOrNull()
 
+    // KMK -->
+    /** Old extensions use either 0 or -1 for an unknown publication date. */
+    fun publicationDate(a: Long, b: Long): Long =
+        if (a > 0 && b > 0) minOf(a, b) else maxOf(a, b)
+    // KMK <--
+
     /** A newer version can explicitly remove a bookmark; equal versions preserve it. */
     fun syncedBookmark(local: Boolean, localVersion: Long, incoming: Boolean, incomingVersion: Long): Boolean =
         when {
