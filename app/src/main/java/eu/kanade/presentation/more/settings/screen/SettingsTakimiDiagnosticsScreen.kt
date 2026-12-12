@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -156,6 +157,32 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         return true
     }
 
+    // KMK -->
+    // A fresh snapshot from the window preparing this report, never a claim about earlier FPS.
+    private fun displaySnapshot(display: android.view.Display?): JSONObject? {
+        if (display == null || !display.isValid) return null
+        return try {
+            JSONObject().apply {
+                put("adaptive_refresh", display.hasArrSupport())
+                put("refresh_hz", display.refreshRate)
+                put("render_rates_hz", JSONArray(display.supportedRefreshRates.toList()))
+                if (Build.VERSION.SDK_INT >= 37) {
+                    put(
+                        "scroll_rate_thresholds",
+                        JSONArray(
+                            display.frameRateVelocityMapping.map {
+                                JSONObject().put("dp_per_second", it.dpPerSecond).put("fps", it.framePerSecond)
+                            },
+                        ),
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+    // KMK <--
+
     private fun report(
         summary: LibraryUpdateSummary?,
         timings: Map<TakimiTimings.Metric, TakimiTimings.Bucket>,
@@ -166,10 +193,12 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         memoryProbe: MemoryProbe?,
         observations: Map<String, String>,
         evidence: JSONObject,
+        display: JSONObject?,
     ): String {
         val json = JSONObject()
             .put("schema", 4)
             .put("current_evidence", evidence)
+            .put("display_at_export", display ?: JSONObject.NULL)
             .put("app_version", BuildConfig.VERSION_NAME)
             .put("version_code", BuildConfig.VERSION_CODE)
             .put("android_api", Build.VERSION.SDK_INT)
@@ -378,6 +407,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
         val context = LocalContext.current
+        val view = LocalView.current
         val diagnosticApp = context.applicationContext as? eu.kanade.tachiyomi.App
         val scope = rememberCoroutineScope()
         val store = remember { Injekt.get<PreferenceStore>() }
@@ -535,6 +565,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                             history = snapshot.history
                                             timings = snapshot.current
                                             val localManual = manual
+                                            val display = view.display
                                             val payload = withIOContext {
                                                 report(
                                                     snapshot.lastUpdate,
@@ -546,6 +577,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                                     localManual.memoryProbe,
                                                     localManual.observations,
                                                     LibraryDiagnosticEvidence.collect(context),
+                                                    displaySnapshot(display),
                                                 )
                                             }
                                             if (consentPreference.get() == consent && sessionConsent == consent) preview = consent to payload

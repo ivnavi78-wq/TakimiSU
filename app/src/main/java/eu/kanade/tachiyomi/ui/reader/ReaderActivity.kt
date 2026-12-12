@@ -267,7 +267,6 @@ class ReaderActivity : BaseActivity() {
         windowInsetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
 
         super.onCreate(savedInstanceState)
-        applyPreferredHighRefreshRate()
 
         binding = ReaderActivityBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -722,6 +721,9 @@ class ReaderActivity : BaseActivity() {
      */
     override fun onResume() {
         super.onResume()
+        // KMK -->
+        applyPreferredHighRefreshRate()
+        // KMK <--
         viewModel.restartReadTimer()
 
         // AM (DISCORD) -->
@@ -772,29 +774,35 @@ class ReaderActivity : BaseActivity() {
         return super.onKeyUp(keyCode, event)
     }
 
-    /**
-     * Dispatches a key event. If the viewer doesn't handle it, call the default implementation.
-     */
+    // KMK -->
     private fun applyPreferredHighRefreshRate() {
-        val prefStore = uy.kohesive.injekt.Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
-        if (!prefStore.getBoolean(TakimiReaderSession.FORCE_HIGH_HZ_PREF_KEY, true).get()) return
-        runCatching {
-            val currentDisplay = display ?: return
-            val currentMode = currentDisplay.mode
-            val bestMode = currentDisplay.supportedModes
-                .filter {
-                    it.physicalWidth == currentMode.physicalWidth &&
-                        it.physicalHeight == currentMode.physicalHeight
-                }
-                .maxByOrNull { it.refreshRate }
-            if (bestMode != null) {
-                window.attributes = window.attributes.apply {
-                    preferredDisplayModeId = bestMode.modeId
-                    preferredRefreshRate = bestMode.refreshRate
-                }
-            }
+        val store = Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
+        val enabled = store.getBoolean(TakimiReaderSession.FORCE_HIGH_HZ_PREF_KEY, true).get()
+        val screen = display ?: return
+        val attrs = window.attributes
+        // On ARR displays request a render rate without locking the panel to a physical mode.
+        val fixedMode = if (enabled && !screen.hasArrSupport()) {
+            val current = screen.mode
+            screen.supportedModes.filter {
+                it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
+            }.maxByOrNull { it.refreshRate }
+        } else {
+            null
+        }
+        val mode = fixedMode?.modeId ?: 0
+        val rate = when {
+            !enabled -> 0f
+            fixedMode != null -> fixedMode.refreshRate
+            else -> screen.supportedRefreshRates.maxOrNull()
+                ?: screen.getSuggestedFrameRate(android.view.Display.FRAME_RATE_CATEGORY_HIGH)
+        }
+        if (attrs.preferredDisplayModeId != mode || attrs.preferredRefreshRate != rate) {
+            attrs.preferredDisplayModeId = mode
+            attrs.preferredRefreshRate = rate
+            window.attributes = attrs
         }
     }
+    // KMK <--
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (TakimiReaderSession.handleVolumeKeyForAutoScroll(event)) {
