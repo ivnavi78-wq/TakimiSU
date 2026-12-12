@@ -36,7 +36,6 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
-import tachiyomi.decoder.ImageDecoder
 import tachiyomi.i18n.MR
 import kotlin.math.max
 
@@ -321,9 +320,18 @@ class PagerPageHolder(
                 updateProgress(it)
             }
             imageSource.close()
-            imageSource2.close()
             merged
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // KMK --> A spread can exceed the budget even when its two pages fit individually.
+            if (e !is Exception && e !is OutOfMemoryError) throw e
+            page.fullPage = true
+            splitDoublePages()
+            imageSource
+            // KMK <--
         } finally {
+            imageSource2.close()
             imageBitmap.recycle()
             imageBitmap2.recycle()
         }
@@ -344,10 +352,12 @@ class PagerPageHolder(
 
     private fun decodeImage(imageSource: BufferedSource): Bitmap? {
         return try {
-            imageSource.peek().inputStream().use { stream -> ImageDecoder.newInstance(stream)?.decode() }
+            ImageUtil.decodeSpreadPage { imageSource.peek().inputStream() }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             logcat(LogPriority.ERROR, e) { "Cannot decode image" }
+            null
+        } catch (_: OutOfMemoryError) {
             null
         }
     }

@@ -83,7 +83,6 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
-import tachiyomi.decoder.ImageDecoder
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
@@ -1427,7 +1426,8 @@ class ReaderViewModel @JvmOverloads constructor(
         val notifier = SaveImageNotifier(context)
         notifier.onClear()
 
-        // Copy file in background.
+        // KMK -->
+        val folder = if (readerPreferences.folderPerManga().get()) DiskUtil.buildValidFilename(manga.title) else ""
         viewModelScope.launchNonCancellable {
             try {
                 val uri = saveImages(
@@ -1435,10 +1435,13 @@ class ReaderViewModel @JvmOverloads constructor(
                     page2 = secondPage,
                     isLTR = isLTR,
                     bg = bg,
-                    location = Location.Pictures.create(DiskUtil.buildValidFilename(manga.title)),
+                    location = Location.Pictures.create(folder),
                     manga = manga,
                 )
-                eventChannel.send(Event.SavedImage(SaveImageResult.Success(uri)))
+                withUIContext {
+                    notifier.onComplete(uri)
+                    eventChannel.send(Event.SavedImage(SaveImageResult.Success(uri)))
+                }
             } catch (e: Throwable) {
                 notifier.onError(e.message)
                 eventChannel.send(Event.SavedImage(SaveImageResult.Error(e)))
@@ -1454,29 +1457,38 @@ class ReaderViewModel @JvmOverloads constructor(
         location: Location,
         manga: Manga,
     ): Uri {
-        val stream1 = page1.stream!!
-        ImageUtil.findImageType(stream1) ?: throw Exception("Not an image")
-        val stream2 = page2.stream!!
-        ImageUtil.findImageType(stream2) ?: throw Exception("Not an image")
-        val imageBitmap = ImageDecoder.newInstance(stream1())?.decode()!!
-        val imageBitmap2 = ImageDecoder.newInstance(stream2())?.decode()!!
-
+        val stream1 = checkNotNull(page1.stream)
+        val stream2 = checkNotNull(page2.stream)
+        val first = checkNotNull(ImageUtil.decodeSpreadPage(stream1)) { "Cannot decode first page" }
+        val merged = try {
+            val second = checkNotNull(ImageUtil.decodeSpreadPage(stream2)) { "Cannot decode second page" }
+            try {
+                ImageUtil.mergeBitmaps(first, second, isLTR, 0, bg)
+            } finally {
+                second.recycle()
+            }
+        } finally {
+            first.recycle()
+        }
         val chapter = page1.chapter.chapter
 
-        // Build destination file.
-        val filenameSuffix = " - ${page1.number}-${page2.number}.jpg"
+        // ImageSaver adds the detected extension once.
+        val filenameSuffix = " - ${page1.number}-${page2.number}"
         val filename = DiskUtil.buildValidFilename(
             "${manga.title} - ${chapter.name}",
-            MAX_FILE_NAME_BYTES - filenameSuffix.byteSize(),
+            MAX_FILE_NAME_BYTES - filenameSuffix.byteSize() - ".jpg".byteSize(),
         ) + filenameSuffix
 
-        return imageSaver.save(
-            image = Image.Page(
-                inputStream = { ImageUtil.mergeBitmaps(imageBitmap, imageBitmap2, isLTR, 0, bg).inputStream() },
-                name = filename,
-                location = location,
-            ),
-        )
+        return merged.use { data ->
+            imageSaver.save(
+                image = Image.Page(
+                    inputStream = { data.inputStream() },
+                    name = filename,
+                    location = location,
+                ),
+            )
+        }
+        // KMK <--
     }
     // SY <--
 

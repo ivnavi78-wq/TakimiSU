@@ -392,16 +392,51 @@ object ImageUtil {
         return maxOf(width, height) <= hardwareBitmapThreshold
     }
 
-    /**
-     * Algorithm for determining what background to accompany a comic/manga page
-     */
-    fun chooseBackground(context: Context, imageSource: BufferedSource): Drawable {
-        val decoder = ImageDecoder.newInstance(imageSource.inputStream())
-        val image = decoder?.decode()
-        decoder?.recycle()
+    // KMK -->
+    /** The native decoder reads the input during creation. Only the returned bitmap outlives this call. */
+    fun decodeSpreadPage(openStream: () -> InputStream): Bitmap? = decodeReaderBitmap(false, openStream)
 
+    private fun decodeReaderBitmap(preview: Boolean, openStream: () -> InputStream): Bitmap? {
+        val decoder = openStream().use { ImageDecoder.newInstance(it) } ?: return null
+        return try {
+            val width = decoder.width
+            val height = decoder.height
+            if (width <= 0 || height <= 0) return null
+            var sample = 1
+            if (preview) {
+                // Background selection only probes a few edge and centre pixels.
+                while (width.toLong() / sample * (height / sample) > 1_048_576L) sample *= 2
+            } else if (width.toLong() * height > spreadPixelLimit()) {
+                return null
+            }
+            decoder.decode(sampleSize = sample)
+        } finally {
+            decoder.recycle()
+        }
+    }
+
+    private fun spreadPixelLimit() = (Runtime.getRuntime().maxMemory() / 16L).coerceAtMost(32_000_000L)
+
+    fun chooseBackground(context: Context, imageSource: BufferedSource): Drawable {
+        val image = try {
+            decodeReaderBitmap(true) { imageSource.inputStream() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } catch (_: OutOfMemoryError) {
+            null
+        } ?: return Color.WHITE.toDrawable()
+        return try {
+            chooseBackground(context, image)
+        } finally {
+            image.recycle()
+        }
+    }
+
+    private fun chooseBackground(context: Context, image: Bitmap): Drawable {
         val whiteColor = Color.WHITE
-        if (image == null) return whiteColor.toDrawable()
+        // KMK <--
         if (image.width < 50 || image.height < 50) {
             return whiteColor.toDrawable()
         }
@@ -674,7 +709,7 @@ object ImageUtil {
         val resultWidth = width.toLong() + width2 + centerMargin
         require(
             resultWidth in 1L..Int.MAX_VALUE.toLong() &&
-                resultWidth * maxHeight <= (Runtime.getRuntime().maxMemory() / 16L).coerceAtMost(32_000_000L),
+                resultWidth * maxHeight <= spreadPixelLimit(),
         ) {
             "Combined image exceeds memory budget"
         }
