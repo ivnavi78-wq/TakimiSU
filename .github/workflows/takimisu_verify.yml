@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# R6 marathon persistence, banner edits, scan pipeline, cancellable page reads and double-page retries.
+# R6 archive identity, disk cache, native spread decoding and reader chapter ownership.
 
 on:
   push:
