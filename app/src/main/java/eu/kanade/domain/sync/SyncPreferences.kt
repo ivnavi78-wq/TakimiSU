@@ -12,25 +12,31 @@ class SyncPreferences(
     private val driveCredentialStore: DriveCredentialStore? = null,
     private val secretStore: SyncSecretStore? = null,
 ) {
+    // KMK -->
+    // Persist an opaque generation, never the connection or a digest of its secrets, in one-time work.
+    private fun connectionRevision() = preferenceStore.getString(Preference.appStateKey("sync_request_revision"), "initial")
+    internal fun requestRevision(): String = connectionRevision().get()
+
+    internal fun invalidateQueuedSync() {
+        connectionRevision().set(UUID.randomUUID().toString())
+    }
+
+    private fun changeConnection(write: () -> Unit) {
+        SyncConnectionGeneration.invalidate()
+        try {
+            invalidateQueuedSync()
+            write()
+        } finally {
+            SyncConnectionGeneration.invalidate()
+        }
+    }
+
     private fun <T> connectionPreference(preference: Preference<T>): Preference<T> =
         object : Preference<T> by preference {
-            override fun set(value: T) {
-                SyncConnectionGeneration.invalidate()
-                try {
-                    preference.set(value)
-                } finally {
-                    SyncConnectionGeneration.invalidate()
-                }
-            }
-            override fun delete() {
-                SyncConnectionGeneration.invalidate()
-                try {
-                    preference.delete()
-                } finally {
-                    SyncConnectionGeneration.invalidate()
-                }
-            }
+            override fun set(value: T) = changeConnection { preference.set(value) }
+            override fun delete() = changeConnection { preference.delete() }
         }
+    // KMK <--
 
     fun clientHost() = connectionPreference(preferenceStore.getString("connection_sync_client_host", "https://sync.tachiyomi.org"))
     fun clientAPIKey() = connectionPreference(
@@ -83,7 +89,7 @@ class SyncPreferences(
     internal fun persistGoogleDriveTokens(access: String, refresh: String) =
         checkNotNull(driveCredentialStore).write(DriveTokens(access, refresh))
 
-    internal fun clearGoogleDriveTokens() = checkNotNull(driveCredentialStore).clear()
+    internal fun clearGoogleDriveTokens() = changeConnection { checkNotNull(driveCredentialStore).clear() }
 
     fun uniqueDeviceID(): String {
         val uniqueIDPreference = preferenceStore.getString(Preference.appStateKey("unique_device_id"), "")

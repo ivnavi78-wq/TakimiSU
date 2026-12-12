@@ -533,6 +533,9 @@ class GoogleDriveService(private val context: Context) {
                     ) {
                         "Authorization configuration changed"
                     }
+                    // KMK -->
+                    syncPreferences.invalidateQueuedSync()
+                    // KMK <--
                     persistTokens(accessToken, refreshToken)
                     authorizationAttempts.invalidate()
                     driveService = updatedDrive

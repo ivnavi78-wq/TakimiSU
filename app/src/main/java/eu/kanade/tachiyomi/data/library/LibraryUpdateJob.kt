@@ -1711,6 +1711,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 }
 
                 val syncPreferences: SyncPreferences = Injekt.get()
+                // KMK -->
+                val syncSelection = SyncDataJob.selectionData(syncPreferences)
+                // KMK <--
                 val syncBeforeUpdate = syncPreferences.isSyncEnabled()
                 if (syncBeforeUpdate && wm.getWorkInfosByTag(SyncDataJob.TAG_JOB).await().any { it.state == WorkInfo.State.RUNNING }) {
                     return@withLock false
@@ -1751,6 +1754,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                     if (mangaIds != null) selections.write(requestId, mangaIds)
                     val operation = if (syncBeforeUpdate) {
                         val syncDataJob = OneTimeWorkRequestBuilder<SyncDataJob>()
+                            // KMK -->
+                            .setInputData(syncSelection)
+                            // KMK <--
                             .addTag(SyncDataJob.TAG_JOB)
                             .addTag(SyncDataJob.TAG_MANUAL)
                             .addTag(SyncDataJob.TAG_BEFORE_LIBRARY_UPDATE)

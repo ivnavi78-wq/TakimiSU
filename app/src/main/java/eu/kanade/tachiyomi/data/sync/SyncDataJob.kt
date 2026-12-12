@@ -11,6 +11,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import eu.kanade.domain.sync.SyncConnectionGeneration
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.SyncStatus
@@ -78,7 +79,14 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
         fun enabledForRequest(): Boolean {
             val preferences = Injekt.get<SyncPreferences>()
             val periodic = TAG_AUTO in tags && TAG_AUTO_NOW !in tags
-            return preferences.isSyncEnabled() && (!periodic || preferences.syncInterval().get() > 0)
+            // KMK -->
+            if (!preferences.isSyncEnabled()) return false
+            return if (periodic) {
+                preferences.syncInterval().get() > 0
+            } else {
+                inputData.getString(REQUEST_REVISION) == preferences.requestRevision()
+            }
+            // KMK <--
         }
         if (!enabledForRequest()) return disabled()
         if (tags.contains(TAG_AUTO)) {
@@ -183,6 +191,8 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
         private const val TAG_AUTO_NOW = SyncWorkPolicy.TAG_AUTO_NOW
         const val TAG_MANUAL = SyncWorkPolicy.TAG_MANUAL
         internal const val TAG_BEFORE_LIBRARY_UPDATE = SyncWorkPolicy.TAG_BEFORE_LIBRARY_UPDATE
+        private const val REQUEST_REVISION = "sync_request_revision"
+        internal fun selectionData(preferences: SyncPreferences) = workDataOf(REQUEST_REVISION to preferences.requestRevision())
         private val requestEpoch = AtomicLong()
         private val requestLock = Any()
         // KMK <--
@@ -219,11 +229,13 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
 
         // KMK -->
         fun startNow(context: Context, manual: Boolean = false, onAlreadyRunning: (() -> Unit)? = null) {
-            if (!Injekt.get<SyncPreferences>().isSyncEnabled()) return
+            val preferences = Injekt.get<SyncPreferences>()
+            if (!preferences.isSyncEnabled()) return
             val appContext = context.applicationContext
             val wm = appContext.workManager
             val epoch = requestEpoch.get()
             val generation = SyncConnectionGeneration.current()
+            val selection = selectionData(preferences)
             val query = WorkQuery.Builder.fromTags(listOf(TAG_JOB, TAG_MANUAL))
                 .addStates(listOf(WorkInfo.State.RUNNING))
                 .build()
@@ -247,6 +259,7 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
                         ) {
                             val work = SyncWorkPolicy.immediate(manual)
                             val request = OneTimeWorkRequestBuilder<SyncDataJob>().apply {
+                                setInputData(selection)
                                 work.tags.forEach { addTag(it) }
                             }.build()
                             wm.enqueueUniqueWork(work.name, ExistingWorkPolicy.KEEP, request)

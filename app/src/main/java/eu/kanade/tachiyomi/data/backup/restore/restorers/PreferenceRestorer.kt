@@ -76,6 +76,14 @@ class PreferenceRestorer(
         val allCategories = if (backupCategories != null) getCategories.await() else emptyList()
         val categoriesByName = allCategories.associateBy { it.name }
         val backupCategoriesById = backupCategories?.associateBy { it.id.toString() }.orEmpty()
+        // KMK -->
+        if (restoreAppSecrets && toRestore.any {
+                it.key == "sync_service" || it.key.startsWith("connection_webdav_") || it.key.startsWith("connection_sync_")
+            }
+        ) {
+            syncPreferences().invalidateQueuedSync()
+        }
+        // KMK <--
         val prefs = preferenceStore.getAll()
         var failures = 0
         toRestore.forEach { (key, value) ->
