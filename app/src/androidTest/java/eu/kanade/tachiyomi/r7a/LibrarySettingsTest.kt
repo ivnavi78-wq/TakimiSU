@@ -16,6 +16,7 @@ import eu.kanade.presentation.more.settings.screen.SettingsTakimiRadarScreen
 import eu.kanade.presentation.more.settings.screen.SettingsTakimiReaderScreen
 import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
+import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
 import eu.kanade.tachiyomi.r7a.FixtureUi.tap
 import eu.kanade.tachiyomi.r7a.FixtureUi.visible
@@ -69,7 +70,10 @@ internal object FixtureUi {
                 }
                 repeat(node.childCount) { index -> node.getChild(index)?.let(nodes::addLast) }
             }
+            // KMK --> A Compose subtree may have been replaced since the last accessibility event.
             SystemClock.sleep(200)
+            automation.clearCache()
+            // KMK <--
         }
         error("Missing accessible control: $label. Fixture labels: ${observed.take(16)}")
     }
@@ -107,7 +111,11 @@ class LibrarySettingsTest {
                     if (node.isEditable && node.isVisibleToUser) {
                         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, label) }
                         assertTrue(node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
+                        // KMK --> Wait for the filtered list, then query its current nodes before the single click.
                         instrumentation.waitForIdleSync()
+                        instrumentation.uiAutomation.waitForIdle(250L, 8_000L)
+                        instrumentation.uiAutomation.clearCache()
+                        // KMK <--
                         return
                     }
                     repeat(node.childCount) { index -> node.getChild(index)?.let(nodes::addLast) }
@@ -177,12 +185,18 @@ class LibrarySettingsTest {
                 check(model.recommendationHeader.value == null)
             }
             instrumentation.runOnMainSync { navigator.push(BrowseRecommendsScreen(merged, true)) }
-            visible("Shelf A")
+            // KMK --> Load the page before checking the header emitted for it.
             visible("Volume-1")
+            instrumentation.uiAutomation.clearCache()
+            visible("Shelf A")
+            // KMK <--
             val next = BrowseRecommendsScreen.Args.MergedSourceMangas(data.copy(recSourceName = "Shelf B", results = rows.filterValues { it == 47 }))
             instrumentation.runOnMainSync { navigator.replace(BrowseRecommendsScreen(next, true)) }
-            visible("Shelf B")
+            // KMK -->
             visible("Volume-53")
+            instrumentation.uiAutomation.clearCache()
+            visible("Shelf B")
+            // KMK <--
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }
@@ -196,7 +210,7 @@ class LibrarySettingsTest {
         check(finished.copy(currentTitle = "running").retryIds().isEmpty())
         // KMK -->
         val conflict = finished.copy(
-            results = results.add(TransferResult(8, "Conflict", false, conflicts = 12, unfinished = 1)),
+            results = results.adding(TransferResult(8, "Conflict", false, conflicts = 12, unfinished = 1)),
             failures = 2,
         )
         check(conflict.conflictIds() == setOf(8L))
@@ -247,6 +261,10 @@ class LibrarySettingsTest {
         val mode = store.getInt(TakimiUpdateAccelerator.PER_SOURCE_CONCURRENCY_KEY, 0)
         mode.set(2)
         LibraryUpdateSummary.setEnabled(store, false)
+        // KMK -->
+        val searches = listOf(TakimiTimings.Metric.MIGRATION_SEARCH, TakimiTimings.Metric.REPAIR_SEARCH, TakimiTimings.Metric.DUPLICATE_SCAN)
+        check(searches.all { TakimiTimings.begin(it) == null })
+        // KMK <--
         val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         val activity = instrumentation.startActivitySync(intent) as MainActivity
         try {
@@ -262,7 +280,19 @@ class LibrarySettingsTest {
             }
             tap("Включить диагностику")
             visible("Диагностика включена")
-            assertTrue(LibraryUpdateSummary.consentPreference(store).get().isNotEmpty())
+            // KMK -->
+            val consent = LibraryUpdateSummary.consentPreference(store).get()
+            assertTrue(consent.isNotEmpty())
+            searches.forEach { metric -> TakimiTimings.finish(checkNotNull(TakimiTimings.begin(metric))) }
+            val conflict = checkNotNull(TakimiTimings.begin(TakimiTimings.Metric.MIGRATION_MOVE))
+            val counts = mapOf("missing_number" to 2, "volume_mismatch" to 3)
+            TakimiTimings.finish(conflict, "chapter_progress_conflict", units = 5, reasonCounts = counts)
+            runBlocking { TakimiTimings.flushPending() }
+            val snapshot = checkNotNull(TakimiTimings.exportSnapshot(store, consent)).current
+            check(searches.all { snapshot[it]?.samples?.lastOrNull()?.outcome == "returned" })
+            val sample = snapshot.getValue(TakimiTimings.Metric.MIGRATION_MOVE).samples.last()
+            check(sample.outcome == "chapter_progress_conflict" && sample.units == 5 && sample.reasonCounts == counts)
+            // KMK <--
             instrumentation.runOnMainSync { navigator.push(SettingsTakimiLibraryScreen) }
             tap("Потоков на один источник")
             visible("1 поток (бережно)")
@@ -292,6 +322,10 @@ class LibrarySettingsTest {
             visible("Диагностика выключена")
             assertTrue(LibraryUpdateSummary.consentPreference(store).get().isEmpty())
             assertTrue(LibraryUpdateSummary.preference(store).get().isEmpty())
+            // KMK -->
+            check(TakimiTimings.exportSnapshot(store, consent) == null)
+            check(searches.all { TakimiTimings.begin(it) == null })
+            // KMK <--
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }
