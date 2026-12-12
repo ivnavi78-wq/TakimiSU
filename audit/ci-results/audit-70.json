@@ -1,0 +1,828 @@
+{
+  "branch": "fix/build187-feedback",
+  "baseline": "8df8002147c4c4480a1d7854d94bc24121ba2b4e",
+  "verify": {
+    "number": 101,
+    "id": 48986185885,
+    "job": 150670086554,
+    "sha": "c078e2486f072b5fee4a2cacc1aadea8ac89cd9b",
+    "result": "success",
+    "test_artifact": 16622356222,
+    "lint_artifact": 16622530773,
+    "sqlite": 50,
+    "lint": {
+      "Warning": 193,
+      "Hint": 6
+    },
+    "lint_comparison_to_95": {
+      "added": 0,
+      "removed": 11
+    },
+    "by_module": {
+      "domain": 150,
+      "core": 25,
+      "app": 527
+    },
+    "by_test_suite": {
+      "eu.kanade.tachiyomi.extension.model.ExtensionMatchingTest": 6,
+      "tachiyomi.domain.category.interactor.SetMangaCategoriesStrictTest": 2,
+      "mihon.domain.extension.model.ExtensionStoreTest": 13,
+      "tachiyomi.domain.chapter.interactor.GetChaptersByMangaIdTest": 2,
+      "tachiyomi.domain.chapter.interactor.MergedChapterPriorityTest": 1,
+      "tachiyomi.domain.chapter.interactor.ShouldUpdateDbChapterTest": 2,
+      "tachiyomi.domain.chapter.service.ChapterMatchingTest": 6,
+      "tachiyomi.domain.chapter.service.ChapterMigrationPlanTest": 16,
+      "tachiyomi.domain.chapter.service.ChapterRecognitionTest": 34,
+      "tachiyomi.domain.chapter.service.MissingChaptersTest": 6,
+      "tachiyomi.domain.history.interactor.GetNextChaptersTest": 25,
+      "tachiyomi.domain.library.model.LibraryFlagsTest": 5,
+      "tachiyomi.domain.manga.interactor.FetchIntervalTest": 19,
+      "tachiyomi.domain.manga.interactor.GetMangaStrictTest": 2,
+      "tachiyomi.domain.release.interactor.GetApplicationReleaseTest": 6,
+      "tachiyomi.domain.storage.service.StoragePreferencesTest": 1,
+      "tachiyomi.domain.track.service.TrackMigrationPolicyTest": 4,
+      "eu.kanade.tachiyomi.network.AndroidCookieJarTest": 3,
+      "eu.kanade.tachiyomi.network.LibraryCallCancellationTest": 2,
+      "eu.kanade.tachiyomi.network.interceptor.HostCooldownInterceptorTest": 4,
+      "eu.kanade.tachiyomi.network.interceptor.MangaDexUserAgentInterceptorTest": 3,
+      "eu.kanade.tachiyomi.network.interceptor.WebViewCompletionTest": 11,
+      "tachiyomi.core.common.util.lang.RxCoroutineBridgeTest": 2,
+      "Tester": 1,
+      "eu.kanade.domain.chapter.interactor.ChapterHistoryRelinkPolicyTest": 3,
+      "eu.kanade.domain.chapter.interactor.ChapterRefreshUrlIndexTest": 3,
+      "eu.kanade.domain.extension.interactor.RefreshExtensionStoresTest": 2,
+      "eu.kanade.domain.sync.DriveTokenCipherTest": 4,
+      "eu.kanade.presentation.more.settings.PreferenceScreenSearchTest": 2,
+      "eu.kanade.presentation.more.settings.SettingsSectionNavigationTest": 2,
+      "eu.kanade.presentation.more.settings.screen.SettingsSearchRankingTest": 5,
+      "eu.kanade.presentation.theme.colorscheme.AmoledColorSchemeTest": 2,
+      "eu.kanade.presentation.util.ScreenSerializationTest": 2,
+      "eu.kanade.tachiyomi.data.AutomaticWorkPolicyTest": 1,
+      "eu.kanade.tachiyomi.data.backup.BackupCategorySnapshotPolicyTest": 4,
+      "eu.kanade.tachiyomi.data.backup.BackupHistoryChapterIdentityTest": 4,
+      "eu.kanade.tachiyomi.data.backup.BackupPreferencePolicyTest": 6,
+      "eu.kanade.tachiyomi.data.backup.BackupRequestPolicyTest": 4,
+      "eu.kanade.tachiyomi.data.backup.BackupRetentionPolicyTest": 5,
+      "eu.kanade.tachiyomi.data.backup.BoundedBackupPayloadTest": 11,
+      "eu.kanade.tachiyomi.data.backup.NativeBackupBatchEncodingTest": 3,
+      "eu.kanade.tachiyomi.data.backup.NativeBackupMemoryBenchmarkTest": 1,
+      "eu.kanade.tachiyomi.data.backup.PreparedBackupArchiveTest": 3,
+      "eu.kanade.tachiyomi.data.backup.SyncCredentialBackupTest": 2,
+      "eu.kanade.tachiyomi.data.backup.restore.PortablePayloadTest": 6,
+      "eu.kanade.tachiyomi.data.backup.restore.RestoreConflictPolicyTest": 6,
+      "eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGateTest": 3,
+      "eu.kanade.tachiyomi.data.backup.restore.restorers.CustomMetadataPolicyTest": 3,
+      "eu.kanade.tachiyomi.data.backup.restore.restorers.ManualChapterRestorePolicyTest": 2,
+      "eu.kanade.tachiyomi.data.backup.restore.restorers.RestoreLibraryStatePolicyTest": 2,
+      "eu.kanade.tachiyomi.data.backup.restore.restorers.SyncChapterRestorePolicyTest": 7,
+      "eu.kanade.tachiyomi.data.backup.restore.restorers.TrackerRestorePolicyTest": 6,
+      "eu.kanade.tachiyomi.data.cache.CoverCacheWriteTest": 3,
+      "eu.kanade.tachiyomi.data.cache.PageListCacheSessionsTest": 5,
+      "eu.kanade.tachiyomi.data.coil.MangaCoverMetadataTest": 3,
+      "eu.kanade.tachiyomi.data.connections.discord.DiscordAccountsTest": 8,
+      "eu.kanade.tachiyomi.data.connections.discord.DiscordWebSocketLifecycleTest": 2,
+      "eu.kanade.tachiyomi.data.download.DownloadProgressTest": 3,
+      "eu.kanade.tachiyomi.data.download.DownloadProviderTest": 3,
+      "eu.kanade.tachiyomi.data.download.DownloadRenameJournalTest": 6,
+      "eu.kanade.tachiyomi.data.download.DownloadStoreTest": 6,
+      "eu.kanade.tachiyomi.data.download.MigrationDownloadCleanupPolicyTest": 4,
+      "eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlannerTest": 4,
+      "eu.kanade.tachiyomi.data.export.LibraryExporterTest": 3,
+      "eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimingsTest": 5,
+      "eu.kanade.tachiyomi.data.library.LibrarySourceWorkersTest": 7,
+      "eu.kanade.tachiyomi.data.library.LibraryUpdateGroupSelectionTest": 4,
+      "eu.kanade.tachiyomi.data.library.LibraryUpdateLiveProgressTest": 10,
+      "eu.kanade.tachiyomi.data.library.LibraryUpdateSelectionStoreTest": 7,
+      "eu.kanade.tachiyomi.data.library.LibraryUpdateSummaryConsentTest": 9,
+      "eu.kanade.tachiyomi.data.library.LibraryUpdateSummaryTest": 5,
+      "eu.kanade.tachiyomi.data.library.TakimiUpdateAcceleratorTest": 7,
+      "eu.kanade.tachiyomi.data.sync.SyncEntrySelectionTest": 1,
+      "eu.kanade.tachiyomi.data.sync.SyncRemovalPolicyTest": 3,
+      "eu.kanade.tachiyomi.data.sync.SyncWorkPolicyTest": 3,
+      "eu.kanade.tachiyomi.data.sync.service.DriveAuthorizationAttemptsTest": 7,
+      "eu.kanade.tachiyomi.data.sync.service.DriveHttpIntegrationTest": 2,
+      "eu.kanade.tachiyomi.data.sync.service.DriveRevisionPolicyTest": 6,
+      "eu.kanade.tachiyomi.data.sync.service.SyncApplyPolicyTest": 4,
+      "eu.kanade.tachiyomi.data.sync.service.SyncEndpointPolicyTest": 4,
+      "eu.kanade.tachiyomi.data.sync.service.SyncHttpIntegrationTest": 12,
+      "eu.kanade.tachiyomi.data.sync.service.SyncMergePolicyTest": 10,
+      "eu.kanade.tachiyomi.data.sync.service.SyncNoOpPolicyTest": 7,
+      "eu.kanade.tachiyomi.data.sync.service.SyncServiceMergeTest": 9,
+      "eu.kanade.tachiyomi.data.sync.service.SyncSnapshotPolicyTest": 14,
+      "eu.kanade.tachiyomi.data.track.mdlist.MdListTest": 1,
+      "eu.kanade.tachiyomi.data.track.myanimelist.MyAnimeListLoginTest": 6,
+      "eu.kanade.tachiyomi.network.InFlightRequestsTest": 4,
+      "eu.kanade.tachiyomi.network.SourceFailureSignalTest": 11,
+      "eu.kanade.tachiyomi.ui.library.LibraryShelfInputsTest": 1,
+      "eu.kanade.tachiyomi.ui.library.MarathonQueueTest": 3,
+      "eu.kanade.tachiyomi.ui.library.TakimiLibraryAuditTest": 7,
+      "eu.kanade.tachiyomi.ui.library.TakimiReleasePredictorTest": 7,
+      "eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryErrorSelectionTest": 2,
+      "eu.kanade.tachiyomi.ui.manga.BridgeRecoveryPolicyTest": 5,
+      "eu.kanade.tachiyomi.ui.manga.PortableBookmarkPolicyTest": 4,
+      "eu.kanade.tachiyomi.ui.manga.PortableSnapshotPolicyTest": 12,
+      "eu.kanade.tachiyomi.ui.manga.RadarChapterPolicyTest": 6,
+      "eu.kanade.tachiyomi.ui.manga.RadarCachePolicyTest": 2,
+      "eu.kanade.tachiyomi.ui.manga.RadarErrorPolicyTest": 8,
+      "eu.kanade.tachiyomi.ui.manga.RadarHealthPolicyTest": 6,
+      "eu.kanade.tachiyomi.ui.manga.RadarIdentityPolicyTest": 3,
+      "eu.kanade.tachiyomi.ui.manga.RepairEvidenceTest": 15,
+      "eu.kanade.tachiyomi.ui.manga.WorkIdentityIntegrationTest": 3,
+      "eu.kanade.tachiyomi.ui.reader.BannerRuleTest": 4,
+      "eu.kanade.tachiyomi.ui.reader.PageBufferTest": 4,
+      "eu.kanade.tachiyomi.ui.reader.ReaderCooldownTest": 3,
+      "eu.kanade.tachiyomi.ui.reader.ReaderMotionTest": 6,
+      "eu.kanade.tachiyomi.ui.reader.ReaderTimerTest": 4,
+      "eu.kanade.tachiyomi.ui.reader.loader.PageRequestQueueTest": 11,
+      "eu.kanade.tachiyomi.ui.reader.model.ReaderChapterOwnershipTest": 9,
+      "eu.kanade.tachiyomi.ui.stats.ReadingActivityBucketsTest": 3,
+      "eu.kanade.tachiyomi.ui.stats.ReadingCalendarTest": 2,
+      "eu.kanade.tachiyomi.util.CrashCategoryTest": 3,
+      "eu.kanade.tachiyomi.util.MangaCoverEditTest": 2,
+      "eu.kanade.tachiyomi.util.TakimiTitleEngineTest": 3,
+      "eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriterTest": 6,
+      "exh.md.network.MangaDexAuthInterceptorTest": 20,
+      "exh.md.network.MangaDexLoginHelperTest": 9,
+      "mihon.core.migration.MigratorTest": 6,
+      "mihon.domain.migration.usecases.MigrationLibraryStampTest": 3,
+      "mihon.domain.migration.usecases.MigrationRecoveryPolicyTest": 7,
+      "mihon.domain.migration.usecases.TakimiMigrationJournalTest": 10,
+      "mihon.domain.source.interactor.RemoteMetadataChangeTest": 2,
+      "mihon.domain.source.interactor.UpdateMangaFromRemoteTest": 12,
+      "tachiyomi.data.source.CataloguePagePersistenceTest": 1
+    },
+    "backup": {
+      "mode": "batch",
+      "titles": 2000,
+      "chapters_per_title": 32,
+      "max_heap_bytes": 536870912,
+      "payload_bytes": 2670806,
+      "sha256": "4afef90584d9f9df0551da43c541358276e2b7018c9fba255816997f5a138c7d",
+      "encode": {
+        "ms": 519,
+        "heap_peak_sampled_bytes": 84892184
+      },
+      "decode": {
+        "ms": 332,
+        "heap_peak_sampled_bytes": 83961800
+      }
+    },
+    "executed": 702
+  },
+  "android": {
+    "number": 33,
+    "id": 48986185854,
+    "sha": "c078e2486f072b5fee4a2cacc1aadea8ac89cd9b",
+    "result": "success",
+    "assemble": 150670085965,
+    "matrix": [
+      {
+        "api": 36,
+        "os_page_bytes": 4096,
+        "job": 150672125956,
+        "artifact": 16622513048,
+        "passed": 55,
+        "upgrade": {
+          "plain": {
+            "ms": 35,
+            "used_pages_before": 414,
+            "used_pages_after": 471,
+            "db_page_bytes": 4096
+          },
+          "cipher": {
+            "ms": 932,
+            "used_pages_before": 425,
+            "used_pages_after": 480,
+            "db_page_bytes": 4096
+          }
+        },
+        "synthetic_secret_checks": {
+          "markers": 11,
+          "windows": {
+            "consentAndPrivateBackup": 468,
+            "rotationAndQueuedSync": 482,
+            "stopOnlyImmediateSync": 329,
+            "sendFirstSnapshot": 472,
+            "removeFromSecondProfile": 504,
+            "replayAndReAdd": 600,
+            "confirmAndCancelPeriodic": 588
+          }
+        },
+        "partial_archive_restored": 1805,
+        "full": {
+          "mode": 2,
+          "ms": 387423,
+          "ok": 1805,
+          "queued": 1805,
+          "reached_ms": 198005,
+          "remaining": 541,
+          "sources": 2,
+          "largest_queue": 441,
+          "tail_ms": 189393
+        }
+      },
+      {
+        "api": 37,
+        "os_page_bytes": 4096,
+        "job": 150672126289,
+        "artifact": 16622004369,
+        "passed": 55,
+        "upgrade": {
+          "plain": {
+            "ms": 50,
+            "used_pages_before": 414,
+            "used_pages_after": 471,
+            "db_page_bytes": 4096
+          },
+          "cipher": {
+            "ms": 1067,
+            "used_pages_before": 425,
+            "used_pages_after": 480,
+            "db_page_bytes": 4096
+          }
+        },
+        "synthetic_secret_checks": {
+          "markers": 11,
+          "windows": {
+            "consentAndPrivateBackup": 353,
+            "rotationAndQueuedSync": 250,
+            "stopOnlyImmediateSync": 398,
+            "sendFirstSnapshot": 374,
+            "removeFromSecondProfile": 402,
+            "replayAndReAdd": 377,
+            "confirmAndCancelPeriodic": 423
+          }
+        },
+        "partial_archive_restored": 1805,
+        "full": {
+          "mode": 2,
+          "ms": 388116,
+          "ok": 1805,
+          "queued": 1805,
+          "reached_ms": 198216,
+          "remaining": 541,
+          "sources": 2,
+          "largest_queue": 442,
+          "tail_ms": 189892
+        }
+      },
+      {
+        "api": 37,
+        "os_page_bytes": 16384,
+        "job": 150672125719,
+        "artifact": 16621724540,
+        "passed": 55,
+        "upgrade": {
+          "plain": {
+            "ms": 32,
+            "used_pages_before": 414,
+            "used_pages_after": 471,
+            "db_page_bytes": 4096
+          },
+          "cipher": {
+            "ms": 839,
+            "used_pages_before": 425,
+            "used_pages_after": 480,
+            "db_page_bytes": 4096
+          }
+        },
+        "synthetic_secret_checks": {
+          "markers": 11,
+          "windows": {
+            "consentAndPrivateBackup": 348,
+            "rotationAndQueuedSync": 299,
+            "stopOnlyImmediateSync": 189,
+            "sendFirstSnapshot": 241,
+            "removeFromSecondProfile": 455,
+            "replayAndReAdd": 283,
+            "confirmAndCancelPeriodic": 526
+          }
+        },
+        "partial_archive_restored": 1805,
+        "full": {
+          "mode": 0,
+          "ms": 277420,
+          "ok": 1805,
+          "queued": 1805,
+          "reached_ms": 162258,
+          "remaining": 541,
+          "sources": 2,
+          "largest_queue": 387,
+          "tail_ms": 115150
+        }
+      }
+    ],
+    "contracts": [
+      "seedQueue",
+      "verifyQueueInNewProcess",
+      "decodeReaderFormats",
+      "archiveModesAndEpub",
+      "readerDiskCache",
+      "readerChapterOwnership",
+      "nativeSpread",
+      "selectedPageDecodeFailure",
+      "galleryReplacementSurvivesSourceFailure",
+      "rotateLocalReader",
+      "seedMarathonQueue",
+      "marathonQueueAfterRestart",
+      "readerImageRules",
+      "cruiseLocalReader",
+      "readerCooldownSurvivesRotation",
+      "webViewRecoversAfterRendererExit",
+      "rotatedExtensionLoadsAcrossGenerations",
+      "tlsToLocalSource",
+      "loseAndRegainDownloadNetwork",
+      "cancelForegroundRestore",
+      "revokedDocumentGrantAfterAdmission",
+      "systemTimeoutForegroundRestore",
+      "seedNativeRotation",
+      "verifyNativeRotation",
+      "restoreEditAndExchange",
+      "interruptAndReenter",
+      "legacyDuplicates",
+      "mergeOwnershipAndHistory",
+      "concurrentFavoriteEvents",
+      "historyReplayAndReset",
+      "seedDurableEdits",
+      "recoverDurableEdits",
+      "upgradeBothDrivers",
+      "aliasAndBridge",
+      "retireBridgeAndSeedRules",
+      "restoredRulesAndPrediction",
+      "journalAndRadarEvidence",
+      "verifyJournalAndStorageFailures",
+      "expireRadarWhileOpen",
+      "competingShelfChanges",
+      "consentAndPrivateBackup",
+      "rotationAndQueuedSync",
+      "stopOnlyImmediateSync",
+      "failedMigrationConfirmation",
+      "demandAndInvalidation",
+      "switchStorageRoots",
+      "reopenStorageRoot",
+      "sendFirstSnapshot",
+      "removeFromSecondProfile",
+      "replayAndReAdd",
+      "confirmAndCancelPeriodic"
+    ],
+    "additional_runs": [
+      "library-workload",
+      "settings-night-no",
+      "settings-night-yes",
+      "full-library"
+    ]
+  },
+  "prior_run": {
+    "verify": {
+      "number": 100,
+      "id": 48984303534,
+      "job": 150664116115,
+      "sha": "90b8f2e46a8fc17320d4c63d28d218799575ff16",
+      "result": "success",
+      "test_artifact": 16621596108,
+      "lint_artifact": 16621895266,
+      "sqlite": 50,
+      "lint": {
+        "Warning": 193,
+        "Hint": 6
+      },
+      "lint_comparison_to_95": {
+        "added": 0,
+        "removed": 11
+      },
+      "by_module": {
+        "domain": 149,
+        "core": 25,
+        "app": 527
+      },
+      "backup": {
+        "mode": "batch",
+        "titles": 2000,
+        "chapters_per_title": 32,
+        "max_heap_bytes": 536870912,
+        "payload_bytes": 2670806,
+        "sha256": "4afef90584d9f9df0551da43c541358276e2b7018c9fba255816997f5a138c7d",
+        "encode": {
+          "ms": 610,
+          "heap_peak_sampled_bytes": 83922728
+        },
+        "decode": {
+          "ms": 500,
+          "heap_peak_sampled_bytes": 84565696
+        }
+      },
+      "executed": 701
+    },
+    "android": {
+      "number": 32,
+      "id": 48984303555,
+      "sha": "90b8f2e46a8fc17320d4c63d28d218799575ff16",
+      "result": "success",
+      "assemble": 150664116014,
+      "matrix": [
+        {
+          "api": 36,
+          "os_page_bytes": 4096,
+          "job": 150667433353,
+          "artifact": 16621629460,
+          "passed": 53,
+          "upgrade": {
+            "plain": {
+              "ms": 41,
+              "used_pages_before": 414,
+              "used_pages_after": 471,
+              "db_page_bytes": 4096
+            },
+            "cipher": {
+              "ms": 1129,
+              "used_pages_before": 425,
+              "used_pages_after": 480,
+              "db_page_bytes": 4096
+            }
+          },
+          "partial_archive_restored": 1805,
+          "full": {
+            "mode": 2,
+            "ms": 387525,
+            "ok": 1805,
+            "queued": 1805,
+            "reached_ms": 198072,
+            "remaining": 541,
+            "sources": 2,
+            "largest_queue": 442,
+            "tail_ms": 189441
+          }
+        },
+        {
+          "api": 37,
+          "os_page_bytes": 4096,
+          "job": 150667433311,
+          "artifact": 16621754018,
+          "passed": 53,
+          "upgrade": {
+            "plain": {
+              "ms": 44,
+              "used_pages_before": 414,
+              "used_pages_after": 471,
+              "db_page_bytes": 4096
+            },
+            "cipher": {
+              "ms": 917,
+              "used_pages_before": 425,
+              "used_pages_after": 480,
+              "db_page_bytes": 4096
+            }
+          },
+          "partial_archive_restored": 1805,
+          "full": {
+            "mode": 2,
+            "ms": 388103,
+            "ok": 1805,
+            "queued": 1805,
+            "reached_ms": 198165,
+            "remaining": 541,
+            "sources": 2,
+            "largest_queue": 442,
+            "tail_ms": 189929
+          }
+        },
+        {
+          "api": 37,
+          "os_page_bytes": 16384,
+          "job": 150667433394,
+          "artifact": 16621658639,
+          "passed": 53,
+          "upgrade": {
+            "plain": {
+              "ms": 25,
+              "used_pages_before": 414,
+              "used_pages_after": 471,
+              "db_page_bytes": 4096
+            },
+            "cipher": {
+              "ms": 666,
+              "used_pages_before": 425,
+              "used_pages_after": 480,
+              "db_page_bytes": 4096
+            }
+          },
+          "partial_archive_restored": 1805,
+          "full": {
+            "mode": 0,
+            "ms": 277588,
+            "ok": 1805,
+            "queued": 1805,
+            "reached_ms": 162360,
+            "remaining": 541,
+            "sources": 2,
+            "largest_queue": 387,
+            "tail_ms": 115215
+          }
+        }
+      ]
+    }
+  },
+  "gradle": {
+    "before": {
+      "modules": 16,
+      "edges": 41
+    },
+    "after": {
+      "modules": 15,
+      "edges": 40
+    },
+    "removed": [
+      "app → telemetry"
+    ],
+    "dependencies": {
+      "app": [
+        "core-metadata",
+        "core:archive",
+        "core:common",
+        "data",
+        "domain",
+        "flagkit",
+        "i18n",
+        "i18n-kmk",
+        "i18n-sy",
+        "presentation-core",
+        "presentation-widget",
+        "source-api",
+        "source-local"
+      ],
+      "core-metadata": [
+        "source-api"
+      ],
+      "core:archive": [
+        "core:common"
+      ],
+      "core:common": [
+        "i18n",
+        "i18n-sy"
+      ],
+      "data": [
+        "core:common",
+        "domain",
+        "source-api"
+      ],
+      "domain": [
+        "core:common",
+        "source-api"
+      ],
+      "i18n": [],
+      "i18n-kmk": [],
+      "flagkit": [
+        "core:common"
+      ],
+      "i18n-sy": [],
+      "macrobenchmark": [],
+      "presentation-core": [
+        "core:common",
+        "i18n",
+        "i18n-sy"
+      ],
+      "presentation-widget": [
+        "core:common",
+        "domain",
+        "i18n",
+        "presentation-core"
+      ],
+      "source-api": [
+        "core:common",
+        "i18n",
+        "i18n-sy"
+      ],
+      "source-local": [
+        "core-metadata",
+        "core:archive",
+        "core:common",
+        "domain",
+        "i18n",
+        "i18n-sy",
+        "source-api"
+      ]
+    }
+  },
+  "progress": {
+    "full": 70.2911,
+    "core": 71.9849,
+    "accepted_total": 18,
+    "accepted_now": [
+      "DB-01",
+      "DB-02",
+      "DB-04",
+      "DB-07",
+      "P-016",
+      "P-017",
+      "P-019",
+      "RAD-01",
+      "P-028"
+    ],
+    "packages": {
+      "P-001": {
+        "before": 63.8889,
+        "after": 63.8889
+      },
+      "BK-01": {
+        "before": 61.1111,
+        "after": 61.1111
+      },
+      "BK-02": {
+        "before": 61.1111,
+        "after": 61.1111
+      },
+      "BK-03": {
+        "before": 59.7222,
+        "after": 59.7222
+      },
+      "DB-01": {
+        "before": 100.0,
+        "after": 100.0
+      },
+      "DB-02": {
+        "before": 100.0,
+        "after": 100.0
+      },
+      "DB-03": {
+        "before": 66.6667,
+        "after": 66.6667
+      },
+      "DB-04": {
+        "before": 100.0,
+        "after": 100.0
+      },
+      "DB-05": {
+        "before": 75.0,
+        "after": 75.0
+      },
+      "DB-06": {
+        "before": 62.5,
+        "after": 62.5
+      },
+      "DB-07": {
+        "before": 100.0,
+        "after": 100.0
+      },
+      "DB-08": {
+        "before": 66.6667,
+        "after": 66.6667
+      },
+      "DB-09": {
+        "before": 62.5,
+        "after": 62.5
+      },
+      "DB-10": {
+        "before": 62.5,
+        "after": 62.5
+      },
+      "DB-11": {
+        "before": 68.75,
+        "after": 68.75
+      },
+      "DB-12": {
+        "before": 62.5,
+        "after": 62.5
+      },
+      "P-003": {
+        "before": 61.1111,
+        "after": 61.1111
+      },
+      "P-004": {
+        "before": 56.25,
+        "after": 56.25
+      },
+      "P-005": {
+        "before": 41.6667,
+        "after": 41.6667
+      },
+      "P-006": {
+        "before": 66.3889,
+        "after": 66.3889
+      },
+      "P-007": {
+        "before": 41.6667,
+        "after": 41.6667
+      },
+      "P-008": {
+        "before": 61.1111,
+        "after": 61.1111
+      },
+      "P-009": {
+        "before": 41.6667,
+        "after": 41.6667
+      },
+      "PRIV-01": {
+        "before": 65.2778,
+        "after": 65.2778
+      },
+      "PRIV-02": {
+        "before": 75.0,
+        "after": 75.0
+      },
+      "SYNC-01": {
+        "before": 56.25,
+        "after": 56.25
+      },
+      "SYNC-02": {
+        "before": 64.5833,
+        "after": 64.5833
+      },
+      "SYNC-03": {
+        "before": 75.0,
+        "after": 75.0
+      },
+      "SYNC-04": {
+        "before": 66.6667,
+        "after": 66.6667
+      },
+      "SYNC-05": {
+        "before": 59.0278,
+        "after": 59.0278
+      },
+      "P-014": {
+        "before": 75.0,
+        "after": 75.0
+      },
+      "P-015": {
+        "before": 75.0,
+        "after": 75.0
+      },
+      "P-016": {
+        "before": 100.0,
+        "after": 100.0
+      },
+      "P-017": {
+        "before": 100.0,
+        "after": 100.0
+      },
+      "P-018": {
+        "before": 60.4167,
+        "after": 60.4167
+      },
+      "P-019": {
+        "before": 100.0,
+        "after": 100.0
+      },
+      "P-020": {
+        "before": 65.2778,
+        "after": 65.2778
+      },
+      "P-021": {
+        "before": 75.0,
+        "after": 75.0
+      },
+      "P-023": {
+        "before": 58.3333,
+        "after": 58.3333
+      },
+      "P-024": {
+        "before": 58.3333,
+        "after": 58.3333
+      },
+      "RAD-01": {
+        "before": 100.0,
+        "after": 100.0
+      },
+      "P-025": {
+        "before": 70.2083,
+        "after": 70.2083
+      },
+      "P-026": {
+        "before": 58.3333,
+        "after": 58.3333
+      },
+      "P-027": {
+        "before": 67.9293,
+        "after": 67.9293
+      },
+      "P-028": {
+        "before": 100.0,
+        "after": 100.0
+      },
+      "P-029": {
+        "before": 58.3333,
+        "after": 58.3333
+      },
+      "P-030": {
+        "before": 63.8889,
+        "after": 63.8889
+      },
+      "ARCH-01": {
+        "before": 66.6667,
+        "after": 66.6667
+      },
+      "P-040": {
+        "before": 75.0,
+        "after": 75.0
+      },
+      "P-041": {
+        "before": 75.0,
+        "after": 75.0
+      },
+      "P-053": {
+        "before": 41.6667,
+        "after": 41.6667
+      }
+    }
+  }
+}

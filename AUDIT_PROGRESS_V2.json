@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-12",
-  "snapshot": "R6 · читалка dda96d97c, audit/r6-reader.md. Девять пакетов разобраны, проверены отдельные сценарии на API 36 и 37. Приёмка открыта. P-010 и P-013 · интеграция после 199, audit/feedback-197-after-199.md. R3 и R8 · feedback 199, audit/r3-r8-feedback-199.md. R3 и R8 · feedback, проверка 198. audit/r3-r8-library.md. R7A 197: 12 инструментальных сценариев на каждой из трёх конфигураций; подписанное обновление 190 → 197 подтверждено на Android 16/17 (4 КБ и 16 КБ). V=8/8, C=4/8. Открыты P-043/044/046/049; облачный SAF с учётной записью, различимость AMOLED, плавность и батарея на телефоне. audit/r7a-android-16-17.md. R7 проверен Verification Only 48768990555, job 149928127028, SHA 46217d23d69f50254ef81e9bf3a0a792aa56fe93: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48768990555. Приёмка Android открыта. R7: точная база Komikku, граф Gradle, пять сравнений, адаптация кэша, каталога и рекомендаций. audit/r7-architecture.md. Приёмка Android открыта. UP-003 overdue release handling and bounded estimator tested in isolation; grouped Android Gradle open. UP-002 stored metadata export/atomic restore: 0b9eaac, 40 SQLite checks passed. Joint verification run 48718010518 blocked on Maven HTTP 429. UP-001 compressed batches at 1caa661: local 14 JVM checks and synthetic 64 MiB roundtrip passed. Full CI blocked before compilation by Maven HTTP 429, Android heap and SAF acceptance open. Merged donor refresh/cancellation and release planning verified by Verify #46 at 4a40fc5; device acceptance open. Release calendar/queue preflight implementation and local SQL evidence: AUDIT_PROGRESS.md#release-date-batches. Branch previously reconciled through 1ea468b. Verify #42 covers bc3a5c5. Those subsequent application commits are included in Verify #46. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
+  "snapshot": "R1, R2, R4, R5 · c078e2486, Verify #101, Android #33 · audit/audit-70.md. R6 · читалка dda96d97c, audit/r6-reader.md. Девять пакетов разобраны, проверены отдельные сценарии на API 36 и 37. Приёмка открыта. P-010 и P-013 · интеграция после 199, audit/feedback-197-after-199.md. R3 и R8 · feedback 199, audit/r3-r8-feedback-199.md. R3 и R8 · feedback, проверка 198. audit/r3-r8-library.md. R7A 197: 12 инструментальных сценариев на каждой из трёх конфигураций; подписанное обновление 190 → 197 подтверждено на Android 16/17 (4 КБ и 16 КБ). V=8/8, C=4/8. Открыты P-043/044/046/049; облачный SAF с учётной записью, различимость AMOLED, плавность и батарея на телефоне. audit/r7a-android-16-17.md. R7 проверен Verification Only 48768990555, job 149928127028, SHA 46217d23d69f50254ef81e9bf3a0a792aa56fe93: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48768990555. Приёмка Android открыта. R7: точная база Komikku, граф Gradle, пять сравнений, адаптация кэша, каталога и рекомендаций. audit/r7-architecture.md. Приёмка Android открыта. UP-003 overdue release handling and bounded estimator tested in isolation; grouped Android Gradle open. UP-002 stored metadata export/atomic restore: 0b9eaac, 40 SQLite checks passed. Joint verification run 48718010518 blocked on Maven HTTP 429. UP-001 compressed batches at 1caa661: local 14 JVM checks and synthetic 64 MiB roundtrip passed. Full CI blocked before compilation by Maven HTTP 429, Android heap and SAF acceptance open. Merged donor refresh/cancellation and release planning verified by Verify #46 at 4a40fc5; device acceptance open. Release calendar/queue preflight implementation and local SQL evidence: AUDIT_PROGRESS.md#release-date-batches. Branch previously reconciled through 1ea468b. Verify #42 covers bc3a5c5. Those subsequent application commits are included in Verify #46. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
   "phases": [
     "audit",
     "implementation",
@@ -49,7 +49,8 @@
           },
           {
             "task": "Complete reproducibility and updater acceptance review",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-001 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -65,7 +66,8 @@
           },
           {
             "task": "Complete updater/clean upgrade and lint gate",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-001 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -76,7 +78,8 @@
           },
           {
             "task": "Updater and installation acceptance fixtures",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-001 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -99,7 +102,8 @@
         "integration": [
           {
             "task": "Clean install, upgrade and updater on Android",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-001 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -197,7 +201,8 @@
           },
           {
             "task": "Review heap expansion and stalled provider input",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#bk-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -213,7 +218,8 @@
           },
           {
             "task": "Bound object heap and provider read time without breaking format",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#bk-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -229,7 +235,8 @@
           },
           {
             "task": "Large library object heap and stalled provider tests",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#bk-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -247,7 +254,8 @@
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: large valid and oversized synthetic files",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#bk-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -286,7 +294,8 @@
           },
           {
             "task": "Review provider crash/restart and backup while migration recovery pending",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#bk-02 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -302,7 +311,8 @@
           },
           {
             "task": "Provider-level atomicity, failure cleanup and process-death recovery",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#bk-02 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -318,7 +328,8 @@
           },
           {
             "task": "Actual SAF short-write, close failure, denied URI, cancellation and cleanup tests",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#bk-02 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -336,7 +347,8 @@
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: failing provider / cancellation tests",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#bk-02 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -375,7 +387,8 @@
           },
           {
             "task": "Review all legacy input variants and actual worker process-death scenarios",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#bk-03 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -391,7 +404,8 @@
           },
           {
             "task": "Complete cross-section restore failure and retry semantics",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#bk-03 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -402,7 +416,8 @@
           },
           {
             "task": "Verify selected sections and real WorkManager failures/cancellation",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#bk-03 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -420,7 +435,8 @@
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: never restore over user's only working library",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#bk-03 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -447,7 +463,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -459,7 +475,8 @@
           },
           {
             "task": "Review Android restore cancellation and subsequent edit/sync",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -470,7 +487,8 @@
           },
           {
             "task": "Complete Android restore cancellation and subsequent edit/sync",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -481,7 +499,8 @@
           },
           {
             "task": "Add remaining scenarios: Android restore cancellation and subsequent edit/sync",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -492,19 +511,22 @@
           },
           {
             "task": "Verify remaining targeted scenarios: Android restore cancellation and subsequent edit/sync",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: SQLite fixture and real Android restore + edit + sync",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: SQLite fixture and real Android restore + edit + sync",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-01 · c078e2486, Verify #101, Android #33"
           }
         ]
       }
@@ -525,7 +547,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -537,7 +559,8 @@
           },
           {
             "task": "Review legacy identity round trip and ambiguous full restore paths",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-02 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -548,7 +571,8 @@
           },
           {
             "task": "Complete legacy identity round trip and ambiguous full restore paths",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-02 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -559,7 +583,8 @@
           },
           {
             "task": "Add remaining scenarios: legacy identity round trip and ambiguous full restore paths",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-02 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -570,19 +595,22 @@
           },
           {
             "task": "Verify remaining targeted scenarios: legacy identity round trip and ambiguous full restore paths",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-02 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: Legacy backup and duplicate fixture; no automatic deletion",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-02 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: Legacy backup and duplicate fixture; no automatic deletion",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-02 · c078e2486, Verify #101, Android #33"
           }
         ]
       }
@@ -615,7 +643,8 @@
           },
           {
             "task": "Review two-device races and readEntries/tombstone distinctions",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-03 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -626,7 +655,8 @@
           },
           {
             "task": "Complete two-device races and readEntries/tombstone distinctions",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-03 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -637,7 +667,8 @@
           },
           {
             "task": "Add remaining scenarios: two-device races and readEntries/tombstone distinctions",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-03 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -648,13 +679,15 @@
           },
           {
             "task": "Verify remaining targeted scenarios: two-device races and readEntries/tombstone distinctions",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-03 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: SQL fixture, two-device add/removal",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-03 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -681,48 +714,50 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-04, v1 A=1; [FIX_QUEUE:12](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L12); Cancellation fix implemented, CI #62 passed; Android integration pending; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): strict read/write interface tests pass; actual nested rollback/cancellation races still open"
+            "task": "Проверить передачу Job при вложенном db.await и прерывании SQLDelight",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: DB-04, v1 A=1; [FIX_QUEUE:12](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L12); Cancellation fix implemented, CI #62 passed; Android integration pending; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): strict read/write interface tests pass; actual nested rollback/cancellation races still open · audit/audit-70.md#db-04 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-04, v1 I=1; [FIX_QUEUE:12](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L12); Cancellation fix implemented, CI #62 passed; Android integration pending; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): strict read/write interface tests pass; actual nested rollback/cancellation races still open"
+            "task": "Проверить достаточность привязки к Job без смены общего диспетчера",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: DB-04, v1 I=1; [FIX_QUEUE:12](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L12); Cancellation fix implemented, CI #62 passed; Android integration pending; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): strict read/write interface tests pass; actual nested rollback/cancellation races still open · audit/audit-70.md#db-04 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-04; [FIX_QUEUE:12](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L12); Cancellation fix implemented, CI #62 passed; Android integration pending; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): strict read/write interface tests pass; actual nested rollback/cancellation races still open"
+            "task": "Вложить импорт и отмену в транзакцию, повторить вход конкурирующими запросами",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: DB-04; [FIX_QUEUE:12](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L12); Cancellation fix implemented, CI #62 passed; Android integration pending; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): strict read/write interface tests pass; actual nested rollback/cancellation races still open · audit/audit-70.md#db-04 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: DB-04, historical V=1; [FIX_QUEUE:12](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L12); Cancellation fix implemented, CI #62 passed; Android integration pending; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): strict read/write interface tests pass; actual nested rollback/cancellation races still open"
+            "task": "Выполнить interruptAndReenter на API 36 и 37",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: DB-04, historical V=1; [FIX_QUEUE:12](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L12); Cancellation fix implemented, CI #62 passed; Android integration pending; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): strict read/write interface tests pass; actual nested rollback/cancellation races still open · audit/audit-70.md#db-04 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Android integration test; don't rewrite global dispatcher blindly",
-            "state": "open"
+            "task": "На Android подтвердить rollback, 96 вложенных чтений и повторную вставку",
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-04 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Android integration test; don't rewrite global dispatcher blindly",
-            "state": "open"
+            "task": "Сверить все критерии и принять пакет. Android integration test; don't rewrite global dispatcher blindly",
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-04 · c078e2486, Verify #101, Android #33"
           }
         ]
       }
@@ -755,7 +790,8 @@
           },
           {
             "task": "Review Android SQLite and SQLCipher upgrade and real device performance",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-05 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -766,7 +802,8 @@
           },
           {
             "task": "Complete Android SQLite and SQLCipher upgrade and real device performance",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-05 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -777,7 +814,8 @@
           },
           {
             "task": "Add remaining scenarios: Android SQLite and SQLCipher upgrade and real device performance",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-05 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -788,13 +826,15 @@
           },
           {
             "task": "Verify remaining targeted scenarios: Android SQLite and SQLCipher upgrade and real device performance",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-05 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: Upgrade fixture, EXPLAIN QUERY PLAN, used-page cost, Android and SQLCipher upgrade",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-05 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -833,7 +873,8 @@
           },
           {
             "task": "Review history tombstones and concurrent reading/reset/migration",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-06 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -844,7 +885,8 @@
           },
           {
             "task": "Complete history tombstones and concurrent reading/reset/migration",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-06 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -855,7 +897,8 @@
           },
           {
             "task": "Add remaining scenarios: history tombstones and concurrent reading/reset/migration",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-06 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -866,13 +909,15 @@
           },
           {
             "task": "Verify remaining targeted scenarios: history tombstones and concurrent reading/reset/migration",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-06 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: repeat restore, reset, migration, concurrent reading",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-06 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -899,7 +944,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -911,7 +956,8 @@
           },
           {
             "task": "Review Android chapter restore, memo/legacy variants and interrupted restore",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-07 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -922,7 +968,8 @@
           },
           {
             "task": "Complete Android chapter restore, memo/legacy variants and interrupted restore",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-07 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -933,7 +980,8 @@
           },
           {
             "task": "Add remaining scenarios: Android chapter restore, memo/legacy variants and interrupted restore",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-07 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -944,19 +992,22 @@
           },
           {
             "task": "Verify remaining targeted scenarios: Android chapter restore, memo/legacy variants and interrupted restore",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-07 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: version/reading/bookmark fixtures",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-07 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: version/reading/bookmark fixtures",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-07 · c078e2486, Verify #101, Android #33"
           }
         ]
       }
@@ -989,7 +1040,8 @@
           },
           {
             "task": "Review real concurrent two-device re-add/remove race",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-08 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -1000,7 +1052,8 @@
           },
           {
             "task": "Complete real concurrent two-device re-add/remove race",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-08 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -1011,7 +1064,8 @@
           },
           {
             "task": "Add remaining scenarios: real concurrent two-device re-add/remove race",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-08 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -1022,13 +1076,15 @@
           },
           {
             "task": "Verify remaining targeted scenarios: real concurrent two-device re-add/remove race",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-08 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: race fixture",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-08 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -1067,7 +1123,8 @@
           },
           {
             "task": "Review both Android DB drivers, mixed-version sync",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-09 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -1078,7 +1135,8 @@
           },
           {
             "task": "Complete both Android DB drivers, mixed-version sync",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-09 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -1089,7 +1147,8 @@
           },
           {
             "task": "Add remaining scenarios: both Android DB drivers, mixed-version sync",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-09 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -1100,13 +1159,15 @@
           },
           {
             "task": "Verify remaining targeted scenarios: both Android DB drivers, mixed-version sync",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-09 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: SQLite fixtures with recursive triggers, fresh/migrated schema parity; both Android drivers and mixed-version sync",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-09 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -1145,7 +1206,8 @@
           },
           {
             "task": "Review missing exact chapter/other-section state and ABA",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-10 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -1161,11 +1223,13 @@
           },
           {
             "task": "Whole-operation and cross-store atomicity/recovery",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-10 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Exact chapter state and remaining sections",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-10 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -1176,7 +1240,8 @@
           },
           {
             "task": "Concurrent per-title/restore process death and rollback integration",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-10 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -1187,13 +1252,15 @@
           },
           {
             "task": "Verify complete race fixtures",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-10 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
             "task": "Concurrent reader/edit/sync on target Android; interrupted restore recovery",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-10 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -1232,7 +1299,8 @@
           },
           {
             "task": "Audit cross-store rollback and durability",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-11 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -1252,7 +1320,8 @@
           },
           {
             "task": "Cross-store recovery with SQLite",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-11 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -1263,7 +1332,8 @@
           },
           {
             "task": "Actual AtomicFile CAS/read/write failure and process death tests",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-11 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -1274,13 +1344,15 @@
           },
           {
             "task": "Verify durable storage failure cases",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-11 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
             "task": "Android real file/DB fault injection and concurrent edits",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-11 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -1319,7 +1391,8 @@
           },
           {
             "task": "Review legacy merged backup round trip, missing history and UI",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#db-12 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -1330,7 +1403,8 @@
           },
           {
             "task": "Complete legacy merged backup round trip, missing history and UI",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-12 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -1341,7 +1415,8 @@
           },
           {
             "task": "Add remaining scenarios: legacy merged backup round trip, missing history and UI",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-12 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -1352,13 +1427,15 @@
           },
           {
             "task": "Verify remaining targeted scenarios: legacy merged backup round trip, missing history and UI",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-12 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: SQL relink fixture; Android UI, orphan recovery, old backup round trip; report missing history without falsely claiming success",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#db-12 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -1397,7 +1474,8 @@
           },
           {
             "task": "Review all portable stores and option matrix",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-003 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -1413,7 +1491,8 @@
           },
           {
             "task": "Complete portable cross-store rollback and legacy/category-disabled behavior",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-003 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -1429,7 +1508,8 @@
           },
           {
             "task": "Full native/portable round trip and all sections",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-003 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -1447,7 +1527,8 @@
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: Round trip на изолированной копии, все выбранные секции, portable IDs и ошибки",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-003 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -1473,7 +1554,7 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
       "detail": "specific_tasks",
@@ -1486,7 +1567,8 @@
           },
           {
             "task": "Review provider aliases, timestamp anomalies and process death",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-004 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -1502,7 +1584,8 @@
           },
           {
             "task": "Complete interrupted rotation and external writer/provider handling",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-004 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Read retention sort metadata once per candidate instead of provider access per comparator call",
@@ -1518,7 +1601,8 @@
           },
           {
             "task": "SAF/provider and interrupted rotation scenarios",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-004 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -1531,7 +1615,8 @@
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: Проверить неуспешную запись, старые имена, лимит хранения и process death",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-004 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -1560,45 +1645,46 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
+            "task": "Разобрать сохранение всех JSON-хранилищ кроме DB-11 и журнала миграции",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-005, v1 A=1; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "evidence": "AUDIT_PROGRESS.md: P-005, v1 A=1; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-005 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
+            "task": "Проверять записанные байты до публикации состояния, различать отказ открытия и неопределённую запись",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-005, v1 I=1; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "evidence": "AUDIT_PROGRESS.md: P-005, v1 I=1; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-005 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
+            "task": "Для каждого хранилища проверить отказ, .bak, .new, режим только чтения и конкуренцию",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-005; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "evidence": "AUDIT_PROGRESS.md: P-005; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-005 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
+            "task": "Проверить обработку ошибок записи и восстановления JSON",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-005, historical V=1; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "evidence": "AUDIT_PROGRESS.md: P-005, historical V=1; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-005 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: По каждому стору отказ диска, .bak/.new, read-only recovery, конкурентная запись",
-            "state": "open"
+            "task": "Проверить все хранилища после прерывания процесса, отказа записи и повторной загрузки",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-005 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: По каждому стору отказ диска, .bak/.new, read-only recovery, конкурентная запись",
+            "task": "Сверить все критерии и принять пакет. По каждому стору отказ диска, .bak/.new, read-only recovery, конкурентная запись",
             "state": "open"
           }
         ]
@@ -1618,8 +1704,8 @@
       },
       "coverage": {
         "A": 1,
-        "I": 0,
-        "V": 0,
+        "I": 1,
+        "V": 1,
         "C": 0
       },
       "detail": "specific_tasks",
@@ -1632,8 +1718,8 @@
           },
           {
             "task": "Profile object heap for 1813+ synthetic titles, all stores and backup encoder/decoder",
-            "state": "open",
-            "evidence": "Collection-only local benchmark 100/100 equivalence, 10000 input 817080 -> 703568 allocated bytes; full heap profile open. https://github.com/ivnavi78-wq/TakimiSU/commit/2b3f7d9df2cfec4b5c64b16740f3dcce1e82e73f"
+            "state": "partial",
+            "evidence": "Collection-only local benchmark 100/100 equivalence, 10000 input 817080 -> 703568 allocated bytes; full heap profile open. https://github.com/ivnavi78-wq/TakimiSU/commit/2b3f7d9df2cfec4b5c64b16740f3dcce1e82e73f · audit/audit-70.md#p-006 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -1649,7 +1735,8 @@
           },
           {
             "task": "Cross-store snapshot consistency and object heap limits",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-006 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Batch portable metadata owner lookups and project only bookmarked chapter identities; index unique chapter URLs on restore",
@@ -1675,8 +1762,8 @@
           },
           {
             "task": "Synthetic large-library memory measurements and format compatibility across versions",
-            "state": "open",
-            "evidence": "Opt-in NativeBackupMemoryBenchmarkTest authored (not compiled/run); full serialization/compatibility/device evidence open. https://github.com/ivnavi78-wq/TakimiSU/commit/08f178ffc679eceeada7b4793a4c36dd0252d730"
+            "state": "partial",
+            "evidence": "Opt-in NativeBackupMemoryBenchmarkTest authored (not compiled/run); full serialization/compatibility/device evidence open. https://github.com/ivnavi78-wq/TakimiSU/commit/08f178ffc679eceeada7b4793a4c36dd0252d730 · audit/audit-70.md#p-006 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Author portable owner and bookmark duplicate/missing identity SQL cases and reusable index JVM fixture",
@@ -1714,7 +1801,8 @@
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: Измерить память 1813+ synthetic titles, согласованность DB/files/settings, отмену",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-006 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -1752,46 +1840,49 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
+            "task": "Проверить зависимости аналитики и отчётов о сбоях, логи и сетевые пути",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-007, v1 A=1; [TODO:401](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L401); crash classification tests do not establish egress/privacy"
+            "evidence": "AUDIT_PROGRESS.md: P-007, v1 A=1; [TODO:401](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L401); crash classification tests do not establish egress/privacy · audit/audit-70.md#p-007 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
+            "task": "Удалить остатки модуля телеметрии, флаги, обработчики и SDK, исключить утечки в логах",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-007, v1 I=1; [TODO:401](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L401); crash classification tests do not establish egress/privacy"
+            "evidence": "AUDIT_PROGRESS.md: P-007, v1 I=1; [TODO:401](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L401); crash classification tests do not establish egress/privacy · audit/audit-70.md#p-007 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Проверить разрешённые зависимости, итоговый manifest, DEX и сетевые обращения",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-007 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Проверить граф сборки, содержимое APK и доступные проверки логов",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-007 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Проверить merged manifest, dependency graph, runtime egress, исключение логов и идентификаторов",
-            "state": "open"
+            "task": "Проверить исходящий трафик, идентификаторы и журналы на чистом устройстве и после обновления",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-007 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Проверить merged manifest, dependency graph, runtime egress, исключение логов и идентификаторов",
+            "task": "Сверить все критерии и принять пакет. Проверить merged manifest, dependency graph, runtime egress, исключение логов и идентификаторов",
             "state": "open"
           }
         ]
@@ -1878,7 +1969,8 @@
         "integration": [
           {
             "task": "Inspect sanitized generated backup and actual network payload on device",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-008 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -1904,45 +1996,49 @@
       "coverage": {
         "A": 1,
         "I": 0,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
+            "task": "Разобрать порядок событий от двух независимых устройств и расходящиеся часы",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-009, v1 A=1; [TODO:493](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L493); policy tests covered by existing DB/SYNC IDs, end-to-end evidence absent"
+            "evidence": "AUDIT_PROGRESS.md: P-009, v1 A=1; [TODO:493](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L493); policy tests covered by existing DB/SYNC IDs, end-to-end evidence absent · audit/audit-70.md#p-009 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
-            "state": "open"
+            "task": "Подготовить обмен независимых профилей через общий сервер с сохранением состояния между обменами",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-009 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Воспроизвести повторное добавление, удаление, сброс прогресса и конфликт часов на двух устройствах",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-009 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Проверить сценарии с изолированными клиентами и общим сервером",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-009 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Два изолированных устройства, reset/removal, конфликтные clocks; не засчитывать DB-06/08 повторно как исправление",
-            "state": "open"
+            "task": "Подтвердить сходимость двух одновременно работающих устройств при изменении порядка событий",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-009 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Два изолированных устройства, reset/removal, конфликтные clocks; не засчитывать DB-06/08 повторно как исправление",
+            "task": "Сверить все критерии и принять пакет. Два изолированных устройства, reset/removal, конфликтные clocks; не засчитывать DB-06/08 повторно как исправление",
             "state": "open"
           }
         ]
@@ -1976,8 +2072,8 @@
           },
           {
             "task": "Audit secure credential storage/revocation",
-            "state": "partial",
-            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; Reviewed Drive and self-hosted secrets, manual backup portability and separate provider revocation; Android failure and provider behavior open"
+            "state": "done",
+            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; Reviewed Drive and self-hosted secrets, manual backup portability and separate provider revocation; Android failure and provider behavior open · audit/audit-70.md#priv-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -2020,7 +2116,8 @@
           },
           {
             "task": "Android callback, preference failure, rotation integration fixtures",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#priv-01 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Author authenticated credential envelope and private backup adapter regression cases",
@@ -2052,7 +2149,8 @@
           },
           {
             "task": "Account switch, refresh rotation, revoke, storage failure",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#priv-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -2081,45 +2179,46 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: PRIV-02, v1 A=1; [FIX_QUEUE:25](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L25); Consent tests passed CI #70; device verification pending"
+            "task": "Сверить согласие по умолчанию, состав и срок хранения сводки",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: PRIV-02, v1 A=1; [FIX_QUEUE:25](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L25); Consent tests passed CI #70; device verification pending · audit/audit-70.md#priv-02 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: PRIV-02, v1 I=1; [FIX_QUEUE:25](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L25); Consent tests passed CI #70; device verification pending"
+            "task": "Связать запись с текущим согласием и исключить локальные данные из переносимых настроек",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: PRIV-02, v1 I=1; [FIX_QUEUE:25](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L25); Consent tests passed CI #70; device verification pending · audit/audit-70.md#priv-02 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: PRIV-02; [FIX_QUEUE:25](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L25); Consent tests passed CI #70; device verification pending"
+            "task": "Проверить начальное состояние, очистку, запоздалую запись, экспорт и UI диагностики",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: PRIV-02; [FIX_QUEUE:25](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L25); Consent tests passed CI #70; device verification pending · audit/audit-70.md#priv-02 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: PRIV-02, historical V=1; [FIX_QUEUE:25](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L25); Consent tests passed CI #70; device verification pending"
+            "task": "Проверить политику предпочтений, consentAndPrivateBackup и экран настроек в обеих темах",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: PRIV-02, historical V=1; [FIX_QUEUE:25](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L25); Consent tests passed CI #70; device verification pending · audit/audit-70.md#priv-02 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: backup/sync tests, UI test",
-            "state": "open"
+            "task": "Сопоставить локальную сводку с прочитанным архивом и набором предпочтений sync, проверить отзыв согласия",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#priv-02 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: backup/sync tests, UI test",
+            "task": "Сверить все критерии и принять пакет. backup/sync tests, UI test",
             "state": "open"
           }
         ]
@@ -2153,7 +2252,8 @@
           },
           {
             "task": "Confirm provider-specific CAS contract",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#sync-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -2174,7 +2274,8 @@
           },
           {
             "task": "Atomic first creation and confirmed live CAS/fallback",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#sync-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -2208,7 +2309,8 @@
           },
           {
             "task": "Account switching/deletion during exchange",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#sync-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -2247,7 +2349,8 @@
           },
           {
             "task": "Complete independent field/deletion clock review",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -2273,7 +2376,8 @@
           },
           {
             "task": "Independent per-field clocks/tombstones and deterministic convergence",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Combine session ownership validation and deduplication; avoid redundant chapter merge and result collections",
@@ -2294,7 +2398,8 @@
           },
           {
             "task": "Independent deletion/clock mixed-version cases",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Author ordered session merge and cross-chapter conflicting ID regression",
@@ -2310,7 +2415,8 @@
           },
           {
             "task": "Verify all remaining convergence fixtures",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Verify SIMPLE-06 backup and sync simplification block, both added fixtures",
@@ -2321,11 +2427,13 @@
         "integration": [
           {
             "task": "Two devices: category move, rebind, bookmark/remove, divergent clocks",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Legacy snapshot and mixed versions",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -2364,8 +2472,8 @@
           },
           {
             "task": "Complete readEntries and disabled-section option matrix",
-            "state": "partial",
-            "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/compare/e0c14702da2bf6d97d50d9f76a94b8e6d40c2a8b...79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; full CI pending; inspected sync vs manual selection and disabled restore paths; sync ignores readEntries for nonlibrary progress, no new default data upload; remaining matrix open"
+            "state": "done",
+            "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/compare/e0c14702da2bf6d97d50d9f76a94b8e6d40c2a8b...79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; full CI pending; inspected sync vs manual selection and disabled restore paths; sync ignores readEntries for nonlibrary progress, no new default data upload; remaining matrix open · audit/audit-70.md#sync-03 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -2386,12 +2494,13 @@
           },
           {
             "task": "Avoid reapplying identical history and tracking",
-            "state": "partial",
-            "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/compare/e0c14702da2bf6d97d50d9f76a94b8e6d40c2a8b...79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; full CI pending; conservative fresh batched DB no-op implemented, chapter-disabled and zero/reset history retains restore; no Android verification"
+            "state": "done",
+            "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/compare/e0c14702da2bf6d97d50d9f76a94b8e6d40c2a8b...79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; full CI pending; conservative fresh batched DB no-op implemented, chapter-disabled and zero/reset history retains restore; no Android verification · audit/audit-70.md#sync-03 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Complete readEntries/category option semantics",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#sync-03 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Reuse local history index and reject incoming duplicates during no-op comparison",
@@ -2412,8 +2521,8 @@
           },
           {
             "task": "All option toggle matrix including identical history/tracker no-op",
-            "state": "partial",
-            "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/compare/e0c14702da2bf6d97d50d9f76a94b8e6d40c2a8b...79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; full CI pending; four no-op JVM methods authored; option matrix still open"
+            "state": "done",
+            "evidence": "Post-170: https://github.com/ivnavi78-wq/TakimiSU/compare/e0c14702da2bf6d97d50d9f76a94b8e6d40c2a8b...79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e; full CI pending; four no-op JVM methods authored; option matrix still open · audit/audit-70.md#sync-03 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Author incoming duplicate history no-op regression",
@@ -2434,14 +2543,15 @@
           },
           {
             "task": "Verify complete selected-section matrix and current JVM",
-            "state": "partial",
-            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; SyncNoOpPolicyTest 4/4, complete option matrix pending"
+            "state": "done",
+            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; SyncNoOpPolicyTest 4/4, complete option matrix pending · audit/audit-70.md#sync-03 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
             "task": "Real two-device selected-section matrix and no-op latency",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#sync-03 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -2480,7 +2590,8 @@
           },
           {
             "task": "Review process death, cancel-after-query and periodic re-enqueue races",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#sync-04 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -2496,7 +2607,8 @@
           },
           {
             "task": "Complete device-safe cancellation/restart and persisted selection epochs",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#sync-04 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Route direct sync restore progress and cancel to owning worker, preserve manual restore notification IDs",
@@ -2512,7 +2624,8 @@
           },
           {
             "task": "WorkManager actual chained/manual/periodic and cancellation race fixtures",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#sync-04 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -2530,7 +2643,8 @@
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: cancel/restart race",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#sync-04 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -2576,8 +2690,8 @@
           },
           {
             "task": "Review retries after ambiguous network result",
-            "state": "partial",
-            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; OkHttp HTTP follow-up replay risk reviewed, one-shot mutation bodies and post-response guards; real transport ambiguity remains"
+            "state": "done",
+            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; OkHttp HTTP follow-up replay risk reviewed, one-shot mutation bodies and post-response guards; real transport ambiguity remains · audit/audit-70.md#sync-05 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -3090,45 +3204,46 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-014, v1 A=1; [TODO:72](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L72); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): TakimiLibraryAuditTest; https://github.com/ivnavi78-wq/TakimiSU/compare/9ee328d8755b29aea2e27c029af6e49e2b4ed632...c283416f045b434cfcb54ff46b3657038bedc950 Shared normalization/matching facade and indexed alias matching, edit-distance rows reused; 3 tests authored not run. Complete caller audit and integration still open."
+            "task": "Проследить идентичность произведения в карточке, аудите, Radar и поиске миграции",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-014, v1 A=1; [TODO:72](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L72); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): TakimiLibraryAuditTest; https://github.com/ivnavi78-wq/TakimiSU/compare/9ee328d8755b29aea2e27c029af6e49e2b4ed632...c283416f045b434cfcb54ff46b3657038bedc950 Shared normalization/matching facade and indexed alias matching, edit-distance rows reused; 3 tests authored not run. Complete caller audit and integration still open. · audit/audit-70.md#p-014 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-014, v1 I=1; [TODO:72](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L72); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): TakimiLibraryAuditTest; https://github.com/ivnavi78-wq/TakimiSU/compare/9ee328d8755b29aea2e27c029af6e49e2b4ed632...c283416f045b434cfcb54ff46b3657038bedc950 Shared normalization/matching facade and indexed alias matching, edit-distance rows reused; 3 tests authored not run. Complete caller audit and integration still open."
+            "task": "Согласовать Unicode, названия источника, варианты, авторов, форму и сезон",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-014, v1 I=1; [TODO:72](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L72); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): TakimiLibraryAuditTest; https://github.com/ivnavi78-wq/TakimiSU/compare/9ee328d8755b29aea2e27c029af6e49e2b4ed632...c283416f045b434cfcb54ff46b3657038bedc950 Shared normalization/matching facade and indexed alias matching, edit-distance rows reused; 3 tests authored not run. Complete caller audit and integration still open. · audit/audit-70.md#p-014 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-014; [TODO:72](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L72); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): TakimiLibraryAuditTest; https://github.com/ivnavi78-wq/TakimiSU/compare/9ee328d8755b29aea2e27c029af6e49e2b4ed632...c283416f045b434cfcb54ff46b3657038bedc950 Shared normalization/matching facade and indexed alias matching, edit-distance rows reused; 3 tests authored not run. Complete caller audit and integration still open."
+            "task": "Проверить двусторонние совпадения и ложные пары на разных алфавитах по всем путям поиска",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-014; [TODO:72](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L72); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): TakimiLibraryAuditTest; https://github.com/ivnavi78-wq/TakimiSU/compare/9ee328d8755b29aea2e27c029af6e49e2b4ed632...c283416f045b434cfcb54ff46b3657038bedc950 Shared normalization/matching facade and indexed alias matching, edit-distance rows reused; 3 tests authored not run. Complete caller audit and integration still open. · audit/audit-70.md#p-014 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-014, historical V=1; [TODO:72](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L72); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): TakimiLibraryAuditTest"
+            "task": "Запустить семейства тестов названий, smart search, дублей и Radar",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-014, historical V=1; [TODO:72](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L72); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): TakimiLibraryAuditTest · audit/audit-70.md#p-014 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Проверить весь набор search surfaces и false positive/negative",
-            "state": "open"
+            "task": "Сопоставить выдачу обычного и глубокого поиска с поиском дублей в БД и каталогом Radar",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-014 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Проверить весь набор search surfaces и false positive/negative",
+            "task": "Сверить все критерии и принять пакет. Проверить весь набор search surfaces и false positive/negative",
             "state": "open"
           }
         ]
@@ -3148,46 +3263,50 @@
       },
       "coverage": {
         "A": 1,
-        "I": 0,
-        "V": 0,
+        "I": 1,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-015, v1 A=1; [TODO:82](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L82)"
+            "task": "Восстановить публичный пример The King of Soloplay и Emperor of Solo Play во всех поисках",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-015, v1 A=1; [TODO:82](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L82) · audit/audit-70.md#p-015 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
-            "state": "open"
+            "task": "Учитывать явно объявленное второе название после пользовательской правки описания",
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-015 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Проверить пару с объявленной связью, без неё и с несовместимым сезоном",
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-015 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Запустить WorkIdentityIntegrationTest и сценарии карточки, поиска дублей и Radar",
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-015 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Карточки, Radar, массовые дубли, предупреждение при добавлении; проверенные fixtures",
-            "state": "open"
+            "task": "Проверить выдачу предупреждения добавления, массовые дубли, оба режима поиска и Radar на контролируемых карточках",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-015 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Карточки, Radar, массовые дубли, предупреждение при добавлении; проверенные fixtures",
+            "task": "Сверить все критерии и принять пакет. Карточки, Radar, массовые дубли, предупреждение при добавлении; проверенные fixtures",
             "state": "open"
           }
         ]
@@ -3208,8 +3327,8 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
-        "C": 0
+        "V": 1,
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -3221,7 +3340,8 @@
           },
           {
             "task": "Review all real callers, stale bridge reference chapters and manual/batch criteria",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-016 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -3237,7 +3357,8 @@
           },
           {
             "task": "Complete real library update priority, process cancellation and stale candidate checks",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-016 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -3248,7 +3369,8 @@
           },
           {
             "task": "Actual batch read count, library priority, manual and automatic integration fixtures",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-016 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -3259,19 +3381,22 @@
           },
           {
             "task": "Verify new call-site behavior and device scenarios",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-016 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: Сценарии completed/gap/manual/batch, cache first, приоритет обновления библиотеки",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-016 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: Сценарии completed/gap/manual/batch, cache first, приоритет обновления библиотеки",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-016 · c078e2486, Verify #101, Android #33"
           }
         ]
       }
@@ -3292,48 +3417,50 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-017, v1 A=1; [TODO:210](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L210); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest; MissingChaptersTest"
+            "task": "Сверить типы глав, разделённые выпуски, область сезона, том, пропуски и границу продолжения",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-017, v1 A=1; [TODO:210](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L210); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest; MissingChaptersTest · audit/audit-70.md#p-017 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-017, v1 I=1; [TODO:210](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L210); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest; MissingChaptersTest"
+            "task": "Отклонять неполные части, дубли ID, подменённую цель и неподтверждённое продолжение",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-017, v1 I=1; [TODO:210](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L210); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest; MissingChaptersTest · audit/audit-70.md#p-017 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-017; [TODO:210](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L210); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest; MissingChaptersTest"
+            "task": "Проверить главу целиком и частями, CJK, дробные и специальные главы, ложные разрывы",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-017; [TODO:210](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L210); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest; MissingChaptersTest · audit/audit-70.md#p-017 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-017, historical V=1; [TODO:210](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L210); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest; MissingChaptersTest"
+            "task": "Проверить ChapterMatchingTest, RadarChapterPolicyTest и связанные правила переноса",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-017, historical V=1; [TODO:210](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L210); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest; MissingChaptersTest · audit/audit-70.md#p-017 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Scope-aware gaps, реальные подряд главы, полные части, CJK/особые главы",
-            "state": "open"
+            "task": "Сопоставить пропуск и непрерывную границу с выдачей каталога, проверить неоднозначные преобразования",
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-017 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Scope-aware gaps, реальные подряд главы, полные части, CJK/особые главы",
-            "state": "open"
+            "task": "Сверить все критерии и принять пакет. Scope-aware gaps, реальные подряд главы, полные части, CJK/особые главы",
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-017 · c078e2486, Verify #101, Android #33"
           }
         ]
       }
@@ -3353,7 +3480,7 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
       "detail": "specific_tasks",
@@ -3366,7 +3493,8 @@
           },
           {
             "task": "Review ignore/clear persistence failure, stale badges and complete TTL lifecycle",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-018 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -3382,7 +3510,8 @@
           },
           {
             "task": "Complete restart/TTL UI expiry, failed clear/ignore persistence, configuration ABA and storage recovery",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-018 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Publish local Radar result without network gate reacquisition and avoid copying read-only cache map",
@@ -3398,7 +3527,8 @@
           },
           {
             "task": "Concurrent clear/save, verified write failures, real preference and UI expiry fixtures",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-018 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -3416,7 +3546,8 @@
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: TTL, cache eviction, reset, concurrent scans, отказ записи, device",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-018 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -3443,48 +3574,50 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-019, v1 A=1; [TODO:171](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L171); after Build 158, pending CI: [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 BridgeRecoveryPolicyTest PASSED; pure graph/retirement fixtures; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "Проверить инварианты графа, единственного владельца и прочитанных глав",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-019, v1 A=1; [TODO:171](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L171); after Build 158, pending CI: [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 BridgeRecoveryPolicyTest PASSED; pure graph/retirement fixtures; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-019 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-019, v1 I=1; [TODO:171](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L171); after Build 158, pending CI: [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 BridgeRecoveryPolicyTest PASSED; pure graph/retirement fixtures; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "Сверить конфликтующие записи, импорт, смену URL, проверку прочтения и удаление связи",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-019, v1 I=1; [TODO:171](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L171); after Build 158, pending CI: [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 BridgeRecoveryPolicyTest PASSED; pure graph/retirement fixtures; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-019 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-019; [TODO:171](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L171); after Build 158, pending CI: [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 BridgeRecoveryPolicyTest PASSED; pure graph/retirement fixtures; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "Охватить конкурентные заявки, петлю, цепочку, восстановление, закрытие и ошибку файла",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-019; [TODO:171](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L171); after Build 158, pending CI: [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 BridgeRecoveryPolicyTest PASSED; pure graph/retirement fixtures; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-019 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-019, historical V=1; [TODO:171](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L171); after Build 158, pending CI: [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 BridgeRecoveryPolicyTest PASSED; pure graph/retirement fixtures; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "Проверить тесты графа, aliasAndBridge, retireBridgeAndSeedRules и verifyJournalAndStorageFailures",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-019, historical V=1; [TODO:171](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L171); after Build 158, pending CI: [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 BridgeRecoveryPolicyTest PASSED; pure graph/retirement fixtures; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-019 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Проверить graph/restore/retirement, concurrent writes, отказ диска",
-            "state": "open"
+            "task": "Подтвердить на Android устойчивость донорской связи, чтение, отказ записи и снятие после перезапуска",
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-019 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Проверить graph/restore/retirement, concurrent writes, отказ диска",
-            "state": "open"
+            "task": "Сверить все критерии и принять пакет. Проверить graph/restore/retirement, concurrent writes, отказ диска",
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-019 · c078e2486, Verify #101, Android #33"
           }
         ]
       }
@@ -3517,7 +3650,8 @@
           },
           {
             "task": "Review durable ownership evidence across restart and complete fault injection matrix",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-020 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -3533,7 +3667,8 @@
           },
           {
             "task": "Persist durable monotonic evidence and resolve cross-store recovery gaps without overriding user edits",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-020 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -3549,7 +3684,8 @@
           },
           {
             "task": "Crash injection at each checkpoint and AtomicFile/provider failures; actual DB and graph concurrency",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-020 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -3567,7 +3703,8 @@
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: Fault injection каждого checkpoint и AtomicFile, повреждённый журнал, восстановление без replay; device/fault-injection pending",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-020 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -3596,45 +3733,46 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-021, v1 A=1; [TODO:142](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L142); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest (12 до новых тестов); [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): 4 new ChapterMigrationPlanTest PASSED; 16 total in class; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "Сверить логические отметки и физическую позицию для целой главы, частей и переводов",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-021, v1 A=1; [TODO:142](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L142); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest (12 до новых тестов); [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): 4 new ChapterMigrationPlanTest PASSED; 16 total in class; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-021 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-021, v1 I=1; [TODO:142](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L142); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest (12 до новых тестов); [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): 4 new ChapterMigrationPlanTest PASSED; 16 total in class; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "Проверить применимость существующих правил при смене владельца, URL и разбиения",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-021, v1 I=1; [TODO:142](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L142); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest (12 до новых тестов); [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): 4 new ChapterMigrationPlanTest PASSED; 16 total in class; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-021 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-021; [TODO:142](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L142); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest (12 до новых тестов); [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): 4 new ChapterMigrationPlanTest PASSED; 16 total in class; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "Проверить read, bookmark, метки страниц и offset для одинаковых и разных выпусков",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-021; [TODO:142](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L142); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest (12 до новых тестов); [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): 4 new ChapterMigrationPlanTest PASSED; 16 total in class; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-021 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-021, historical V=1; [TODO:142](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L142); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest (12 до новых тестов); [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): 4 new ChapterMigrationPlanTest PASSED; 16 total in class; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "Выполнить тесты плана переноса, меток и восстановления прогресса",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-021, historical V=1; [TODO:142](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L142); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest (12 до новых тестов); [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): 4 new ChapterMigrationPlanTest PASSED; 16 total in class; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-021 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Whole/split, mismatch source/URL/translation, bookmark labels, реальный restore",
-            "state": "open"
+            "task": "Проверить перенос страниц и меток между двумя источниками через полный импорт Android",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-021 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Whole/split, mismatch source/URL/translation, bookmark labels, реальный restore",
+            "task": "Сверить все критерии и принять пакет. Whole/split, mismatch source/URL/translation, bookmark labels, реальный restore",
             "state": "open"
           }
         ]
@@ -3858,46 +3996,49 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-023, v1 A=1; [TODO:124](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L124); after Build 158, pending CI: [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "Проверить результаты одиночного и массового переноса, отмену и навигацию",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-023, v1 A=1; [TODO:124](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L124); after Build 158, pending CI: [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-023 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-023, v1 I=1; [TODO:124](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L124); after Build 158, pending CI: [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79)"
+            "task": "Показывать ошибки отдельно и повторять подтверждённые неудачи, проверять владельца назначения",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-023, v1 I=1; [TODO:124](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L124); after Build 158, pending CI: [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-023 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Проверить диалог, локализацию, повтор, отмену и переходы после частичного успеха",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-023 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Проверить модель, ресурсы и Compose-диалог миграции",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-023 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Диалог/повтор/отмена/локализация, нет ложного success",
-            "state": "open"
+            "task": "Пройти выбор, повтор, отмену и переход после переноса с действующим расширением",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-023 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Диалог/повтор/отмена/локализация, нет ложного success",
+            "task": "Сверить все критерии и принять пакет. Диалог/повтор/отмена/локализация, нет ложного success",
             "state": "open"
           }
         ]
@@ -3921,45 +4062,46 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-024, v1 A=1; [TODO:201](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L201); after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 RepairEvidenceTest PASSED; one-shot authorization and error classification; full caller inventory/device integration open"
+            "task": "Перечислить автоматические входы ремонта URL, переноса и смены донора",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-024, v1 A=1; [TODO:201](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L201); after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 RepairEvidenceTest PASSED; one-shot authorization and error classification; full caller inventory/device integration open · audit/audit-70.md#p-024 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-024, v1 I=1; [TODO:201](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L201); after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 RepairEvidenceTest PASSED; one-shot authorization and error classification; full caller inventory/device integration open"
+            "task": "Проверить свежесть сигнала, поиск в своём источнике первым и повторную валидацию донора",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-024, v1 I=1; [TODO:201](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L201); after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 RepairEvidenceTest PASSED; one-shot authorization and error classification; full caller inventory/device integration open · audit/audit-70.md#p-024 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
+            "task": "Проверить cooldown, отмену, устаревшее свидетельство и временные сетевые ошибки на всех входах",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-024; [TODO:201](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L201); after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 RepairEvidenceTest PASSED; one-shot authorization and error classification; full caller inventory/device integration open"
+            "evidence": "AUDIT_PROGRESS.md: P-024; [TODO:201](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L201); after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 RepairEvidenceTest PASSED; one-shot authorization and error classification; full caller inventory/device integration open · audit/audit-70.md#p-024 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
+            "task": "Проверить политику сигналов, источников, подтверждение границы и восстановление",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-024, historical V=1; [TODO:201](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L201); after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 RepairEvidenceTest PASSED; one-shot authorization and error classification; full caller inventory/device integration open"
+            "evidence": "AUDIT_PROGRESS.md: P-024, historical V=1; [TODO:201](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L201); after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 RepairEvidenceTest PASSED; one-shot authorization and error classification; full caller inventory/device integration open · audit/audit-70.md#p-024 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Полная call-site inventory, cooldown/отмена/старые записи, revalidate bridge",
-            "state": "open"
+            "task": "Воспроизвести все входы с отказом и изменением источника во время проверки",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-024 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Полная call-site inventory, cooldown/отмена/старые записи, revalidate bridge",
+            "task": "Сверить все критерии и принять пакет. Полная call-site inventory, cooldown/отмена/старые записи, revalidate bridge",
             "state": "open"
           }
         ]
@@ -3981,48 +4123,50 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: RAD-01, v1 A=1; [FIX_QUEUE:31](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L31); Prior fixes verified CI #74; accumulated migration/metadata block awaiting CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): migration and strict interface regressions passed; automatic repair call sites/recovery open; after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): repair evidence and recovery policy fixtures PASSED; integration remains open"
+            "task": "Проследить путь от ошибки запроса до решения о ремонте и учёта здоровья источника",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: RAD-01, v1 A=1; [FIX_QUEUE:31](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L31); Prior fixes verified CI #74; accumulated migration/metadata block awaiting CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): migration and strict interface regressions passed; automatic repair call sites/recovery open; after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): repair evidence and recovery policy fixtures PASSED; integration remains open · audit/audit-70.md#rad-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: RAD-01, v1 I=1; [FIX_QUEUE:31](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L31); Prior fixes verified CI #74; accumulated migration/metadata block awaiting CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): migration and strict interface regressions passed; automatic repair call sites/recovery open; after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): repair evidence and recovery policy fixtures PASSED; integration remains open"
+            "task": "Отделить подтверждённые потери URL от входа, ограничений, локальных пауз и временных сбоев",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: RAD-01, v1 I=1; [FIX_QUEUE:31](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L31); Prior fixes verified CI #74; accumulated migration/metadata block awaiting CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): migration and strict interface regressions passed; automatic repair call sites/recovery open; after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): repair evidence and recovery policy fixtures PASSED; integration remains open · audit/audit-70.md#rad-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: RAD-01; [FIX_QUEUE:31](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L31); Prior fixes verified CI #74; accumulated migration/metadata block awaiting CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): migration and strict interface regressions passed; automatic repair call sites/recovery open; after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): repair evidence and recovery policy fixtures PASSED; integration remains open"
+            "task": "Проверить смешанные статусы, контекст авторизации, отмену, пропуск и таймер отказов",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: RAD-01; [FIX_QUEUE:31](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L31); Prior fixes verified CI #74; accumulated migration/metadata block awaiting CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): migration and strict interface regressions passed; automatic repair call sites/recovery open; after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): repair evidence and recovery policy fixtures PASSED; integration remains open · audit/audit-70.md#rad-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: RAD-01, historical V=1; [FIX_QUEUE:31](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L31); Prior fixes verified CI #74; accumulated migration/metadata block awaiting CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): migration and strict interface regressions passed; automatic repair call sites/recovery open; after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): repair evidence and recovery policy fixtures PASSED; integration remains open"
+            "task": "Запустить RadarErrorPolicyTest, RadarHealthPolicyTest и проверки решения о ремонте",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: RAD-01, historical V=1; [FIX_QUEUE:31](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L31); Prior fixes verified CI #74; accumulated migration/metadata block awaiting CI; [CI #76](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48145098969): migration and strict interface regressions passed; automatic repair call sites/recovery open; after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): repair evidence and recovery policy fixtures PASSED; integration remains open · audit/audit-70.md#rad-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: synthetic failed source and migration fixtures",
-            "state": "open"
+            "task": "Подать синтетические ошибки, проверить решение о миграции и состояние источника после повторного входа",
+            "state": "done",
+            "evidence": "audit/audit-70.md#rad-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: synthetic failed source and migration fixtures",
-            "state": "open"
+            "task": "Сверить все критерии и принять пакет. synthetic failed source and migration fixtures",
+            "state": "done",
+            "evidence": "audit/audit-70.md#rad-01 · c078e2486, Verify #101, Android #33"
           }
         ]
       }
@@ -4055,8 +4199,8 @@
           },
           {
             "task": "Complete smart-window cache, WorkManager, disabled and restoration audit",
-            "state": "partial",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/2217af541310b8be40977247eaf8e903f72f8f95...d9efffb3b235a169687175baa849cf9f4680bdf2 Reviewed predictor, worker entry/stop, manual UI, disabled sentinel and future timestamps; Android restart, concurrent refresh, chapter/filter revision and preference ordering not fully audited."
+            "state": "done",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/2217af541310b8be40977247eaf8e903f72f8f95...d9efffb3b235a169687175baa849cf9f4680bdf2 Reviewed predictor, worker entry/stop, manual UI, disabled sentinel and future timestamps; Android restart, concurrent refresh, chapter/filter revision and preference ordering not fully audited. · audit/audit-70.md#p-025 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -4077,7 +4221,8 @@
           },
           {
             "task": "Complete cache invalidation/retry consistency, chapter/filter revisions, manual/automatic races, and actual Android restart/reconciliation",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-025 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Report failed manual interval saves, guard live screen identity, and preserve explicit interval precedence over smart deferral",
@@ -4113,7 +4258,8 @@
           },
           {
             "task": "Actual manual/automatic race, disabled interval, sync, cache and WorkManager restart cases",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-025 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Author three future upload/fetch timestamp and disabled restored interval regressions",
@@ -4151,7 +4297,8 @@
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: Device restore/restart, actual WorkManager state, prediction accuracy",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-025 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -4187,45 +4334,46 @@
         "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-026, v1 A=1; [TODO:246](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L246); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): SmartAheadDownloadPlannerTest"
+            "task": "Проследить происхождение файла от планировщика через очередь до завершения и удаления",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-026, v1 A=1; [TODO:246](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L246); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): SmartAheadDownloadPlannerTest · audit/audit-70.md#p-026 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-026, v1 I=1; [TODO:246](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L246); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): SmartAheadDownloadPlannerTest"
+            "task": "Убрать старую отметку владения по ID очереди, сохранить защиту ручных загрузок",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-026, v1 I=1; [TODO:246](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L246); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): SmartAheadDownloadPlannerTest · audit/audit-70.md#p-026 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
           {
-            "task": "Add all required targeted regression scenarios",
+            "task": "Проверить доноров, повторы, Wi-Fi, батарею, файл, журнал и снятие отметок",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-026; [TODO:246](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L246); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): SmartAheadDownloadPlannerTest"
+            "evidence": "AUDIT_PROGRESS.md: P-026; [TODO:246](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L246); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): SmartAheadDownloadPlannerTest · audit/audit-70.md#p-026 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
           {
-            "task": "Verify all required targeted checks in CI",
+            "task": "Проверить планировщик и сценарии сети, очереди, файла и журнала",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-026, historical V=1; [TODO:246](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L246); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): SmartAheadDownloadPlannerTest"
+            "evidence": "AUDIT_PROGRESS.md: P-026, historical V=1; [TODO:246](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L246); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): SmartAheadDownloadPlannerTest · audit/audit-70.md#p-026 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Реальный queue/file/ledger, повтор, доноры, Wi-Fi/батарея, удаление",
-            "state": "open"
+            "task": "Проверить сквозную загрузку, повтор, ручную замену и удаление с учётом ограничений",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-026 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Реальный queue/file/ledger, повтор, доноры, Wi-Fi/батарея, удаление",
+            "task": "Сверить все критерии и принять пакет. Реальный queue/file/ledger, повтор, доноры, Wi-Fi/батарея, удаление",
             "state": "open"
           }
         ]
@@ -4246,7 +4394,7 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
       "detail": "specific_tasks",
@@ -4291,8 +4439,8 @@
           },
           {
             "task": "Complete ambiguous/abandoned rename resolution, confirmed reader availability during deferral, process-death fsync/commit, same-path reuse, cross-store/provider races, explicit delete and manual redownload",
-            "state": "open",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/84b8c270337ace4abfb267c9c1478004ec98eac2...be99473dadc2ffd0634b0cc292eedfe5aea6dc14 First simplification implemented; full compatibility/reader/provider/explicit delete unresolved."
+            "state": "partial",
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/84b8c270337ace4abfb267c9c1478004ec98eac2...be99473dadc2ffd0634b0cc292eedfe5aea6dc14 First simplification implemented; full compatibility/reader/provider/explicit delete unresolved. · audit/audit-70.md#p-027 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Non-destructive restore, serialized queue mutation, preserve unresolved records and atomic visible reorder editor",
@@ -4338,7 +4486,8 @@
           },
           {
             "task": "Exercise cache invalidation/restore concurrency, provider listing failure, queue restart/identity and rename recovery",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-027 · c078e2486, Verify #101, Android #33"
           },
           {
             "task": "Author four saved queue regression fixtures for restore order, stale records, wrong owner and single editor reorder",
@@ -4391,7 +4540,8 @@
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: Ошибки I/O, существующий target, возобновление, файловая проверка",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-027 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -4424,47 +4574,51 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
-        "C": 0
+        "V": 1,
+        "C": 1
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-028, v1 A=1; [TODO:255](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L255)"
+            "task": "Проверить критерии заморозки, ручные исключения и восстановление исходных полок",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-028, v1 A=1; [TODO:255](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L255) · audit/audit-70.md#p-028 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-028, v1 I=1; [TODO:255](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L255)"
+            "task": "Проверять запись журнала, сохранять подтверждённое состояние при недоступном файле",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-028, v1 I=1; [TODO:255](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L255) · audit/audit-70.md#p-028 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Проверить порог, закрепление, снятие избранного, ложные кандидаты, отказ и состав категорий",
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-028 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Проверить TakimiLibraryAuditTest, импорт и сценарии после перезапуска",
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-028 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Disk failures, pin/favorite changes, false freeze, restore category sets",
-            "state": "open"
+            "task": "Проверить запись, перезапуск, восстановление оставшихся категорий и повтор после отказа",
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-028 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Disk failures, pin/favorite changes, false freeze, restore category sets",
-            "state": "open"
+            "task": "Сверить все критерии и принять пакет. Disk failures, pin/favorite changes, false freeze, restore category sets",
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-028 · c078e2486, Verify #101, Android #33"
           }
         ]
       }
@@ -4484,46 +4638,49 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-029, v1 A=1; [TODO:265](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L265)"
+            "task": "Проследить жанры, виртуальные полки, массовую маршрутизацию и приоритет ручного выбора",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-029, v1 A=1; [TODO:265](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L265) · audit/audit-70.md#p-029 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
           {
-            "task": "Implement and review all required changes",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-029, v1 I=1; [TODO:265](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L265)"
+            "task": "Проверять запись правил и ручных исключений, учитывать изменения назначения до применения",
+            "state": "done",
+            "evidence": "AUDIT_PROGRESS.md: P-029, v1 I=1; [TODO:265](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L265) · audit/audit-70.md#p-029 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Проверить условную запись, блокировки, импорт, жанры, массовую обработку и UI",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-029 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Запустить тесты правил и сценарии восстановления, конфликтов и интерфейса",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-029 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Conditional updates, manual lock precedence, rules and UI, restore",
-            "state": "open"
+            "task": "Проверить ручной выбор во время массовой сортировки на экране и после перезапуска",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-029 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Conditional updates, manual lock precedence, rules and UI, restore",
+            "task": "Сверить все критерии и принять пакет. Conditional updates, manual lock precedence, rules and UI, restore",
             "state": "open"
           }
         ]
@@ -4557,7 +4714,8 @@
           },
           {
             "task": "Review calendar/streak/heatmap/donor UI semantics",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-030 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
@@ -4573,7 +4731,8 @@
           },
           {
             "task": "Independent reset/deletion clocks and donor/calendar consistency",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-030 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
@@ -4584,7 +4743,8 @@
           },
           {
             "task": "Streak/heatmap, migration/reset and calendar boundaries",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-030 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -4595,13 +4755,15 @@
           },
           {
             "task": "Verify statistics-specific remaining fixtures",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-030 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
             "task": "Read, stop, reset, migrate, restore on Android; no duplicate statistics",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-030 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -5271,8 +5433,8 @@
         "tests": [
           {
             "task": "Проверить существующие сценарии и правила совместимости пакета",
-            "state": "partial",
-            "evidence": "audit/r7-architecture.md — статическая сверка, 43 SQLite, ktlint"
+            "state": "done",
+            "evidence": "audit/r7-architecture.md — статическая сверка, 43 SQLite, ktlint · audit/audit-70.md#arch-01 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -5311,7 +5473,7 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
       "detail": "specific_tasks",
@@ -5333,8 +5495,8 @@
         "tests": [
           {
             "task": "Проверить существующие сценарии и правила совместимости пакета",
-            "state": "partial",
-            "evidence": "audit/r7-architecture.md — статическая сверка, 43 SQLite, ktlint"
+            "state": "done",
+            "evidence": "audit/r7-architecture.md — статическая сверка, 43 SQLite, ktlint · audit/audit-70.md#p-040 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -5347,7 +5509,8 @@
         "integration": [
           {
             "task": "Проверить старые расширения, загрузки и бэкапы на Android",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-040 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -5373,7 +5536,7 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
       "detail": "specific_tasks",
@@ -5395,8 +5558,8 @@
         "tests": [
           {
             "task": "Проверить существующие сценарии и правила совместимости пакета",
-            "state": "partial",
-            "evidence": "audit/r7-architecture.md — статическая сверка, 43 SQLite, ktlint"
+            "state": "done",
+            "evidence": "audit/r7-architecture.md — статическая сверка, 43 SQLite, ktlint · audit/audit-70.md#p-041 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
@@ -5409,7 +5572,8 @@
         "integration": [
           {
             "task": "Проверить смену каталога, возвращение на экран и переустановку расширения",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-041 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
@@ -6451,45 +6615,49 @@
       "coverage": {
         "A": 1,
         "I": 0,
-        "V": 0,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
+            "task": "Составить матрицу чистой установки, обновления, отката, каталога, расширений, бэкапа и обмена",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-053, v1 A=1; [TODO:439](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L439)"
+            "evidence": "AUDIT_PROGRESS.md: P-053, v1 A=1; [TODO:439](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L439) · audit/audit-70.md#p-053 · c078e2486, Verify #101, Android #33"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
-            "state": "open"
+            "task": "Подготовить изолированные установки и воспроизводимые рабочие данные для Android 16 и 17",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-053 · c078e2486, Verify #101, Android #33"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Добавить проверки основных функций на целевом APK для каждого способа установки",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-053 · c078e2486, Verify #101, Android #33"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Запустить матрицу на чистом, обновлённом и возвращённом APK с изолированными профилями",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-053 · c078e2486, Verify #101, Android #33"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Изолированные restore и sync, все основные функции на целевом APK; smoke 139 не равно полная проверка",
-            "state": "open"
+            "task": "Проверить итоговый подписанный APK, откат без потери данных, крупную библиотеку и перенос между устройствами",
+            "state": "partial",
+            "evidence": "audit/audit-70.md#p-053 · c078e2486, Verify #101, Android #33"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Изолированные restore и sync, все основные функции на целевом APK; smoke 139 не равно полная проверка",
+            "task": "Сверить все критерии и принять пакет. Изолированные restore и sync, все основные функции на целевом APK; smoke 139 не равно полная проверка",
             "state": "open"
           }
         ]

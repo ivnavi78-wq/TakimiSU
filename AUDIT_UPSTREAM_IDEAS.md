@@ -1,5 +1,13 @@
 # TakimiSU — полезные upstream-идеи и решения о переносе
 
+## Аудит Android 16 и 17 · 12 декабря 2026 года
+
+В [проверенной истории Komikku и Mihon](audit/r7-architecture.md) параметр чтения вне библиотеки связан с резервной копией. Для sync учтён отдельный выбор. Явное удаление различается с чтением вне избранного, отсутствие метки времени само по себе не даёт удалить тайтл.
+
+Сохранено порционное кодирование, сопоставлен результат на 2 000 тайтлов. Для отложенных задач использованы [API 36](https://developer.android.com/sdk/api_diff/36/changes/android.app.job.JobScheduler) и [API 37](https://developer.android.com/sdk/api_diff/37/changes/android.app.job.JobScheduler) без переноса чужого планировщика. Нового среза других форков в этом проходе нет.
+
+[Подробный аудит](audit/audit-70.md) · [результаты проверок](audit/ci-results/audit-70.json) · [Verify №101](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48986185885) · [Android №33](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48986185854).
+
 <a id="r6-reader"></a>
 ## R6 · читалка и Android 16/17 · 12 декабря 2026 года
 
