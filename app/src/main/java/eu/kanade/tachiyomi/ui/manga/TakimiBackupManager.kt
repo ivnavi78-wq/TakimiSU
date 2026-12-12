@@ -826,9 +826,9 @@ object TakimiBackupManager {
         val warnings = mutableListOf<String>()
         // KMK --> Count by stable keys. The translated text stays on the device.
         val failures = linkedMapOf<String, Int>()
-        fun warn(key: String, message: String) {
+        fun warn(key: String, message: String, count: Int = 1) {
             warnings += message
-            failures[key] = (failures[key] ?: 0) + 1
+            failures[key] = (failures[key] ?: 0) + count
         }
         val prefCount = applyPrefs(snapshot.prefs, preferenceStore, skipNonPortable = true, warnings = warnings)
         if (warnings.isNotEmpty()) failures["portable_preferences"] = warnings.size
@@ -1115,12 +1115,16 @@ object TakimiBackupManager {
                     mangaUrl = rec.url,
                 )
             }
-            if (remappedFrozen.isNotEmpty() && TakimiLibraryAudit.importFrozenRecords(remappedFrozen)) {
-                stats += "замороженных: ${remappedFrozen.size}"
-            } else if (remappedFrozen.isNotEmpty()) {
-                warn("portable_frozen_write", "конфликт или ошибка сохранения заморозки")
+            // KMK -->
+            val unmatched = snapshot.frozenRecords.size - remappedFrozen.size
+            if (unmatched > 0) warn("portable_frozen_match", "не сопоставлено отметок заморозки — $unmatched", unmatched)
+            if (remappedFrozen.isNotEmpty()) {
+                val result = TakimiLibraryAudit.importFrozenRecords(remappedFrozen)
+                if (result.restored > 0) stats += "замороженных: ${result.restored}"
+                if (result.conflicts > 0) warn("portable_frozen_conflict", "конфликтов заморозки — ${result.conflicts}", result.conflicts)
+                if (result.writeFailed > 0) warn("portable_frozen_write", "не записано отметок заморозки — ${result.writeFailed}", result.writeFailed)
             }
-            if (remappedFrozen.size != snapshot.frozenRecords.size) warn("portable_frozen_match", "не все записи заморозки сопоставлены")
+            // KMK <--
         }
 
         // Исключения «Не дубль»

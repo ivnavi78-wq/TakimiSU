@@ -79,6 +79,60 @@ internal fun reviewedFrozenState(
 }
 // KMK <--
 
+// KMK --> Conflicts belong to a single owner. Publish all compatible changes in one atomic file write.
+internal data class FrozenImportResult(val restored: Int = 0, val conflicts: Int = 0, val writeFailed: Int = 0)
+
+internal fun mergeFrozenRecords(
+    current: Map<Long, FrozenMangaRecord>,
+    exempt: Set<Long>,
+    records: List<FrozenMangaRecord>,
+    save: (Map<Long, FrozenMangaRecord>) -> Boolean,
+): FrozenImportResult {
+    val occurrences = records.groupingBy { it.mangaId }.eachCount()
+    val merged = current.toMutableMap()
+    var unchanged = 0
+    var changed = 0
+    for (record in records) {
+        val id = record.mangaId
+        if (id <= 0L || id in exempt || occurrences[id] != 1 || record.frozenCategoryId <= 0L ||
+            record.sourceId == null || record.mangaUrl.isNullOrBlank() ||
+            record.originalCategoryIds.any { it <= 0L || it == record.frozenCategoryId }
+        ) {
+            continue
+        }
+
+        val previous = current[id]
+        if (previous != null) {
+            // The caller verified the unique source/URL and exact current shelf. Legacy category 0
+            // means the default shelf, represented by an empty list in the portable format.
+            val linked = if (previous.needsIdentityRepair) {
+                previous.recoverIdentity(record.sourceId, record.mangaUrl, true, setOf(record.frozenCategoryId)) ?: continue
+            } else {
+                previous
+            }
+            if (linked.originalCategoryIds.filterNot { it == 0L }.toSet() != record.originalCategoryIds.toSet() ||
+                linked.copy(originalCategoryIds = record.originalCategoryIds) != record
+            ) {
+                continue
+            }
+            if (!previous.needsIdentityRepair) {
+                unchanged++
+                continue
+            }
+        }
+        merged[id] = record
+        changed++
+    }
+
+    val conflicts = records.size - changed - unchanged
+    return if (changed > 0 && !save(merged)) {
+        FrozenImportResult(unchanged, conflicts, writeFailed = changed)
+    } else {
+        FrozenImportResult(changed + unchanged, conflicts)
+    }
+}
+// KMK <--
+
 internal object FrozenIdentityPolicy {
     // KMK -->
     fun matchesKnownFields(recordedSource: Long?, recordedUrl: String?, actualSource: Long, actualUrl: String): Boolean =
@@ -607,33 +661,14 @@ object TakimiLibraryAudit {
         _frozenByMangaId.value.values.toList()
     }
 
-    fun importFrozenRecords(records: List<FrozenMangaRecord>): Boolean {
-        if (records.isEmpty()) return true
-        synchronized(lock) {
-            if (!loaded || records.map { it.mangaId }.distinct().size != records.size) return false
-            val merged = _frozenByMangaId.value.toMutableMap()
-            for (record in records) {
-                if (record.mangaId <= 0L || record.frozenCategoryId <= 0L ||
-                    record.sourceId == null || record.mangaUrl.isNullOrBlank() ||
-                    record.originalCategoryIds.any { it <= 0L || it == record.frozenCategoryId }
-                ) {
-                    return false
-                }
-                val previous = merged[record.mangaId]
-                // KMK --> A verified copy may fill missing identity fields on the same device.
-                // The importer already checked the unique owner and exact frozen shelf.
-                if (previous != null && previous != record &&
-                    previous.recoverIdentity(record.sourceId, record.mangaUrl, true, setOf(record.frozenCategoryId)) != record
-                ) {
-                    return false
-                }
-                // KMK <--
-                if (record.mangaId in _exemptIds.value) return false
-                merged[record.mangaId] = record
-            }
-            return updateStateLocked(merged, _exemptIds.value)
+    // KMK -->
+    internal fun importFrozenRecords(records: List<FrozenMangaRecord>): FrozenImportResult = synchronized(lock) {
+        if (!loaded) return@synchronized FrozenImportResult(writeFailed = records.size)
+        mergeFrozenRecords(_frozenByMangaId.value, _exemptIds.value, records) { merged ->
+            updateStateLocked(merged, _exemptIds.value)
         }
     }
+    // KMK <--
 
     fun exportExemptIds(): Set<Long> = _exemptIds.value
 

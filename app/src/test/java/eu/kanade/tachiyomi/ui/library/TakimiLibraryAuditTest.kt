@@ -77,6 +77,42 @@ class TakimiLibraryAuditTest {
         assertNull(reviewedFrozenState(current, listOf(moved.copy(url = ""))))
         assertNull(reviewedFrozenState(current, emptyList()))
     }
+
+    @Test
+    fun `one conflicting freeze does not block the other fourteen or overwrite local state`() {
+        val incoming = (1L..15L).map { FrozenMangaRecord(it, listOf(3, 9), shelf, 12.0, now, now, 2, "/$it") }
+        val newer = incoming.first().copy(lastKnownChapterNumber = 15.0)
+        val legacy = incoming[1].copy(originalCategoryIds = listOf(9, 3), sourceId = null, mangaUrl = null)
+        val current = mapOf(1L to newer, 2L to legacy)
+        var stored = current
+        var writes = 0
+        val result = mergeFrozenRecords(current, emptySet(), incoming) {
+            stored = it
+            writes++
+            true
+        }
+        assertEquals(FrozenImportResult(14, 1), result)
+        assertEquals(1, writes)
+        assertEquals(newer, stored[1])
+        assertEquals(incoming.drop(1), incoming.drop(1).map { stored[it.mangaId] })
+        assertEquals(result, mergeFrozenRecords(stored, emptySet(), incoming) { error("repeat restore wrote again") })
+    }
+
+    @Test
+    fun `duplicates exemptions and failed writes never count as restored`() {
+        val item = FrozenMangaRecord(1, emptyList(), shelf, 12.0, now, now, 2, "/1")
+        val legacy = item.copy(originalCategoryIds = listOf(0L), sourceId = null)
+        val duplicate = item.copy(mangaId = 2, mangaUrl = "/2")
+        val exempt = item.copy(mangaId = 3, mangaUrl = "/3")
+        val present = item.copy(mangaId = 4, mangaUrl = "/4")
+        val current = mapOf(1L to legacy, 4L to present)
+        val result = mergeFrozenRecords(current, setOf(3L), listOf(item, duplicate, duplicate, exempt, present)) { pending ->
+            assertEquals(mapOf(1L to item, 4L to present), pending)
+            false
+        }
+        assertEquals(FrozenImportResult(1, 3, 1), result)
+        assertEquals(legacy, current[1])
+    }
     // KMK <--
 
     @Test
