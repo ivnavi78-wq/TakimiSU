@@ -46,7 +46,6 @@ import android.content.Intent
 import android.content.IntentSender
 import android.content.pm.PackageInstaller
 import android.content.res.AssetFileDescriptor
-import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.UserHandle
@@ -86,31 +85,21 @@ class ShellInterface : IShellInterface.Stub() {
                 Log.w("ShellInterface", "Unable to set installFlags via reflection; continuing without REPLACE_EXISTING_INSTALL_FLAG", e)
             }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE)
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                setInstallerPackageName(packageName)
-            }
+            // KMK -->
+            setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE)
+            setInstallerPackageName(packageName)
+            // KMK <--
         }
 
-        val sessionId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            packageInstaller::class.java.getMethod(
-                "createSession",
-                PackageInstaller.SessionParams::class.java,
-                String::class.java,
-                String::class.java,
-                Int::class.java,
-            ).invoke(packageInstaller, params, packageName, packageName, userId) as Int
-        } else {
-            packageInstaller::class.java.getMethod(
-                "createSession",
-                PackageInstaller.SessionParams::class.java,
-                String::class.java,
-                Int::class.java,
-            ).invoke(packageInstaller, params, packageName, userId) as Int
-        }
+        // KMK -->
+        val sessionId = packageInstaller::class.java.getMethod(
+            "createSession",
+            PackageInstaller.SessionParams::class.java,
+            String::class.java,
+            String::class.java,
+            Int::class.java,
+        ).invoke(packageInstaller, params, packageName, packageName, userId) as Int
+        // KMK <--
 
         val session = packageInstaller::class.java
             .getMethod("openSession", Int::class.java)
@@ -156,13 +145,10 @@ class ShellInterface : IShellInterface.Stub() {
             PendingIntent.FLAG_MUTABLE,
         )
 
-        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.O) {
-            session::class.java.getMethod("commit", IntentSender::class.java, Boolean::class.java)
-                .invoke(session, statusIntent.intentSender, false)
-        } else {
-            session::class.java.getMethod("commit", IntentSender::class.java)
-                .invoke(session, statusIntent.intentSender)
-        }
+        // KMK -->
+        session::class.java.getMethod("commit", IntentSender::class.java, Boolean::class.java)
+            .invoke(session, statusIntent.intentSender, false)
+        // KMK <--
     }
 
     override fun destroy() {
