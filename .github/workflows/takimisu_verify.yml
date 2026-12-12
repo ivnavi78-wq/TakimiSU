@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Verify local lock schedules, Compose window updates and explicit search entry points.
+# Validate frame capture ownership alongside the complete app and backup regression suite.
 
 on:
   push:
