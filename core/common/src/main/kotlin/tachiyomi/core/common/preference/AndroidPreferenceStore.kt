@@ -99,6 +99,10 @@ private val SharedPreferences.keyFlow
             )
         }
         registerOnSharedPreferenceChangeListener(listener)
+        // KMK -->
+        // Read the initial value only after subscription. A change during startup must not be lost.
+        trySend(null)
+        // KMK <--
         awaitClose {
             unregisterOnSharedPreferenceChangeListener(listener)
         }

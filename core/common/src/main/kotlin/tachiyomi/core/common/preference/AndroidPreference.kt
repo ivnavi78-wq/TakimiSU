@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import tachiyomi.core.common.util.system.logcat
 
@@ -65,7 +64,9 @@ sealed class AndroidPreference<T>(
     override fun changes(): Flow<T> {
         return keyFlow
             .filter { it == key || it == null }
-            .onStart { emit("ignition") }
+            // KMK -->
+            // AndroidPreferenceStore signals the initial read after it has installed the listener.
+            // KMK <--
             .map { get() }
             .conflate()
     }
