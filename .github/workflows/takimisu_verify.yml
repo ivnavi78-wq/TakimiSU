@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: R3 reviewed error snapshots and R8 lifecycle-safe reader retries
+# Control checkpoint: frozen record review, partial restore accounting and automatic source pacing
 
 on:
   push:
