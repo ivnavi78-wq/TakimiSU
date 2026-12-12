@@ -11,7 +11,6 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Debug
-import android.os.Handler
 import android.os.PowerManager
 import android.view.FrameMetrics
 import android.view.Gravity
@@ -230,12 +229,6 @@ class ScanRenderingTest {
         val firstUs = (System.nanoTime() - start) / 1000
         repeat(5) { frame(view) }
         val quality = quality(target, copy(activity.window, view))
-        val frames = mutableListOf<FrameMetrics>()
-        var lost = 0
-        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, dropped ->
-            lost += dropped
-            if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 0L) frames.add(FrameMetrics(metrics))
-        }
         val memory = JSONArray()
         fun sampleMemory() {
             val info = Debug.MemoryInfo()
@@ -244,19 +237,13 @@ class ScanRenderingTest {
         }
         sampleMemory()
         val thermal = power.currentThermalStatus
-        instrumentation.runOnMainSync {
-            activity.window.addOnFrameMetricsAvailableListener(listener, Handler(activity.mainLooper))
-        }
+        val capture = FrameCapture(activity.window)
         val drawStart = System.nanoTime()
-        try {
-            repeat(36) { frame(view) }
-        } finally {
-            instrumentation.runOnMainSync { activity.window.removeOnFrameMetricsAvailableListener(listener) }
-        }
+        capture.use { repeat(36) { frame(view) } }
         val elapsedUs = (System.nanoTime() - drawStart) / 1000
         sampleMemory()
         val timings = JSONArray()
-        frames.forEach {
+        capture.frames.forEach {
             val total = it.getMetric(FrameMetrics.TOTAL_DURATION)
             val deadline = it.getMetric(FrameMetrics.DEADLINE)
             val gpu = it.getMetric(FrameMetrics.GPU_DURATION)
@@ -264,7 +251,7 @@ class ScanRenderingTest {
         }
         check(timings.length() > 0) { "No valid FrameMetrics samples" }
         return JSONObject().put("mode", mode.name).put("firstUs", firstUs).put("quality", quality)
-            .put("framesNs", timings).put("lost", lost).put("elapsedUs", elapsedUs)
+            .put("framesNs", timings).put("lost", capture.dropped).put("elapsedUs", elapsedUs)
             .put("memoryKiB", memory).put("thermal", JSONArray().put(thermal).put(power.currentThermalStatus))
     }
 

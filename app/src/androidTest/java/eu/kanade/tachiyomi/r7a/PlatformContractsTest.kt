@@ -1114,21 +1114,12 @@ class PlatformContractsTest {
     }
 
     private suspend fun measureSwipes(activity: ReaderActivity, pages: IntProgression) {
-        val frames = mutableListOf<FrameMetrics>()
-        var dropped = 0
-        val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, lost ->
-            dropped += lost
-            if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 0L) frames.add(FrameMetrics(metrics))
-        }
-        instrumentation.runOnMainSync {
-            activity.window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(activity.mainLooper))
-        }
-        try {
+        val capture = FrameCapture(activity.window)
+        capture.use {
             for (page in pages) turnPage(activity, page, pages.step > 0)
-        } finally {
-            instrumentation.runOnMainSync { activity.window.removeOnFrameMetricsAvailableListener(listener) }
         }
-        val timed = frames.filter { it.getMetric(FrameMetrics.DEADLINE) > 0 && it.getMetric(FrameMetrics.TOTAL_DURATION) >= 0 }
+        val dropped = capture.dropped
+        val timed = capture.frames.filter { it.getMetric(FrameMetrics.DEADLINE) > 0 && it.getMetric(FrameMetrics.TOTAL_DURATION) >= 0 }
         assertTrue("no timed reader frames", timed.isNotEmpty())
         val missed = timed.count { it.getMetric(FrameMetrics.TOTAL_DURATION) >= it.getMetric(FrameMetrics.DEADLINE) }
         fun p95(metric: Int): Long {
