@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.util.storage.DiskUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -112,6 +113,28 @@ class ChapterCache(
 
     internal fun beginPageListSession(chapter: Chapter): PageListCacheSessions.Session<String> =
         pageListSessions.begin(getKey(chapter))
+
+    // KMK -->
+    /** Warm the selected replacement on IO before the bridge is installed. Clear or a newer loader wins. */
+    internal suspend fun verifyReplacement(chapter: Chapter, fetch: suspend () -> List<Page>): Boolean {
+        try {
+            if (getPageListFromCache(chapter).isNotEmpty()) return true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // A cache miss needs a real page list from this donor.
+        }
+        val session = beginPageListSession(chapter)
+        try {
+            val pages = fetch()
+            if (pages.isEmpty()) return false
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            return pageListSessions.finish(session) { putPageListToCache(chapter, pages) }
+        } finally {
+            pageListSessions.finish(session)
+        }
+    }
+    // KMK <--
 
     internal fun finishPageListSession(
         session: PageListCacheSessions.Session<String>,

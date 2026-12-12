@@ -1199,9 +1199,16 @@ class SourceRadar(
         trySameSourceFirst: Boolean,
         maxCandidates: Int = 3,
         automatic: Boolean = true,
+        // KMK -->
+        requestedChapter: ChapterIdentity.Key? = null,
+        // KMK <--
     ): List<RadarRepairCandidate> = scanLocks[(manga.id.hashCode() and Int.MAX_VALUE) % scanLocks.size].withLock {
         if (automatic && (!isAutoScanEnabled() || isMangaIgnored(manga.id))) return@withLock emptyList()
-        findRepairCandidatesUnlocked(manga, localChapters, trySameSourceFirst, maxCandidates, automatic)
+        // KMK -->
+        TakimiTimings.measure(TakimiTimings.Metric.REPAIR_SEARCH, maxCandidates) {
+            findRepairCandidatesUnlocked(manga, localChapters, trySameSourceFirst, maxCandidates, automatic, requestedChapter)
+        }
+        // KMK <--
     }
 
     private suspend fun findRepairCandidatesUnlocked(
@@ -1210,7 +1217,16 @@ class SourceRadar(
         trySameSourceFirst: Boolean,
         maxCandidates: Int,
         automatic: Boolean,
+        // KMK -->
+        requestedChapter: ChapterIdentity.Key?,
     ): List<RadarRepairCandidate> = withIOContext {
+        fun includesRequested(hit: RemoteChapterHit): Boolean {
+            val key = requestedChapter ?: return true
+            val group = hit.keys.filter { it.number == key.number }
+            return group.any { ChapterIdentity.compare(key, it) == ChapterIdentity.Match.EXACT } ||
+                ChapterIdentity.completeParts(key, group)
+        }
+        // KMK <--
         if (manga.isLocal() || manga.source == MERGED_SOURCE_ID) return@withIOContext emptyList()
 
         // KMK -->
@@ -1280,7 +1296,7 @@ class SourceRadar(
                         }.getOrNull()
                     }
                 }
-                if (sameHit != null && sameHit.third.url.isNotBlank() && sameHit.third.url != manga.url &&
+                if (sameHit != null && includesRequested(sameHit) && sameHit.third.url.isNotBlank() && sameHit.third.url != manga.url &&
                     (!automatic || RadarChapterPolicy.coversBoundary(localKeys, sameHit.keys))
                 ) {
                     val sameCandidate = RadarRepairCandidate(
@@ -1375,7 +1391,7 @@ class SourceRadar(
 
             for ((src, hit) in batchHits) {
                 // KMK -->
-                if (hit == null || sourceManager.get(src.id) !== src || !sourceAllowed(src.id)) continue
+                if (hit == null || !includesRequested(hit) || sourceManager.get(src.id) !== src || !sourceAllowed(src.id)) continue
                 // KMK <--
                 val (remoteMax, _, remoteSManga) = hit
                 if (remoteSManga.url.isBlank()) continue
@@ -1396,11 +1412,11 @@ class SourceRadar(
                 )
             }
 
-            val strongCount = found.count { currentMax <= 0.0 || it.remoteMaxChapter >= currentMax }
+            val strongCount = found.count { requestedChapter != null || currentMax <= 0.0 || it.remoteMaxChapter >= currentMax }
             if (strongCount >= maxCandidates) {
-                val allNonPriority = priorityTokens.isNotEmpty() &&
-                    batch.all { priorityRankForSourceName(it.name, priorityTokens) == Int.MAX_VALUE }
-                if (allNonPriority) break
+                // KMK --> With no preference list the first complete batch is sufficient.
+                if (priorityTokens.isEmpty() || batch.all { priorityRankForSourceName(it.name, priorityTokens) == Int.MAX_VALUE }) break
+                // KMK <--
             }
         }
 

@@ -479,6 +479,10 @@ class ReaderViewModel @JvmOverloads constructor(
             val error = result.exceptionOrNull() ?: IllegalStateException("Unknown err")
             if (error.readerCooldown() != null) {
                 logcat(LogPriority.INFO) { "Reader request deferred by cooldown" }
+            } else if (error.cause is eu.kanade.tachiyomi.ui.reader.loader.PageListFailure) {
+                // KMK --> A missing page list is not evidence that the title has moved.
+                logcat(LogPriority.WARN) { "Reader could not obtain the chapter page list" }
+                // KMK <--
             } else {
                 logcat(LogPriority.ERROR, error)
                 error.message?.takeIf { it.isNotBlank() }?.let {
@@ -621,7 +625,9 @@ class ReaderViewModel @JvmOverloads constructor(
         request: Long? = null,
     ): Boolean = chapter.withLoadReference {
         // KMK <--
-        loader.loadChapter(chapter /* SY --> */, page/* SY <-- */)
+        // KMK --> Only a foreground open may refresh a stale extension entry. Preloads stay passive.
+        loader.loadChapter(chapter, page, foreground = true)
+        // KMK <--
 
         val chapterPos = chapterList.indexOf(chapter)
         val newChapters = ViewerChapters(

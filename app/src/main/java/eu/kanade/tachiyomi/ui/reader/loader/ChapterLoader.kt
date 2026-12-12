@@ -22,6 +22,7 @@ import tachiyomi.domain.manga.model.MergedMangaReference
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.source.local.LocalSource
 import tachiyomi.source.local.io.Format
 
@@ -45,7 +46,15 @@ class ChapterLoader(
      * Assigns the chapter's page loader and loads the its pages. Returns immediately if the chapter
      * is already loaded.
      */
-    suspend fun loadChapter(chapter: ReaderChapter /* SY --> */, page: Int? = null/* SY <-- */) {
+    suspend fun loadChapter(
+        chapter: ReaderChapter,
+        // SY -->
+        page: Int? = null,
+        // SY <--
+        // KMK -->
+        foreground: Boolean = false,
+        // KMK <--
+    ) {
         chapter.loadMutex.withLock {
             withIOContext {
                 val attempt = chapter.beginLoad() ?: return@withIOContext
@@ -54,7 +63,7 @@ class ChapterLoader(
                 try {
                     attempt.previousLoader?.recycle()
                     currentCoroutineContext().ensureActive()
-                    val loader = getPageLoader(chapter)
+                    val loader = getPageLoader(chapter, foreground && (page ?: 0) <= 0)
                     createdLoader = loader
                     if (!chapter.attachLoader(attempt, loader)) {
                         throw CancellationException("Chapter load retired")
@@ -87,14 +96,26 @@ class ChapterLoader(
                     }
                     TakimiTimings.finish(timing, units = pages.size, dataPath = dataPath)
                 } catch (e: Throwable) {
-                    TakimiTimings.finish(timing, if (e is CancellationException) "cancelled" else "threw")
-                    chapter.failLoad(attempt, e)
+                    // KMK -->
+                    val reason = (e as? PageListFailure)?.reason
+                    val reported = when (reason) {
+                        PageListRecovery.Failure.MISSING_PAGES -> IllegalStateException(context.stringResource(KMR.strings.reader_pages_missing), e)
+                        PageListRecovery.Failure.NULL_DATA -> IllegalStateException(context.stringResource(KMR.strings.reader_pages_invalid), e)
+                        null -> e
+                    }
+                    TakimiTimings.finish(
+                        timing,
+                        if (e is CancellationException) "cancelled" else reason?.code ?: "threw",
+                        dataPath = (createdLoader as? HttpPageLoader)?.diagnosticPageListPath,
+                    )
+                    chapter.failLoad(attempt, reported)
+                    // KMK <--
                     try {
                         createdLoader?.recycle()
                     } catch (cleanupError: Exception) {
-                        e.addSuppressed(cleanupError)
+                        reported.addSuppressed(cleanupError)
                     }
-                    throw e
+                    throw reported
                 }
             }
         }
@@ -103,7 +124,7 @@ class ChapterLoader(
     /**
      * Returns the page loader to use for this [chapter].
      */
-    private suspend fun getPageLoader(chapter: ReaderChapter): PageLoader {
+    private suspend fun getPageLoader(chapter: ReaderChapter, allowRecovery: Boolean): PageLoader {
         // KMK -->
         val chapterManga: Manga
         val chapterSource: Source
@@ -132,7 +153,7 @@ class ChapterLoader(
         }
         return when {
             downloaded != null -> DownloadPageLoader(downloaded, downloadManager)
-            chapterSource is HttpSource -> HttpPageLoader(chapter, chapterSource)
+            chapterSource is HttpSource -> HttpPageLoader(chapter, chapterSource, chapterManga.takeIf { allowRecovery })
             chapterSource is StubSource -> error(context.stringResource(MR.strings.source_not_installed, chapterSource.toString()))
             else -> error(context.stringResource(MR.strings.loader_not_implemented_error))
         }

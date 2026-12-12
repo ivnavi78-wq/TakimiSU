@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
+import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.database.models.toDomainChapter
@@ -9,6 +10,7 @@ import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
 import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
 import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
@@ -27,9 +29,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.manga.model.Manga
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import kotlin.math.min
@@ -40,6 +44,9 @@ import kotlin.math.min
 internal class HttpPageLoader(
     private val chapter: ReaderChapter,
     private val source: HttpSource,
+    // KMK -->
+    private val recoveryManga: Manga? = null,
+    // KMK <--
     private val chapterCache: ChapterCache = Injekt.get(),
     // SY -->
     private val readerPreferences: ReaderPreferences = Injekt.get(),
@@ -97,6 +104,65 @@ internal class HttpPageLoader(
     internal var diagnosticPageListPath: String? = null
         private set
 
+    // KMK -->
+    private suspend fun <T> readerRequest(useLimiter: Boolean, request: suspend () -> T): T {
+        if (!useLimiter) return request()
+        return SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.READER) {
+            try {
+                request()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                SourceRateLimiter.onRequestFailure(source.id, SourceFailureSignal.from(e), SourceRequestPriority.READER)
+                throw e
+            }
+        }
+    }
+
+    private suspend fun loadRemotePages(useLimiter: Boolean): List<Page> {
+        val original = chapter.chapter
+        val failure = try {
+            return readerRequest(useLimiter) { source.getPageList(original) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            val reason = PageListRecovery.failure(e) ?: throw e
+            if (SourceFailureSignal.from(e).stopImmediateRetry) throw e
+            PageListFailure(reason, e)
+        }
+        val manga = recoveryManga ?: throw failure
+        if (manga.id != original.manga_id || manga.source != source.id || original.url.isBlank()) throw failure
+        fun row(entry: SChapter) = PageListRecovery.Row(entry.url, entry.name, entry.chapter_number.toDouble(), entry.scanlator, entry.memo)
+        return try {
+            withTimeoutOrNull(8_000L) {
+                val refresh = readerRequest(useLimiter) {
+                    source.getMangaUpdate(manga.toSManga(), emptyList(), fetchDetails = false, fetchChapters = true)
+                }
+                if (refresh.manga.url != manga.url) return@withTimeoutOrNull null
+                val index = PageListRecovery.replacement(
+                    row(original),
+                    refresh.chapters.map(::row),
+                    original.last_page_read > 0 || chapter.requestedPage > 0,
+                ) ?: return@withTimeoutOrNull null
+                val updated = refresh.chapters[index]
+                currentCoroutineContext().ensureActive()
+                val recovered = readerRequest(useLimiter) { source.getPageList(updated) }
+                if (recovered.isEmpty()) return@withTimeoutOrNull null
+                diagnosticPageListPath = "refreshed_page_list"
+                recovered
+            } ?: throw failure
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (SourceFailureSignal.from(e).stopImmediateRetry) throw e
+            throw failure
+        }
+    }
+    // KMK <--
+
     /**
      * Returns the page list for a chapter. It tries to return the page list from the local cache,
      * otherwise fallbacks to network.
@@ -112,21 +178,9 @@ internal class HttpPageLoader(
             diagnosticPageListPath = "source_fetch"
             val useLimiter = Injekt.get<PreferenceStore>()
                 .getBoolean(TakimiReaderSession.RATE_LIMITER_ENABLED_PREF_KEY, true).get()
-            if (useLimiter) {
-                SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.READER) {
-                    try {
-                        source.getPageList(chapter.chapter)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        currentCoroutineContext().ensureActive()
-                        SourceRateLimiter.onRequestFailure(source.id, SourceFailureSignal.from(e), SourceRequestPriority.READER)
-                        throw e
-                    }
-                }
-            } else {
-                source.getPageList(chapter.chapter)
-            }
+            // KMK -->
+            loadRemotePages(useLimiter)
+            // KMK <--
         }
         // SY -->
         val rp = pages.mapIndexed { index, page ->
@@ -233,7 +287,9 @@ internal class HttpPageLoader(
         val session = cacheSession
         val chapterToCache = cacheChapter
         if (session != null && chapterToCache != null) {
-            chapterCache.finishPageListSession(session, chapterToCache, pagesToSave)
+            // KMK --> Never publish a recovered list under the stale chapter key.
+            chapterCache.finishPageListSession(session, chapterToCache, pagesToSave.takeUnless { diagnosticPageListPath == "refreshed_page_list" })
+            // KMK <--
         }
     }
 
