@@ -5,7 +5,6 @@ import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.source.online.all.EHentai
 import eu.kanade.tachiyomi.util.asJsoup
 import exh.log.maybeInjectEHLogger
-import exh.log.xLogD
 import exh.source.EH_SOURCE_ID
 import exh.source.EXH_SOURCE_ID
 import exh.source.ExhPreferences
@@ -82,8 +81,6 @@ class EHConfigurator(val context: Context) {
                 "paging enlargement iii" -> hathPerks.pagingEnlargementIII = purchased
             }
         }
-
-        xLogD("Hath perks: %s", hathPerks.toString())
 
         configure(ehSource, hathPerks)
         configure(exhSource, hathPerks)

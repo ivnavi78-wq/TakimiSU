@@ -32,8 +32,6 @@ import exh.eh.EHTags
 import exh.eh.EHentaiUpdateHelper
 import exh.eh.EHentaiUpdateWorkerConstants
 import exh.eh.GalleryEntry
-import exh.log.xLogD
-import exh.log.xLogI
 import exh.metadata.MetadataUtil
 import exh.metadata.metadata.EHentaiSearchMetadata
 import exh.metadata.metadata.EHentaiSearchMetadata.Companion.EH_GENRE_NAMESPACE
@@ -394,7 +392,6 @@ class EHentai(
                     break
                 }
             } else {
-                this@EHentai.xLogD("Parent cache hit: %s!", gid)
                 url = EHentaiSearchMetadata.idAndTokenToUrl(
                     cachedParent.gId,
                     cachedParent.gToken,
@@ -790,7 +787,6 @@ class EHentai(
                     lastUpdateCheck - datePosted!! > EHentaiUpdateWorkerConstants.GALLERY_AGE_TIME
                 ) {
                     aged = true
-                    this@EHentai.xLogD("aged %s - too old", title)
                 }
 
                 // Parse ratings
@@ -973,7 +969,6 @@ class EHentai(
                     // KMK -->
                     ?.associate { it.substringBefore("=").trim() to it.substringAfter("=").trim() }
                 val newCookies = cookiesHeader(cfCookies ?: emptyMap())
-                xLogI("Overwritten Cookie: $newCookies")
                 // KMK <--
 
                 val newReq =
@@ -1122,7 +1117,7 @@ class EHentai(
             stringBuilder.append(" ")
         }
 
-        return stringBuilder.toString().trim().also { xLogD(it) }
+        return stringBuilder.toString().trim()
     }
 
     data class AdvSearchEntry(val search: Pair<String?, String>, val exclude: Boolean, val or: Boolean)

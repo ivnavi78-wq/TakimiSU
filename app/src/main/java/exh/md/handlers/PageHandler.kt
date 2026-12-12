@@ -5,7 +5,6 @@ import eu.kanade.tachiyomi.network.newCachelessCallWithProgress
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
-import exh.log.xLogD
 import exh.md.dto.AtHomeDto
 import exh.md.service.MangaDexService
 import exh.md.utils.MdApi
@@ -104,7 +103,6 @@ class PageHandler(
     }
 
     fun getImageCall(page: Page): Call? {
-        xLogD(page.imageUrl)
         return when {
             page.imageUrl?.contains("mangaplus", true) == true -> {
                 mangaPlusHandler.client.newCachelessCallWithProgress(GET(page.imageUrl!!, mangaPlusHandler.headers), page)

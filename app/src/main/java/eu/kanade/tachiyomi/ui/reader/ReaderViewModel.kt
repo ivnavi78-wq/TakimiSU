@@ -771,7 +771,6 @@ class ReaderViewModel @JvmOverloads constructor(
         }
 
         if (selectedChapter != getCurrentChapter()) {
-            logcat { "Setting ${selectedChapter.chapter.url} as active" }
             loadNewChapter(selectedChapter)
         } else if (pendingSwipe != null && pendingSwipe !== selectedChapter) {
             // Returning to the still-active chapter invalidates a slower swipe across its edge.

@@ -6,7 +6,6 @@ import eu.kanade.tachiyomi.network.interceptor.rateLimit
 import eu.kanade.tachiyomi.network.parseAs
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
-import exh.log.xLogD
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -57,7 +56,6 @@ class BilibiliHandler(currentClient: OkHttpClient) {
     }
 
     private fun getMangaUrl(externalUrl: String): String {
-        xLogD(externalUrl)
         val comicId = externalUrl
             .substringAfter("/mc")
             .substringBefore('?')

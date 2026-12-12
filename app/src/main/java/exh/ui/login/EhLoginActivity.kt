@@ -84,7 +84,6 @@ class EhLoginActivity : BaseActivity() {
     }
 
     private fun onPageFinished(view: WebView, url: String, customIgneous: String?) {
-        xLogD(url)
         val parsedUrl = url.toUri()
         if (parsedUrl.host.equals("forums.e-hentai.org", ignoreCase = true)) {
             view.evaluateJavascript(
