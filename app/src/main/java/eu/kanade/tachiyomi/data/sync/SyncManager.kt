@@ -106,6 +106,7 @@ class SyncManager(
         }
 
         val syncOptions = syncPreferences.getSyncSettings()
+        val includeRead = if (syncOptions.readEntries) 1L else 0L
         val selectedService = syncPreferences.syncService().get()
         val selectedGeneration = SyncConnectionGeneration.current()
         withIOContext { syncPreferences.migrateConnectionSecrets(selectedService) }
@@ -125,32 +126,32 @@ class SyncManager(
         suspend fun readLocalState(expected: List<List<*>>? = null): List<List<*>> = handler.await(inTransaction = true) {
             val readers: List<() -> List<*>> = listOf(
                 {
-                    if (syncOptions.libraryEntries) mangasQueries.getSyncMangaState().executeAsList() else emptyList()
+                    if (syncOptions.libraryEntries) mangasQueries.getSyncMangaState(includeRead).executeAsList() else emptyList()
                 },
                 {
                     if (syncOptions.libraryEntries && syncOptions.chapters) {
-                        mangasQueries.getSyncChapterStructure().executeAsList()
+                        mangasQueries.getSyncChapterStructure(includeRead).executeAsList()
                     } else {
                         emptyList()
                     }
                 },
                 {
                     if (syncOptions.libraryEntries && syncOptions.history) {
-                        mangasQueries.getSyncHistoryState().executeAsList()
+                        mangasQueries.getSyncHistoryState(includeRead).executeAsList()
                     } else {
                         emptyList()
                     }
                 },
                 {
                     if (syncOptions.libraryEntries && syncOptions.history) {
-                        mangasQueries.getSyncReadingSessionState().executeAsList()
+                        mangasQueries.getSyncReadingSessionState(includeRead).executeAsList()
                     } else {
                         emptyList()
                     }
                 },
                 {
                     if (syncOptions.libraryEntries && syncOptions.tracking) {
-                        mangasQueries.getSyncTrackerState().executeAsList()
+                        mangasQueries.getSyncTrackerState(includeRead).executeAsList()
                     } else {
                         emptyList()
                     }
@@ -160,7 +161,7 @@ class SyncManager(
                 },
                 {
                     if (syncOptions.libraryEntries && syncOptions.categories) {
-                        mangasQueries.getSyncCategoryLinks().executeAsList()
+                        mangasQueries.getSyncCategoryLinks(includeRead).executeAsList()
                     } else {
                         emptyList()
                     }
@@ -182,7 +183,7 @@ class SyncManager(
         // KMK <--
 
         val localState = readLocalState()
-        val databaseManga = if (syncOptions.libraryEntries) getAllMangaThatNeedsSync() else emptyList()
+        val databaseManga = if (syncOptions.libraryEntries) getAllMangaThatNeedsSync(includeRead) else emptyList()
         fun readCustomState(ids: List<Long>): Map<Long, CustomMangaInfo?> =
             ids.associateWith { getCustomMangaInfo.getStrict(it) }
         val customIds = if (syncOptions.libraryEntries && syncOptions.customInfo) databaseManga.map { it.id } else emptyList()
@@ -475,27 +476,6 @@ class SyncManager(
     }
 
     // KMK -->
-    /**
-     * Drops the parts of a remote entry that this device doesn't sync, so restoring it
-     * doesn't overwrite them with the remote device's copy.
-     */
-    private fun BackupManga.dropPartsNotSynced(syncOptions: SyncSettings) {
-        if (!syncOptions.chapters) chapters = emptyList()
-        if (!syncOptions.tracking) tracking = emptyList()
-        if (!syncOptions.history) history = emptyList()
-        if (!syncOptions.customInfo) {
-            customTitle = null
-            customArtist = null
-            customAuthor = null
-            customDescription = null
-            customGenre = null
-            customStatus = 0
-            customThumbnailUrl = null
-        }
-    }
-    // KMK <--
-
-    // KMK -->
     /** Restrict the restore identity map to incoming keys, not the entire source cache. */
     private suspend fun getIncomingMangaFromDB(incoming: List<BackupManga>): List<Manga> =
         handler.await(inTransaction = true) {
@@ -510,8 +490,8 @@ class SyncManager(
         }
     // KMK <--
 
-    private suspend fun getAllMangaThatNeedsSync(): List<Manga> {
-        return handler.awaitList { mangasQueries.getMangasWithFavoriteTimestamp(::mapManga) }
+    private suspend fun getAllMangaThatNeedsSync(includeRead: Long): List<Manga> {
+        return handler.awaitList { mangasQueries.getMangasForSync(includeRead, ::mapManga) }
     }
 
     // KMK -->
@@ -747,12 +727,12 @@ class SyncManager(
                     SyncSnapshotPolicy.uniqueMatch(localMangaMap[remote.source to remote.url]) to remote
                 }
                 val candidates = matches.mapNotNull { (local, remote) ->
-                    if (local != null && remote.favorite) local to remote else null
+                    if (local != null && acceptsSyncEntry(local, remote, syncOptions.readEntries)) local to remote else null
                 }
                 val states = readFilterState(candidates, syncOptions)
                 for ((local, remote) in matches) {
                     currentCoroutineContext().ensureActive()
-                    if (remote.favorite) {
+                    if (acceptsSyncEntry(local, remote, syncOptions.readEntries)) {
                         if (local == null || isMangaDifferent(
                                 local,
                                 remote,
@@ -764,11 +744,9 @@ class SyncManager(
                         ) {
                             favorites.add(remote)
                         }
-                        // KMK -->
                     } else if ((remote.favoriteModifiedAt ?: 0L) > 0L) {
                         // readEntries may describe history outside the library without a removal event.
                         nonFavorites.add(remote)
-                        // KMK <--
                     }
                 }
             }
@@ -827,5 +805,36 @@ internal fun tachiyomi.data.Database.applyRemoteRemoval(expected: Manga?, local:
     // The favorite trigger stamps wall time. Retain the remote event time instead.
     mangasQueries.setFavoriteModifiedAt(time, local.id)
     mangasQueries.resetIsSyncingForManga(local.id)
+}
+// KMK <--
+
+// KMK -->
+/** History-only entries cannot promote, demote or resurrect a library owner. */
+internal fun acceptsSyncEntry(local: Manga?, remote: BackupManga, readEntries: Boolean): Boolean {
+    if (remote.favorite) return true
+    return readEntries && (remote.favoriteModifiedAt ?: 0L) <= 0L &&
+        local?.favorite != true && (local?.favoriteModifiedAt ?: 0L) <= 0L
+}
+// KMK <--
+
+// KMK -->
+/**
+ * Drops the parts of a remote entry that this device doesn't sync, so restoring it
+ * doesn't overwrite them with the remote device's copy.
+ */
+internal fun BackupManga.dropPartsNotSynced(syncOptions: SyncSettings) {
+    if (!syncOptions.categories) categories = emptyList()
+    if (!syncOptions.chapters) chapters = emptyList()
+    if (!syncOptions.tracking) tracking = emptyList()
+    if (!syncOptions.history) history = emptyList()
+    if (!syncOptions.customInfo) {
+        customTitle = null
+        customArtist = null
+        customAuthor = null
+        customDescription = null
+        customGenre = null
+        customStatus = 0
+        customThumbnailUrl = null
+    }
 }
 // KMK <--

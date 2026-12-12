@@ -140,10 +140,17 @@ getAllMangaSourceAndUrl:
 SELECT source, url
 FROM mangas;
 
-getMangasWithFavoriteTimestamp:
+-- KMK -->
+-- Library membership events must travel even when reading outside the library is disabled.
+-- Keep the same owner set for the export and every optimistic check.
+getMangasForSync:
 SELECT *
 FROM mangas
-WHERE favorite = 1 OR favorite_modified_at IS NOT NULL;
+WHERE favorite = 1 OR favorite_modified_at IS NOT NULL
+    OR (:includeRead = 1 AND EXISTS (
+        SELECT 1 FROM chapters R
+        WHERE R.manga_id = mangas._id AND (R.read = 1 OR R.last_page_read != 0)
+    ));
 
 -- Lightweight optimistic sync guard: only fields actually exported, not scheduler bookkeeping.
 getSyncMangaState:
@@ -152,6 +159,10 @@ SELECT _id, source, url, favorite, favorite_modified_at, version, date_added,
     viewer, chapter_flags, initialized, update_strategy, notes, memo
 FROM mangas
 WHERE favorite = 1 OR favorite_modified_at IS NOT NULL
+    OR (:includeRead = 1 AND EXISTS (
+        SELECT 1 FROM chapters R
+        WHERE R.manga_id = mangas._id AND (R.read = 1 OR R.last_page_read != 0)
+    ))
 ORDER BY _id;
 
 -- Chapter additions/deletions need not bump manga.version. Count and max row ID
@@ -161,6 +172,10 @@ SELECT M._id AS manga_id, count(C._id) AS chapter_count, max(C._id) AS newest_id
 FROM mangas M
 LEFT JOIN chapters C ON C.manga_id = M._id
 WHERE M.favorite = 1 OR M.favorite_modified_at IS NOT NULL
+    OR (:includeRead = 1 AND EXISTS (
+        SELECT 1 FROM chapters R
+        WHERE R.manga_id = M._id AND (R.read = 1 OR R.last_page_read != 0)
+    ))
 GROUP BY M._id
 ORDER BY M._id;
 
@@ -170,6 +185,10 @@ SELECT MC.manga_id, MC.category_id
 FROM mangas_categories MC
 JOIN mangas M ON M._id = MC.manga_id
 WHERE M.favorite = 1 OR M.favorite_modified_at IS NOT NULL
+    OR (:includeRead = 1 AND EXISTS (
+        SELECT 1 FROM chapters R
+        WHERE R.manga_id = M._id AND (R.read = 1 OR R.last_page_read != 0)
+    ))
 ORDER BY MC.manga_id, MC.category_id;
 
 -- History and tracker writes may not increment the manga version.
@@ -179,6 +198,10 @@ FROM history H
 JOIN chapters C ON H.chapter_id = C._id
 JOIN mangas M ON C.manga_id = M._id
 WHERE M.favorite = 1 OR M.favorite_modified_at IS NOT NULL
+    OR (:includeRead = 1 AND EXISTS (
+        SELECT 1 FROM chapters R
+        WHERE R.manga_id = M._id AND (R.read = 1 OR R.last_page_read != 0)
+    ))
 ORDER BY H.chapter_id;
 
 getSyncReadingSessionState:
@@ -187,6 +210,10 @@ FROM reading_sessions S
 JOIN chapters C ON C._id = S.chapter_id
 JOIN mangas M ON C.manga_id = M._id
 WHERE M.favorite = 1 OR M.favorite_modified_at IS NOT NULL
+    OR (:includeRead = 1 AND EXISTS (
+        SELECT 1 FROM chapters R
+        WHERE R.manga_id = M._id AND (R.read = 1 OR R.last_page_read != 0)
+    ))
 ORDER BY S.session_id;
 
 getSyncTrackerState:
@@ -194,8 +221,13 @@ SELECT T.*
 FROM manga_sync T
 JOIN mangas M ON T.manga_id = M._id
 WHERE M.favorite = 1 OR M.favorite_modified_at IS NOT NULL
+    OR (:includeRead = 1 AND EXISTS (
+        SELECT 1 FROM chapters R
+        WHERE R.manga_id = M._id AND (R.read = 1 OR R.last_page_read != 0)
+    ))
 ORDER BY T.manga_id, T.sync_id;
 
+-- KMK <--
 getSourceIdWithFavoriteCount:
 SELECT
 source,

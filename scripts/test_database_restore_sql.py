@@ -42,6 +42,23 @@ class RestoreSqlTest(unittest.TestCase):
             )
         self.db.commit()
 
+    def test_read_entries_use_one_owner_set_for_export_and_guards(self):
+        self.db.execute("UPDATE mangas SET favorite=0")
+        self.db.execute("UPDATE mangas SET favorite_modified_at=NULL WHERE _id=1")
+        self.db.execute("UPDATE mangas SET favorite_modified_at=200 WHERE _id=2")
+        self.db.execute("UPDATE chapters SET last_page_read=7 WHERE manga_id=1")
+        for name in ("getMangasForSync", "getSyncMangaState", "getSyncChapterStructure"):
+            sql = query("mangas", name)
+            def owners(enabled):
+                return {r[0] for r in self.db.execute(sql, {"includeRead": enabled})}
+            self.assertEqual({2}, owners(0))
+            self.assertEqual({1, 2}, owners(1))
+            self.db.execute("UPDATE chapters SET read=1, last_page_read=0 WHERE manga_id=1")
+            self.assertEqual({1, 2}, owners(1))
+            self.db.execute("UPDATE chapters SET read=0 WHERE manga_id=1")
+            self.assertEqual({2}, owners(1))
+            self.db.execute("UPDATE chapters SET last_page_read=7 WHERE manga_id=1")
+
     def test_backup_special_sections_preserve_owner_rows_and_order(self):
         sections = [
             ("merged", "selectByMergeId", "getBackupReferencesByMergeIds",
@@ -305,7 +322,7 @@ class RestoreSqlTest(unittest.TestCase):
         ).fetchone(), (0, 123, 7, 0, "keep"))
 
     def test_favorite_without_timestamp_is_in_sync_snapshot(self):
-        rows = self.db.execute(query("mangas", "getMangasWithFavoriteTimestamp")).fetchall()
+        rows = self.db.execute(query("mangas", "getMangasForSync").replace(":includeRead", "0")).fetchall()
         self.assertEqual(len(rows), 2)
 
     def test_identity_lookup_counts_duplicate_rows(self):
@@ -549,8 +566,8 @@ class RestoreSqlTest(unittest.TestCase):
     def test_sync_history_and_sessions_observe_changes_without_manga_version(self):
         self.init_history()
         self.clear_flags(1)
-        history = query("mangas", "getSyncHistoryState")
-        sessions = query("mangas", "getSyncReadingSessionState")
+        history = query("mangas", "getSyncHistoryState").replace(":includeRead", "0")
+        sessions = query("mangas", "getSyncReadingSessionState").replace(":includeRead", "0")
         self.assertEqual(self.db.execute(history).fetchall(), [])
         self.db.execute("INSERT INTO history(chapter_id,last_read,time_read) VALUES(1,100,20)")
         self.assertEqual(self.db.execute(history).fetchall(), [(1, 1, "/chapter", 100, 20)])
@@ -564,7 +581,7 @@ class RestoreSqlTest(unittest.TestCase):
     def test_sync_tracker_state_observes_progress_binding_and_removal(self):
         self.db.executescript(schema("manga_sync", "delete"))
         self.clear_flags(1)
-        sql = query("mangas", "getSyncTrackerState")
+        sql = query("mangas", "getSyncTrackerState").replace(":includeRead", "0")
         self.assertEqual(self.db.execute(sql).fetchall(), [])
         self.db.execute("""INSERT INTO manga_sync(manga_id,sync_id,remote_id,library_id,title,
                         last_chapter_read,total_chapters,status,score,remote_url,start_date,finish_date)
@@ -582,7 +599,7 @@ class RestoreSqlTest(unittest.TestCase):
 
     def test_sync_manga_state_ignores_scheduler_but_detects_unversioned_edits(self):
         self.clear_flags(1)
-        sql = query("mangas", "getSyncMangaState")
+        sql = query("mangas", "getSyncMangaState").replace(":includeRead", "0")
         before = self.db.execute(sql).fetchall()
         self.db.execute("UPDATE mangas SET last_update=100,next_update=200,cover_last_modified=300 WHERE _id=1")
         self.assertEqual(self.db.execute(sql).fetchall(), before)
@@ -594,7 +611,7 @@ class RestoreSqlTest(unittest.TestCase):
         self.assertNotEqual(self.db.execute(sql).fetchall(), before)
 
     def test_sync_chapter_structure_detects_additions_and_removals(self):
-        sql = query("mangas", "getSyncChapterStructure")
+        sql = query("mangas", "getSyncChapterStructure").replace(":includeRead", "0")
         self.assertEqual(self.db.execute(sql).fetchall(), [(1, 1, 1), (2, 1, 2)])
         self.db.execute("""INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,
                         chapter_number,source_order,date_fetch,date_upload)
@@ -611,7 +628,7 @@ class RestoreSqlTest(unittest.TestCase):
         self.db.execute("INSERT INTO categories(_id,name,sort,flags,manga_order) VALUES(1,'fixture',0,0,'')")
         self.db.execute("INSERT INTO mangas_categories(manga_id,category_id) VALUES(1,1)")
         self.clear_flags(1)
-        sql = query("mangas", "getSyncCategoryLinks")
+        sql = query("mangas", "getSyncCategoryLinks").replace(":includeRead", "0")
         self.assertEqual(self.db.execute(sql).fetchall(), [(1, 1)])
         self.db.execute("DELETE FROM mangas_categories WHERE manga_id=1")
         self.assertEqual(self.db.execute(sql).fetchall(), [])

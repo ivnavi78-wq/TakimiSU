@@ -136,7 +136,10 @@ class SyncPreferences(
 
             // SY -->
             customInfo = preferenceStore.getBoolean("sync_customInfo", true).get(),
-            readEntries = preferenceStore.getBoolean("sync_readEntries", true).get(),
+            // KMK -->
+            // Previously ignored by the sync SQL. Require a saved choice before exporting extra owners.
+            readEntries = preferenceStore.getBoolean("sync_readEntries", false).get(),
+            // KMK <--
             savedSearchesFeeds = preferenceStore.getBoolean("sync_savedSearchesFeeds", true).get(),
             // SY <--
         )
