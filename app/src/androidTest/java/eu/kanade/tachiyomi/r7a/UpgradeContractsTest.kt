@@ -34,7 +34,7 @@ class UpgradeContractsTest {
     @Test
     fun upgradeBothDrivers() {
         System.loadLibrary("sqlcipher")
-        exercise("plain", { BundledSQLiteDriver() })
+        exercise("plain") { BundledSQLiteDriver() }
         exercise("cipher") { SQLCipherDriver("test-only".encodeToByteArray(), null, null) }
     }
 
@@ -55,7 +55,7 @@ class UpgradeContractsTest {
         val start = SystemClock.elapsedRealtime()
         val driver = AndroidxSqliteDriver(
             connectionFactory = DefaultAndroidxSqliteConnectionFactory(factory()),
-            databaseType = AndroidxSqliteDatabaseType.FileProvider(context, name),
+            databaseType = AndroidxSqliteDatabaseType.FileProvider { path },
             schema = Database.Schema,
             configuration = AndroidxSqliteConfiguration(isForeignKeyConstraintsEnabled = true),
         )

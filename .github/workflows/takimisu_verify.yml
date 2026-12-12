@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# R1 database recovery, history and sync on the feedback branch.
+# R4 work identity and Radar, R5 durable library automation.
 
 on:
   push:
