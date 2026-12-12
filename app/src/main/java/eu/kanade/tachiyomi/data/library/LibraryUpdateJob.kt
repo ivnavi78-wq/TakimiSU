@@ -1603,16 +1603,51 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         private val admissionMutex = Mutex()
         // KMK <--
 
+        // KMK -->
         private val scheduleReconcileMutex = Mutex()
 
         suspend fun reconcilePeriodicTask(context: Context): Boolean = scheduleReconcileMutex.withLock {
-            val interval = Injekt.get<LibraryPreferences>().autoUpdateInterval().get()
-            val scheduled = isPeriodicUpdateScheduled(context)
-            if ((interval > 0) == scheduled) return@withLock scheduled
+            val scheduled = context.workManager.getWorkInfosForUniqueWork(WORK_NAME_AUTO).await()
+                .firstOrNull { !it.state.isFinished }
+            val preferences = Injekt.get<LibraryPreferences>()
+            val interval = preferences.autoUpdateInterval().get()
+            if (interval <= 0 && scheduled == null) return@withLock false
+            // Reconcile interrupted settings writes without moving an unchanged periodic schedule.
+            if (interval > 0 && scheduled != null &&
+                scheduled.periodicityInfo?.repeatIntervalMillis == TimeUnit.HOURS.toMillis(interval.toLong()) &&
+                scheduled.constraints == periodicConstraints(preferences.autoUpdateDeviceRestrictions().get())
+            ) {
+                return@withLock true
+            }
 
             setupTask(context).result.await()
             isPeriodicUpdateScheduled(context)
         }
+
+        private fun periodicConstraints(restrictions: Set<String>): Constraints {
+            val networkType = if (DEVICE_NETWORK_NOT_METERED in restrictions) {
+                NetworkType.UNMETERED
+            } else {
+                NetworkType.CONNECTED
+            }
+            val networkRequest = NetworkRequest.Builder().apply {
+                removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                if (DEVICE_ONLY_ON_WIFI in restrictions) {
+                    addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                }
+                if (DEVICE_NETWORK_NOT_METERED in restrictions) {
+                    addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                }
+            }
+                .build()
+            return Constraints.Builder()
+                // 'networkRequest' only applies to Android 9+, otherwise 'networkType' is used
+                .setRequiredNetworkRequest(networkRequest, networkType)
+                .setRequiresCharging(DEVICE_CHARGING in restrictions)
+                .setRequiresBatteryNotLow(true)
+                .build()
+        }
+        // KMK <--
 
         fun setupTask(
             context: Context,
@@ -1621,29 +1656,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             val preferences = Injekt.get<LibraryPreferences>()
             val interval = prefInterval ?: preferences.autoUpdateInterval().get()
             return if (interval > 0) {
-                val restrictions = preferences.autoUpdateDeviceRestrictions().get()
-                val networkType = if (DEVICE_NETWORK_NOT_METERED in restrictions) {
-                    NetworkType.UNMETERED
-                } else {
-                    NetworkType.CONNECTED
-                }
-                val networkRequest = NetworkRequest.Builder().apply {
-                    removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                    if (DEVICE_ONLY_ON_WIFI in restrictions) {
-                        addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                    }
-                    if (DEVICE_NETWORK_NOT_METERED in restrictions) {
-                        addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                    }
-                }
-                    .build()
-                val constraints = Constraints.Builder()
-                    // 'networkRequest' only applies to Android 9+, otherwise 'networkType' is used
-                    .setRequiredNetworkRequest(networkRequest, networkType)
-                    .setRequiresCharging(DEVICE_CHARGING in restrictions)
-                    .setRequiresBatteryNotLow(true)
-                    .build()
-
+                // KMK -->
+                val constraints = periodicConstraints(preferences.autoUpdateDeviceRestrictions().get())
+                // KMK <--
                 val request = PeriodicWorkRequestBuilder<LibraryUpdateJob>(
                     interval.toLong(),
                     TimeUnit.HOURS,

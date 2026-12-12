@@ -14,6 +14,8 @@ import eu.kanade.presentation.more.settings.screen.SettingsTakimiReaderScreen
 import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
+import eu.kanade.tachiyomi.r7a.FixtureUi.tap
+import eu.kanade.tachiyomi.r7a.FixtureUi.visible
 import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.view.setComposeContent
@@ -25,11 +27,10 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
 // KMK -->
-class LibrarySettingsTest {
+internal object FixtureUi {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val context = instrumentation.targetContext
 
-    private fun visible(label: String): AccessibilityNodeInfo {
+    fun visible(label: String): AccessibilityNodeInfo {
         val deadline = SystemClock.elapsedRealtime() + 20_000
         val automation = instrumentation.uiAutomation
         val observed = mutableListOf<String>()
@@ -52,13 +53,18 @@ class LibrarySettingsTest {
         error("Missing accessible control: $label. Fixture labels: ${observed.take(16)}")
     }
 
-    private fun tap(label: String) {
+    fun tap(label: String) {
         val node = generateSequence(visible(label)) { it.parent }.first {
             it.isEnabled && it.actionList.any { action -> action.id == AccessibilityNodeInfo.ACTION_CLICK }
         }
         assertTrue(label, node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         instrumentation.waitForIdleSync()
     }
+}
+
+class LibrarySettingsTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
 
     @Test
     fun diagnosticsAndConcurrency() {

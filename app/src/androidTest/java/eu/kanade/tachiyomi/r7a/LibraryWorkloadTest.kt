@@ -1,10 +1,15 @@
 package eu.kanade.tachiyomi.r7a
 
+import android.app.ActivityOptions
+import android.app.Notification
+import android.content.Intent
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.work.OneTimeWorkRequestBuilder
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
-import androidx.work.workDataOf
+import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
@@ -13,17 +18,22 @@ import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.library.LibraryUpdateLiveProgress
-import eu.kanade.tachiyomi.data.library.LibraryUpdateSelectionStore
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
 import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
 import eu.kanade.tachiyomi.data.library.liveLibraryUpdate
+import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.r7a.FixtureUi.tap
+import eu.kanade.tachiyomi.r7a.FixtureUi.visible
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.storage.getUriCompat
+import eu.kanade.tachiyomi.util.system.notificationManager
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,15 +45,23 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.domain.category.interactor.CreateCategoryWithName
+import tachiyomi.domain.category.interactor.GetCategories
+import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrorWithRelations
+import tachiyomi.domain.manga.interactor.FetchInterval
 import tachiyomi.domain.manga.interactor.GetLibraryManga
+import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.i18n.MR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
 
 // KMK -->
@@ -244,28 +262,8 @@ class LibraryWorkloadTest {
         assertEquals(0, summary().failed)
         assertTrue(change.awaitUpdateFavorite(ids.first(), true))
 
-        prefs.autoUpdateInterval().set(12)
-        prefs.lastUpdatedTimestamp().set(0L)
-        prefs.autoUpdateMangaRestrictions().set(emptySet())
-        store.getBoolean(TakimiUpdateAccelerator.SMART_WINDOW_ENABLED_KEY, false).set(false)
-        try {
-            source.seen.clear()
-            val requestId = java.util.UUID.randomUUID()
-            LibraryUpdateSelectionStore(context.filesDir).write(requestId, ids)
-            val request = OneTimeWorkRequestBuilder<LibraryUpdateJob>()
-                .setId(requestId)
-                .addTag(auto)
-                .setInputData(workDataOf(LibraryUpdateSelectionStore.REQUEST_ID_KEY to requestId.toString()))
-                .build()
-            context.workManager.enqueueUniqueWork(auto, androidx.work.ExistingWorkPolicy.KEEP, request).result.await()
-            waitForWork(auto)
-            assertEquals(true, summary().automatic)
-            assertEquals(ids.size, summary().successful)
-            assertEquals(ids.size, source.seen.size)
-        } finally {
-            prefs.autoUpdateInterval().set(0)
-        }
-        android.util.Log.i("R3-queue", "cancel/restart, duplicate admission, automatic worker and auth recovery passed")
+        checkPeriodicUpdate(ids, auto, prefs)
+        android.util.Log.i("R3-queue", "cancel/restart, duplicate admission, periodic worker and auth recovery passed")
         store.getInt(TakimiUpdateAccelerator.MANGA_TIMEOUT_SEC_KEY, 20).set(8)
         assertEquals(1, run(Scenario.TIMEOUT, 1).failureReasons["timeout"])
         suspend fun network(enabled: Boolean) {
@@ -286,6 +284,142 @@ class LibraryWorkloadTest {
             network(true)
         }
         assertEquals(ids.size, run(Scenario.HEALTHY).successful)
+        assertEquals(3, run(Scenario.AUTH).failed)
+        checkErrorNotification(source, manual)
+        assertTrue(errors.subscribeAll().first().none { it.mangaId in ids })
+    }
+
+    private suspend fun checkErrorNotification(source: DelayedSource, manual: String) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val prefs = Injekt.get<LibraryPreferences>()
+        val notifications = context.notificationManager
+        fun currentError() = notifications.activeNotifications.firstOrNull { it.id == Notifications.ID_LIBRARY_ERROR }
+        withTimeout(10_000) { while (currentError() == null) delay(100) }
+        val notification = checkNotNull(currentError()).notification
+        assertTrue(notification.flags and Notification.FLAG_AUTO_CANCEL != 0)
+        val pending = checkNotNull(notification.contentIntent)
+        assertTrue(pending.isActivity && pending.isImmutable)
+        Injekt.get<BasePreferences>().shownOnboardingFlow().set(true)
+        prefs.groupUpdateErrorsBySource().set(true)
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        val activity = instrumentation.startActivitySync(intent) as MainActivity
+        try {
+            instrumentation.waitForIdleSync()
+            // Use the posted notification's actual intent while the app is visible.
+            val options = ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE)
+            pending.send(activity, 0, null, null, null, null, options.toBundle())
+            visible("Ошибки обновления")
+            visible("Повторить для 3")
+            tap("Открыть сайт")
+            withTimeout(15_000) {
+                var opened = false
+                while (!opened) {
+                    instrumentation.runOnMainSync {
+                        ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                            .filterIsInstance<WebViewActivity>().singleOrNull()?.let { web ->
+                                assertEquals(source.baseUrl, web.intent.getStringExtra("url_key"))
+                                assertEquals(source.id, web.intent.getLongExtra("source_key", -1L))
+                                opened = true
+                                web.finish()
+                            }
+                    }
+                    if (!opened) delay(100)
+                }
+            }
+            suspend fun retry(scenario: Scenario) {
+                val previous = context.workManager.getWorkInfosForUniqueWork(manual).await().single().id
+                source.seen.clear()
+                source.scenario = scenario
+                tap("Повторить для 3")
+                withTimeout(30_000) {
+                    while (context.workManager.getWorkInfosForUniqueWork(manual).await().none { it.id != previous }) delay(100)
+                }
+                waitForWork(manual)
+                assertEquals(3, source.seen.size)
+                val summary = checkNotNull(LibraryUpdateSummary.decode(LibraryUpdateSummary.preference(store).get()))
+                assertEquals(3, summary.queued)
+                assertEquals(if (scenario == Scenario.AUTH) 3 else 0, summary.failed)
+                assertEquals(if (scenario == Scenario.AUTH) 0 else 3, summary.successful)
+            }
+            retry(Scenario.AUTH)
+            tap(context.stringResource(MR.strings.action_menu_overflow_description))
+            tap("Группировать по ошибке")
+            visible("HTTP 404 login required")
+            assertTrue(!prefs.groupUpdateErrorsBySource().get())
+            retry(Scenario.HEALTHY)
+            android.util.Log.i("R3-queue", "posted error intent, site, source retry and message retry passed")
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    private suspend fun checkPeriodicUpdate(ids: List<Long>, name: String, prefs: LibraryPreferences) {
+        val work = context.workManager
+        suspend fun active() = work.getWorkInfosForUniqueWork(name).await().single { !it.state.isFinished }
+        val source = sources.first()
+        source.seen.clear()
+        source.scenario = Scenario.HEALTHY
+        val categoryName = "Scheduled fixture"
+        Injekt.get<CreateCategoryWithName>().await(categoryName)
+        val category = Injekt.get<GetCategories>().await().single { it.name == categoryName }
+        for (id in ids) Injekt.get<SetMangaCategories>().awaitStrict(id, listOf(category.id))
+        val manualOnly = checkNotNull(Injekt.get<GetManga>().awaitStrict(ids.last()))
+        assertTrue(Injekt.get<UpdateManga>().awaitSetFetchInterval(manualOnly, FetchInterval.MANUAL_DISABLE))
+        prefs.updateCategories().set(setOf(category.id.toString()))
+        prefs.autoUpdateInterval().set(12)
+        prefs.lastUpdatedTimestamp().set(0L)
+        prefs.autoUpdateMangaRestrictions().set(emptySet())
+        prefs.autoUpdateDeviceRestrictions().set(setOf(LibraryPreferences.DEVICE_CHARGING, LibraryPreferences.DEVICE_ONLY_ON_WIFI))
+        store.getBoolean(TakimiUpdateAccelerator.SMART_WINDOW_ENABLED_KEY, false).set(false)
+        try {
+            assertTrue(LibraryUpdateJob.reconcilePeriodicTask(context))
+            val original = active()
+            assertEquals(TimeUnit.HOURS.toMillis(12), original.periodicityInfo?.repeatIntervalMillis)
+            assertTrue(original.constraints.requiresCharging())
+            assertTrue(LibraryUpdateJob.reconcilePeriodicTask(context))
+            assertEquals(original.generation, active().generation)
+            assertEquals(original.nextScheduleTimeMillis, active().nextScheduleTimeMillis)
+
+            prefs.autoUpdateInterval().set(6)
+            assertTrue(LibraryUpdateJob.reconcilePeriodicTask(context))
+            assertEquals(TimeUnit.HOURS.toMillis(6), active().periodicityInfo?.repeatIntervalMillis)
+            prefs.autoUpdateDeviceRestrictions().set(emptySet())
+            assertTrue(LibraryUpdateJob.reconcilePeriodicTask(context))
+            val updated = active()
+            assertEquals(original.id, updated.id)
+            assertTrue(!updated.constraints.requiresCharging() && updated.constraints.requiresBatteryNotLow())
+            assertTrue(LibraryUpdateJob.reconcilePeriodicTask(context))
+            assertEquals(updated.generation, active().generation)
+
+            // Only advance the first due time on this disposable emulator. No explicit title selection.
+            val due = PeriodicWorkRequestBuilder<LibraryUpdateJob>(6, TimeUnit.HOURS, 10, TimeUnit.MINUTES)
+                .setId(updated.id)
+                .addTag(name)
+                .setConstraints(updated.constraints)
+                .setNextScheduleTimeOverride(System.currentTimeMillis())
+                .build()
+            work.updateWork(due).await()
+            withTimeout(60_000) {
+                while (source.seen.isEmpty() || active().state != WorkInfo.State.ENQUEUED ||
+                    active().nextScheduleTimeMillis < System.currentTimeMillis() + TimeUnit.HOURS.toMillis(1)
+                ) {
+                    delay(150)
+                }
+            }
+            val summary = checkNotNull(LibraryUpdateSummary.decode(LibraryUpdateSummary.preference(store).get()))
+            assertEquals(true, summary.automatic)
+            assertEquals("library_categories", summary.selectionScope)
+            assertEquals(1, summary.queueExclusions["manual_only"])
+            assertEquals(1805 - ids.size, summary.scopeExclusions["not_included_category"])
+            assertEquals(ids.size - 1, summary.successful)
+            assertEquals(ids.size - 1, source.seen.size)
+            assertTrue(manualOnly.url !in source.seen)
+        } finally {
+            prefs.autoUpdateInterval().set(0)
+            assertTrue(!LibraryUpdateJob.reconcilePeriodicTask(context))
+            prefs.updateCategories().set(emptySet())
+        }
     }
 
     private suspend fun restoreLibrary(): List<Long> {

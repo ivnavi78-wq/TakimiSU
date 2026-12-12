@@ -188,7 +188,10 @@ class LibraryUpdateNotifier(
             setContentTitle(context.pluralStringResource(MR.plurals.notification_update_error, failed, failed))
             setContentText(context.stringResource(MR.strings.action_show_errors))
 
+            // KMK -->
+            setAutoCancel(true)
             setContentIntent(NotificationReceiver.openErrorLogPendingActivity(context))
+            // KMK <--
         }
     }
 

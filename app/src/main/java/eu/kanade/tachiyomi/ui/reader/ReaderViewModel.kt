@@ -736,11 +736,17 @@ class ReaderViewModel @JvmOverloads constructor(
         }
 
         // SY -->
-        mutableState.update { it.copy(currentPageText = currentPageText) }
+        // KMK --> Publish a consistent position on the viewer thread, before dispatching persistence.
+        mutableState.update { it.copy(currentPageText = currentPageText, currentPage = page.number) }
+        // KMK <--
         // SY <--
 
         val selectedChapter = page.chapter
         val pages = selectedChapter.pages ?: return
+        // KMK --> A slow IO coroutine must not rewind the viewer or its saved state.
+        selectedChapter.requestedPage = page.index
+        chapterPageIndex = page.index
+        // KMK <--
 
         // Save last page read and mark as read if needed
         viewModelScope.launchNonCancellable {
@@ -876,15 +882,6 @@ class ReaderViewModel @JvmOverloads constructor(
         // SY <--
     ) {
         val pageIndex = page.index
-        val syncTriggerOpt = syncPreferences.getSyncTriggerOptions()
-        val isSyncEnabled = syncPreferences.isSyncEnabled()
-
-        mutableState.update {
-            it.copy(currentPage = pageIndex + 1)
-        }
-        readerChapter.requestedPage = pageIndex
-        chapterPageIndex = pageIndex
-
         if (!incognitoMode && page.status !is Page.State.Error) {
             readerChapter.chapter.last_page_read = pageIndex
 
@@ -940,13 +937,11 @@ class ReaderViewModel @JvmOverloads constructor(
             // Enqueue only after the chapter progress write has returned; coalesce
             // simultaneous read/open triggers. The legacy updater can report errors
             // internally, so this is not proof of successful durable persistence.
-            if (isSyncEnabled &&
-                (
-                    (completed && syncTriggerOpt.syncOnChapterRead) ||
-                        (syncTriggerOpt.syncOnChapterOpen && readerChapter.chapter.last_page_read == 0)
-                    )
-            ) {
-                SyncDataJob.startNow(Injekt.get<Application>())
+            if ((completed || pageIndex == 0) && syncPreferences.isSyncEnabled()) {
+                val triggers = syncPreferences.getSyncTriggerOptions()
+                if ((completed && triggers.syncOnChapterRead) || (pageIndex == 0 && triggers.syncOnChapterOpen)) {
+                    SyncDataJob.startNow(Injekt.get<Application>())
+                }
             }
             // KMK <--
             // SY <--

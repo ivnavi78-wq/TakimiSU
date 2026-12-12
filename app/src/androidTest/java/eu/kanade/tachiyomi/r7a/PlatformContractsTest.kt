@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.SystemClock
+import android.view.FrameMetrics
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -470,18 +471,19 @@ class PlatformContractsTest {
                 }
                 assertTrue("rotation $rotation: $observed", readyInTime == true)
             }
-            val viewport = activity.window.decorView
+            // Settle the final configuration before measuring. Require each real swipe to change position.
+            instrumentation.waitForIdleSync()
+            instrumentation.uiAutomation.waitForIdle(500L, 10_000L)
+            assertEquals(1, activity.viewModel.state.value.currentPage)
             shell("dumpsys gfxinfo ${context.packageName} reset")
-            repeat(6) {
-                shell("input swipe ${viewport.width * 3 / 4} ${viewport.height / 2} ${viewport.width / 4} ${viewport.height / 2} 220")
-                delay(350)
-            }
+            measureSwipes(activity, 2..7)
             val frameStats = shell("dumpsys gfxinfo ${context.packageName} framestats")
             val frameLines = frameStats.lineSequence().filter {
                 it.contains("Total frames rendered:") || it.contains("Janky frames:")
             }.joinToString()
             assertTrue("reader frame counters unavailable", frameLines.contains("Total frames rendered:"))
             android.util.Log.i("R7A-frames", frameLines)
+            measureSwipes(activity, 6 downTo 1)
             val task = activity.taskId
             val split = "dumpsys activity service SystemUIService WMShell splitscreen"
             shell("$split moveToSideStage $task 1")
@@ -537,6 +539,50 @@ class PlatformContractsTest {
             instrumentation.runOnMainSync { activity.finish() }
             shell("wm user-rotation free")
         }
+    }
+
+    private suspend fun measureSwipes(activity: ReaderActivity, pages: IntProgression) {
+        val viewport = activity.window.decorView
+        val from = viewport.width * (if (pages.step > 0) 3 else 1) / 4
+        val to = viewport.width - from
+        val y = viewport.height / 2
+        val frames = mutableListOf<FrameMetrics>()
+        var dropped = 0
+        val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, lost ->
+            dropped += lost
+            if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 0L) frames.add(FrameMetrics(metrics))
+        }
+        instrumentation.runOnMainSync {
+            activity.window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(activity.mainLooper))
+        }
+        try {
+            for (page in pages) {
+                shell("input swipe $from $y $to $y 220")
+                delay(350)
+                val state = activity.viewModel.state.value
+                assertEquals("swipe to $page", page, state.currentPage)
+                assertEquals(page.toString(), state.currentPageText)
+                assertEquals(page - 1, state.viewerChapters?.currChapter?.requestedPage)
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity.window.removeOnFrameMetricsAvailableListener(listener) }
+        }
+        val timed = frames.filter { it.getMetric(FrameMetrics.DEADLINE) > 0 && it.getMetric(FrameMetrics.TOTAL_DURATION) >= 0 }
+        assertTrue("no timed reader frames", timed.isNotEmpty())
+        val missed = timed.count { it.getMetric(FrameMetrics.TOTAL_DURATION) >= it.getMetric(FrameMetrics.DEADLINE) }
+        fun p95(metric: Int): Long {
+            val values = timed.map { it.getMetric(metric) }.filter { it >= 0 }.sorted()
+            return if (values.isEmpty()) -1L else values[(values.size * 95 - 1) / 100] / 1000L
+        }
+        android.util.Log.i(
+            "R7A-frames",
+            "pages=$pages timed=${timed.size} missed=$missed dropped=$dropped p95_us" +
+                " total=${p95(FrameMetrics.TOTAL_DURATION)} deadline=${p95(FrameMetrics.DEADLINE)}" +
+                " input=${p95(FrameMetrics.INPUT_HANDLING_DURATION)} layout=${p95(FrameMetrics.LAYOUT_MEASURE_DURATION)}" +
+                " draw=${p95(FrameMetrics.DRAW_DURATION)} sync=${p95(FrameMetrics.SYNC_DURATION)}" +
+                " issue=${p95(FrameMetrics.COMMAND_ISSUE_DURATION)} gpu=${p95(FrameMetrics.GPU_DURATION)}" +
+                " swap=${p95(FrameMetrics.SWAP_BUFFERS_DURATION)} unknown=${p95(FrameMetrics.UNKNOWN_DELAY_DURATION)}",
+        )
     }
 
     private fun shell(command: String): String =

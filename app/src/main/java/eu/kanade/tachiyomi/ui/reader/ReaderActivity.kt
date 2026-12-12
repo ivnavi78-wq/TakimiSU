@@ -411,7 +411,9 @@ class ReaderActivity : BaseActivity() {
                     )
                 }
 
-                ContentOverlay(state = state)
+                // KMK --> Keep filter and brightness controls independent of the page counter.
+                ContentOverlay(brightness = state.brightnessOverlayValue)
+                // KMK <--
 
                 // TakimiSU -->
                 TakimiReaderOverlay(
@@ -811,7 +813,9 @@ class ReaderActivity : BaseActivity() {
     }
 
     @Composable
-    private fun ContentOverlay(state: ReaderViewModel.State) {
+    // KMK -->
+    private fun ContentOverlay(brightness: Int) {
+        // KMK <--
         val flashOnPageChange by readerPreferences.flashOnPageChange().collectAsState()
 
         val colorOverlayEnabled by readerPreferences.colorFilter().collectAsState()
@@ -822,7 +826,9 @@ class ReaderActivity : BaseActivity() {
         }
 
         ReaderContentOverlay(
-            brightness = state.brightnessOverlayValue,
+            // KMK -->
+            brightness = brightness,
+            // KMK <--
             color = colorOverlay.takeIf { colorOverlayEnabled },
             colorBlendMode = colorOverlayBlendMode,
         )
