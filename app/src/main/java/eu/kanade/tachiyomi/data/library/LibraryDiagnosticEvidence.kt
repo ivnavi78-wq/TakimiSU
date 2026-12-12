@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.data.library
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import eu.kanade.tachiyomi.network.SourceFailureSignal
 import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
@@ -30,7 +32,24 @@ internal object LibraryDiagnosticEvidence {
             if (bytes.size > 65536) return@optional null
             restoreReasons(bytes.toString(Charsets.UTF_8))
         }
+        val exits = optional {
+            context.getSystemService(ActivityManager::class.java)
+                ?.getHistoricalProcessExitReasons(context.packageName, 0, 8)
+                ?.groupingBy { info ->
+                    when (info.reason) {
+                        ApplicationExitInfo.REASON_CRASH -> "crash"
+                        ApplicationExitInfo.REASON_CRASH_NATIVE -> "native_crash"
+                        ApplicationExitInfo.REASON_ANR -> "anr"
+                        ApplicationExitInfo.REASON_LOW_MEMORY -> "low_memory"
+                        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "resource_usage"
+                        ApplicationExitInfo.REASON_USER_REQUESTED, ApplicationExitInfo.REASON_USER_STOPPED -> "user"
+                        ApplicationExitInfo.REASON_PACKAGE_UPDATED -> "updated"
+                        else -> "other"
+                    }
+                }?.eachCount()
+        }
         return JSONObject()
+            .put("recent_app_exit_reasons_at_preview", exits?.let { JSONObject(it) } ?: JSONObject.NULL)
             .put("app_jobs_at_preview", optional { PendingJobDiagnostics.collect(context) } ?: JSONObject.NULL)
             .put("favorite_error_journal", journal?.let { JSONObject(it) } ?: JSONObject.NULL)
             .put("unconfirmed_frozen", frozen?.let { JSONObject(it) } ?: JSONObject.NULL)

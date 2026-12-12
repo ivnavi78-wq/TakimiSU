@@ -485,7 +485,7 @@
     <string name="takimi_diagnostics_disable">Выключить и очистить</string>
     <string name="takimi_diagnostics_enable">Включить диагностику</string>
     <string name="takimi_diagnostics_export">Экспорт отчёта</string>
-    <string name="takimi_diagnostics_export_hint">При подготовке JSON приложение сверит журнал ошибок, отметки заморозки и доступный лог восстановления. Их счётчики показаны отдельно от замеров. Лог может относиться к более ранней попытке. Проверь отчёт перед сохранением.</string>
+    <string name="takimi_diagnostics_export_hint">В JSON входят замеры запросов, сна, сети и питания. Отдельно показаны счётчики ошибок, заморозок, восстановления и причины последних завершений приложения по данным Android (до 8). Они могут относиться к другим запускам. Проверь отчёт перед сохранением.</string>
     <string name="takimi_diagnostics_generating">Подготовка отчёта…</string>
     <string name="takimi_diagnostics_preview">Просмотреть отчёт JSON</string>
     <string name="takimi_update_duration">%1$d мин %2$d с · новых непрочитанных глав — %3$d, тайтлов — %4$d</string>
@@ -644,4 +644,13 @@
     <string name="takimi_toggle_include_only_root_when_loading_exh_versions">Показывать только основную версию галереи</string>
     <string name="takimi_toggle_hide_cover_image_only_show_color">Показывать цвет вместо обложки</string>
     <!-- KMK end -->
+    <string name="takimi_fetch_timing">Запросы со сном устройства · %1$d. Таймауты приложения · %2$d. Превышения лимита без учёта сна · %3$d. Остановка после отмены · до %4$d мс.</string>
+    <string name="takimi_id_title">Идентификатор установки</string>
+    <string name="takimi_id_hint">Нажми, чтобы показать. Повторное нажатие скопирует и скроет идентификатор.</string>
+    <string name="takimi_id_reset">Сменить идентификатор установки?</string>
+    <string name="takimi_id_explain">Приложение создаст новый идентификатор. Это может изменить доступность экспериментальных функций.</string>
+    <string name="takimi_jobs_title">Фоновые задачи</string>
+    <string name="takimi_jobs_active">Выполняются</string>
+    <string name="takimi_jobs_waiting">В очереди и в ожидании других задач</string>
+    <string name="takimi_jobs_finished">Завершены</string>
 </resources>

@@ -120,6 +120,10 @@ internal object TakimiTimings {
         val transport: String? = null,
         val validated: Boolean? = null,
         val metered: Boolean? = null,
+        // KMK -->
+        val backgroundRestricted: Boolean? = null,
+        val batteryExempt: Boolean? = null,
+        // KMK <--
     )
 
     private data class ConditionsSnapshot(val consent: String, val sampledAt: Long, val value: Conditions)
@@ -147,6 +151,11 @@ internal object TakimiTimings {
 
     // Reuse the existing memory sampling loop; no per-operation system service queries.
     fun sampleConditions(context: android.content.Context, consent: String) {
+        conditionsSnapshot = readConditions(context)?.let { ConditionsSnapshot(consent, SystemClock.elapsedRealtime(), it) }
+    }
+
+    // KMK --> Reuse the same anonymous fields for the two boundaries of an opted-in update.
+    fun readConditions(context: android.content.Context): Conditions? =
         try {
             val power = context.getSystemService(android.os.PowerManager::class.java)
             val battery = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
@@ -160,23 +169,21 @@ internal object TakimiTimings {
                 capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
                 else -> "other"
             }
-            conditionsSnapshot = ConditionsSnapshot(
-                consent,
-                SystemClock.elapsedRealtime(),
-                Conditions(
-                    thermalStatus = power?.currentThermalStatus,
-                    batteryTemperatureTenthsC = battery?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)?.takeUnless { it == Int.MIN_VALUE },
-                    powerSave = power?.isPowerSaveMode,
-                    charging = battery?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, -1)?.takeIf { it >= 0 }?.let { it != 0 },
-                    transport = transport,
-                    validated = capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED),
-                    metered = capabilities?.let { !it.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) },
-                ),
+            Conditions(
+                thermalStatus = power?.currentThermalStatus,
+                batteryTemperatureTenthsC = battery?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)?.takeUnless { it == Int.MIN_VALUE },
+                powerSave = power?.isPowerSaveMode,
+                charging = battery?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, -1)?.takeIf { it >= 0 }?.let { it != 0 },
+                transport = transport,
+                validated = capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                metered = capabilities?.let { !it.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) },
+                backgroundRestricted = context.getSystemService(android.app.ActivityManager::class.java)?.isBackgroundRestricted,
+                batteryExempt = power?.isIgnoringBatteryOptimizations(context.packageName),
             )
         } catch (_: Exception) {
-            conditionsSnapshot = null
+            null
         }
-    }
+    // KMK <--
 
     class Token internal constructor(
         internal val store: PreferenceStore,

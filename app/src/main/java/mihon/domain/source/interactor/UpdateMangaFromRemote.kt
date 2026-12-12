@@ -202,16 +202,27 @@ class UpdateMangaFromRemote(
                     fetch()
                 }
                 phaseTimings.measurePhase(Phase.REMOTE_FETCH) {
-                    if (remoteTimeoutMillis > 0L) {
-                        // KMK --> Bind only this title's requests, including blocking calls made before Rx subscription.
-                        withTimeoutOrNull(remoteTimeoutMillis) { LibraryCallCancellation.duringFetch { plannedFetch() } }
-                            ?: throw LibraryFetchDeadline()
-                    } else if (libraryRefresh) {
-                        LibraryCallCancellation.duringFetch { plannedFetch() }
-                        // KMK <--
-                    } else {
-                        plannedFetch()
+                    // KMK --> Timestamp cancellation of the title job, even when an extension bypasses our HTTP client.
+                    val sample = phaseTimings?.fetchTimings?.Sample(remoteTimeoutMillis)
+                    val mark = sample?.let { it::cancelling }
+                    var deadline = false
+                    try {
+                        if (remoteTimeoutMillis > 0L) {
+                            withTimeoutOrNull(remoteTimeoutMillis) {
+                                LibraryCallCancellation.duringFetch(mark) { plannedFetch() }
+                            } ?: run {
+                                deadline = true
+                                throw LibraryFetchDeadline()
+                            }
+                        } else if (libraryRefresh) {
+                            LibraryCallCancellation.duringFetch(mark) { plannedFetch() }
+                        } else {
+                            plannedFetch()
+                        }
+                    } finally {
+                        sample?.finish(deadline)
                     }
+                    // KMK <--
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

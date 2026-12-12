@@ -49,6 +49,8 @@ internal data class LibraryPowerReport(
     val idleModeMillis: Long,
     val powerSaveMillis: Long,
     val transitions: Int,
+    val start: TakimiTimings.Conditions? = null,
+    val end: TakimiTimings.Conditions? = null,
 )
 
 /** Runs under the receiver lock. Only screen/power transitions and the final snapshot require work. */

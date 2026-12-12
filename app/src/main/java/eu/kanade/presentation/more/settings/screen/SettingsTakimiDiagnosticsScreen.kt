@@ -200,7 +200,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         display: JSONObject?,
     ): String {
         val json = JSONObject()
-            .put("schema", 4)
+            .put("schema", 5)
             .put("current_evidence", evidence)
             .put("display_at_export", display ?: JSONObject.NULL)
             .put("app_version", BuildConfig.VERSION_NAME)
@@ -218,6 +218,28 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         fun eu.kanade.tachiyomi.data.library.LibraryPowerSplit.json() = JSONObject()
             .put("interactive", interactive.json())
             .put("non_interactive", nonInteractive.json())
+        fun TakimiTimings.Conditions.json() = JSONObject()
+            .put("thermal_status", thermalStatus ?: JSONObject.NULL)
+            .put("battery_temperature_tenths_c", batteryTemperatureTenthsC ?: JSONObject.NULL)
+            .put("power_save", powerSave ?: JSONObject.NULL)
+            .put("charging", charging ?: JSONObject.NULL)
+            .put("transport", transport ?: JSONObject.NULL)
+            .put("validated", validated ?: JSONObject.NULL)
+            .put("metered", metered ?: JSONObject.NULL)
+            .put("background_restricted", backgroundRestricted ?: JSONObject.NULL)
+            .put("battery_exempt", batteryExempt ?: JSONObject.NULL)
+        fun eu.kanade.tachiyomi.data.library.LibraryFetchReport.json() = JSONObject()
+            .put("samples", samples)
+            .put("max_elapsed_ms", maxElapsedMs)
+            .put("max_awake_ms", maxAwakeMs)
+            .put("sleep_at_least_100ms", withSleep)
+            .put("max_sleep_ms", maxSleepMs)
+            .put("app_deadlines", deadlines)
+            .put("awake_overrun_gt_250ms", lateWhileAwake)
+            .put("max_awake_overrun_ms", maxOverrunMs)
+            .put("cancellations", cancellations)
+            .put("cancel_return_gt_250ms", slowCancellations)
+            .put("max_cancel_return_awake_ms", maxCancellationMs)
         fun LibraryUpdateSummary.Latency.json() = JSONObject()
             .put("samples", samples)
             .put("p50_ms", p50)
@@ -237,6 +259,8 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         .put("device_idle_ms", power.idleModeMillis)
                         .put("power_save_ms", power.powerSaveMillis)
                         .put("interactive_transitions", power.transitions)
+                        .put("conditions_at_start", power.start?.json() ?: JSONObject.NULL)
+                        .put("conditions_at_end", power.end?.json() ?: JSONObject.NULL)
                 } ?: JSONObject.NULL,
             )
             .put("fetch_details", it.fetchDetails ?: JSONObject.NULL)
@@ -297,6 +321,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 .put("power", source.power?.json() ?: JSONObject.NULL)
                                 .put("completed", source.completed ?: JSONObject.NULL)
                                 .put("remote_latency", source.remoteLatency?.json() ?: JSONObject.NULL)
+                                .put("fetch_timing", source.fetchTiming?.json() ?: JSONObject.NULL)
                                 .put("failure_reasons", JSONObject(source.failureReasons))
                                 .put("remote_failure_details", JSONObject(source.remoteFailureDetails))
                                 // KMK <--
@@ -374,16 +399,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         .put("conditions_age_ms", sample.conditionsAgeMs ?: JSONObject.NULL)
                         .put(
                             "conditions",
-                            sample.conditions?.let { conditions ->
-                                JSONObject()
-                                    .put("thermal_status", conditions.thermalStatus ?: JSONObject.NULL)
-                                    .put("battery_temperature_tenths_c", conditions.batteryTemperatureTenthsC ?: JSONObject.NULL)
-                                    .put("power_save", conditions.powerSave ?: JSONObject.NULL)
-                                    .put("charging", conditions.charging ?: JSONObject.NULL)
-                                    .put("transport", conditions.transport ?: JSONObject.NULL)
-                                    .put("validated", conditions.validated ?: JSONObject.NULL)
-                                    .put("metered", conditions.metered ?: JSONObject.NULL)
-                            } ?: JSONObject.NULL,
+                            sample.conditions?.json() ?: JSONObject.NULL,
                         ),
                 )
             }
@@ -830,6 +846,22 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
+                                            }
+                                            // KMK <--
+                                            // KMK -->
+                                            source.fetchTiming?.let { times ->
+                                                if (times.withSleep > 0 || times.lateWhileAwake > 0 || times.deadlines > 0 || times.slowCancellations > 0) {
+                                                    Text(
+                                                        stringResource(
+                                                            KMR.strings.takimi_fetch_timing,
+                                                            times.withSleep,
+                                                            times.deadlines,
+                                                            times.lateWhileAwake,
+                                                            times.maxCancellationMs,
+                                                        ),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                    )
+                                                }
                                             }
                                             // KMK <--
                                             source.remoteLatency?.let { remote ->

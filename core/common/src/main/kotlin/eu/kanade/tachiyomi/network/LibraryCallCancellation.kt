@@ -16,14 +16,22 @@ import java.io.IOException
 object LibraryCallCancellation : EventListener.Factory {
     private val owner = ThreadLocal<Job?>()
 
-    suspend fun <T> duringFetch(block: suspend () -> T): T {
+    @OptIn(InternalCoroutinesApi::class)
+    suspend fun <T> duringFetch(onCancelling: (() -> Unit)? = null, block: suspend () -> T): T {
         val context = currentCoroutineContext()
+        val observer = onCancelling?.let { mark ->
+            context.job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
+                if (cause != null) mark()
+            }
+        }
         return try {
             withContext(owner.asContextElement(context.job)) { block() }
         } catch (e: Exception) {
             // Call.cancel() can surface as IOException. Preserve the caller's timeout or external cancellation.
             context.ensureActive()
             throw e
+        } finally {
+            observer?.dispose()
         }
     }
 

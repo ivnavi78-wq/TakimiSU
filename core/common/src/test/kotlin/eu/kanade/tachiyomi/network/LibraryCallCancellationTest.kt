@@ -32,13 +32,15 @@ class LibraryCallCancellationTest {
     fun `deadline closes a synchronous socket even when the extension has no Rx subscriber yet`() = runBlocking {
         server().use { server ->
             val request = server.request()
+            val notified = java.util.concurrent.atomic.AtomicBoolean()
             val duration = measureTimeMillis {
                 val result = withTimeoutOrNull(1000L) {
-                    LibraryCallCancellation.duringFetch {
+                    LibraryCallCancellation.duringFetch(onCancelling = { notified.set(true) }) {
                         withContext(Dispatchers.IO) { client.newCall(request).execute().use { it.code } }
                     }
                 }
                 assertNull(result)
+                assertTrue(notified.get())
             }
             assertTrue(duration < 5000L, "fetch took $duration ms")
             server.accept().use { socket ->

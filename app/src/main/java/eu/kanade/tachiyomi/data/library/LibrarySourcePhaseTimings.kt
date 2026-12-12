@@ -46,6 +46,8 @@ internal class LibrarySourcePhaseTimings(
 
     fun failureDetails(): Map<String, Int> = synchronized(remoteFailures) { remoteFailures.toMap() }
 
+    val fetchTimings = LibraryFetchTimings()
+
     private val recentRemote = ArrayDeque<Long>()
 
     fun remoteLatency(): LibraryUpdateSummary.Latency? =

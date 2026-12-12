@@ -88,6 +88,7 @@ internal data class LibraryUpdateSummary(
         val failureReasons: Map<String, Int> = emptyMap(),
         val remoteFailureDetails: Map<String, Int> = emptyMap(),
         val power: LibraryPowerSplit? = null,
+        val fetchTiming: LibraryFetchReport? = null,
         // KMK <--
     )
 

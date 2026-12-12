@@ -41,7 +41,6 @@ import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.util.system.activeNetworkState
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
-import exh.log.xLogE
 import exh.md.utils.FollowStatus
 import exh.md.utils.MdUtil
 import exh.source.LIBRARY_UPDATE_EXCLUDED_SOURCES
@@ -727,6 +726,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
         // KMK --> Observe only a consented chapter queue, including cancellation and source failures.
         val powerObserver = if (diagnosticConsent != null) LibraryUpdatePower.start(context) else null
+        val conditionsAtStart = powerObserver?.let { TakimiTimings.readConditions(context) }
         // KMK <--
         try {
             // Upgrade corroborated old frozen identities once per run rather
@@ -778,7 +778,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                 }
                                             } catch (e: Exception) {
                                                 if (e is CancellationException) throw e
-                                                xLogE("Error adding initial track for ${manga.title}", e)
+                                                logcat(LogPriority.ERROR) { "Error adding initial track" }
                                             }
                                         }
                                     }
@@ -1148,6 +1148,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                 phases = phaseTimings?.snapshot().orEmpty(),
                                                 completed = sourceCompleted,
                                                 remoteLatency = phaseTimings?.remoteLatency(),
+                                                fetchTiming = phaseTimings?.fetchTimings?.report(),
                                                 remoteFailureDetails = phaseTimings?.failureDetails().orEmpty(),
                                                 failureReasons = failuresBySource?.get(sourceId).orEmpty().mapValues { it.value.get() },
                                             )
@@ -1183,7 +1184,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         } finally {
             // KMK --> Freeze before sorting/saving the journal. An observer failure cannot fail the update.
             val power = runCatching { powerObserver?.stop() }.getOrNull()
-            val powerReport = power?.report()
+            val powerReport = power?.report()?.copy(start = conditionsAtStart, end = TakimiTimings.readConditions(context))
             // KMK <--
             // Store only aggregate measurements, never title IDs, URLs or raw errors.
             runCatching {
