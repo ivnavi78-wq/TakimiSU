@@ -283,6 +283,10 @@ object TakimiScanEnhancer {
         }
     }
 
+    // KMK -->
+    internal fun readerOverrides(id: Long) = presetsMapState.value[id] to mangaSpeedsMapState.value[id]
+    // KMK <--
+
     fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean, preferenceStore: PreferenceStore = Injekt.get()): Boolean {
         synchronized(stateLock) {
             if (fromId <= 0L || toId <= 0L || fromId == toId) return false
@@ -592,11 +596,20 @@ object TakimiScanEnhancer {
             return null
         }
 
-        if (!skipAnimatedCheck && runCatching { ImageUtil.isAnimatedAndSupported(imageSource) }.getOrDefault(false)) {
-            return null
-        }
-
+        // KMK -->
         checkActive()
+        if (!skipAnimatedCheck) {
+            val animated = try {
+                ImageUtil.isAnimatedAndSupported(imageSource)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return null // An unclassified stream must not be flattened to its first frame.
+            }
+            if (animated) return null
+        }
+        checkActive()
+        // KMK <--
         if (!pixelPipelineLock.tryLock()) return null
         var currentBmp: Bitmap? = null
         return try {
@@ -610,6 +623,12 @@ object TakimiScanEnhancer {
                 return null
             }
 
+            // KMK -->
+            // The integer kernels assume 8-bit sRGB. Preserve wide-gamut pages and HDR gain maps.
+            if (bounds.outColorSpace?.isSrgb == false) return null
+            if (!gapTrim && !seamTrim && !smartAmoled && !canSharpen(w, h)) return null
+            checkActive()
+            // KMK <--
             val opts = BitmapFactory.Options().apply {
                 inMutable = true
                 inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -619,6 +638,13 @@ object TakimiScanEnhancer {
             currentBmp = bmp
             checkActive()
 
+            // KMK -->
+            if (bmp.hasGainmap() || bmp.colorSpace?.isSrgb == false) {
+                bmp.recycle()
+                currentBmp = null
+                return null
+            }
+            // KMK <--
             var modified = false
 
             if (seamTrim && bmp.height > 40) {
@@ -646,10 +672,12 @@ object TakimiScanEnhancer {
                 modified = true
             }
 
-            if (sharpen && !bmp.hasAlpha() && bmp.width in 120..3000 && bmp.height <= 20000) {
+            // KMK -->
+            if (sharpen && !bmp.hasAlpha() && canSharpen(bmp.width, bmp.height)) {
                 applyLightSharpenStreaming(bmp, checkActive)
                 modified = true
             }
+            // KMK <--
 
             checkActive()
             if (!modified) {
@@ -899,11 +927,16 @@ object TakimiScanEnhancer {
     private fun applySmartAmoledBw(bmp: Bitmap, checkActive: () -> Unit) {
         val w = bmp.width
         val h = bmp.height
-        val row = IntArray(w)
-        for (y in 0 until h) {
-            if (y % 64 == 0) checkActive()
-            bmp.getPixels(row, 0, w, 0, y, w, 1)
-            for (x in 0 until w) {
+        // KMK -->
+        // Batch JNI crossings within the same cancellation interval. Bound scratch space to 64 KiB.
+        val block = minOf(h, 64, 16384 / w)
+        val row = IntArray(w * block)
+        for (y in 0 until h step block) {
+            checkActive()
+            val count = minOf(block, h - y)
+            bmp.getPixels(row, 0, w, 0, y, w, count)
+            for (x in 0 until w * count) {
+                // KMK <--
                 val c = row[x]
                 val lum = (Color.red(c) * 77 + Color.green(c) * 150 + Color.blue(c) * 29) shr 8
                 val inv = 255 - lum
@@ -914,14 +947,18 @@ object TakimiScanEnhancer {
                 }
                 row[x] = (c and 0xFF000000.toInt()) or (mapped shl 16) or (mapped shl 8) or mapped
             }
-            bmp.setPixels(row, 0, w, 0, y, w, 1)
+            // KMK -->
+            bmp.setPixels(row, 0, w, 0, y, w, count)
+            // KMK <--
         }
     }
 
-    /**
-     * Chunked 64-row sharpen with integer shift (+8 rounding, shr 4) and uniform-pixel fast path (5-8x faster).
-     */
-    private fun applyLightSharpenStreaming(bmp: Bitmap, checkActive: () -> Unit) {
+    // KMK -->
+    private fun canSharpen(width: Int, height: Int) = width in 120..3000 && height in 4..20000
+
+    /** Use the same 64-row kernel in the reader and the instrumentation comparison. */
+    internal fun applyLightSharpenStreaming(bmp: Bitmap, checkActive: () -> Unit) {
+        // KMK <--
         val w = bmp.width
         val h = bmp.height
         if (w < 4 || h < 4) return
