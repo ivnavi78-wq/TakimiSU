@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Verify scheduler diagnostics, durable consent, interrupted shelf changes and multilingual aliases with the backup benchmark.
+# Verify directory renewals, settings observers and the latest selection through restart with the backup benchmark.
 
 on:
   push:
