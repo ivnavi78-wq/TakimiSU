@@ -27,6 +27,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -172,6 +174,10 @@ class ReaderTransitionView @JvmOverloads constructor(
                             if (nextMarathonId != null) {
                                 val ctx = LocalContext.current
                                 val mScope = rememberCoroutineScope()
+                                // KMK -->
+                                val lifecycle = LocalLifecycleOwner.current.lifecycle
+                                val state by lifecycle.currentStateFlow.collectAsState()
+                                // KMK <--
                                 val autoScrollOn by TakimiReaderSession.autoScrollActive.collectAsState()
                                 val autoScrollPaused by TakimiReaderSession.autoScrollPausedState.collectAsState()
                                 val autoScrollEnded by TakimiReaderSession.autoScrollEnded.collectAsState()
@@ -240,8 +246,9 @@ class ReaderTransitionView @JvmOverloads constructor(
                                     autoScrollEnded,
                                     autoCancelled,
                                     autoNextPrefEnabled,
+                                    state,
                                 ) {
-                                    if (!isCurrentInMarathon || !autoNextPrefEnabled || !autoScrollOn || !autoScrollPaused || !autoScrollEnded || autoCancelled) {
+                                    if (state != Lifecycle.State.RESUMED || !isCurrentInMarathon || !autoNextPrefEnabled || !autoScrollOn || !autoScrollPaused || !autoScrollEnded || autoCancelled) {
                                         countdownSec = -1
                                         return@LaunchedEffect
                                     }
@@ -257,8 +264,17 @@ class ReaderTransitionView @JvmOverloads constructor(
                                         countdownSec = sec
                                         delay(1_000L)
                                     }
+                                    // KMK -->
+                                    if (lifecycle.currentState != Lifecycle.State.RESUMED ||
+                                        !TakimiReaderSession.autoScrollEnded.value || !this@ReaderTransitionView.isShown ||
+                                        !this@ReaderTransitionView.getLocalVisibleRect(rect) || rect.height() < 20
+                                    ) {
+                                        countdownSec = -1
+                                        return@LaunchedEffect
+                                    }
                                     countdownSec = 0
                                     openNextInMarathon(fromAutoCountdown = true)
+                                    // KMK <--
                                 }
 
                                 Surface(

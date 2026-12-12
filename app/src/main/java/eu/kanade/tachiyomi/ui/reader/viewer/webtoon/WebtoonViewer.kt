@@ -126,9 +126,11 @@ class WebtoonViewer(
                         }
                     }
                     val lastItem = adapter.items.getOrNull(lastIndex)
+                    // KMK -->
                     if (lastItem is ChapterTransition.Next && lastItem.to == null) {
-                        activity.showMenu()
+                        if (dy > 0 && !recyclerView.canScrollVertically(1)) activity.onBookEnd() else activity.showMenu()
                     }
+                    // KMK <--
                     if (dy > 0 &&
                         (
                             recyclerView.scrollState == RecyclerView.SCROLL_STATE_SETTLING ||

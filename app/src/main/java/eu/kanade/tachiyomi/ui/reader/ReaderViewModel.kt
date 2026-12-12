@@ -401,15 +401,16 @@ class ReaderViewModel @JvmOverloads constructor(
             .distinctUntilChanged()
             .drop(1)
             .onEach { text ->
-                val parsed = text.toDoubleOrNull()
-
-                if (parsed == null || parsed <= 0 || parsed > 9999) {
+                // KMK -->
+                val parsed = text.toFloatOrNull()
+                if (parsed == null || intervalMillis(parsed) == null) {
                     readerPreferences.autoscrollInterval().set(-1f)
-                    mutableState.update { it.copy(isAutoScrollEnabled = false) }
+                    mutableState.update { it.copy(isAutoScrollEnabled = false, autoScroll = false) }
                 } else {
-                    readerPreferences.autoscrollInterval().set(parsed.toFloat())
+                    readerPreferences.autoscrollInterval().set(parsed)
                     mutableState.update { it.copy(isAutoScrollEnabled = true) }
                 }
+                // KMK <--
             }
             .launchIn(viewModelScope)
         // SY <--
@@ -516,7 +517,7 @@ class ReaderViewModel @JvmOverloads constructor(
                         null
                     }
                     val relativeTime = uiPreferences.relativeTime().get()
-                    val autoScrollFreq = readerPreferences.autoscrollInterval().get()
+                    val autoScrollFreq = readerPreferences.autoscrollInterval().get().takeIf { intervalMillis(it) != null } ?: -1f
                     // SY <--
                     mutableState.update {
                         it.copy(
@@ -1321,7 +1322,11 @@ class ReaderViewModel @JvmOverloads constructor(
     }
 
     fun toggleAutoScroll(enabled: Boolean) {
+        // KMK -->
+        if (enabled && !state.value.isAutoScrollEnabled) return
+        if (enabled) TakimiReaderSession.stopAutoScroll()
         mutableState.update { it.copy(autoScroll = enabled) }
+        // KMK <--
     }
 
     fun setAutoScrollFrequency(frequency: String) {

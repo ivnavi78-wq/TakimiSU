@@ -101,13 +101,6 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-enum class SleepTimerMode {
-    OFF,
-    MINUTES,
-    END_OF_CHAPTER,
-    CHAPTER_LIMIT,
-}
-
 object TakimiReaderSession {
     const val SHOW_ETA_PREF_KEY = "takimisu_reader_show_eta_v1"
     const val AUTOSCROLL_SPEED_PREF_KEY = "takimisu_reader_autoscroll_speed_v1"
@@ -131,17 +124,10 @@ object TakimiReaderSession {
     const val SPEED_SLOT_2_PREF_KEY = "takimisu_autoscroll_slot_2_v1"
     const val SPEED_SLOT_3_PREF_KEY = "takimisu_autoscroll_slot_3_v1"
 
-    private val _mode = MutableStateFlow(SleepTimerMode.OFF)
-    val mode: StateFlow<SleepTimerMode> = _mode.asStateFlow()
-
-    private val _remainingSeconds = MutableStateFlow(0)
-    val remainingSeconds: StateFlow<Int> = _remainingSeconds.asStateFlow()
-
-    private val _remainingChapters = MutableStateFlow(0)
-    val remainingChapters: StateFlow<Int> = _remainingChapters.asStateFlow()
-
-    private val _expiredDialogOpen = MutableStateFlow(false)
-    val expiredDialogOpen: StateFlow<Boolean> = _expiredDialogOpen.asStateFlow()
+    // KMK -->
+    private val _timer = MutableStateFlow<ReaderTimer>(ReaderTimer.Off)
+    internal val timer: StateFlow<ReaderTimer> = _timer.asStateFlow()
+    // KMK <--
 
     private val _autoScrollActive = MutableStateFlow(false)
     val autoScrollActive: StateFlow<Boolean> = _autoScrollActive.asStateFlow()
@@ -238,10 +224,7 @@ object TakimiReaderSession {
 
     fun cycleSpeedSlot(prefStore: PreferenceStore = Injekt.get()) {
         val slots = getSpeedSlots(prefStore).map { it.second }
-        val current = _autoScrollSpeed.value
-        val nearestIdx = slots.indices.minByOrNull { abs(slots[it] - current) } ?: 0
-        val nextSpeed = slots[(nearestIdx + 1) % slots.size]
-        setAutoScrollSpeed(nextSpeed, prefStore)
+        setAutoScrollSpeed(nextReaderSpeed(_autoScrollSpeed.value, slots), prefStore)
         touchBarInteraction()
     }
 
@@ -308,6 +291,7 @@ object TakimiReaderSession {
 
     fun setAutoScrollSpeed(value: Float, prefStore: PreferenceStore = Injekt.get()) {
         val clamped = ((value * 10f).roundToInt() / 10f).coerceIn(0.4f, 6.0f)
+        if (clamped == _autoScrollSpeed.value) return
         _autoScrollSpeed.value = clamped
         prefStore.getFloat(AUTOSCROLL_SPEED_PREF_KEY, 1.8f).set(clamped)
         if (activeMangaId > 0L) {
@@ -322,7 +306,14 @@ object TakimiReaderSession {
         event: KeyEvent,
         prefStore: PreferenceStore = Injekt.get(),
     ): Boolean {
+        // KMK -->
+        if (event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN && event.keyCode != KeyEvent.KEYCODE_VOLUME_UP) return false
         if (!prefStore.getBoolean(VOL_KEYS_SPEED_PREF_KEY, true).get()) return false
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_UP && volDownHoldConsumed) {
+            volDownHoldConsumed = false
+            return true
+        }
+        // KMK <--
 
         if (!_autoScrollActive.value) {
             if (event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return false
@@ -339,13 +330,6 @@ object TakimiReaderSession {
                     }
                     return volDownHoldConsumed
                 }
-                KeyEvent.ACTION_UP -> {
-                    if (volDownHoldConsumed) {
-                        volDownHoldConsumed = false
-                        return true
-                    }
-                    return false
-                }
                 else -> return false
             }
         }
@@ -354,10 +338,6 @@ object TakimiReaderSession {
             KeyEvent.KEYCODE_VOLUME_UP -> 0.2f
             KeyEvent.KEYCODE_VOLUME_DOWN -> -0.2f
             else -> return false
-        }
-        if (event.action == KeyEvent.ACTION_UP && volDownHoldConsumed) {
-            volDownHoldConsumed = false
-            return true
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
             if (volDownHoldConsumed && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
@@ -385,103 +365,65 @@ object TakimiReaderSession {
         return fingerDown || _autoScrollPausedByButton.value || SystemClock.elapsedRealtime() < touchResumeAtMillis
     }
 
+    // KMK -->
     fun startMinutes(minutes: Int) {
-        _mode.value = SleepTimerMode.MINUTES
-        _remainingSeconds.value = minutes * 60
-        _expiredDialogOpen.value = false
-    }
-
-    fun startEndOfChapter() {
-        _mode.value = SleepTimerMode.END_OF_CHAPTER
-        _remainingSeconds.value = 0
-        _remainingChapters.value = 1
-        _expiredDialogOpen.value = false
+        val seconds = minutes.coerceIn(1, 1440) * 60
+        _timer.value = ReaderTimer.Minutes(SystemClock.elapsedRealtime() + seconds * 1000L, seconds)
     }
 
     fun startChapters(count: Int) {
-        val safe = count.coerceIn(1, 20)
-        _mode.value = SleepTimerMode.CHAPTER_LIMIT
-        _remainingSeconds.value = 0
-        _remainingChapters.value = safe
-        _expiredDialogOpen.value = false
+        _timer.value = ReaderTimer.Chapters(count.coerceIn(1, 20), activeChapterId.takeIf { it > 0L })
     }
 
-    fun onChapterChangedForTimer(): Boolean {
-        return when (_mode.value) {
-            SleepTimerMode.END_OF_CHAPTER -> {
-                _mode.value = SleepTimerMode.OFF
-                _remainingChapters.value = 0
-                _expiredDialogOpen.value = true
-                true
-            }
-            SleepTimerMode.CHAPTER_LIMIT -> {
-                val next = (_remainingChapters.value - 1).coerceAtLeast(0)
-                _remainingChapters.value = next
-                if (next == 0) {
-                    _mode.value = SleepTimerMode.OFF
-                    _expiredDialogOpen.value = true
-                    true
-                } else {
-                    false
-                }
-            }
-            else -> false
+    fun onChapterEntered(id: Long) {
+        val current = _timer.value as? ReaderTimer.Chapters ?: return
+        _timer.value = current.entered(id)
+    }
+
+    fun onBookEnd() {
+        val current = _timer.value
+        if (current is ReaderTimer.Chapters && current.left == 1) {
+            _timer.value = ReaderTimer.Expired
+            stopAutoScroll()
+        } else {
+            pauseAutoScrollAtEnd()
         }
     }
 
     fun cancelSleepTimer() {
-        _mode.value = SleepTimerMode.OFF
-        _remainingSeconds.value = 0
-        _expiredDialogOpen.value = false
+        _timer.value = ReaderTimer.Off
+    }
+
+    fun resetInput() {
+        volDownHoldConsumed = false
+        onUserTouchUp()
     }
 
     fun cancel() {
-        _mode.value = SleepTimerMode.OFF
-        _remainingSeconds.value = 0
-        _remainingChapters.value = 0
-        _expiredDialogOpen.value = false
-        _autoScrollActive.value = false
-        _autoScrollPausedByButton.value = false
-        fingerDown = false
+        cancelSleepTimer()
+        stopAutoScroll()
+        resetInput()
         touchResumeAtMillis = 0L
         clearRelaunchPreserveSession()
     }
 
-    fun tickOneSecond(): Boolean {
-        if (_mode.value != SleepTimerMode.MINUTES) return false
-        val next = (_remainingSeconds.value - 1).coerceAtLeast(0)
-        _remainingSeconds.value = next
-        if (next == 0) {
-            _mode.value = SleepTimerMode.OFF
-            _expiredDialogOpen.value = true
-            return true
+    fun updateDeadline(nowMs: Long): Long? {
+        val current = _timer.value as? ReaderTimer.Minutes ?: return null
+        val updated = current.at(nowMs)
+        _timer.value = updated
+        if (updated !is ReaderTimer.Minutes) {
+            stopAutoScroll()
+            return null
         }
-        return false
+        return (updated.deadlineMs - nowMs - (updated.seconds - 1) * 1000L).coerceAtLeast(1L)
     }
 
-    fun triggerEndOfChapter() {
-        if (_mode.value == SleepTimerMode.END_OF_CHAPTER) {
-            _mode.value = SleepTimerMode.OFF
-            _expiredDialogOpen.value = true
-        }
+    internal fun formatCompactLabel(timer: ReaderTimer): String? = when (timer) {
+        ReaderTimer.Off, ReaderTimer.Expired -> null
+        is ReaderTimer.Chapters -> "${timer.left} гл."
+        is ReaderTimer.Minutes -> "%d:%02d".format(timer.seconds / 60, timer.seconds % 60)
     }
-
-    fun dismissExpired() {
-        _expiredDialogOpen.value = false
-    }
-
-    fun formatCompactLabel(mode: SleepTimerMode, remainingSec: Int, remainingCh: Int = _remainingChapters.value): String? {
-        return when (mode) {
-            SleepTimerMode.OFF -> null
-            SleepTimerMode.END_OF_CHAPTER -> "до конца гл."
-            SleepTimerMode.CHAPTER_LIMIT -> "$remainingCh гл."
-            SleepTimerMode.MINUTES -> {
-                val mins = remainingSec / 60
-                val secs = remainingSec % 60
-                "%d:%02d".format(mins, secs)
-            }
-        }
-    }
+    // KMK <--
 
     fun isHourInNightRange(hour: Int, startHour: Int, endHour: Int): Boolean {
         return if (startHour == endHour) {
@@ -502,7 +444,6 @@ fun BoxScope.TakimiReaderOverlay(
     viewer: Viewer?,
     menuVisible: Boolean,
     showPageNumber: Boolean,
-    currentPageText: String,
     totalPages: Int,
     currentChapterId: Long?,
     currentChapterName: String = "",
@@ -510,8 +451,8 @@ fun BoxScope.TakimiReaderOverlay(
     currentScanlator: String = "",
     currentPageIndex: Int = 0,
     onJumpToPageIndex: (Int) -> Unit = {},
-    onShowMenu: () -> Unit,
-    onHideMenu: () -> Unit,
+    onTimerExpired: () -> Unit,
+    changingConfiguration: () -> Boolean,
     onExitReader: () -> Unit,
     onOpenSettings: () -> Unit = {},
 ) {
@@ -528,17 +469,6 @@ fun BoxScope.TakimiReaderOverlay(
         TakimiReaderSession.activeTotalPages = totalPages
     }
 
-    val takimiAutoScrollOn by TakimiReaderSession.autoScrollActive.collectAsState()
-    val takimiAutoScrollPaused by TakimiReaderSession.autoScrollPausedState.collectAsState()
-    LaunchedEffect(mangaId, currentChapterId) {
-        TakimiReaderSession.clearAutoScrollEnded()
-    }
-
-    LaunchedEffect(takimiAutoScrollOn, takimiAutoScrollPaused, currentChapterId) {
-        if (!takimiAutoScrollOn || !takimiAutoScrollPaused) {
-            TakimiReaderSession.clearAutoScrollEnded()
-        }
-    }
     val nightAlphaPref = remember { prefStore.getFloat(TakimiReaderSession.NIGHT_ALPHA_PREF_KEY, 0.25f) }
     val nightWarmPref = remember { prefStore.getBoolean(TakimiReaderSession.NIGHT_WARM_PREF_KEY, true) }
     val chapterBarPref = remember { prefStore.getBoolean(TakimiScanEnhancer.CHAPTER_PROGRESS_BAR_PREF_KEY, false) }
@@ -567,10 +497,8 @@ fun BoxScope.TakimiReaderOverlay(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val timerMode by TakimiReaderSession.mode.collectAsState()
-    val remainingSec by TakimiReaderSession.remainingSeconds.collectAsState()
-    val remainingCh by TakimiReaderSession.remainingChapters.collectAsState()
-    val expiredOpen by TakimiReaderSession.expiredDialogOpen.collectAsState()
+    val timer by TakimiReaderSession.timer.collectAsState()
+    val expiredOpen = timer == ReaderTimer.Expired
     val autoScrollActive by TakimiReaderSession.autoScrollActive.collectAsState()
     val autoScrollPaused by TakimiReaderSession.autoScrollPausedByButton.collectAsState()
     val autoScrollSpeed by TakimiReaderSession.autoScrollSpeed.collectAsState()
@@ -610,9 +538,8 @@ fun BoxScope.TakimiReaderOverlay(
         onDispose {
             if (TakimiReaderSession.activeSessionToken == sessionToken) {
                 TakimiBannerFilterStore.clearRecentPageStreams()
-                if (!TakimiReaderSession.shouldPreserveSessionOnDispose()) {
+                if (!changingConfiguration() && !TakimiReaderSession.shouldPreserveSessionOnDispose()) {
                     TakimiReaderSession.cancel()
-                    TakimiReaderSession.clearAutoScrollEnded()
                     TakimiScanEnhancer.clearCurrentManga()
                     TakimiTextCruiseControl.resetLiveMultiplier()
                 }
@@ -712,13 +639,13 @@ fun BoxScope.TakimiReaderOverlay(
     // KMK <--
 
     // Pager autoscroll fallback
-    LaunchedEffect(autoScrollActive, autoScrollPaused, menuVisible, viewer, readerResumed) {
+    LaunchedEffect(autoScrollActive, autoScrollPaused, menuVisible, viewer, readerResumed, autoScrollSpeed) {
         val pagerViewer = viewer as? PagerViewer ?: return@LaunchedEffect
         if (!readerResumed || !autoScrollActive || autoScrollPaused || menuVisible) return@LaunchedEffect
         while (isActive) {
             val delayMs = (6000L / TakimiReaderSession.autoScrollSpeed.value).toLong().coerceIn(1200L, 15000L)
             delay(delayMs)
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !TakimiReaderSession.isTouchPausedNow()) {
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && TakimiReaderSession.autoScrollActive.value && !TakimiReaderSession.isTouchPausedNow()) {
                 pagerViewer.moveToNext()
             }
         }
@@ -775,56 +702,44 @@ fun BoxScope.TakimiReaderOverlay(
         }
     }
 
-    LaunchedEffect(timerMode) {
-        if (timerMode == SleepTimerMode.MINUTES) {
-            while (TakimiReaderSession.mode.value == SleepTimerMode.MINUTES) {
-                delay(1_000L)
-                val expired = TakimiReaderSession.tickOneSecond()
-                if (expired) {
-                    TakimiReaderSession.stopAutoScroll()
-                    onShowMenu()
-                    break
-                }
-            }
+    // KMK -->
+    val deadline = (timer as? ReaderTimer.Minutes)?.deadlineMs
+    LaunchedEffect(deadline, readerResumed) {
+        if (!readerResumed || deadline == null) return@LaunchedEffect
+        while (isActive) {
+            val wait = TakimiReaderSession.updateDeadline(SystemClock.elapsedRealtime()) ?: break
+            delay(wait)
         }
     }
-
-    var lastChapterId by remember { mutableStateOf<Long?>(null) }
-    var lastPageNum by remember { mutableIntStateOf(1) }
-    var lastPageTimestamp by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    var avgSecPerPage by remember { mutableDoubleStateOf(8.0) }
-
-    val parsedPage = remember(currentPageText) {
-        currentPageText.takeWhile { it.isDigit() }.toIntOrNull() ?: 1
+    LaunchedEffect(expiredOpen, readerResumed) {
+        if (expiredOpen && readerResumed) {
+            TakimiReaderSession.stopAutoScroll()
+            onTimerExpired()
+        }
     }
-
     LaunchedEffect(currentChapterId) {
-        if (currentChapterId != null && lastChapterId != null && currentChapterId != lastChapterId) {
-            if (TakimiReaderSession.onChapterChangedForTimer()) {
-                TakimiReaderSession.stopAutoScroll()
-                onShowMenu()
-            }
-        }
         if (currentChapterId != null) {
-            lastChapterId = currentChapterId
-            lastPageNum = parsedPage
-            lastPageTimestamp = SystemClock.elapsedRealtime()
+            TakimiReaderSession.clearAutoScrollEnded()
+            TakimiReaderSession.onChapterEntered(currentChapterId)
         }
     }
 
-    LaunchedEffect(parsedPage, currentChapterId) {
+    val parsedPage = currentPageIndex + 1
+    var avgSecPerPage by remember(mangaId) { mutableDoubleStateOf(8.0) }
+    var lastPageNum by remember(currentChapterId) { mutableIntStateOf(parsedPage) }
+    var lastPageTimestamp by remember(currentChapterId) { mutableLongStateOf(0L) }
+    LaunchedEffect(parsedPage, currentChapterId, readerResumed, menuVisible, autoScrollPaused) {
         val now = SystemClock.elapsedRealtime()
-        val pageDelta = (parsedPage - lastPageNum).let { if (it > 0) it else 0 }
-        if (pageDelta in 1..4) {
-            val elapsedSec = (now - lastPageTimestamp) / 1000.0
-            val secPerPage = elapsedSec / pageDelta.toDouble()
-            if (secPerPage in 1.5..45.0) {
-                avgSecPerPage = avgSecPerPage * 0.72 + secPerPage * 0.28
-            }
+        val reading = readerResumed && !menuVisible && !autoScrollPaused
+        val pageDelta = parsedPage - lastPageNum
+        if (reading && lastPageTimestamp != 0L && pageDelta in 1..4) {
+            val secPerPage = (now - lastPageTimestamp) / (1000.0 * pageDelta)
+            if (secPerPage in 1.5..45.0) avgSecPerPage = avgSecPerPage * 0.72 + secPerPage * 0.28
         }
         lastPageNum = parsedPage
-        lastPageTimestamp = now
+        lastPageTimestamp = if (reading) now else 0L
     }
+    // KMK <--
 
     if (chapterBarEnabled && !menuVisible && totalPages > 1) {
         val progress = (parsedPage.toFloat() / totalPages.toFloat()).coerceIn(0f, 1f)
@@ -854,7 +769,7 @@ fun BoxScope.TakimiReaderOverlay(
         if (etaSec < 50) "<1 мин" else "~${ceil(etaSec / 60.0).toInt()} мин"
     }
 
-    val timerLabel = TakimiReaderSession.formatCompactLabel(timerMode, remainingSec, remainingCh)
+    val timerLabel = TakimiReaderSession.formatCompactLabel(timer)
 
     if (!menuVisible && (autoScrollActive || timerLabel != null || (showPageNumber && etaLabel != null) || showEta)) {
         val pillText = buildList {
@@ -990,13 +905,13 @@ fun BoxScope.TakimiReaderOverlay(
                 .background(Color.Black.copy(alpha = 0.65f)),
         )
         AlertDialog(
-            onDismissRequest = { TakimiReaderSession.dismissExpired() },
+            onDismissRequest = { TakimiReaderSession.cancelSleepTimer() },
             title = { Text("Таймер сна") },
             text = { Text("Лимит чтения достигнут. Выйти из читалки или продолжить?") },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        TakimiReaderSession.dismissExpired()
+                        TakimiReaderSession.cancelSleepTimer()
                         onExitReader()
                     },
                 ) {
@@ -1011,7 +926,7 @@ fun BoxScope.TakimiReaderOverlay(
                     TextButton(onClick = { TakimiReaderSession.startMinutes(15) }) {
                         Text("+15 мин")
                     }
-                    TextButton(onClick = { TakimiReaderSession.dismissExpired() }) {
+                    TextButton(onClick = { TakimiReaderSession.cancelSleepTimer() }) {
                         Text("Остаться")
                     }
                 }
@@ -1032,9 +947,7 @@ fun TakimiControlsPage(
     val autoScrollActive by TakimiReaderSession.autoScrollActive.collectAsState()
     val autoScrollPaused by TakimiReaderSession.autoScrollPausedByButton.collectAsState()
     val autoScrollSpeed by TakimiReaderSession.autoScrollSpeed.collectAsState()
-    val timerMode by TakimiReaderSession.mode.collectAsState()
-    val remainingSec by TakimiReaderSession.remainingSeconds.collectAsState()
-    val remainingCh by TakimiReaderSession.remainingChapters.collectAsState()
+    val timer by TakimiReaderSession.timer.collectAsState()
 
     val showEtaPref = remember { prefStore.getBoolean(TakimiReaderSession.SHOW_ETA_PREF_KEY, true) }
     val chapterBarPref = remember { prefStore.getBoolean(TakimiScanEnhancer.CHAPTER_PROGRESS_BAR_PREF_KEY, false) }
@@ -1153,7 +1066,7 @@ fun TakimiControlsPage(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val activeTimer = TakimiReaderSession.formatCompactLabel(timerMode, remainingSec, remainingCh)
+            val activeTimer = TakimiReaderSession.formatCompactLabel(timer)
             Text(
                 text = activeTimer ?: "Таймер выключен",
                 style = MaterialTheme.typography.titleLarge,
@@ -1164,7 +1077,7 @@ fun TakimiControlsPage(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 FilterChip(
-                    selected = timerMode == SleepTimerMode.OFF,
+                    selected = timer == ReaderTimer.Off,
                     onClick = { TakimiReaderSession.cancelSleepTimer() },
                     label = { Text("Выкл") },
                 )

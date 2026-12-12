@@ -121,7 +121,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
@@ -143,7 +143,7 @@ import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.ByteArrayOutputStream
-import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.graphics.Color as ComposeColor
 
 class ReaderActivity : BaseActivity() {
@@ -412,9 +412,8 @@ class ReaderActivity : BaseActivity() {
                     mangaId = viewModel.manga?.id ?: -1L,
                     window = window,
                     viewer = state.viewer,
-                    menuVisible = state.menuVisible,
+                    menuVisible = state.menuVisible || state.dialog != null,
                     showPageNumber = showPageNumber,
-                    currentPageText = state.currentPageText,
                     totalPages = state.totalPages,
                     currentChapterId = state.viewerChapters?.currChapter?.chapter?.id,
                     currentChapterName = state.viewerChapters?.currChapter?.chapter?.name.orEmpty(),
@@ -422,8 +421,13 @@ class ReaderActivity : BaseActivity() {
                     currentScanlator = state.viewerChapters?.currChapter?.chapter?.scanlator.orEmpty(),
                     currentPageIndex = (state.currentPage - 1).coerceAtLeast(0),
                     onJumpToPageIndex = { moveToPageIndex(it) },
-                    onShowMenu = { setMenuVisibility(true) },
-                    onHideMenu = { setMenuVisibility(false) },
+                    // KMK -->
+                    onTimerExpired = {
+                        viewModel.toggleAutoScroll(false)
+                        setMenuVisibility(true)
+                    },
+                    changingConfiguration = { isChangingConfigurations },
+                    // KMK <--
                     onExitReader = { finish() },
                     onOpenSettings = viewModel::openSettingsDialog,
                 )
@@ -700,7 +704,7 @@ class ReaderActivity : BaseActivity() {
     override fun onPause() {
         clearSelectedImageTiming()
         firstImageTiming = null
-        TakimiReaderSession.onUserTouchUp()
+        TakimiReaderSession.resetInput()
         val session = viewModel.pauseReadTimer()
         if (session != null) {
             lifecycleScope.launchNonCancellable {
@@ -724,6 +728,8 @@ class ReaderActivity : BaseActivity() {
         // KMK -->
         applyPreferredHighRefreshRate()
         // KMK <--
+        TakimiReaderSession.updateDeadline(android.os.SystemClock.elapsedRealtime())
+        if (TakimiReaderSession.timer.value == ReaderTimer.Expired) viewModel.toggleAutoScroll(false)
         viewModel.restartReadTimer()
 
         // AM (DISCORD) -->
@@ -805,7 +811,9 @@ class ReaderActivity : BaseActivity() {
     // KMK <--
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (TakimiReaderSession.handleVolumeKeyForAutoScroll(event)) {
+        if (viewModel.state.value.viewer != null && !viewModel.state.value.menuVisible &&
+            viewModel.state.value.dialog == null && TakimiReaderSession.handleVolumeKeyForAutoScroll(event)
+        ) {
             return true
         }
         val handled = viewModel.state.value.viewer?.handleKeyEvent(event) ?: false
@@ -986,38 +994,50 @@ class ReaderActivity : BaseActivity() {
     // KMK <--
 
     // EXH -->
+    // KMK -->
     private fun enableExhAutoScroll() {
-        readerPreferences.autoscrollInterval().changes()
-            .combine(viewModel.state.map { it.autoScroll }.distinctUntilChanged()) { interval, enabled ->
-                interval.toDouble() to enabled
-            }.mapLatest { (intervalFloat, enabled) ->
-                if (enabled) {
-                    repeatOnLifecycle(Lifecycle.State.STARTED) {
-                        val interval = intervalFloat.seconds
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                combine(
+                    readerPreferences.autoscrollInterval().changes(),
+                    viewModel.state.map { state ->
+                        state.viewer.takeIf { state.autoScroll && !state.menuVisible && state.dialog == null }
+                    }.distinctUntilChanged(),
+                    TakimiReaderSession.autoScrollActive,
+                ) { seconds, viewer, continuous ->
+                    if (continuous || viewer == null) null else intervalMillis(seconds)?.let { viewer to it }
+                }.distinctUntilChanged().collectLatest { request ->
+                    if (request == null) return@collectLatest
+                    val (viewer, interval) = request
+                    var linear = false
+                    try {
                         while (true) {
-                            if (!viewModel.state.value.menuVisible) {
-                                viewModel.state.value.viewer.let { v ->
-                                    when (v) {
-                                        is PagerViewer -> v.moveToNext()
-                                        is WebtoonViewer -> {
-                                            if (readerPreferences.smoothAutoScroll().get()) {
-                                                v.linearScroll(interval)
-                                            } else {
-                                                v.scrollDown()
-                                            }
-                                        }
-                                    }
+                            when (viewer) {
+                                is PagerViewer -> viewer.moveToNext()
+                                is WebtoonViewer -> {
+                                    linear = readerPreferences.smoothAutoScroll().get()
+                                    if (linear) viewer.linearScroll(interval.milliseconds) else viewer.scrollDown()
                                 }
-                                delay(interval)
-                            } else {
-                                delay(100)
                             }
+                            delay(interval)
                         }
+                    } finally {
+                        if (linear && viewer is WebtoonViewer) viewer.recycler.stopScroll()
                     }
                 }
             }
+        }
+        TakimiReaderSession.autoScrollActive
+            .onEach { if (it && viewModel.state.value.autoScroll) viewModel.toggleAutoScroll(false) }
             .launchIn(lifecycleScope)
     }
+
+    internal fun onBookEnd() {
+        viewModel.toggleAutoScroll(false)
+        TakimiReaderSession.onBookEnd()
+        showMenu()
+    }
+    // KMK <--
 
     private fun exhRetryAll() {
         var retried = 0
