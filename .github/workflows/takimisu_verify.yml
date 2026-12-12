@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# R6 final chapter transitions, compressed dialogue and optional synthetic backup measurement.
+# R6 patterned pages and comparable opt-in native backup measurements.
 
 on:
   push:
@@ -100,6 +100,7 @@ jobs:
       - name: JVM and Android platform checks (no APK)
         env:
           TAKIMISU_BACKUP_BENCHMARK: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[backup-benchmark]') && '1' || '0' }}
+          TAKIMISU_BACKUP_BENCHMARK_MODE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[backup-whole]') && 'whole' || 'batch' }}
         if: (success() || failure()) && steps.sdk.outcome == 'success' && steps.formatting.outputs.rate_limited != 'true'
         run: ./gradlew $METADATA_INIT :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:mergeDevReleaseNativeLibs :app:processDevReleaseResources :macrobenchmark:compileBenchmarkKotlin --continue --no-daemon $GRADLE_NETWORK_ARG
       - name: Inspect release native libraries
