@@ -6,12 +6,15 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.SystemClock
 import android.view.FrameMetrics
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import androidx.viewpager.widget.ViewPager
 import androidx.work.WorkInfo
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
@@ -36,6 +39,7 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
+import eu.kanade.tachiyomi.ui.reader.viewer.pager.L2RPagerViewer
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.workManager
@@ -579,7 +583,7 @@ class PlatformContractsTest {
             val initialState = activity.viewModel.state.value
             assertEquals(1, initialState.currentPage)
             assertEquals(8, initialState.viewerChapters?.currChapter?.pages?.size)
-            assertTrue("viewer=${initialState.viewer?.javaClass?.simpleName}", initialState.viewer is eu.kanade.tachiyomi.ui.reader.viewer.pager.L2RPagerViewer)
+            assertTrue("viewer=${initialState.viewer?.javaClass?.simpleName}", initialState.viewer is L2RPagerViewer)
             shell("dumpsys gfxinfo ${context.packageName} reset")
             measureSwipes(activity, 2..7)
             val frameStats = shell("dumpsys gfxinfo ${context.packageName} framestats")
@@ -646,11 +650,56 @@ class PlatformContractsTest {
         }
     }
 
+    private suspend fun turnPage(activity: ReaderActivity, page: Int, forward: Boolean) {
+        val pager = (activity.viewModel.state.value.viewer as L2RPagerViewer).pager
+        val settled = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val scroll = object : ViewPager.SimpleOnPageChangeListener() {
+            override fun onPageScrollStateChanged(state: Int) {
+                if (state == ViewPager.SCROLL_STATE_IDLE) settled.complete(Unit)
+            }
+        }
+        val location = IntArray(2)
+        instrumentation.runOnMainSync {
+            pager.getLocationInWindow(location)
+            pager.addOnPageChangeListener(scroll)
+        }
+        // Deliver every touch sample through the reader window. Shell swipe can coalesce most
+        // moves on a software renderer. No direct page assignment or fallback gesture is allowed.
+        val start = SystemClock.uptimeMillis()
+        val width = pager.width.toFloat()
+        val y = location[1] + pager.height * 0.5f
+        try {
+            for (step in 0..16) {
+                val fraction = 0.125f + 0.75f * step / 16f
+                val x = location[0] + width * (if (forward) 1f - fraction else fraction)
+                val action = when (step) {
+                    0 -> MotionEvent.ACTION_DOWN
+                    16 -> MotionEvent.ACTION_UP
+                    else -> MotionEvent.ACTION_MOVE
+                }
+                instrumentation.runOnMainSync {
+                    val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, y, 0)
+                    try {
+                        event.source = InputDevice.SOURCE_TOUCHSCREEN
+                        assertTrue("touch $step to page $page", activity.dispatchTouchEvent(event))
+                    } finally {
+                        event.recycle()
+                    }
+                }
+                if (action != MotionEvent.ACTION_UP) delay(16)
+            }
+            withTimeout(8_000) { settled.await() }
+            instrumentation.waitForIdleSync()
+            val state = activity.viewModel.state.value
+            assertEquals("swipe to $page, menu=${state.menuVisible}, pager=${pager.currentItem}", page, state.currentPage)
+            assertEquals(page.toString(), state.currentPageText)
+            assertEquals(page - 1, state.viewerChapters?.currChapter?.requestedPage)
+        } finally {
+            instrumentation.runOnMainSync { pager.removeOnPageChangeListener(scroll) }
+        }
+    }
+
     private suspend fun measureSwipes(activity: ReaderActivity, pages: IntProgression) {
-        val viewport = activity.window.decorView
-        val from = viewport.width * (if (pages.step > 0) 7 else 1) / 8
-        val to = viewport.width - from
-        val y = viewport.height / 2
         val frames = mutableListOf<FrameMetrics>()
         var dropped = 0
         val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, lost ->
@@ -661,14 +710,7 @@ class PlatformContractsTest {
             activity.window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(activity.mainLooper))
         }
         try {
-            for (page in pages) {
-                shell("input swipe $from $y $to $y 220")
-                delay(350)
-                val state = activity.viewModel.state.value
-                assertEquals("swipe to $page, menu=${state.menuVisible}, viewport=${viewport.width}x${viewport.height}", page, state.currentPage)
-                assertEquals(page.toString(), state.currentPageText)
-                assertEquals(page - 1, state.viewerChapters?.currChapter?.requestedPage)
-            }
+            for (page in pages) turnPage(activity, page, pages.step > 0)
         } finally {
             instrumentation.runOnMainSync { activity.window.removeOnFrameMetricsAvailableListener(listener) }
         }
