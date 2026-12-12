@@ -7,6 +7,9 @@ Persistent comparison baseline for real device feedback. Separate from audit com
 | [174 / report 01](build-174-report-01.json) | 37 | 1813 titles / 22 sources | 304543 ms | 817 / 45.06% | 913 / 50.36% | 83 / 4.58% | 1387.5 ms (n=2) | 580.5 ms (n=4) |
 | [175 / report 01](build-175-report-01.json) | 37 | 500 titles / 15 sources | 375816 ms | 450 / 90% | 21 / 4.2% | 29 / 5.8% | 947 ms (n=1) | 1247 ms (n=5) |
 | [192 / report 01](build-192-report-01.json) | 37 | 1805 titles / 21 sources | 1244432 ms | 1605 / 88.92% | 0 | 200 | — | — |
+| [197 / report 01](build-197-report-01.json) | 37 | 1789 titles / 20 sources, automatic | 1436389 ms | 1589 / 88.82% | 0 | 200 | — | 719.5 ms (n=8) |
+
+The final queue of 877 titles outlasted the next one by 793647 ms. Build 197 did not record the 70% checkpoint. Both partial archives passed readback with 15 legacy freeze marks omitted per file. The restore reported one unspecified error and 1805 of 1805 favorites. No new device results for builds 198 or 199 are inferred from this report.
 
 ## Comparison protocol
 - Keep a separate immutable sanitized aggregate for each submitted report; use build-N-report-NN.json. Never overwrite a baseline. Append the index row and cross-link AUDIT_HANDOFF.md once per device report. Do not upload original user reports, screenshots, identifiers, source names, links, query text, timestamps or error messages to the repository.

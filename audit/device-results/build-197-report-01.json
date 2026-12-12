@@ -1,0 +1,586 @@
+{
+  "build": 197,
+  "android_api": 37,
+  "report_schema": 3,
+  "library_update": {
+    "scope": "chapter_update_phase",
+    "elapsed_ms": 1436389,
+    "prediction_preflight_ms": 1156,
+    "queue_selection_ms": 573,
+    "library_size": 1805,
+    "queued": 1789,
+    "selected_scope_size": 1805,
+    "selection_scope": "library_categories",
+    "queue_exclusions": {
+      "smart_window": 16
+    },
+    "successful": 1589,
+    "failed": 200,
+    "deferred": 0,
+    "skipped": 0,
+    "unfinished": 0,
+    "new_titles": 26,
+    "new_chapters": 34,
+    "status": "completed",
+    "automatic": true,
+    "source_count": 20,
+    "concurrent_sources": 8,
+    "per_source_concurrency": 2,
+    "adaptive_source_concurrency": false,
+    "title_timeout_ms": 20000,
+    "circuit_breaker_enabled": true,
+    "circuit_breaker_threshold": 3,
+    "failure_reasons": {
+      "other": 59,
+      "missing_source": 3,
+      "http_404": 7,
+      "io": 3,
+      "connection": 2,
+      "empty_chapters": 19,
+      "http_451": 8,
+      "timeout": 40,
+      "authentication": 59
+    },
+    "authentication_reasons": {
+      "http_404": 54,
+      "extension_message": 4,
+      "http_401": 1
+    }
+  },
+  "queue_sizes": [
+    877,
+    36,
+    208,
+    400,
+    118,
+    31,
+    60,
+    3,
+    21,
+    2,
+    11,
+    2,
+    6,
+    3,
+    2,
+    2,
+    2,
+    3,
+    1,
+    1
+  ],
+  "slowest_queues": [
+    {
+      "queued": 877,
+      "wait_ms": 1,
+      "elapsed_ms": 1436342,
+      "throttled_titles": 0,
+      "effective_concurrency": 2,
+      "completed": true,
+      "phases": {
+        "limiter_wait": {
+          "count": 877,
+          "worker_ms": 139287
+        },
+        "chapter_snapshot": {
+          "count": 877,
+          "worker_ms": 12196
+        },
+        "remote_fetch": {
+          "count": 877,
+          "worker_ms": 2341823
+        },
+        "remote_metadata": {
+          "count": 877,
+          "worker_ms": 529917
+        },
+        "remote_chapters": {
+          "count": 844,
+          "worker_ms": 1810470
+        },
+        "remote_metadata_failed": {
+          "count": 32,
+          "worker_ms": 1
+        },
+        "remote_chapters_failed": {
+          "count": 56,
+          "worker_ms": 15688
+        },
+        "remote_fetch_failed": {
+          "count": 90,
+          "worker_ms": 113772
+        },
+        "remote_chapters_404": {
+          "count": 54,
+          "worker_ms": 15248
+        },
+        "remote_metadata_cancelled": {
+          "count": 1,
+          "worker_ms": 39867
+        },
+        "remote_chapters_cancelled": {
+          "count": 1,
+          "worker_ms": 40532
+        },
+        "local_apply": {
+          "count": 787,
+          "worker_ms": 45416
+        },
+        "title_refresh": {
+          "count": 877,
+          "worker_ms": 2539001
+        }
+      }
+    },
+    {
+      "queued": 36,
+      "wait_ms": 1,
+      "elapsed_ms": 642695,
+      "throttled_titles": 28,
+      "effective_concurrency": 2,
+      "completed": true,
+      "phases": {
+        "limiter_wait": {
+          "count": 36,
+          "worker_ms": 1300
+        },
+        "chapter_snapshot": {
+          "count": 36,
+          "worker_ms": 824
+        },
+        "remote_fetch": {
+          "count": 36,
+          "worker_ms": 720085
+        },
+        "remote_fetch_failed": {
+          "count": 34,
+          "worker_ms": 681907
+        },
+        "local_apply": {
+          "count": 2,
+          "worker_ms": 606
+        },
+        "title_refresh": {
+          "count": 36,
+          "worker_ms": 722849
+        }
+      }
+    }
+  ],
+  "diagnostic_storage_cost_process": {
+    "writes": 1811,
+    "total_ns": 2004911805,
+    "max_ns": 90011042,
+    "main_writes": 0,
+    "main_total_ns": 0,
+    "dropped_samples": 0
+  },
+  "measured_metrics": {
+    "APP_INITIALIZATION": {
+      "total_count": 1,
+      "recent_n": 1,
+      "max_sampled_heap_bytes": 26694872,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 1,
+          "min": 69,
+          "median": 69,
+          "max": 69
+        }
+      }
+    },
+    "PROCESS_FIRST_ACTIVITY_PREDRAW": {
+      "total_count": 1,
+      "recent_n": 1,
+      "max_sampled_heap_bytes": 136231352,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 1,
+          "min": 1141,
+          "median": 1141,
+          "max": 1141
+        }
+      }
+    },
+    "SYSTEM_STARTUP_STATUS": {
+      "total_count": 1,
+      "recent_n": 1,
+      "max_sampled_heap_bytes": null,
+      "recent_outcomes_ms": {
+        "record_unavailable": {
+          "n": 1,
+          "min": 0,
+          "median": 0,
+          "max": 0
+        }
+      }
+    },
+    "MAIN_FRAMES": {
+      "total_count": 82,
+      "recent_n": 24,
+      "max_sampled_heap_bytes": null,
+      "recent_outcomes_ms": {
+        "frame_window": {
+          "n": 24,
+          "min": 5,
+          "median": 10.0,
+          "max": 110
+        }
+      },
+      "recent_frames": {
+        "frame_count": 10980,
+        "deadline_count": 10980,
+        "missed_deadlines": 89,
+        "dropped_callbacks": 14
+      }
+    },
+    "READER_FRAMES": {
+      "total_count": 149,
+      "recent_n": 24,
+      "max_sampled_heap_bytes": null,
+      "recent_outcomes_ms": {
+        "frame_window": {
+          "n": 24,
+          "min": 3,
+          "median": 5.0,
+          "max": 7
+        }
+      },
+      "recent_frames": {
+        "frame_count": 20979,
+        "deadline_count": 20975,
+        "missed_deadlines": 108,
+        "dropped_callbacks": 7
+      }
+    },
+    "FOREGROUND_MEMORY": {
+      "total_count": 236,
+      "recent_n": 24,
+      "max_sampled_heap_bytes": 1218375184,
+      "recent_outcomes_ms": {
+        "snapshot": {
+          "n": 24,
+          "min": 0,
+          "median": 0.0,
+          "max": 0
+        }
+      }
+    },
+    "BACKGROUND_MEMORY": {
+      "total_count": 155,
+      "recent_n": 24,
+      "max_sampled_heap_bytes": 1183801448,
+      "recent_outcomes_ms": {
+        "snapshot": {
+          "n": 24,
+          "min": 0,
+          "median": 0.0,
+          "max": 0
+        }
+      }
+    },
+    "MAIN_CREATE_PREDRAW": {
+      "total_count": 2,
+      "recent_n": 2,
+      "max_sampled_heap_bytes": 1097479424,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 2,
+          "min": 66,
+          "median": 75.0,
+          "max": 84
+        }
+      }
+    },
+    "MAIN_RESUME_PREDRAW": {
+      "total_count": 18,
+      "recent_n": 18,
+      "max_sampled_heap_bytes": 846955648,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 18,
+          "min": 3,
+          "median": 6.0,
+          "max": 16
+        }
+      }
+    },
+    "READER_CREATE_PREDRAW": {
+      "total_count": 9,
+      "recent_n": 9,
+      "max_sampled_heap_bytes": 745312696,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 9,
+          "min": 36,
+          "median": 45,
+          "max": 82
+        }
+      }
+    },
+    "READER_RESUME_PREDRAW": {
+      "total_count": 3,
+      "recent_n": 3,
+      "max_sampled_heap_bytes": 1149277600,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 3,
+          "min": 6,
+          "median": 8,
+          "max": 10
+        }
+      }
+    },
+    "READER_FIRST_IMAGE": {
+      "total_count": 8,
+      "recent_n": 8,
+      "max_sampled_heap_bytes": 1118415176,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 8,
+          "min": 431,
+          "median": 719.5,
+          "max": 2980
+        }
+      }
+    },
+    "READER_SELECTED_IMAGE": {
+      "total_count": 190,
+      "recent_n": 24,
+      "max_sampled_heap_bytes": 1430076288,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 24,
+          "min": 0,
+          "median": 1.0,
+          "max": 2064
+        }
+      }
+    },
+    "PROCESS_BACKGROUND": {
+      "total_count": 12,
+      "recent_n": 12,
+      "max_sampled_heap_bytes": 1149095760,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 12,
+          "min": 1331,
+          "median": 503586.5,
+          "max": 27920061
+        }
+      }
+    },
+    "LIBRARY_FILTER": {
+      "total_count": 313,
+      "recent_n": 24,
+      "max_sampled_heap_bytes": 1365497152,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 24,
+          "min": 0,
+          "median": 1.0,
+          "max": 4
+        }
+      }
+    },
+    "LIBRARY_GROUP_SORT": {
+      "total_count": 106,
+      "recent_n": 24,
+      "max_sampled_heap_bytes": 1356208840,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 24,
+          "min": 13,
+          "median": 31.0,
+          "max": 51
+        }
+      }
+    },
+    "CHAPTER_LOAD": {
+      "total_count": 14,
+      "recent_n": 14,
+      "max_sampled_heap_bytes": 844288656,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 14,
+          "min": 133,
+          "median": 284.5,
+          "max": 966
+        }
+      }
+    },
+    "READER_IMAGE_SOURCE": {
+      "total_count": 214,
+      "recent_n": 24,
+      "max_sampled_heap_bytes": 1552725384,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 24,
+          "min": 87,
+          "median": 632.5,
+          "max": 1829
+        }
+      }
+    },
+    "READER_IMAGE_FAILURE": {
+      "total_count": 2,
+      "recent_n": 2,
+      "max_sampled_heap_bytes": 132646048,
+      "recent_outcomes_ms": {
+        "cancelled": {
+          "n": 2,
+          "min": 8720,
+          "median": 19540.5,
+          "max": 30361
+        }
+      }
+    },
+    "RADAR_SCREEN_AUTO": {
+      "total_count": 2,
+      "recent_n": 2,
+      "max_sampled_heap_bytes": 189818832,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 2,
+          "min": 41,
+          "median": 42.5,
+          "max": 44
+        }
+      }
+    },
+    "LIBRARY_COVER_NETWORK": {
+      "total_count": 281,
+      "recent_n": 24,
+      "max_sampled_heap_bytes": 435280200,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 23,
+          "min": 86,
+          "median": 159,
+          "max": 1089
+        },
+        "cancelled": {
+          "n": 1,
+          "min": 92,
+          "median": 92,
+          "max": 92
+        }
+      }
+    },
+    "LIBRARY_UPDATE_AUTO": {
+      "total_count": 1,
+      "recent_n": 1,
+      "max_sampled_heap_bytes": 185824056,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 1,
+          "min": 1440920,
+          "median": 1440920,
+          "max": 1440920
+        }
+      }
+    },
+    "BACKUP_CREATE": {
+      "total_count": 2,
+      "recent_n": 2,
+      "max_sampled_heap_bytes": 1313391632,
+      "recent_outcomes_ms": {
+        "worker_failure": {
+          "n": 2,
+          "min": 9781,
+          "median": 21212.0,
+          "max": 32643
+        }
+      }
+    },
+    "BACKUP_PAYLOAD": {
+      "total_count": 2,
+      "recent_n": 2,
+      "max_sampled_heap_bytes": 1181531336,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 2,
+          "min": 7553,
+          "median": 13817.0,
+          "max": 20081
+        }
+      }
+    },
+    "BACKUP_WRITE": {
+      "total_count": 2,
+      "recent_n": 2,
+      "max_sampled_heap_bytes": 1177548480,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 2,
+          "min": 62,
+          "median": 86.0,
+          "max": 110
+        }
+      }
+    },
+    "BACKUP_VERIFY": {
+      "total_count": 2,
+      "recent_n": 2,
+      "max_sampled_heap_bytes": 1316083504,
+      "recent_outcomes_ms": {
+        "returned": {
+          "n": 2,
+          "min": 1593,
+          "median": 6504.0,
+          "max": 11415
+        }
+      }
+    },
+    "BACKUP_FAILURE": {
+      "total_count": 2,
+      "recent_n": 2,
+      "max_sampled_heap_bytes": 1313251312,
+      "recent_outcomes_ms": {
+        "partial_backup": {
+          "n": 2,
+          "min": 9776,
+          "median": 21200.0,
+          "max": 32624
+        }
+      },
+      "recent_reason_counts": [
+        {
+          "frozen_legacy_unconfirmed": 15
+        },
+        {
+          "frozen_legacy_unconfirmed": 15
+        }
+      ]
+    },
+    "BACKUP_RESTORE": {
+      "total_count": 1,
+      "recent_n": 1,
+      "max_sampled_heap_bytes": 382575552,
+      "recent_outcomes_ms": {
+        "worker_failure": {
+          "n": 1,
+          "min": 29273,
+          "median": 29273,
+          "max": 29273
+        }
+      },
+      "recent_reason_counts": [
+        {
+          "favorites_attempted": 1805,
+          "favorites_restored": 1805,
+          "errors_total": 1
+        }
+      ]
+    }
+  },
+  "limitations": [
+    "Automatic chapter phase only. No 70% checkpoint in 197. The 192 manual update used another selection.",
+    "Worker time can overlap. Per-source failure reasons were not exported by this build.",
+    "The restore included all reported favorites. Its one error has no detailed reason.",
+    "The two cancelled reader requests do not establish a crash. No manual acceptance checks were recorded."
+  ],
+  "last_source_alone_ms": 793647,
+  "last_30_percent_ms": null,
+  "manual_checks": 0
+}
