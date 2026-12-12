@@ -37,6 +37,12 @@ jobs:
           bash scripts/r7a_extension_fixtures.sh app/src/androidTest/assets/r7a/generated
           bash scripts/r7a_debug_metadata.sh
           ./gradlew -I "$RUNNER_TEMP/r7a-metadata.init.gradle" :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Check the packaged application and runtime dependencies for removed telemetry
+        run: |
+          ./gradlew -q :app:dependencies --configuration debugRuntimeClasspath > "$RUNNER_TEMP/debug-runtime.txt"
+          aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -1)
+          apk=$(find app/build/outputs/apk/debug -name '*x86_64*.apk' -print -quit)
+          python3 scripts/check_telemetry_free_apk.py "$apk" "$RUNNER_TEMP/debug-runtime.txt" "$aapt"
       - uses: actions/upload-artifact@v4
         with:
           name: r7a-instrumentation
@@ -99,15 +105,16 @@ jobs:
           package=app.takimisu.dev
           test_class=eu.kanade.tachiyomi.r7a.PlatformContractsTest
           failed=0
-          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats archiveModesAndEpub readerDiskCache readerChapterOwnership nativeSpread selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader seedMarathonQueue marathonQueueAfterRestart readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore seedNativeRotation verifyNativeRotation restoreEditAndExchange interruptAndReenter legacyDuplicates mergeOwnershipAndHistory concurrentFavoriteEvents historyReplayAndReset seedDurableEdits recoverDurableEdits upgradeBothDrivers aliasAndBridge retireBridgeAndSeedRules restoredRulesAndPrediction journalAndRadarEvidence verifyJournalAndStorageFailures expireRadarWhileOpen; do
+          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats archiveModesAndEpub readerDiskCache readerChapterOwnership nativeSpread selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader seedMarathonQueue marathonQueueAfterRestart readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore seedNativeRotation verifyNativeRotation restoreEditAndExchange interruptAndReenter legacyDuplicates mergeOwnershipAndHistory concurrentFavoriteEvents historyReplayAndReset seedDurableEdits recoverDurableEdits upgradeBothDrivers aliasAndBridge retireBridgeAndSeedRules restoredRulesAndPrediction journalAndRadarEvidence verifyJournalAndStorageFailures expireRadarWhileOpen consentAndPrivateBackup rotationAndQueuedSync stopOnlyImmediateSync; do
             adb shell am force-stop "$package"
-            if [[ "$method" == seedNativeRotation || "$method" == aliasAndBridge ]]; then
+            if [[ "$method" == seedNativeRotation || "$method" == aliasAndBridge || "$method" == consentAndPrivateBackup ]]; then
               adb shell pm clear "$package"
               adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
             fi
             case "$method" in
               seedNativeRotation|verifyNativeRotation|restoreEditAndExchange|interruptAndReenter|legacyDuplicates|mergeOwnershipAndHistory|concurrentFavoriteEvents|historyReplayAndReset|seedDurableEdits|recoverDurableEdits) suite=eu.kanade.tachiyomi.r7a.RestoreContractsTest ;;
               aliasAndBridge|retireBridgeAndSeedRules|restoredRulesAndPrediction|journalAndRadarEvidence|verifyJournalAndStorageFailures|expireRadarWhileOpen) suite=eu.kanade.tachiyomi.r7a.LibraryIntegrityTest ;;
+              consentAndPrivateBackup|rotationAndQueuedSync|stopOnlyImmediateSync) suite=eu.kanade.tachiyomi.r7a.PrivacyAndSyncTest ;;
               upgradeBothDrivers) suite=eu.kanade.tachiyomi.r7a.UpgradeContractsTest ;;
               archiveModesAndEpub|readerDiskCache|readerChapterOwnership|nativeSpread) suite=eu.kanade.tachiyomi.r7a.ReaderArchiveTest ;;
               *) suite="$test_class" ;;

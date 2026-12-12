@@ -1,0 +1,158 @@
+package eu.kanade.tachiyomi.r7a
+
+import android.net.Uri
+import androidx.preference.PreferenceManager
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import eu.kanade.domain.sync.DriveCredentialStore
+import eu.kanade.domain.sync.DriveTokens
+import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.domain.sync.SyncSecretStore
+import eu.kanade.tachiyomi.data.backup.BackupDecoder
+import eu.kanade.tachiyomi.data.backup.create.BackupCreator
+import eu.kanade.tachiyomi.data.backup.create.BackupOptions
+import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
+import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
+import eu.kanade.tachiyomi.data.sync.SyncDataJob
+import eu.kanade.tachiyomi.data.sync.SyncManager
+import eu.kanade.tachiyomi.data.sync.SyncWorkPolicy
+import eu.kanade.tachiyomi.util.system.workManager
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Test
+import tachiyomi.core.common.preference.Preference
+import tachiyomi.core.common.preference.PreferenceStore
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+// KMK -->
+/** Only simulated values in a dedicated clean emulator install. No service login or provider calls. */
+class PrivacyAndSyncTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val sync = Injekt.get<SyncPreferences>()
+    private val store = Injekt.get<PreferenceStore>()
+    private val preferences = PreferenceManager.getDefaultSharedPreferences(context)
+    private val drive = DriveCredentialStore(context)
+    private val work = context.workManager
+
+    @Test
+    fun consentAndPrivateBackup() = runBlocking {
+        check(LibraryUpdateSummary.begin(store) == null)
+        LibraryUpdateSummary.setEnabled(store, true)
+        val consent = checkNotNull(LibraryUpdateSummary.begin(store))
+        LibraryUpdateSummary.clear(store)
+        check(LibraryUpdateSummary.begin(store) != consent)
+        LibraryUpdateSummary.withConsent(store, consent) { error("Expired consent accepted") }
+        val fresh = checkNotNull(LibraryUpdateSummary.begin(store))
+        store.getBoolean("analytics", false).set(true)
+        store.getString("connection_google_drive_access_token", "").set("legacy-marker")
+        store.getString("reader_fixture", "").set("portable")
+        sync.clientAPIKey().set("api-fixture")
+        sync.webDavPassword().set("dav-fixture")
+        drive.write(DriveTokens("access-one", "refresh-one"))
+        drive.write(DriveTokens("access-two", "refresh-two"))
+        check(drive.read().access == "access-two")
+        for (key in SyncSecretStore.portableKeys) {
+            check(!preferences.contains(key) && preferences.contains(SyncSecretStore.protectedKey(key)))
+        }
+        check(preferences.contains(DriveCredentialStore.PAIR))
+        val creator = BackupCreator(context, false)
+        for (includePrivate in listOf(false, true)) {
+            val options = BackupOptions(libraryEntries = false, privateSettings = includePrivate)
+            val file = File.createTempFile("private", ".tachibk", context.cacheDir)
+            try {
+                val uri = Uri.fromFile(file)
+                creator.backup(uri, options)
+                val manual = BackupDecoder(context).decode(uri).backupPreferences
+                val exchange = creator.backupAppPreferences(options, forSync = true)
+                for (group in listOf(manual, exchange)) {
+                    check(group.none { Preference.isAppState(it.key) || it.key == "analytics" || it.key.startsWith("connection_google_drive_") })
+                    check(group.any { it.key == "reader_fixture" })
+                    check(group.none { (it.value as? StringPreferenceValue)?.value in setOf(fresh, "refresh-two", "legacy-marker") })
+                }
+                check(exchange.none { it.key in SyncSecretStore.portableKeys })
+                val secrets = manual.filter { it.key in SyncSecretStore.portableKeys }
+                check(secrets.size == if (includePrivate) 2 else 0)
+                if (includePrivate) {
+                    check(secrets.map { (it.value as StringPreferenceValue).value }.toSet() == setOf("api-fixture", "dav-fixture"))
+                }
+            } finally {
+                file.delete()
+            }
+        }
+        LibraryUpdateSummary.setEnabled(store, false)
+        check(LibraryUpdateSummary.begin(store) == null)
+    }
+
+    @Test
+    fun rotationAndQueuedSync() = runBlocking {
+        check(LibraryUpdateSummary.begin(store) == null)
+        check(drive.read().refresh == "refresh-two" && sync.webDavPassword().get() == "dav-fixture")
+        check(preferences.edit().putString(DriveCredentialStore.PAIR, "invalid-fixture").commit())
+        val failure = runCatching { drive.read() }.exceptionOrNull()
+        check(failure is IllegalStateException && "invalid-fixture" !in failure.message.orEmpty())
+        sync.clearGoogleDriveTokens()
+        check(!preferences.contains(DriveCredentialStore.PAIR))
+        drive.write(DriveTokens("new-access", "new-refresh"))
+        check(drive.read().refresh == "new-refresh")
+        sync.clearGoogleDriveTokens()
+        sync.clientAPIKey().delete()
+        sync.webDavPassword().delete()
+        check(SyncSecretStore.portableKeys.none { preferences.contains(SyncSecretStore.protectedKey(it)) })
+
+        sync.syncService().set(SyncManager.SyncService.WEB_DAV.value)
+        sync.syncInterval().set(1440)
+        SyncDataJob.setupTask(context)
+        val old = SyncDataJob.selectionData(sync)
+        sync.webDavFolder().set("changed")
+        sync.webDavFolder().set("komikku")
+        check(old != SyncDataJob.selectionData(sync))
+        val stale = OneTimeWorkRequestBuilder<SyncDataJob>()
+            .addTag(SyncWorkPolicy.TAG_JOB).addTag(SyncWorkPolicy.TAG_MANUAL)
+            .addTag(SyncWorkPolicy.TAG_BEFORE_LIBRARY_UPDATE).setInputData(old).build()
+        work.enqueue(stale).result.await()
+        withTimeout(20000) {
+            while (work.getWorkInfoById(stale.id).await()?.state?.isFinished != true) delay(100)
+        }
+        check(work.getWorkInfoById(stale.id).await()?.state == WorkInfo.State.SUCCEEDED)
+        for (manual in listOf(false, true)) {
+            val immediate = SyncWorkPolicy.immediate(manual)
+            val request = OneTimeWorkRequestBuilder<SyncDataJob>().apply {
+                immediate.tags.forEach { addTag(it) }
+                setInputData(SyncDataJob.selectionData(sync))
+                setInitialDelay(1, TimeUnit.DAYS)
+            }.build()
+            work.enqueueUniqueWork(immediate.name, ExistingWorkPolicy.KEEP, request).result.await()
+        }
+        File(context.filesDir, "sync-revision").writeText(sync.requestRevision())
+        check(active(SyncWorkPolicy.TAG_AUTO).size == 1)
+    }
+
+    private suspend fun active(name: String) = work.getWorkInfosForUniqueWork(name).await().filterNot { it.state.isFinished }
+
+    @Test
+    fun stopOnlyImmediateSync() = runBlocking {
+        check(File(context.filesDir, "sync-revision").readText() == sync.requestRevision())
+        val periodic = active(SyncWorkPolicy.TAG_AUTO).single().id
+        check(active(SyncWorkPolicy.TAG_MANUAL).size == 1 && active(SyncWorkPolicy.TAG_AUTO_NOW).size == 1)
+        SyncDataJob.stop(context)
+        withTimeout(10000) {
+            while (active(SyncWorkPolicy.TAG_MANUAL).isNotEmpty() || active(SyncWorkPolicy.TAG_AUTO_NOW).isNotEmpty()) delay(100)
+        }
+        check(active(SyncWorkPolicy.TAG_AUTO).single().id == periodic)
+        sync.syncService().set(SyncManager.SyncService.NONE.value)
+        SyncDataJob.setupTask(context)
+        withTimeout(10000) {
+            while (active(SyncWorkPolicy.TAG_AUTO).isNotEmpty()) delay(100)
+        }
+        SyncDataJob.startNow(context, manual = true)
+        check(active(SyncWorkPolicy.TAG_MANUAL).isEmpty())
+    }
+}
+// KMK <--
