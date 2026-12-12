@@ -24,6 +24,12 @@ import eu.kanade.tachiyomi.ui.reader.ScanGpuPreset
 import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
 import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mihon.domain.migration.usecases.MigrateMangaUseCase
 import mihon.domain.migration.usecases.MigrationMetadata
@@ -125,10 +131,13 @@ class TransferContractsTest {
             val restorer = BackupRestorer(context, BackupNotifier(context), false)
             val options = RestoreOptions(true, false, false, false, false, false)
             check(restorer.restore(Backup(rows), options, notifyCompletion = false) == 0)
-            val start = android.os.SystemClock.elapsedRealtime()
-            creator.backup(document("native"), BackupOptions())
-            val duration = android.os.SystemClock.elapsedRealtime() - start
-            val decoded = BackupDecoder(context).decode(document("native")).backupManga
+            val decoded = sampleHeap {
+                val start = android.os.SystemClock.elapsedRealtime()
+                creator.backup(document("native"), BackupOptions())
+                val duration = android.os.SystemClock.elapsedRealtime() - start
+                android.util.Log.i("R2-export", "verified_ms=$duration")
+                BackupDecoder(context).decode(document("native")).backupManga
+            }
             val index = decoded.associateBy { it.url }
             check(decoded.size == 1813 && index.size == 1813 && "/saf" in index)
             rows.forEach { expected ->
@@ -138,9 +147,31 @@ class TransferContractsTest {
                 val wanted = expected.chapters.single()
                 check(actual.url == wanted.url && actual.scanlator == wanted.scanlator && actual.bookmark == wanted.bookmark)
             }
-            android.util.Log.i("R2-export", "favorites=1813 chapters=1812 verified_ms=$duration pss_kib=${android.os.Debug.getPss()}")
+            android.util.Log.i("R2-export", "favorites=1813 chapters=1812 pss_kib=${android.os.Debug.getPss()}")
         } finally {
             grants("r7a.end")
+        }
+    }
+
+    private suspend fun <T> sampleHeap(operation: suspend () -> T): T = coroutineScope {
+        val runtime = Runtime.getRuntime()
+        fun heap() = (runtime.totalMemory() - runtime.freeMemory()) / 1024L
+        val before = heap()
+        var high = before
+        var count = 1
+        val sampler = launch(Dispatchers.Default) {
+            while (isActive) {
+                high = maxOf(high, heap())
+                count++
+                delay(20)
+            }
+        }
+        try {
+            operation()
+        } finally {
+            sampler.cancelAndJoin()
+            val after = heap()
+            android.util.Log.i("R2-export", "heap_kib=$before,${maxOf(high, after)},$after samples=${count + 1}")
         }
     }
 
@@ -152,27 +183,39 @@ class TransferContractsTest {
     @Test
     fun portableBookmarks() = runBlocking {
         val restorer = MangaRestorer(false)
-        val owners = listOf(source, source + 1L).mapIndexed { i, sourceId ->
+        suspend fun restoreRows() = listOf(source, source + 1L).mapIndexed { i, sourceId ->
             val ch = BackupChapter("/same", "Chapter 7", "Group$i", chapterNumber = 7f)
             restorer.restore(BackupManga(sourceId, "/series", "Series", chapters = listOf(ch)), emptyList())
-            val id = checkNotNull(Injekt.get<GetMangaByUrlAndSourceId>().await("/series", sourceId)).id
+            checkNotNull(Injekt.get<GetMangaByUrlAndSourceId>().await("/series", sourceId)).id
+        }
+        val firstOwners = restoreRows()
+        firstOwners.forEachIndexed { i, id ->
             check(pages.addOrUpdateChecked(id, chapter(id).id, 7.0, "Chapter 7", 2, "mark$i"))
-            id
         }
         val json = TakimiBackupManager.exportPortableJson()
         check("chapterScanlator" in json)
-        val initial = owners.map { pages.getForManga(it).single() }
-        initial.forEach { check(pages.removeChecked(it.id)) }
+        val initial = firstOwners.map { pages.getForManga(it).single() }
+        initial.forEach { mark ->
+            check(pages.removeChecked(mark.id))
+            check(Injekt.get<UpdateManga>().await(MangaUpdate(mark.mangaId, url = "/previous", favorite = false)))
+        }
+        val owners = restoreRows()
+        val expected = owners.mapIndexed { i, id ->
+            val target = chapter(id).id
+            check(id !in firstOwners && initial.none { it.chapterId == target })
+            initial[i].copy(id = "${id}_${target}_2", mangaId = id, chapterId = target)
+        }
         val partial = TakimiBackupManager.importPortableJson(json.replace("Group0", "Changed"))
         check(!partial.success && pages.getForManga(owners.first()).isEmpty())
-        check(pages.getForManga(owners.last()).single() == initial.last())
+        check(pages.getForManga(owners.last()).single() == expected.last())
         repeat(2) {
             val restored = TakimiBackupManager.importPortableJson(json)
             check(restored.success) { restored.message }
-            check(owners.map { pages.getForManga(it).single() } == initial)
+            check(owners.map { pages.getForManga(it).single() } == expected)
         }
-        check(!pages.importAllChecked(listOf(initial.first().copy(label = "conflict"))))
-        check(pages.getForManga(owners.first()).single() == initial.first())
+        check(!pages.importAllChecked(listOf(expected.first().copy(label = "conflict"))))
+        check(pages.getForManga(owners.first()).single() == expected.first())
+        check(firstOwners.all { pages.getForManga(it).isEmpty() })
     }
 
     @Test
