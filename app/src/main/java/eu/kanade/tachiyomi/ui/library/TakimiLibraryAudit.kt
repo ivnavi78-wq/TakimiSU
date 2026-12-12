@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.library
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import eu.kanade.tachiyomi.util.storage.writeVerified
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -268,13 +269,13 @@ object TakimiLibraryAudit {
         skipPinned: Boolean = true,
         nowMillis: Long = System.currentTimeMillis(),
     ): List<FreezeActionPlan> {
-        if (frozenCategoryId <= 0L) return emptyList()
+        if (!loaded || frozenCategoryId <= 0L) return emptyList()
         val thresholdMs = TimeUnit.DAYS.toMillis(staleDays.coerceIn(14, 730).toLong())
         val alreadyFrozen = _frozenByMangaId.value
         val exempt = _exemptIds.value
 
         return library.mapNotNull { item ->
-            if (!item.isOngoing) return@mapNotNull null
+            if (item.mangaId <= 0L || !item.isOngoing || !item.latestChapterNumber.isFinite()) return@mapNotNull null
             if (skipPinned && item.isPinned) return@mapNotNull null
             if (item.mangaId in alreadyFrozen || item.mangaId in exempt) return@mapNotNull null
             if (frozenCategoryId in item.categoryIds) return@mapNotNull null
@@ -306,6 +307,9 @@ object TakimiLibraryAudit {
             ) {
                 return false
             }
+            if (!snapshot.isOngoing || !snapshot.latestChapterNumber.isFinite() || frozenCategoryId in snapshot.categoryIds) {
+                return false
+            }
             val cleanOriginal = snapshot.categoryIds.filter { it != frozenCategoryId && it > 0L }.distinct()
             val record = FrozenMangaRecord(
                 mangaId = snapshot.mangaId,
@@ -335,6 +339,7 @@ object TakimiLibraryAudit {
         latestChapterTimestamp: Long,
         existingValidCategoryIds: Set<Long>,
     ): RestoreActionPlan? {
+        if (!loaded) return null
         val record = _frozenByMangaId.value[mangaId] ?: return null
 
         val hasNewChapter = addedChaptersCount > 0 ||
@@ -736,6 +741,7 @@ object TakimiLibraryAudit {
             val parsed = json.decodeFromString<LibraryAuditStateFile>(
                 AtomicFile(file).readFully().toString(Charsets.UTF_8),
             )
+            require(parsed.frozenRecords.distinctBy { it.mangaId }.size == parsed.frozenRecords.size)
             _frozenByMangaId.value = parsed.frozenRecords
                 .filter { it.mangaId > 0L && it.frozenCategoryId > 0L }
                 .associateBy { it.mangaId }
@@ -743,13 +749,14 @@ object TakimiLibraryAudit {
             _dismissedDuplicatePairs.value = parsed.dismissedDuplicatePairs
             loaded = true
         } catch (e: java.io.FileNotFoundException) {
-            if (!file.exists() && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists()) {
+            val names = file.parentFile?.list()
+            if (names != null && names.none { it == file.name || it == file.name + ".bak" || it == file.name + ".new" }) {
                 loaded = true
             } else {
                 Log.e("TakimiLibraryAudit", "Cannot read audit state", e)
             }
         } catch (e: Exception) {
-            Log.e("TakimiLibraryAudit", "Cannot read audit state", e)
+            Log.e("TakimiLibraryAudit", "Cannot read audit state")
         }
     }
 
@@ -769,17 +776,13 @@ object TakimiLibraryAudit {
                     dismissedDuplicatePairs = dismissedPairs,
                 ),
             ).toByteArray(Charsets.UTF_8)
-            val stream = atomic.startWrite()
-            try {
-                stream.write(payload)
-                atomic.finishWrite(stream)
-            } catch (e: Exception) {
-                atomic.failWrite(stream)
-                throw e
-            }
+            // KMK -->
+            atomic.writeVerified(payload)
+            // KMK <--
             true
         } catch (e: Exception) {
-            Log.e("TakimiLibraryAudit", "Cannot save audit state", e)
+            loaded = false
+            Log.e("TakimiLibraryAudit", "Cannot save audit state")
             false
         }
     }

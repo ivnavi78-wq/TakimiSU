@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.util.storage.writeVerified
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -403,7 +404,8 @@ object TakimiReleasePredictor {
         if (!file.exists() && !File(file.path + ".bak").exists()) return
         val parsed = runCatching {
             json.decodeFromString<ReleasePredictorCacheFile>(AtomicFile(file).readFully().toString(Charsets.UTF_8))
-        }.onFailure { Log.w("TakimiReleasePredictor", "Cannot load prediction cache", it) }.getOrNull() ?: return
+        }.onFailure { Log.w("TakimiReleasePredictor", "Cannot load prediction cache") }.getOrNull() ?: return
+        if (parsed.entries.distinctBy { it.mangaId }.size != parsed.entries.size) return
         val validEntries = parsed.entries.filter {
             !it.identity.isNullOrBlank() && it.zoneId == ZoneId.systemDefault().id && it.observedLastUpdateMs != null
         }
@@ -422,14 +424,14 @@ object TakimiReleasePredictor {
                 ),
             )
             val atomic = AtomicFile(file)
-            val stream = atomic.startWrite()
-            try {
-                stream.write(payload.toByteArray(Charsets.UTF_8))
-                atomic.finishWrite(stream)
-            } catch (e: Exception) {
-                atomic.failWrite(stream)
-                throw e
-            }
-        }.onFailure { Log.w("TakimiReleasePredictor", "Cannot save prediction cache", it) }
+            // KMK -->
+            atomic.writeVerified(payload.toByteArray(Charsets.UTF_8))
+            // KMK <--
+        }.onFailure {
+            // A disposable forecast must not reappear after failed invalidation and restart.
+            lastCacheUpdatedAtMs = 0L
+            AtomicFile(file).delete()
+            Log.w("TakimiReleasePredictor", "Cannot save prediction cache")
+        }
     }
 }

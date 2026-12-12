@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.download
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import eu.kanade.tachiyomi.util.storage.writeVerified
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -68,7 +69,6 @@ object SmartAheadDownloadPlanner {
     private var loaded = false
 
     private var recentReadMap: Map<Long, Long> = emptyMap()
-    private var autoDownloadedIds: Set<Long> = emptySet()
     private var completions: Map<Long, SmartAheadCompletion> = emptyMap()
 
     fun init(context: Context) {
@@ -88,8 +88,7 @@ object SmartAheadDownloadPlanner {
             if (!loaded) return
             val cutoff = nowMillis - TimeUnit.DAYS.toMillis(30)
             val pruned = recentReadMap.filterValues { it >= cutoff } + (mangaId to nowMillis)
-            recentReadMap = pruned
-            saveToDiskLocked()
+            if (saveToDiskLocked(pruned)) recentReadMap = pruned
         }
     }
 
@@ -184,19 +183,11 @@ object SmartAheadDownloadPlanner {
         unmarkAutoDownloaded(completions.values.filter { it.sourceId == sourceId }.map { it.chapterId })
     }
 
-    fun markAutoDownloaded(chapterIds: Collection<Long>) {
-        if (chapterIds.isEmpty()) return
-        synchronized(lock) {
-            // Enqueue IDs are not ownership evidence. Deliberately ignore legacy callers.
-        }
-    }
-
     fun unmarkAutoDownloaded(chapterIds: Collection<Long>) {
         if (chapterIds.isEmpty()) return
         synchronized(lock) {
             val ids = chapterIds.toSet()
-            if (ids.none { it in completions || it in autoDownloadedIds }) return
-            autoDownloadedIds = autoDownloadedIds - ids
+            if (ids.none { it in completions }) return
             completions = completions - ids
             if (!saveToDiskLocked()) {
                 completions = emptyMap()
@@ -213,34 +204,28 @@ object SmartAheadDownloadPlanner {
         }
         val parsed = runCatching {
             json.decodeFromString<SmartAheadStateFile>(AtomicFile(file).readFully().toString(Charsets.UTF_8))
-        }.onFailure { Log.e("SmartAheadPlanner", "Cannot read planner state", it) }.getOrNull() ?: return
+        }.onFailure { Log.e("SmartAheadPlanner", "Cannot read planner state") }.getOrNull() ?: return
         recentReadMap = parsed.recentReadAtByMangaId
-        autoDownloadedIds = parsed.autoDownloadedChapterIds
+        // Legacy queue IDs never prove file ownership. Drop them on the next write.
         completions = parsed.verifiedCompletions.groupBy { it.chapterId }
             .mapNotNull { (id, records) -> records.singleOrNull()?.let { id to it } }.toMap()
         loaded = true
     }
 
-    private fun saveToDiskLocked(): Boolean {
+    private fun saveToDiskLocked(recent: Map<Long, Long> = recentReadMap): Boolean {
         val file = storageFile ?: return false
         if (!loaded) return false
         return runCatching {
             val payload = json.encodeToString(
                 SmartAheadStateFile(
-                    recentReadAtByMangaId = recentReadMap,
-                    autoDownloadedChapterIds = autoDownloadedIds,
+                    recentReadAtByMangaId = recent,
                     verifiedCompletions = completions.values.toList(),
                 ),
             )
             val atomic = AtomicFile(file)
-            val stream = atomic.startWrite()
-            try {
-                stream.write(payload.toByteArray(Charsets.UTF_8))
-                atomic.finishWrite(stream)
-            } catch (e: Exception) {
-                atomic.failWrite(stream)
-                throw e
-            }
-        }.onFailure { Log.e("SmartAheadPlanner", "Cannot save planner state", it) }.isSuccess
+            // KMK -->
+            atomic.writeVerified(payload.toByteArray(Charsets.UTF_8))
+            // KMK <--
+        }.onFailure { Log.e("SmartAheadPlanner", "Cannot save planner state") }.isSuccess
     }
 }

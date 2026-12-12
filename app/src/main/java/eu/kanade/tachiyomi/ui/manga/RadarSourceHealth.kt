@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
 import eu.kanade.tachiyomi.network.SourceFailureSignal
+import eu.kanade.tachiyomi.util.storage.writeVerified
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -178,14 +179,13 @@ object RadarSourceHealth {
         runCatching {
             val payload = json.encodeToString(map.values.toList())
             val atomic = AtomicFile(file)
-            val stream = atomic.startWrite()
-            try {
-                stream.write(payload.toByteArray(Charsets.UTF_8))
-                atomic.finishWrite(stream)
-            } catch (e: Exception) {
-                atomic.failWrite(stream)
-                throw e
-            }
-        }.onFailure { Log.e("RadarSourceHealth", "Cannot save source health") }
+            // KMK -->
+            atomic.writeVerified(payload.toByteArray(Charsets.UTF_8))
+            // KMK <--
+        }.onFailure {
+            // Keep the live transport pause. Stale persisted pauses must not survive a failed clear.
+            AtomicFile(file).delete()
+            Log.e("RadarSourceHealth", "Cannot save source health")
+        }
     }
 }

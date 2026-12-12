@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.library
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import eu.kanade.tachiyomi.util.storage.writeVerified
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -467,19 +468,21 @@ object TakimiCategoryRuleEngine {
             val parsed = json.decodeFromString<CategoryRuleStateFile>(
                 AtomicFile(file).readFully().toString(Charsets.UTF_8),
             )
+            require(parsed.rules.distinctBy { it.categoryId }.size == parsed.rules.size)
             _rulesByCategoryId.value = parsed.rules
                 .filter { it.categoryId > 0L }
                 .associateBy { it.categoryId }
             _manualLockedIds.value = parsed.manualLockedMangaIds.filter { it > 0L }.toSet()
             loaded = true
         } catch (e: java.io.FileNotFoundException) {
-            if (!file.exists() && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists()) {
+            val names = file.parentFile?.list()
+            if (names != null && names.none { it == file.name || it == file.name + ".bak" || it == file.name + ".new" }) {
                 loaded = true
             } else {
                 Log.e("TakimiCategoryRules", "Cannot read category rules", e)
             }
         } catch (e: Exception) {
-            Log.e("TakimiCategoryRules", "Cannot read category rules", e)
+            Log.e("TakimiCategoryRules", "Cannot read category rules")
         }
     }
 
@@ -494,17 +497,13 @@ object TakimiCategoryRuleEngine {
                     manualLockedMangaIds = locked,
                 ),
             )
-            val stream = atomic.startWrite()
-            try {
-                stream.write(payload.toByteArray(Charsets.UTF_8))
-                atomic.finishWrite(stream)
-            } catch (e: Exception) {
-                atomic.failWrite(stream)
-                throw e
-            }
+            // KMK -->
+            atomic.writeVerified(payload.toByteArray(Charsets.UTF_8))
+            // KMK <--
             true
         } catch (e: Exception) {
-            Log.e("TakimiCategoryRules", "Cannot save category rules", e)
+            loaded = false
+            Log.e("TakimiCategoryRules", "Cannot save category rules")
             false
         }
     }
