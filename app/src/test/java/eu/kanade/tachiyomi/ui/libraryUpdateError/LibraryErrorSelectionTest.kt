@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.libraryUpdateError
 
 import eu.kanade.presentation.libraryUpdateError.components.LibraryUpdateErrorUiModel
+import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
@@ -14,7 +15,8 @@ class LibraryErrorSelectionTest {
         val messages = listOf("HTTP 404. Войдите в аккаунт", "HTTP 401", "Серия со старого API/URL", "HTTP 404", "HTTP 451", "timeout")
             .mapIndexed { i, text -> LibraryUpdateErrorMessage(i.toLong(), text) }
         val items = messages.map { (id, _) ->
-            LibraryUpdateErrorItem(LibraryUpdateErrorWithRelations(id, "Fixture", 8, true, null, 0, id, id, 0), "Fixture", false)
+            val error = LibraryUpdateErrorWithRelations(id, "Fixture", 8, true, null, 0, id, id, 0)
+            LibraryUpdateErrorItem(error, "Fixture", false, mangaCover = mockk())
         }
         val state = LibraryUpdateErrorScreenState(items = items, messages = messages)
         val header = state.getUiModel(emptySet()).first() as LibraryUpdateErrorUiModel.Header
