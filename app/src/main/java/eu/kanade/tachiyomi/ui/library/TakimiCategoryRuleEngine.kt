@@ -498,11 +498,10 @@ object TakimiCategoryRuleEngine {
                 ),
             )
             // KMK -->
-            atomic.writeVerified(payload.toByteArray(Charsets.UTF_8))
+            atomic.writeVerified(payload.toByteArray(Charsets.UTF_8)) { loaded = false }
             // KMK <--
             true
         } catch (e: Exception) {
-            loaded = false
             Log.e("TakimiCategoryRules", "Cannot save category rules")
             false
         }

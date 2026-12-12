@@ -3,10 +3,16 @@ package eu.kanade.tachiyomi.util.storage
 import android.util.AtomicFile
 
 // KMK -->
-/** Detect silent replacement failures before publishing a durable state change. */
-internal fun AtomicFile.writeVerified(payload: ByteArray) {
-    check(VerifiedPayloadWriter.write(payload, ::startWrite, ::finishWrite, ::failWrite, ::readFully)) {
-        "Atomic file verification failed"
+/** A failed start cannot publish a new file. Once writing starts, require verified bytes. */
+internal fun AtomicFile.writeVerified(payload: ByteArray, onUncertainWrite: () -> Unit = {}) {
+    val stream = startWrite()
+    try {
+        check(VerifiedPayloadWriter.write(payload, { stream }, ::finishWrite, ::failWrite, ::readFully)) {
+            "Atomic file verification failed"
+        }
+    } catch (failure: Exception) {
+        onUncertainWrite()
+        throw failure
     }
 }
 // KMK <--

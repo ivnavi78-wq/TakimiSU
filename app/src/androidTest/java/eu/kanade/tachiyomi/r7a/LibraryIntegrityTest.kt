@@ -240,15 +240,21 @@ class LibraryIntegrityTest {
             check(!bridge.registerBridge(80, 81, 12, "fail", "/fail", 1.0))
             check(!bridge.isStorageAvailable() && bridge.getLinkForPrimary(80) == null)
         }
+        val frozenBefore = audit.exportFrozenRecordsStrict()
+        val lockedBefore = rules.exportManualLockedIdsStrict()
         failWrite("library_audit") {
             check(!audit.commitFrozen(snapshot(52), 5))
             check(audit.isFrozen(50) && !audit.isFrozen(52))
-            check(runCatching { audit.exportFrozenRecordsStrict() }.isFailure)
+            check(audit.exportFrozenRecordsStrict() == frozenBefore)
         }
         failWrite("category_rules") {
             check(!rules.importManualLockedIds(setOf(52)))
-            check(runCatching { rules.exportRulesStrict() }.isFailure)
+            check(rules.exportManualLockedIdsStrict() == lockedBefore)
         }
+        check(audit.commitFrozen(snapshot(52), 5))
+        check(audit.exportFrozenRecordsStrict().any { it.mangaId == 52L })
+        check(rules.importManualLockedIds(setOf(52)))
+        check(52L in rules.exportManualLockedIdsStrict())
         failWrite("smart_ahead_state") {
             ahead.recordMangaOpened(52)
             check(52L !in ahead.getActiveMangaIds())

@@ -777,11 +777,10 @@ object TakimiLibraryAudit {
                 ),
             ).toByteArray(Charsets.UTF_8)
             // KMK -->
-            atomic.writeVerified(payload)
+            atomic.writeVerified(payload) { loaded = false }
             // KMK <--
             true
         } catch (e: Exception) {
-            loaded = false
             Log.e("TakimiLibraryAudit", "Cannot save audit state")
             false
         }
