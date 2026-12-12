@@ -40,6 +40,23 @@ class WorkIdentityIntegrationTest {
     }
 
     @Test
+    fun declaredPublicCatalogFields() {
+        // Title metadata from Webtoon Central and OniSaga, with the two list formats preserved.
+        val column = "Alternative | The Emperor of Solo Play, The King of Soloplay, ราชาแห่งโซโล่เพลเยอร์, 单刷之王, 單刷王者, 孤独《ソロプレイ》の帝王, 솔플의 제왕"
+        val row = "Alternative titles: 솔플의 제왕 · The Emperor of Solo Play · The King of Solo Play"
+        val original = TakimiTitleEngine.aliases("Edited description", column)
+        check(original.size == 7 && title in original && "솔플의 제왕" in original)
+        check("The King of Solo Play" in TakimiTitleEngine.extractAltTitles(row))
+        check(TakimiTitleEngine.extractAltTitles("Alternative: Run, Hero, Run") == listOf("Run, Hero, Run"))
+        check(TakimiTitleEngine.extractAltTitles("Alternative: Yes, My Lord") == listOf("Yes, My Lord"))
+        check(TakimiTitleEngine.extractAltTitles("Alternative titles: Run, Hero, Run / A·B·C") == listOf("Run, Hero, Run", "A·B·C"))
+        check(TakimiTitleEngine.extractAltTitles("Alternative paths lead to another world").isEmpty())
+        val source = AuditMangaSnapshot(1, 1, alternative, true, false, emptyList(), 1.0, 1, 1, original)
+        val other = source.copy(mangaId = 2, title = title, sourceTitle = title, altTitles = emptyList())
+        check(TakimiLibraryAudit.findPotentialDuplicates(listOf(source, other)).single().secondMangaId == 2L)
+    }
+
+    @Test
     fun equalAliasesMustNotOverrideDifferentWorkEvidence() {
         val tags = listOf("Season 02", "Сезон 2", "시즌 2", "第２季", "シーズン 2")
         check(tags.map(TakimiTitleEngine::editionTags).distinct().single() == setOf("season-2"))

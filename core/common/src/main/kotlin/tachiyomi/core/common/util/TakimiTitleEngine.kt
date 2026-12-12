@@ -219,6 +219,11 @@ object TakimiTitleEngine {
         return CatalogEvidence(agreement, conflict)
     }
 
+    // KMK -->
+    // A tabular "Alternative" field has its own list syntax. Keep commas inside ordinary titles.
+    private val alternativeField = Regex("""^Alternative\s*[:：|]\s*(.+)$""", RegexOption.IGNORE_CASE)
+    private val spacedMiddleDot = Regex("""\s+·\s+""")
+    // KMK <--
     private val headerRegex = Regex(
         """^(?:альтернативн\p{L}*\s+названи\p{L}*|други\p{L}*\s+названи\p{L}*|синоним\p{L}*|alternative\s+(?:titles?|names?)|alt\.?\s+titles?|also\s+known\s+as|associated\s+names?|other\s+(?:names?|titles?)|original\s+titles?|оригинальн\p{L}*\s+названи\p{L}*|别名|又名|其他名称|其他名稱|原名|別名|原題|別タイトル|다른\s*제목|대체\s*제목|원제)\s*[:：\-]?\s*(.*)$""",
         RegexOption.IGNORE_CASE,
@@ -268,6 +273,21 @@ object TakimiTitleEngine {
 
         var i = 0
         while (i < lines.size) {
+            // KMK -->
+            val field = alternativeField.matchEntire(lines[i])?.groupValues?.get(1)
+            if (field != null) {
+                val entries = field.split(", ")
+                // Treat comma-separated fragments as a multilingual list only with evidence of different scripts.
+                val scripts = entries.mapNotNull { name -> name.firstOrNull { it.isLetter() }?.let { Character.UnicodeScript.of(it.code) } }
+                if (entries.size >= 3 && scripts.distinct().size >= 2 && entries.all { it.length >= 3 }) {
+                    rawChunks.addAll(entries)
+                } else {
+                    rawChunks.add(field)
+                }
+                i++
+                continue
+            }
+            // KMK <--
             val m = headerRegex.matchEntire(lines[i])
             if (m != null) {
                 val inlineRest = m.groupValues.getOrNull(1).orEmpty().trim()
@@ -285,6 +305,9 @@ object TakimiTitleEngine {
                             j++
                             continue
                         }
+                        // KMK -->
+                        if (alternativeField.matches(nextLine)) break
+                        // KMK <--
                         if (metaLineRegex.containsMatchIn(nextLine) || headerRegex.matches(nextLine)) break
                         val isBullet = bulletStartRegex.containsMatchIn(nextLine) || nextLine.endsWith("•")
                         if (!isBullet && collected >= 4) break
@@ -300,6 +323,9 @@ object TakimiTitleEngine {
         }
 
         return rawChunks
+            // KMK -->
+            .flatMap { if ('·' in it) it.split(spacedMiddleDot) else listOf(it) }
+            // KMK <--
             .flatMap { it.split('/', '|', ';', '•', '；', '｜') }
             .map { part ->
                 part.trim()
