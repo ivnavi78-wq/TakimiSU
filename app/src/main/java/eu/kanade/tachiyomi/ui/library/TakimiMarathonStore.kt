@@ -3,12 +3,15 @@ package eu.kanade.tachiyomi.ui.library
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import tachiyomi.core.common.util.lang.withIOContext
 import java.io.File
 
 @Serializable
@@ -47,135 +50,50 @@ object TakimiMarathonStore {
         }
     }
 
-    fun isInQueue(mangaId: Long): Boolean = mangaId > 0L && mangaId in _queue.value
-
-    fun indexOf(mangaId: Long): Int = if (mangaId <= 0L) -1 else _queue.value.indexOf(mangaId)
-
-    fun enqueue(mangaId: Long): Boolean {
-        if (mangaId <= 0L) return false
+    // KMK -->
+    /** Null means the write failed. Zero means every valid title was already queued. */
+    internal suspend fun enqueueAll(mangaIds: Collection<Long>): Int? = withIOContext {
         synchronized(lock) {
-            if (mangaId in _queue.value) return false
-            return updateStateLocked(_queue.value + mangaId)
+            if (!loaded) return@synchronized null
+            val current = _queue.value
+            val next = (current + mangaIds.filter { it > 0L }).distinct()
+            if (updateStateLocked(next)) next.size - current.size else null
         }
     }
 
-    fun enqueueAll(mangaIds: Collection<Long>): Int {
-        val clean = mangaIds.filter { it > 0L }.distinct()
-        if (clean.isEmpty()) return 0
+    internal suspend fun setQueued(id: Long, queued: Boolean): Boolean = withIOContext {
         synchronized(lock) {
-            val existing = _queue.value.toSet()
-            val toAdd = clean.filter { it !in existing }
-            if (toAdd.isEmpty()) return 0
-            return if (updateStateLocked(_queue.value + toAdd)) toAdd.size else 0
+            if (id <= 0L || !loaded) return@synchronized false
+            val current = _queue.value
+            if ((id in current) == queued) return@synchronized true
+            updateStateLocked(if (queued) current + id else current - id)
         }
     }
 
-    fun toggle(mangaId: Long): Boolean {
-        if (mangaId <= 0L) return false
+    internal suspend fun move(id: Long, step: Int): Boolean = withIOContext {
         synchronized(lock) {
-            val cur = _queue.value
-            return if (mangaId in cur) {
-                !updateStateLocked(cur.filterNot { it == mangaId })
-            } else {
-                updateStateLocked(cur + mangaId)
-            }
+            val next = _queue.value.moveMarathonTitle(id, step) ?: return@synchronized false
+            updateStateLocked(next)
         }
     }
 
-    fun remove(mangaId: Long) {
-        if (mangaId <= 0L) return
-        synchronized(lock) {
-            val next = _queue.value.filterNot { it == mangaId }
-            if (next.size != _queue.value.size) {
-                updateStateLocked(next)
-            }
-        }
+    internal suspend fun clear(reviewed: List<Long>): Boolean = withIOContext {
+        synchronized(lock) { _queue.value == reviewed && updateStateLocked(emptyList()) }
     }
 
-    fun moveUp(mangaId: Long) {
-        synchronized(lock) {
-            val list = _queue.value.toMutableList()
-            val idx = list.indexOf(mangaId)
-            if (idx <= 0) return
-            val tmp = list[idx - 1]
-            list[idx - 1] = list[idx]
-            list[idx] = tmp
-            updateStateLocked(list)
-        }
+    internal suspend fun finishTitle(id: Long, reviewed: List<Long>): Boolean = withIOContext {
+        synchronized(lock) { _queue.value == reviewed && updateStateLocked(reviewed - id) }
     }
 
-    fun moveDown(mangaId: Long) {
-        synchronized(lock) {
-            val list = _queue.value.toMutableList()
-            val idx = list.indexOf(mangaId)
-            if (idx < 0 || idx >= list.lastIndex) return
-            val tmp = list[idx + 1]
-            list[idx + 1] = list[idx]
-            list[idx] = tmp
-            updateStateLocked(list)
-        }
+    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean): Boolean = synchronized(lock) {
+        if (fromId <= 0L || toId <= 0L || fromId == toId) return@synchronized false
+        updateStateLocked(_queue.value.migrateMarathonTitle(fromId, toId, replace))
     }
-
-    fun clear() {
-        synchronized(lock) {
-            if (_queue.value.isNotEmpty()) {
-                updateStateLocked(emptyList())
-            }
-        }
-    }
-
-    fun peekNextFor(currentMangaId: Long): Long? {
-        val list = _queue.value
-        if (list.isEmpty()) return null
-        val idx = list.indexOf(currentMangaId)
-        return if (idx >= 0) {
-            list.getOrNull(idx + 1) ?: list.firstOrNull { it != currentMangaId }
-        } else {
-            list.firstOrNull()
-        }
-    }
-
-    fun consumeAndGetNext(finishedMangaId: Long): Long? {
-        synchronized(lock) {
-            val list = _queue.value
-            if (list.isEmpty()) return null
-            val idx = list.indexOf(finishedMangaId)
-            val nextId = if (idx >= 0) {
-                list.getOrNull(idx + 1) ?: list.firstOrNull { it != finishedMangaId }
-            } else {
-                list.firstOrNull()
-            }
-            if (idx >= 0) {
-                if (!updateStateLocked(list.filterNot { it == finishedMangaId })) return null
-            }
-            return nextId
-        }
-    }
-
-    fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean): Boolean {
-        if (fromId <= 0L || toId <= 0L || fromId == toId) return false
-        synchronized(lock) {
-            if (!loaded) return false
-            val cur = _queue.value
-            if (fromId !in cur) return true
-            val next = if (replace) {
-                cur.map { if (it == fromId) toId else it }.distinct()
-            } else {
-                (cur + toId).distinct()
-            }
-            return updateStateLocked(next)
-        }
-    }
-
-    fun exportQueue(): List<Long> = _queue.value
+    // KMK <--
 
     fun exportQueueStrict(): List<Long> = synchronized(lock) {
         check(loaded) { "Backup store unavailable" }
         _queue.value.toList()
-    }
-
-    fun importQueue(ids: List<Long>) {
-        importQueueChecked(ids)
     }
 
     fun importQueueChecked(ids: List<Long>): Boolean = synchronized(lock) {
@@ -186,6 +104,8 @@ object TakimiMarathonStore {
     }
 
     private fun updateStateLocked(next: List<Long>): Boolean {
+        if (!loaded) return false
+        if (next == _queue.value) return true
         if (!saveToDiskLocked(next)) return false
         _queue.value = next.toList()
         return true
@@ -201,7 +121,9 @@ object TakimiMarathonStore {
             _queue.value = parsed.mangaIds.filter { it > 0L }.distinct()
             loaded = true
         } catch (e: java.io.FileNotFoundException) {
-            if (!file.exists() && !File(file.path + ".bak").exists()) {
+            val names = file.parentFile?.list()
+            if (names != null && names.none { it == file.name || it == file.name + ".bak" || it == file.name + ".new" }) {
+                _queue.value = emptyList()
                 loaded = true
             } else {
                 Log.e("TakimiMarathonStore", "Cannot read marathon queue", e)
@@ -211,27 +133,28 @@ object TakimiMarathonStore {
         }
     }
 
+    // KMK -->
     private fun saveToDiskLocked(list: List<Long>): Boolean {
-        val file = storageFile ?: return false
-        if (!loaded) {
-            Log.e("TakimiMarathonStore", "Refusing to overwrite an unreadable queue")
-            return false
-        }
-        val atomicFile = AtomicFile(file)
-        try {
-            val payload = json.encodeToString(MarathonQueueStateFile(mangaIds = list))
-            val stream = atomicFile.startWrite()
-            try {
-                stream.write(payload.toByteArray(Charsets.UTF_8))
-                atomicFile.finishWrite(stream)
-            } catch (e: Exception) {
-                atomicFile.failWrite(stream)
-                throw e
-            }
-            return true
+        val atomic = AtomicFile(storageFile ?: return false)
+        return try {
+            val payload = json.encodeToString(MarathonQueueStateFile(list)).toByteArray(Charsets.UTF_8)
+            val verified = VerifiedPayloadWriter.write(
+                payload,
+                atomic::startWrite,
+                atomic::finishWrite,
+                atomic::failWrite,
+                atomic::readFully,
+            )
+            if (!verified) loaded = false
+            verified
+        } catch (e: CancellationException) {
+            loaded = false
+            throw e
         } catch (e: Exception) {
-            Log.e("TakimiMarathonStore", "Cannot save marathon queue", e)
-            return false
+            loaded = false
+            Log.e("TakimiMarathonStore", "Cannot verify marathon queue", e)
+            false
         }
     }
+    // KMK <--
 }

@@ -556,5 +556,16 @@
     <string name="takimi_banner_edges">Края главы</string>
     <string name="takimi_banner_all">Вся глава</string>
     <string name="takimi_banner_remove">Удалить правило «%1$s», %2$s, %3$s</string>
+    <string name="takimi_marathon_failed">Не удалось подтвердить изменение очереди. Проверь список и повтори.</string>
+    <string name="takimi_marathon_confirm">Очистить очередь Марафона (%1$d)?</string>
+    <string name="takimi_marathon_hint">Тайтлы останутся в библиотеке. Прогресс чтения сохранится.</string>
+    <string name="takimi_marathon_clear">Очистить</string>
+    <string name="takimi_marathon_unknown">Тайтл недоступен · № %1$d</string>
+    <string name="takimi_marathon_unknown_count">Не удалось получить число глав</string>
+    <string name="takimi_marathon_open_failed">Не удалось открыть главу. Очередь сохранена.</string>
+    <string name="takimi_marathon_cancel">Отмена</string>
+    <string name="takimi_marathon_added">Добавлено в Марафон</string>
+    <string name="takimi_marathon_removed">Убрано из Марафона</string>
+    <string name="takimi_marathon_cleared">Очередь очищена</string>
     <!-- KMK -->
 </resources>

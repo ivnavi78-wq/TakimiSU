@@ -43,6 +43,7 @@ import eu.kanade.presentation.theme.TachiyomiTheme
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.ui.library.TakimiMarathonStore
 import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
+import eu.kanade.tachiyomi.ui.library.marathonAfter
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
@@ -55,6 +56,8 @@ import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.i18n.kmk.KMR
+import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -168,9 +171,13 @@ class ReaderTransitionView @JvmOverloads constructor(
                             val isCurrentInMarathon = remember(marathonQueue, effectiveMangaId) {
                                 effectiveMangaId in marathonQueue
                             }
-                            val nextMarathonId = remember(marathonQueue, effectiveMangaId) {
-                                TakimiMarathonStore.peekNextFor(effectiveMangaId)
+                            // KMK -->
+                            val candidates = remember(marathonQueue, effectiveMangaId) {
+                                marathonQueue.marathonAfter(effectiveMangaId)
                             }
+                            val nextMarathonId = candidates.firstOrNull()
+                            val boundTransition = it.transition
+                            // KMK <--
                             if (nextMarathonId != null) {
                                 val ctx = LocalContext.current
                                 val mScope = rememberCoroutineScope()
@@ -183,52 +190,13 @@ class ReaderTransitionView @JvmOverloads constructor(
                                 val autoScrollEnded by TakimiReaderSession.autoScrollEnded.collectAsState()
                                 var nextTitle by remember(nextMarathonId) { mutableStateOf<String?>(null) }
                                 var countdownSec by remember(nextMarathonId) { mutableIntStateOf(-1) }
-                                var autoCancelled by remember(nextMarathonId) { mutableStateOf(false) }
-                                var jumping by remember(nextMarathonId) { mutableStateOf(false) }
+                                var autoCancelled by remember(boundTransition, nextMarathonId) { mutableStateOf(false) }
+                                var jumping by remember(boundTransition, nextMarathonId) { mutableStateOf(false) }
 
                                 LaunchedEffect(nextMarathonId) {
                                     nextTitle = withIOContext {
                                         runCatching { Injekt.get<GetManga>().await(nextMarathonId)?.title }
                                             .onFailure { if (it is CancellationException) throw it }.getOrNull()
-                                    }
-                                }
-
-                                fun openNextInMarathon(fromAutoCountdown: Boolean = false) {
-                                    if (jumping) return
-                                    jumping = true
-                                    mScope.launch {
-                                        val firstNext = TakimiMarathonStore.peekNextFor(effectiveMangaId)
-                                        val candidates = buildList {
-                                            if (firstNext != null) add(firstNext)
-                                            TakimiMarathonStore.queue.value.forEach { qId ->
-                                                if (qId != effectiveMangaId && qId != firstNext) add(qId)
-                                            }
-                                        }
-                                        if (fromAutoCountdown) {
-                                            TakimiReaderSession.markRelaunchPreserveSession(resumeAutoScroll = true)
-                                        }
-                                        var openedId: Long? = null
-                                        try {
-                                            for (candId in candidates) {
-                                                if (TakimiV21Coordinator.openNextUnreadChapterForManga(ctx, candId)) {
-                                                    openedId = candId
-                                                    break
-                                                }
-                                            }
-                                        } finally {
-                                            if (openedId == null && fromAutoCountdown) {
-                                                TakimiReaderSession.clearRelaunchPreserveSession()
-                                            }
-                                            jumping = false
-                                        }
-                                        if (openedId != null) {
-                                            if (isCurrentInMarathon) {
-                                                TakimiMarathonStore.remove(effectiveMangaId)
-                                            }
-                                            TakimiReaderSession.clearAutoScrollEnded()
-                                        } else {
-                                            ctx.toast("В очереди Марафона не осталось непрочитанных глав")
-                                        }
                                     }
                                 }
 
@@ -238,7 +206,62 @@ class ReaderTransitionView @JvmOverloads constructor(
                                 }
                                 val autoNextPrefEnabled by autoNextPref.changes().collectAsState(initial = autoNextPref.get())
 
+                                // KMK -->
+                                fun openNextInMarathon(fromAutoCountdown: Boolean = false) {
+                                    if (jumping) return
+                                    val snapshot = marathonQueue
+                                    val rect = Rect()
+                                    fun canOpen(): Boolean {
+                                        if (lifecycle.currentState != Lifecycle.State.RESUMED ||
+                                            data?.transition !== boundTransition || TakimiMarathonStore.queue.value != snapshot ||
+                                            !this@ReaderTransitionView.isShown || !this@ReaderTransitionView.getLocalVisibleRect(rect) ||
+                                            rect.height() < 20
+                                        ) {
+                                            return false
+                                        }
+                                        return !fromAutoCountdown || (
+                                            autoNextPref.get() && !autoCancelled && TakimiReaderSession.autoScrollActive.value &&
+                                                TakimiReaderSession.autoScrollPausedState.value && TakimiReaderSession.autoScrollEnded.value
+                                            )
+                                    }
+                                    if (!canOpen()) return
+                                    jumping = true
+                                    if (!fromAutoCountdown) autoCancelled = true
+                                    mScope.launch {
+                                        try {
+                                            for (id in candidates) {
+                                                if (!canOpen()) return@launch
+                                                if (!TakimiV21Coordinator.openNextUnreadChapterForManga(ctx, id, ::canOpen)) continue
+                                                if (fromAutoCountdown) {
+                                                    TakimiReaderSession.markRelaunchPreserveSession(resumeAutoScroll = true)
+                                                }
+                                                TakimiReaderSession.clearAutoScrollEnded()
+                                                if (isCurrentInMarathon) {
+                                                    // Activity startup may dispose this composition before the disk write finishes.
+                                                    TakimiV21Coordinator.actionScope.launch {
+                                                        if (!TakimiMarathonStore.finishTitle(effectiveMangaId, snapshot)) {
+                                                            ctx.applicationContext.toast(KMR.strings.takimi_marathon_failed)
+                                                        }
+                                                    }
+                                                }
+                                                return@launch
+                                            }
+                                            if (canOpen()) ctx.toast("В очереди Марафона не осталось непрочитанных глав")
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            ctx.toast(KMR.strings.takimi_marathon_open_failed)
+                                        } finally {
+                                            jumping = false
+                                            countdownSec = -1
+                                        }
+                                    }
+                                }
+                                // KMK <--
+
                                 LaunchedEffect(
+                                    marathonQueue,
+                                    boundTransition,
                                     nextMarathonId,
                                     isCurrentInMarathon,
                                     autoScrollOn,
@@ -248,7 +271,9 @@ class ReaderTransitionView @JvmOverloads constructor(
                                     autoNextPrefEnabled,
                                     state,
                                 ) {
-                                    if (state != Lifecycle.State.RESUMED || !isCurrentInMarathon || !autoNextPrefEnabled || !autoScrollOn || !autoScrollPaused || !autoScrollEnded || autoCancelled) {
+                                    if (state != Lifecycle.State.RESUMED || !isCurrentInMarathon || !autoNextPrefEnabled ||
+                                        !autoScrollOn || !autoScrollPaused || !autoScrollEnded || autoCancelled
+                                    ) {
                                         countdownSec = -1
                                         return@LaunchedEffect
                                     }
@@ -312,14 +337,14 @@ class ReaderTransitionView @JvmOverloads constructor(
                                             ) {
                                                 Text(if (jumping) "Открываю..." else "Перейти сейчас")
                                             }
-                                            if (countdownSec > 0) {
+                                            if (countdownSec >= 0 && !autoCancelled) {
                                                 OutlinedButton(
                                                     onClick = {
                                                         autoCancelled = true
                                                         countdownSec = -1
                                                     },
                                                 ) {
-                                                    Text("Отмена")
+                                                    Text(stringResource(KMR.strings.takimi_marathon_cancel))
                                                 }
                                             }
                                         }

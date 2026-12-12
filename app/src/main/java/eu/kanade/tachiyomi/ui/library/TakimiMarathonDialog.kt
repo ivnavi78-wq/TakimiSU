@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -40,26 +42,28 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
-import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.interactor.GetManga
+import tachiyomi.i18n.kmk.KMR
+import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.Locale
 
 private data class MarathonQueueRow(
-    val mangaId: Long,
     val title: String,
-    val unreadCount: Int,
+    val unreadCount: Int?,
 )
 
 @Composable
@@ -68,6 +72,7 @@ fun TakimiMarathonDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val prefStore = remember { Injekt.get<PreferenceStore>() }
     val autoNextPref = remember { prefStore.getBoolean(TakimiMarathonStore.AUTO_NEXT_ENABLED_PREF_KEY, true) }
     val autoNextEnabled by autoNextPref.changes().collectAsState(initial = autoNextPref.get())
@@ -81,47 +86,39 @@ fun TakimiMarathonDialog(
     var isOpening by remember { mutableStateOf(false) }
     var isLoadingMeta by remember { mutableStateOf(false) }
 
+    // KMK -->
+    var reviewed by remember { mutableStateOf<List<Long>?>(null) }
+    val unavailable = stringResource(KMR.strings.takimi_marathon_unknown_count)
+    fun edit(change: suspend () -> Boolean) {
+        scope.launch {
+            if (!change()) context.toast(KMR.strings.takimi_marathon_failed)
+        }
+    }
+    LaunchedEffect(Unit) { withIOContext { TakimiMarathonStore.init(context) } }
     LaunchedEffect(queueIds) {
         val missingIds = queueIds.filter { it !in metaCache }
         if (missingIds.isEmpty()) return@LaunchedEffect
         isLoadingMeta = true
         try {
-            val (loaded, deadIds) = withIOContext {
-                val libMap: Map<Long, LibraryManga> = runCatching {
-                    Injekt.get<GetLibraryManga>().await().associateBy { it.manga.id }
-                }.getOrDefault(emptyMap())
+            val loaded = withIOContext {
+                val library = Injekt.get<GetLibraryManga>().await().associateBy { it.manga.id }
                 val getManga = Injekt.get<GetManga>()
-                val out = LinkedHashMap<Long, MarathonQueueRow>(missingIds.size)
-                val dead = ArrayList<Long>()
-                for (id in missingIds) {
-                    val lm = libMap[id]
-                    if (lm != null) {
-                        out[id] = MarathonQueueRow(id, lm.manga.title, lm.unreadCount.toInt())
-                    } else {
-                        val m = getManga.await(id)
-                        if (m != null && m.favorite) {
-                            out[id] = MarathonQueueRow(id, m.title, 0)
-                        } else {
-                            dead.add(id)
-                        }
-                    }
-                }
-                out to dead
+                missingIds.mapNotNull { id ->
+                    val entry = library[id]
+                    val title = entry?.manga?.title ?: getManga.awaitStrict(id)?.title ?: return@mapNotNull null
+                    id to MarathonQueueRow(title, entry?.unreadCount?.toInt())
+                }.toMap()
             }
-            if (loaded.isNotEmpty()) {
-                metaCache = metaCache + loaded
-            }
-            if (deadIds.isNotEmpty()) {
-                deadIds.forEach { TakimiMarathonStore.remove(it) }
-            }
+            metaCache = metaCache + loaded
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            context.toast(unavailable)
         } finally {
             isLoadingMeta = false
         }
     }
-
-    val queueRows = remember(queueIds, metaCache) {
-        queueIds.mapNotNull { metaCache[it] }
-    }
+    // KMK <--
 
     LaunchedEffect(selectedTab, eveningSlotMinutes) {
         if (selectedTab == 1) {
@@ -139,7 +136,7 @@ fun TakimiMarathonDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .then(if (selectedTab == 0) Modifier else Modifier.verticalScroll(rememberScrollState())),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FlowRow(
@@ -176,68 +173,81 @@ fun TakimiMarathonDialog(
                     }
                     HorizontalDivider()
 
-                    if (queueRows.isEmpty() && isLoadingMeta && queueIds.isNotEmpty()) {
+                    if (metaCache.isEmpty() && isLoadingMeta && queueIds.isNotEmpty()) {
                         Text(
                             text = "Загружаю очередь...",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    } else if (queueRows.isEmpty()) {
+                    } else if (queueIds.isEmpty()) {
                         Text(
                             text = "Очередь пуста. Добавьте тайтлы чипом «+ Марафон» в карточке манги, через «Читать полку подряд» или во вкладке «На вечер».",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
-                        queueRows.forEachIndexed { idx, row ->
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        // KMK --> Keep missing rows editable. A failed lookup never removes queue entries.
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            itemsIndexed(queueIds, key = { _, id -> id }) { idx, id ->
+                                val title = metaCache[id]?.title ?: stringResource(KMR.strings.takimi_marathon_unknown, id)
+                                val count = metaCache[id]?.unreadCount
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                                 ) {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
-                                        Text(
-                                            text = "${idx + 1}. ${row.title}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = if (row.unreadCount > 0) "Непрочитано: ${row.unreadCount} гл." else "Нет непрочитанных (проверит Мост)",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    FlowRow(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End,
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
                                     ) {
-                                        IconButton(
-                                            enabled = idx > 0,
-                                            onClick = { TakimiMarathonStore.moveUp(row.mangaId) },
-                                        ) {
-                                            Icon(Icons.Outlined.ArrowUpward, contentDescription = "Вверх")
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            Text(
+                                                text = "${idx + 1}. $title",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = when {
+                                                    count == null -> unavailable
+                                                    count > 0 -> "Непрочитано: $count гл."
+                                                    else -> "Нет непрочитанных (проверит Мост)"
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
                                         }
-                                        IconButton(
-                                            enabled = idx < queueRows.lastIndex,
-                                            onClick = { TakimiMarathonStore.moveDown(row.mangaId) },
+                                        FlowRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.End,
                                         ) {
-                                            Icon(Icons.Outlined.ArrowDownward, contentDescription = "Вниз")
-                                        }
-                                        IconButton(
-                                            onClick = { TakimiMarathonStore.remove(row.mangaId) },
-                                        ) {
-                                            Icon(Icons.Outlined.Close, contentDescription = "Убрать")
+                                            IconButton(
+                                                enabled = idx > 0,
+                                                onClick = { edit { TakimiMarathonStore.move(id, -1) } },
+                                            ) {
+                                                Icon(Icons.Outlined.ArrowUpward, contentDescription = "Вверх")
+                                            }
+                                            IconButton(
+                                                enabled = idx < queueIds.lastIndex,
+                                                onClick = { edit { TakimiMarathonStore.move(id, 1) } },
+                                            ) {
+                                                Icon(Icons.Outlined.ArrowDownward, contentDescription = "Вниз")
+                                            }
+                                            IconButton(
+                                                onClick = { edit { TakimiMarathonStore.setQueued(id, false) } },
+                                            ) {
+                                                Icon(Icons.Outlined.Close, contentDescription = "Убрать")
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
+                        // KMK <--
                     }
                 } else {
                     Text(
@@ -267,9 +277,16 @@ fun TakimiMarathonDialog(
                         FilledTonalButton(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
-                                val added = TakimiMarathonStore.enqueueAll(eveningSuggestions.take(5).map { it.mangaId })
-                                context.toast(if (added > 0) "В Марафон добавлено: $added" else "Подборка уже в очереди")
-                                selectedTab = 0
+                                val suggestions = eveningSuggestions.take(5).map { it.mangaId }
+                                scope.launch {
+                                    val added = TakimiMarathonStore.enqueueAll(suggestions)
+                                    if (added == null) {
+                                        context.toast(KMR.strings.takimi_marathon_failed)
+                                    } else {
+                                        context.toast(if (added > 0) "В Марафон добавлено: $added" else "Подборка уже в очереди")
+                                        selectedTab = 0
+                                    }
+                                }
                             },
                         ) {
                             Icon(Icons.Outlined.Add, contentDescription = null)
@@ -279,7 +296,7 @@ fun TakimiMarathonDialog(
                             val alreadyIn = sug.mangaId in queueIds
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -303,8 +320,9 @@ fun TakimiMarathonDialog(
                                     }
                                     TextButton(
                                         onClick = {
-                                            val added = TakimiMarathonStore.toggle(sug.mangaId)
-                                            context.toast(if (added) "Добавлено в Марафон" else "Убрано из Марафона")
+                                            scope.launch {
+                                                context.updateMarathon(sug.mangaId, !alreadyIn)
+                                            }
                                         },
                                     ) {
                                         Text(if (alreadyIn) "В очереди" else "+ Добавить")
@@ -321,10 +339,7 @@ fun TakimiMarathonDialog(
                 if (queueIds.isNotEmpty() && selectedTab == 0) {
                     TextButton(
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        onClick = {
-                            TakimiMarathonStore.clear()
-                            context.toast("Очередь очищена")
-                        },
+                        onClick = { reviewed = queueIds },
                     ) {
                         Text("Очистить")
                     }
@@ -341,18 +356,25 @@ fun TakimiMarathonDialog(
                     onClick = {
                         isOpening = true
                         scope.launch {
-                            var opened = false
-                            for (id in queueIds) {
-                                if (TakimiV21Coordinator.openNextUnreadChapterForManga(context, id)) {
-                                    opened = true
-                                    break
+                            val snapshot = queueIds
+                            try {
+                                fun canOpen() = lifecycle.currentState == Lifecycle.State.RESUMED &&
+                                    TakimiMarathonStore.queue.value == snapshot
+                                for (id in snapshot) {
+                                    if (!canOpen()) return@launch
+                                    if (TakimiV21Coordinator.openNextUnreadChapterForManga(context, id, ::canOpen)) {
+                                        onDismissRequest()
+                                        return@launch
+                                    }
                                 }
-                            }
-                            isOpening = false
-                            if (opened) {
-                                onDismissRequest()
-                            } else {
+                                if (!canOpen()) return@launch
                                 context.toast("В очереди не осталось непрочитанных глав")
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                context.toast(KMR.strings.takimi_marathon_open_failed)
+                            } finally {
+                                isOpening = false
                             }
                         }
                     },
@@ -363,4 +385,41 @@ fun TakimiMarathonDialog(
             }
         },
     )
+    // KMK -->
+    reviewed?.let { snapshot ->
+        AlertDialog(
+            onDismissRequest = { reviewed = null },
+            title = { Text(stringResource(KMR.strings.takimi_marathon_confirm, snapshot.size)) },
+            text = { Text(stringResource(KMR.strings.takimi_marathon_hint)) },
+            dismissButton = {
+                TextButton(onClick = { reviewed = null }) { Text(stringResource(KMR.strings.takimi_marathon_cancel)) }
+            },
+            confirmButton = {
+                TextButton(
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    onClick = {
+                        reviewed = null
+                        scope.launch {
+                            val saved = TakimiMarathonStore.clear(snapshot)
+                            context.toast(if (saved) KMR.strings.takimi_marathon_cleared else KMR.strings.takimi_marathon_failed)
+                        }
+                    },
+                ) { Text(stringResource(KMR.strings.takimi_marathon_clear)) }
+            },
+        )
+    }
+    // KMK <--
 }
+
+// KMK -->
+internal suspend fun android.content.Context.updateMarathon(id: Long, add: Boolean) {
+    val saved = TakimiMarathonStore.setQueued(id, add)
+    toast(
+        when {
+            !saved -> KMR.strings.takimi_marathon_failed
+            add -> KMR.strings.takimi_marathon_added
+            else -> KMR.strings.takimi_marathon_removed
+        },
+    )
+}
+// KMK <--

@@ -1467,6 +1467,10 @@ object TakimiV21Coordinator {
         link: ChapterBridgeLink,
         afterChapterNumber: Double = link.maxBridgedChapter,
         beforeChapterNumber: Double? = null,
+        // KMK -->
+        requireUnread: Boolean = false,
+        canOpen: () -> Boolean = { true },
+        // KMK <--
     ): Boolean {
         if (!afterChapterNumber.isFinite() || (
                 beforeChapterNumber != null &&
@@ -1491,12 +1495,11 @@ object TakimiV21Coordinator {
                 list: List<tachiyomi.domain.chapter.model.Chapter>,
             ): tachiyomi.domain.chapter.model.Chapter? {
                 if (!RadarChapterPolicy.supportsNumericRange(list.map { ChapterIdentity.identify(it.name, it.chapterNumber) })) return null
-                return list
-                    .filter { inRequestedRange(it) && !it.read }
-                    .minByOrNull { it.chapterNumber }
-                    ?: list
-                        .filter { inRequestedRange(it) }
-                        .minByOrNull { it.chapterNumber }
+                // KMK --> A manual bridge can revisit an old chapter. Marathon must skip it.
+                val unread = list.filter { inRequestedRange(it) && !it.read }.minByOrNull { it.chapterNumber }
+                if (requireUnread || unread != null) return unread
+                return list.filter { inRequestedRange(it) }.minByOrNull { it.chapterNumber }
+                // KMK <--
             }
 
             if (link.primaryMangaId > 0L &&
@@ -1771,6 +1774,9 @@ object TakimiV21Coordinator {
             ) {
                 return@withUIContext false
             }
+            // KMK -->
+            if (!canOpen() || (requireUnread && targetChapter.read)) return@withUIContext false
+            // KMK <--
             context.startActivity(ReaderActivity.newIntent(context, effectiveDonorId, targetChapter.id))
             true
         }
@@ -2029,42 +2035,37 @@ object TakimiV21Coordinator {
         return launched
     }
 
-    suspend fun openNextUnreadChapterForManga(
+    // KMK -->
+    internal suspend fun openNextUnreadChapterForManga(
         context: Context,
         mangaId: Long,
+        canOpen: () -> Boolean,
     ): Boolean {
-        if (mangaId <= 0L) return false
-        val selection = runBridgeCatching {
-            withIOContext {
-                // Reconcile donor reads before selecting the next unread primary chapter.
-                reconcileBridgeReturningMarkedIds(mangaId)
-                val getChapters = Injekt.get<GetChaptersByMangaId>()
-                val chapters = getChapters.await(mangaId, applyFilter = true)
-                    .ifEmpty { getChapters.await(mangaId, applyFilter = false) }
-                val ordered = chapters.sortedWith(
-                    compareBy<tachiyomi.domain.chapter.model.Chapter> {
-                        if (it.isRecognizedNumber) it.chapterNumber else Double.MAX_VALUE
-                    }.thenByDescending { it.sourceOrder },
-                )
-                ordered.firstOrNull { !it.read }?.id
-            }
+        if (mangaId <= 0L || !canOpen()) return false
+        val nextChapterId = withIOContext {
+            reconcileBridgeReturningMarkedIds(mangaId)
+            val getChapters = Injekt.get<GetChaptersByMangaId>()
+            val chapters = getChapters.awaitStrict(mangaId, applyFilter = true)
+                .ifEmpty { getChapters.awaitStrict(mangaId, applyFilter = false) }
+            chapters.asSequence().filterNot { it.read }.minWithOrNull(
+                compareBy<tachiyomi.domain.chapter.model.Chapter> {
+                    if (it.isRecognizedNumber) it.chapterNumber else Double.MAX_VALUE
+                }.thenByDescending { it.sourceOrder },
+            )?.id
         }
-        if (selection.isFailure) return false
-        val nextChapterId = selection.getOrThrow()
-
+        if (!canOpen()) return false
         if (nextChapterId != null) {
-            withUIContext {
+            return withUIContext {
+                if (!canOpen()) return@withUIContext false
                 context.startActivity(ReaderActivity.newIntent(context, mangaId, nextChapterId))
+                true
             }
-            return true
         }
 
-        val bridge = TakimiChapterBridgeStore.getLinkForPrimary(mangaId)
-        if (bridge != null) {
-            return openNextChapterViaBridgeLink(context, bridge)
-        }
-        return false
+        val bridge = TakimiChapterBridgeStore.getLinkForPrimary(mangaId) ?: return false
+        return openNextChapterViaBridgeLink(context, bridge, requireUnread = true, canOpen = canOpen)
     }
+    // KMK <--
 
     suspend fun buildEveningSuggestions(
         slotMinutes: Int,

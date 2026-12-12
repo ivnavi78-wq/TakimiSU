@@ -819,6 +819,7 @@ fun TakimiMangaV21Chips(
     }
     val scanlatorPin = scanlatorMap[mangaId]
     val marathonPos = marathonQueue.indexOf(mangaId)
+    val marathonScope = rememberCoroutineScope()
 
     var showBridgeDialog by remember { mutableStateOf(false) }
     var showBookmarksDialog by remember { mutableStateOf(false) }
@@ -834,8 +835,9 @@ fun TakimiMangaV21Chips(
         FilterChip(
             selected = marathonPos >= 0,
             onClick = {
-                val added = TakimiMarathonStore.toggle(mangaId)
-                context.toast(if (added) "Добавлено в Марафон" else "Убрано из Марафона")
+                // KMK -->
+                marathonScope.launch { context.updateMarathon(mangaId, marathonPos < 0) }
+                // KMK <--
             },
             label = {
                 Text(if (marathonPos >= 0) "▶ Марафон #${marathonPos + 1}" else "+ Марафон")

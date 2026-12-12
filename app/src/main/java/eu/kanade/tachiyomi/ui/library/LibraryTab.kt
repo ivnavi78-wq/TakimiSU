@@ -280,11 +280,19 @@ data object LibraryTab : Tab {
                         if (unreadIds.isEmpty()) {
                             context.toast("На текущей полке нет непрочитанных тайтлов")
                         } else {
-                            val added = TakimiMarathonStore.enqueueAll(unreadIds)
-                            context.toast(
-                                if (added > 0) "В Марафон добавлено: $added" else "Все тайтлы полки уже в Марафоне",
-                            )
-                            showMarathonDialog = true
+                            // KMK -->
+                            scope.launch {
+                                val added = TakimiMarathonStore.enqueueAll(unreadIds)
+                                if (added == null) {
+                                    context.toast(KMR.strings.takimi_marathon_failed)
+                                } else {
+                                    context.toast(
+                                        if (added > 0) "В Марафон добавлено: $added" else "Все тайтлы полки уже в Марафоне",
+                                    )
+                                    showMarathonDialog = true
+                                }
+                            }
+                            // KMK <--
                         }
                     },
                     // TakimiSU v2.6a <--
