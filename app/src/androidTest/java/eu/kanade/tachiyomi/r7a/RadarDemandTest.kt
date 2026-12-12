@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -34,7 +35,9 @@ class RadarDemandTest {
         override val baseUrl = "https://fixture.invalid"
         override val supportsLatest = false
         val requests = AtomicInteger()
-        val entered = CompletableDeferred<Unit>()
+
+        @Volatile
+        var entered = CompletableDeferred<Unit>()
         val resume = CompletableDeferred<Unit>()
 
         @Volatile
@@ -121,7 +124,21 @@ class RadarDemandTest {
             check(end.foundAhead == 1 && donor.requests.get() == calls)
             check(radar.scanIfNeeded(backlog, force = true)?.aheadBy == 1)
             check(donor.requests.get() > calls)
+            val ready = seed("/last-unread", listOf(1))
+            val start = donor.requests.get()
+            val follower = async { radar.scanIfNeeded(ready) }
+            val first = checkNotNull(radar.scanIfNeeded(ready))
+            check(follower.await() == first && first.aheadBy == 3)
+            check(donor.requests.get() == start + 3)
+            SourceRadar.clearCacheForManga(ready.id)
             donor.hold = true
+            withTimeout(30000) {
+                val cancelled = async { radar.scanIfNeeded(ready, force = true) }
+                donor.entered.await()
+                cancelled.cancelAndJoin()
+                check(ready.id !in SourceRadar.matchMap.value)
+            }
+            donor.entered = CompletableDeferred()
             withTimeout(30000) {
                 val delayed = async { radar.scanIfNeeded(gap, force = true) }
                 donor.entered.await()
