@@ -267,11 +267,28 @@ class LibraryWorkloadTest {
         assertTrue(LibraryUpdateJob.startNow(context, mangaIds = ids))
         withTimeout(30_000) { while (source.seen.isEmpty()) delay(50) }
         assertTrue(!LibraryUpdateJob.startNow(context, mangaIds = ids))
+        // KMK -->
+        for (auto in listOf(false, true)) {
+            check(
+                kotlinx.coroutines.withTimeoutOrNull(400) {
+                    LibraryUpdateJob.withRadarNetworkAccess(auto) { true }
+                } == null,
+            )
+        }
+        // KMK <--
         context.workManager.cancelUniqueWork(manual).result.await()
         withTimeout(30_000) {
             liveLibraryUpdate.result.first { it?.completion == LibraryUpdateLiveProgress.Completion.CANCELLED }
         }
         assertEquals(0, checkNotNull(liveLibraryUpdate.lastResult()).snapshot.processed)
+        // KMK -->
+        withTimeout(10000) { LibraryUpdateJob.withRadarNetworkAccess(automatic = false) { Unit } }
+        check(
+            kotlinx.coroutines.withTimeoutOrNull(400) {
+                LibraryUpdateJob.withRadarNetworkAccess(automatic = true) { true }
+            } == null,
+        )
+        // KMK <--
         assertEquals(ids.size, run(Scenario.HEALTHY).successful)
         val auth = run(Scenario.AUTH)
         assertEquals(3, auth.failureReasons["authentication"])

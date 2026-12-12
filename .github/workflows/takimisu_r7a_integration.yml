@@ -105,9 +105,9 @@ jobs:
           package=app.takimisu.dev
           test_class=eu.kanade.tachiyomi.r7a.PlatformContractsTest
           failed=0
-          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats archiveModesAndEpub readerDiskCache readerChapterOwnership nativeSpread selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader seedMarathonQueue marathonQueueAfterRestart readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore seedNativeRotation verifyNativeRotation restoreEditAndExchange interruptAndReenter legacyDuplicates mergeOwnershipAndHistory concurrentFavoriteEvents historyReplayAndReset seedDurableEdits recoverDurableEdits upgradeBothDrivers aliasAndBridge retireBridgeAndSeedRules restoredRulesAndPrediction journalAndRadarEvidence verifyJournalAndStorageFailures expireRadarWhileOpen consentAndPrivateBackup rotationAndQueuedSync stopOnlyImmediateSync failedMigrationConfirmation; do
+          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats archiveModesAndEpub readerDiskCache readerChapterOwnership nativeSpread selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader seedMarathonQueue marathonQueueAfterRestart readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore seedNativeRotation verifyNativeRotation restoreEditAndExchange interruptAndReenter legacyDuplicates mergeOwnershipAndHistory concurrentFavoriteEvents historyReplayAndReset seedDurableEdits recoverDurableEdits upgradeBothDrivers aliasAndBridge retireBridgeAndSeedRules restoredRulesAndPrediction journalAndRadarEvidence verifyJournalAndStorageFailures expireRadarWhileOpen consentAndPrivateBackup rotationAndQueuedSync stopOnlyImmediateSync failedMigrationConfirmation demandAndInvalidation; do
             adb shell am force-stop "$package"
-            if [[ "$method" == seedNativeRotation || "$method" == aliasAndBridge || "$method" == consentAndPrivateBackup ]]; then
+            if [[ "$method" == seedNativeRotation || "$method" == aliasAndBridge || "$method" == consentAndPrivateBackup || "$method" == demandAndInvalidation ]]; then
               adb shell pm clear "$package"
               adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
             fi
@@ -115,6 +115,7 @@ jobs:
               seedNativeRotation|verifyNativeRotation|restoreEditAndExchange|interruptAndReenter|legacyDuplicates|mergeOwnershipAndHistory|concurrentFavoriteEvents|historyReplayAndReset|seedDurableEdits|recoverDurableEdits) suite=eu.kanade.tachiyomi.r7a.RestoreContractsTest ;;
               aliasAndBridge|retireBridgeAndSeedRules|restoredRulesAndPrediction|journalAndRadarEvidence|verifyJournalAndStorageFailures|expireRadarWhileOpen) suite=eu.kanade.tachiyomi.r7a.LibraryIntegrityTest ;;
               consentAndPrivateBackup|rotationAndQueuedSync|stopOnlyImmediateSync) suite=eu.kanade.tachiyomi.r7a.PrivacyAndSyncTest ;;
+              demandAndInvalidation) suite=eu.kanade.tachiyomi.r7a.RadarDemandTest ;;
               failedMigrationConfirmation) suite=eu.kanade.tachiyomi.r7a.LibrarySettingsTest ;;
               upgradeBothDrivers) suite=eu.kanade.tachiyomi.r7a.UpgradeContractsTest ;;
               archiveModesAndEpub|readerDiskCache|readerChapterOwnership|nativeSpread) suite=eu.kanade.tachiyomi.r7a.ReaderArchiveTest ;;
@@ -130,9 +131,10 @@ jobs:
             fi
             if [[ "$method" == rotateLocalReader ]]; then
               adb logcat -d -s R7A-frames:I > evidence/reader-frames.txt
+            elif [[ "$method" == upgradeBothDrivers ]]; then
+              adb logcat -d -s R1-upgrade:I > evidence/upgrade.txt
             fi
           done
-          adb logcat -d -s R1-upgrade:I > evidence/upgrade.txt
           adb shell pm clear "$package"
           adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
           if timeout 540 adb shell am instrument -w -r -e class eu.kanade.tachiyomi.r7a.LibraryWorkloadTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee evidence/library-workload.txt &&
