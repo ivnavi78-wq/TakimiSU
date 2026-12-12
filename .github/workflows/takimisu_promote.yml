@@ -1,0 +1,67 @@
+name: Publish verified TakimiSU test update
+
+on:
+  push:
+    branches: [fix/build187-feedback]
+    paths:
+      - '.github/workflows/takimisu_promote.yml'
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: takimisu-test-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'ivnavi78-wq/TakimiSU' && contains(github.event.head_commit.message, '[promote-takimi-dev]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_RUN: '48989785378'
+      BUILD_SHA: 'ca347c5b34b34b5bed05a4113ff6396b652d3679'
+      VERSION_CODE: '200'
+      ARCHIVE_SHA256: '168628b07d677c13fc1bd95a536f5e0018e405b01052ea4fa098fca0c4e64e66'
+      SIGNER_SHA256: '6b7ed90b63e71209606b5769246c2d9cae7309241a654ec88aea71c7816dc5b9'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BUILD_SHA }}
+      - name: Verify the source run and signed archive
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BUILD_SHA"
+          test "$(git ls-remote origin "refs/heads/release/takimi-dev-$VERSION_CODE" | cut -f1)" = "$BUILD_SHA"
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" | jq -e \
+            --arg sha "$BUILD_SHA" --arg branch "$GITHUB_REF_NAME" --argjson version "$VERSION_CODE" '
+              .head_sha == $sha and .head_branch == $branch and .workflow_id == 437480909 and
+              (.run_number + 82) == $version and .status == "completed" and .conclusion == "success"'
+          artifact=$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN/artifacts" | jq -er \
+            --arg digest "sha256:$ARCHIVE_SHA256" --arg sha "$BUILD_SHA" '
+              [.artifacts[] | select(.name == "TakimiSU-devRelease-apk" and .expired == false and
+                .digest == $digest and .workflow_run.head_sha == $sha)] | select(length == 1) | .[0].id')
+          gh api "repos/$GH_REPO/actions/artifacts/$artifact/zip" > "$RUNNER_TEMP/signed.zip"
+          printf '%s  %s\n' "$ARCHIVE_SHA256" "$RUNNER_TEMP/signed.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/signed.zip" -d "$RUNNER_TEMP/signed"
+      - name: Match the installed package, version and signing certificate for every ABI
+        run: |
+          set -euo pipefail
+          tools="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools"
+          signer=$(find "$tools" -type f -name apksigner | sort -V | tail -1)
+          aapt=$(find "$tools" -type f -name aapt | sort -V | tail -1)
+          mkdir release-apks
+          for abi in arm64-v8a armeabi-v7a universal x86 x86_64; do
+            apk="$RUNNER_TEMP/signed/app-$abi-devRelease.apk"
+            test -s "$apk"
+            "$signer" verify --print-certs "$apk" | tee "$RUNNER_TEMP/signer.txt"
+            test "$(awk '/certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/signer.txt" | sort -u)" = "$SIGNER_SHA256"
+            metadata=$("$aapt" dump badging "$apk" | sed -n '1p')
+            [[ "$metadata" == *"name='app.takimisu.dev'"* && "$metadata" == *"versionCode='$VERSION_CODE'"* ]]
+            cp "$apk" "release-apks/TakimiSU-dev-$abi.apk"
+          done
+      - name: Publish the original signed APKs to the in-app test channel
+        run: GITHUB_SHA="$BUILD_SHA" python3 scripts/publish_verified_test_update.py "takimi-dev-$VERSION_CODE"
