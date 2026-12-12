@@ -163,7 +163,9 @@ object SettingsDataScreen : SearchableSettings {
 
     @Composable
     fun storageLocationPicker(
-        storageDirPref: tachiyomi.core.common.preference.Preference<String>,
+        // KMK -->
+        storage: StoragePreferences,
+        // KMK <--
     ): ManagedActivityResultLauncher<Uri?, Uri?> {
         val context = LocalContext.current
 
@@ -186,29 +188,31 @@ object SettingsDataScreen : SearchableSettings {
                     context.toast(MR.strings.file_picker_uri_permission_unsupported)
                 }
 
-                UniFile.fromUri(context, uri)?.let {
-                    storageDirPref.set("") // Trigger recompose
-                    storageDirPref.set(it.uri.toString())
-                }
+                // KMK -->
+                UniFile.fromUri(context, uri)?.let { storage.selectDirectory(it.uri.toString()) }
+                // KMK <--
             }
         }
     }
 
     @Composable
     fun storageLocationText(
-        storageDirPref: tachiyomi.core.common.preference.Preference<String>,
+        // KMK -->
+        storage: StoragePreferences,
+        onAccessChange: ((Boolean) -> Unit)? = null,
+        // KMK <--
     ): String {
         val context = LocalContext.current
-        val storageDir by storageDirPref.collectAsState()
-
         // KMK -->
-        if (storageDir.isBlank()) return stringResource(MR.strings.no_location_set)
-
-        var location by remember(storageDir, context) {
+        val selection by remember(storage) { storage.locations() }.collectFlowAsState(remember(storage) { storage.location() })
+        val storageDir = selection.uri
+        var location by remember(selection, context) {
             mutableStateOf<StorageLocationState>(StorageLocationState.Loading)
         }
 
-        LaunchedEffect(storageDir, context) {
+        LaunchedEffect(selection, context) {
+            onAccessChange?.invoke(false)
+            if (storageDir.isBlank()) return@LaunchedEffect
             location = try {
                 withContext(Dispatchers.IO) {
                     val file = UniFile.fromUri(context, storageDir.toUri())
@@ -223,8 +227,10 @@ object SettingsDataScreen : SearchableSettings {
             } catch (_: Exception) {
                 StorageLocationState.Unavailable
             }
+            onAccessChange?.invoke(location is StorageLocationState.Available)
         }
 
+        if (storageDir.isBlank()) return stringResource(MR.strings.no_location_set)
         return when (val result = location) {
             StorageLocationState.Loading -> stringResource(MR.strings.loading)
             StorageLocationState.Unavailable -> stringResource(MR.strings.invalid_location, storageDir)
@@ -246,19 +252,17 @@ object SettingsDataScreen : SearchableSettings {
         storagePreferences: StoragePreferences,
     ): Preference.PreferenceItem.TextPreference {
         val context = LocalContext.current
-        val pickStorageLocation = storageLocationPicker(storagePreferences.baseStorageDirectory())
-
         // KMK -->
-        val storagePref = storagePreferences.baseStorageDirectory()
+        val pickStorageLocation = storageLocationPicker(storagePreferences)
         // KMK <--
 
         return Preference.PreferenceItem.TextPreference(
             title = stringResource(MR.strings.pref_storage_location),
-            subtitle = storageLocationText(/* KMK --> */storagePref/* KMK <-- */),
+            subtitle = storageLocationText(/* KMK --> */storagePreferences/* KMK <-- */),
             onClick = {
                 try {
                     // KMK -->
-                    allowAccessStorage(context, storagePref) {
+                    allowAccessStorage(context, storagePreferences) {
                         // KMK <--
                         pickStorageLocation.launch(null)
                     }

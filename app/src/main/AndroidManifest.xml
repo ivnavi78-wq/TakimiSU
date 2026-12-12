@@ -49,7 +49,6 @@
         android:localeConfig="@xml/locales_config"
         android:networkSecurityConfig="@xml/network_security_config"
         android:preserveLegacyExternalStorage="true"
-        android:requestLegacyExternalStorage="true"
         android:roundIcon="@mipmap/ic_takimisu_app_icon"
         android:supportsRtl="true"
         android:theme="@style/Theme.Tachiyomi">
