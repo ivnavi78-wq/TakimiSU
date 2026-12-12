@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.view.FrameMetrics
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -38,8 +39,12 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+import eu.kanade.tachiyomi.ui.reader.ReaderTimer
+import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
+import eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.L2RPagerViewer
+import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.workManager
@@ -513,6 +518,118 @@ class PlatformContractsTest {
             instrumentation.runOnMainSync { resumed()?.finish() }
             registry.value = original
             shell("wm user-rotation free")
+        }
+    }
+
+    @Test
+    fun cruiseLocalReader() = runBlocking {
+        val root = File(context.filesDir, "r6-library").apply { mkdirs() }
+        Injekt.get<StoragePreferences>().baseStorageDirectory().set(Uri.fromFile(root).toString())
+        val local = withTimeout(10_000) {
+            val manager = Injekt.get<StorageManager>()
+            while (manager.getLocalSourceDirectory()?.uri?.path?.startsWith(root.path + "/") != true) delay(100)
+            checkNotNull(manager.getLocalSourceDirectory())
+        }
+        val pages = checkNotNull(checkNotNull(local.createDirectory("R6 cruise")).createDirectory("Chapter"))
+        val prefs = Injekt.get<eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences>()
+        prefs.defaultReadingMode().set(eu.kanade.tachiyomi.ui.reader.setting.ReadingMode.WEBTOON.flagValue)
+        prefs.showNavigationOverlayNewUser().set(false)
+        val settings = Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
+        settings.getBoolean(TakimiTextCruiseControl.ENABLED_PREF_KEY, false).set(true)
+        val bitmap = Bitmap.createBitmap(720, 5400, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = android.graphics.Canvas(bitmap)
+            canvas.drawColor(Color.WHITE)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 30f
+                color = Color.BLACK
+            }
+            for (y in 45..2350 step 42) {
+                canvas.drawText("Здесь кто-нибудь есть? Пора идти!", 92f, y.toFloat(), paint)
+            }
+            checkNotNull(pages.createFile("001.png")).openOutputStream().use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally {
+            bitmap.recycle()
+        }
+
+        restore(0L, "R6 cruise")
+        val manga = checkNotNull(Injekt.get<GetMangaByUrlAndSourceId>().await("R6 cruise", 0L))
+        val chapter = Injekt.get<GetChaptersByMangaId>().awaitStrict(manga.id).single()
+        val intent = ReaderActivity.newIntent(context, manga.id, chapter.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val reader = instrumentation.startActivitySync(intent) as ReaderActivity
+        val session = TakimiReaderSession
+        lateinit var viewer: WebtoonViewer
+        lateinit var image: ReaderPageImageView
+        suspend fun awaitReader(message: String, condition: () -> Boolean) {
+            val passed = kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                var ready = false
+                while (!ready) {
+                    instrumentation.runOnMainSync { ready = condition() }
+                    if (!ready) delay(50)
+                }
+                true
+            }
+            assertTrue("$message, multiplier=${TakimiTextCruiseControl.liveMultiplier.value}", passed == true)
+        }
+        try {
+            awaitReader("ready webtoon") {
+                viewer = reader.viewModel.state.value.viewer as? WebtoonViewer ?: return@awaitReader false
+                val recycler = viewer.recycler
+                image = (0 until recycler.childCount).map { recycler.getChildAt(it) }
+                    .filterIsInstance<ReaderPageImageView>()
+                    .firstOrNull { it.diagnosticImageReady && it.height > recycler.height * 2 }
+                    ?: return@awaitReader false
+                TakimiTextCruiseControl.isEnabled() && session.activeChapterId == chapter.id
+            }
+            var initial = 0
+            instrumentation.runOnMainSync {
+                reader.hideMenu()
+                initial = image.top
+                session.startAutoScroll(manga.id, settings)
+            }
+            awaitReader("moving and slowing down on text") {
+                image.top < initial && TakimiTextCruiseControl.liveMultiplier.value < 0.85f
+            }
+            instrumentation.runOnMainSync {
+                session.toggleAutoScrollPause()
+                val old = session.autoScrollSpeed.value
+                reader.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_UP))
+                reader.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_UP))
+                assertTrue(session.autoScrollSpeed.value > old)
+            }
+            awaitReader("pause releases cruise") { TakimiTextCruiseControl.liveMultiplier.value == 1f }
+            instrumentation.runOnMainSync { initial = image.top }
+            delay(360)
+            instrumentation.runOnMainSync {
+                assertEquals(initial, image.top)
+                session.toggleAutoScrollPause()
+            }
+            awaitReader("resumed on text") { TakimiTextCruiseControl.liveMultiplier.value < 0.85f }
+            instrumentation.runOnMainSync {
+                viewer.recycler.scrollBy(0, image.top + image.height * 2 / 3 - viewer.recycler.height / 2)
+                initial = image.top
+            }
+            awaitReader("moving at normal speed on blank area") {
+                image.top < initial && TakimiTextCruiseControl.liveMultiplier.value >= 0.97f
+            }
+            instrumentation.runOnMainSync {
+                session.startChapters(1)
+                session.onChapterEntered(chapter.id)
+                assertTrue(session.autoScrollActive.value)
+                session.startMinutes(1)
+                session.updateDeadline(SystemClock.elapsedRealtime() + 61_000)
+            }
+            awaitReader("sleep stops movement and opens the menu") {
+                !session.autoScrollActive.value && reader.viewModel.state.value.menuVisible && session.timer.value == ReaderTimer.Expired
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                session.cancel()
+                reader.finish()
+            }
+            settings.getBoolean(TakimiTextCruiseControl.ENABLED_PREF_KEY, false).set(false)
         }
     }
 

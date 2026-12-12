@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Verify blocking HTTP cancellation, source error details and cover cache persistence.
+# R6 reader motion, adaptive display policy, timer and storage cleanup.
 
 on:
   push:
