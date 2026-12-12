@@ -54,7 +54,10 @@ jobs:
             "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;$platform"
           fi
       - name: Audit ledger
-        run: python3 scripts/report_audit_progress.py
+        run: |
+          python3 scripts/report_audit_progress.py
+          python3 scripts/test_audit_history.py
+          python3 scripts/check_audit_history.py
       - name: SQLite restore integrity
         run: python3 scripts/test_database_restore_sql.py -v
       - name: Synthetic database benchmark
