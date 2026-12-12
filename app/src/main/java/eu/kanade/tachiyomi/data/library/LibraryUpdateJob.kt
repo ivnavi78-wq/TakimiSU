@@ -658,9 +658,20 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val deferredReasons = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
         val failureReasons = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
         val authenticationReasons = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
+        // KMK --> Keep the breakdown beside anonymous timings. Source IDs never leave the worker.
+        val failuresBySource = if (diagnosticConsent != null) {
+            java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>>()
+        } else {
+            null
+        }
+        // KMK <--
         fun recordFailure(manga: Manga, reason: String, httpCode: Int? = null) {
             liveLibraryUpdate.recordFailure(manga.source, httpCode, timedOut = reason == "timeout")
             failureReasons.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
+            // KMK -->
+            failuresBySource?.computeIfAbsent(manga.source) { java.util.concurrent.ConcurrentHashMap() }
+                ?.computeIfAbsent(reason) { AtomicInteger(0) }?.incrementAndGet()
+            // KMK <--
         }
         suspend fun saveFailure(manga: Manga, message: String?, markRadarBroken: Boolean = manga.source != MERGED_SOURCE_ID) {
             // KMK -->
@@ -775,11 +786,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                 val throttledTitles = AtomicInteger(0)
                                 val allowTailWorker = adaptiveConcurrency && effectiveConcurrency == 2 && mangaInSource.size >= 3
                                 // KMK -->
-                                val largeQueue = effectiveConcurrency > 1 && TakimiUpdateAccelerator.isLargeManualQueue(
-                                    automatic,
-                                    mangaInSource.size,
-                                    mangaToUpdate.size,
-                                )
+                                val largeQueue = effectiveConcurrency > 1 &&
+                                    TakimiUpdateAccelerator.isLargeQueue(mangaInSource.size, mangaToUpdate.size)
                                 val observeHealth = allowTailWorker || largeQueue
                                 val healthyStreak = MutableStateFlow(0)
                                 // KMK <--
@@ -789,7 +797,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                     remainingSources.value,
                                     healthyStreak.value,
                                     throttledToSingle.get() || SourceRateLimiter.hasActiveBackoff(sourceId),
-                                    spareCapacityForLargeQueue = largeQueue && remainingSources.value < maxConcurrentSources,
+                                    spareCapacityForLargeQueue = !automatic && largeQueue && remainingSources.value < maxConcurrentSources,
                                 )
 
                                 coroutineScope {
@@ -1125,6 +1133,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                 phases = phaseTimings?.snapshot().orEmpty(),
                                                 completed = sourceCompleted,
                                                 remoteLatency = phaseTimings?.remoteLatency(),
+                                                failureReasons = failuresBySource?.get(sourceId).orEmpty().mapValues { it.value.get() },
                                             )
                                         }
                                     }

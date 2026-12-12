@@ -251,6 +251,9 @@ class LibraryWorkloadTest {
         assertEquals(ids.size, run(Scenario.HEALTHY).successful)
         val auth = run(Scenario.AUTH)
         assertEquals(3, auth.failureReasons["authentication"])
+        // KMK -->
+        assertEquals(auth.failureReasons, auth.sourceTimings.single().failureReasons)
+        // KMK <--
         assertEquals(3, auth.authenticationReasons["http_404"])
         assertEquals(3, auth.successful)
         assertEquals(0, auth.deferred)

@@ -82,6 +82,7 @@ internal data class LibraryUpdateSummary(
         // KMK --> Null preserves the unknown status of reports created before this field existed.
         val completed: Boolean? = null,
         val remoteLatency: Latency? = null,
+        val failureReasons: Map<String, Int> = emptyMap(),
         // KMK <--
     )
 
@@ -99,7 +100,12 @@ internal data class LibraryUpdateSummary(
         }
     }
 
-    fun failureReasonText(labels: Map<String, String> = emptyMap()): String = failureReasons.entries.sortedByDescending { it.value }.joinToString("\n") { (reason, count) ->
+    // KMK -->
+    fun failureReasonText(
+        labels: Map<String, String> = emptyMap(),
+        reasons: Map<String, Int> = failureReasons,
+    ): String = reasons.entries.sortedByDescending { it.value }.joinToString("\n") { (reason, count) ->
+        // KMK <--
         val label = labels[reason] ?: when (reason) {
             "authentication" -> "Требуется вход"
             "empty_chapters" -> "Источник не вернул главы"

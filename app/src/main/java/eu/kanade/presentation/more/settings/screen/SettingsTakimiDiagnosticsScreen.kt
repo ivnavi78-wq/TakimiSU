@@ -238,6 +238,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 // KMK --> Older reports do not claim either completion state.
                                 .put("completed", source.completed ?: JSONObject.NULL)
                                 .put("remote_latency", source.remoteLatency?.json() ?: JSONObject.NULL)
+                                .put("failure_reasons", JSONObject(source.failureReasons))
                                 // KMK <--
                                 .put(
                                     "phases",
@@ -632,6 +633,17 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 if (it.versionCode != BuildConfig.VERSION_CODE) {
                                     Text("Версия последнего замера: ${it.versionCode ?: "не записана"}. Для сравнения запусти обновление на текущей версии.")
                                 }
+                                // KMK -->
+                                val failureLabels = mapOf(
+                                    "dns" to stringResource(KMR.strings.takimi_failure_dns),
+                                    "tls" to stringResource(KMR.strings.takimi_failure_tls),
+                                    "connection" to stringResource(KMR.strings.takimi_failure_connection),
+                                    "parse" to stringResource(KMR.strings.takimi_failure_parse),
+                                    "missing_element" to stringResource(KMR.strings.takimi_failure_missing_element),
+                                    "invalid_argument" to stringResource(KMR.strings.takimi_failure_invalid_argument),
+                                    "invalid_state" to stringResource(KMR.strings.takimi_failure_invalid_state),
+                                )
+                                // KMK <--
                                 if (it.sourceTimings.isNotEmpty()) {
                                     Text("Время по источникам (от медленных к быстрым)", style = MaterialTheme.typography.titleSmall)
                                     val longest = it.sourceTimings.maxOf { source -> source.elapsedMillis }.coerceAtLeast(1L)
@@ -679,6 +691,15 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
+                                            // KMK -->
+                                            if (source.failureReasons.isNotEmpty()) {
+                                                Text(
+                                                    it.failureReasonText(failureLabels, source.failureReasons),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.error,
+                                                )
+                                            }
+                                            // KMK <--
                                             source.remoteLatency?.let { remote ->
                                                 Text(
                                                     stringResource(KMR.strings.takimi_request_latency, remote.samples, remote.p50, remote.p95, remote.p99),
@@ -732,15 +753,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                     Text("Причины ошибок", style = MaterialTheme.typography.titleSmall)
                                     Text(
                                         it.failureReasonText(
-                                            mapOf(
-                                                "dns" to stringResource(KMR.strings.takimi_failure_dns),
-                                                "tls" to stringResource(KMR.strings.takimi_failure_tls),
-                                                "connection" to stringResource(KMR.strings.takimi_failure_connection),
-                                                "parse" to stringResource(KMR.strings.takimi_failure_parse),
-                                                "missing_element" to stringResource(KMR.strings.takimi_failure_missing_element),
-                                                "invalid_argument" to stringResource(KMR.strings.takimi_failure_invalid_argument),
-                                                "invalid_state" to stringResource(KMR.strings.takimi_failure_invalid_state),
-                                            ),
+                                            failureLabels,
                                         ),
                                     )
                                 }

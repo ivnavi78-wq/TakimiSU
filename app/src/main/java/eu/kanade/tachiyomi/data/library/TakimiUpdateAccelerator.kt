@@ -42,8 +42,8 @@ object TakimiUpdateAccelerator {
 
     // KMK -->
     // A source carrying at least a third of the run can outlast several smaller queues combined.
-    internal fun isLargeManualQueue(automatic: Boolean, queued: Int, total: Int): Boolean =
-        !automatic && queued > 0 && queued * 3L >= total
+    internal fun isLargeQueue(queued: Int, total: Int): Boolean =
+        queued > 0 && queued * 3L >= total
 
     internal fun canAddTailWorker(
         remainingSources: Int,

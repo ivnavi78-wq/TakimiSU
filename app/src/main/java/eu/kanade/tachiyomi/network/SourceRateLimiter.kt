@@ -14,11 +14,11 @@ enum class SourceRequestPriority(val baseDelayMs: Long, val yieldsToReader: Bool
     READER(0L),
     USER_ACTION(200L),
     BACKGROUND(650L, yieldsToReader = true),
-    MANUAL_LIBRARY_TAIL(USER_ACTION.baseDelayMs, yieldsToReader = true),
+    LIBRARY_TAIL(USER_ACTION.baseDelayMs, yieldsToReader = true),
     ;
 
     internal fun baseDelayWithBackoff(penaltyMs: Long): Long =
-        if (this == MANUAL_LIBRARY_TAIL && penaltyMs > 0L) BACKGROUND.baseDelayMs else baseDelayMs
+        if (this == LIBRARY_TAIL && penaltyMs > 0L) BACKGROUND.baseDelayMs else baseDelayMs
 
     companion object {
         internal fun forLibraryUpdate(
@@ -26,8 +26,12 @@ enum class SourceRequestPriority(val baseDelayMs: Long, val yieldsToReader: Bool
             remainingSources: Int,
             throttled: Boolean,
             largeQueueReady: Boolean = false,
-        ): SourceRequestPriority =
-            if (!automatic && !throttled && (remainingSources == 1 || largeQueueReady)) MANUAL_LIBRARY_TAIL else BACKGROUND
+        ): SourceRequestPriority = when {
+            throttled -> BACKGROUND
+            automatic && remainingSources == 1 && largeQueueReady -> LIBRARY_TAIL
+            !automatic && (remainingSources == 1 || largeQueueReady) -> LIBRARY_TAIL
+            else -> BACKGROUND
+        }
     }
 }
 // KMK <--

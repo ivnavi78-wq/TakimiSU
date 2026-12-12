@@ -11,7 +11,7 @@ import java.net.SocketTimeoutException
 class TakimiUpdateAcceleratorTest {
     // KMK -->
     @Test
-    fun `only manual single-source tail uses shorter spacing and still yields to the reader and backoff`() {
+    fun `ordinary automatic queues retain background spacing and manual tail still yields`() {
         val normal = SourceRequestPriority.BACKGROUND
         assertEquals(normal, SourceRequestPriority.forLibraryUpdate(automatic = true, remainingSources = 1, throttled = false))
         assertEquals(normal, SourceRequestPriority.forLibraryUpdate(automatic = false, remainingSources = 2, throttled = false))
@@ -24,15 +24,31 @@ class TakimiUpdateAcceleratorTest {
     }
 
     @Test
+    fun `automatic pacing only accelerates the last large healthy queue and respects backoff`() {
+        for (remaining in 1..8) {
+            for (throttled in listOf(true, false)) {
+                for (ready in listOf(true, false)) {
+                    val priority = SourceRequestPriority.forLibraryUpdate(true, remaining, throttled, ready)
+                    val fast = remaining == 1 && ready && !throttled
+                    assertTrue(priority.yieldsToReader)
+                    assertEquals(if (fast) 200L else 650L, priority.baseDelayWithBackoff(0))
+                    assertEquals(650L, priority.baseDelayWithBackoff(500))
+                }
+            }
+        }
+        assertFalse(TakimiUpdateAccelerator.isLargeQueue(36, 1789))
+    }
+
+    @Test
     fun `large manual sources can use spare capacity after healthy responses only`() {
-        assertTrue(TakimiUpdateAccelerator.isLargeManualQueue(false, 880, 1805))
-        assertFalse(TakimiUpdateAccelerator.isLargeManualQueue(true, 880, 1805))
-        assertFalse(TakimiUpdateAccelerator.isLargeManualQueue(false, 404, 1805))
+        assertTrue(TakimiUpdateAccelerator.isLargeQueue(880, 1805))
+        assertTrue(TakimiUpdateAccelerator.isLargeQueue(877, 1789))
+        assertFalse(TakimiUpdateAccelerator.isLargeQueue(404, 1805))
         assertFalse(TakimiUpdateAccelerator.canAddTailWorker(4, 8, true, true))
         assertFalse(TakimiUpdateAccelerator.canAddTailWorker(4, 7, false, true))
         assertFalse(TakimiUpdateAccelerator.canAddTailWorker(4, 8, false, false))
         assertTrue(TakimiUpdateAccelerator.canAddTailWorker(4, 8, false, true))
-        assertEquals(SourceRequestPriority.MANUAL_LIBRARY_TAIL, SourceRequestPriority.forLibraryUpdate(false, 4, false, true))
+        assertEquals(SourceRequestPriority.LIBRARY_TAIL, SourceRequestPriority.forLibraryUpdate(false, 4, false, true))
         assertEquals(SourceRequestPriority.BACKGROUND, SourceRequestPriority.forLibraryUpdate(true, 4, false, true))
         assertEquals(SourceRequestPriority.BACKGROUND, SourceRequestPriority.forLibraryUpdate(false, 4, true, true))
     }
