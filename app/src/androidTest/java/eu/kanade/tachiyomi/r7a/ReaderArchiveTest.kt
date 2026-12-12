@@ -213,6 +213,14 @@ class ReaderArchiveTest {
         }
         check(!obsolete.await() && !cache.isImageInCache(url) && !cache.getImageFile(url).exists())
 
+        // A response arriving after clear must not replace a newer editor's completed file.
+        val beforeNetwork = cache.beginImageRequest()
+        cache.clear()
+        check(cache.putImageToCache(url, response(replacement)))
+        check(!cache.putImageToCache(url, response(original), beforeNetwork))
+        assertArrayEquals(replacement, cache.getImageFile(url).readBytes())
+        check(cache.clear() >= 1)
+
         // Short write without a stream exception, after the last byte but before editor.commit().
         val dirty = File(cache.getImageFile(url).path + ".tmp")
         var truncated = false
@@ -228,6 +236,7 @@ class ReaderArchiveTest {
         check(!dirty.exists() && !cache.isImageInCache(url) && !cache.getImageFile(url).exists())
         assertTrue(cache.putImageToCache(url, response(original)))
         assertArrayEquals(original, cache.getImageFile(url).readBytes())
+        checkNotNull(BitmapFactory.decodeFile(cache.getImageFile(url).path)).recycle()
     }
 
     @Test

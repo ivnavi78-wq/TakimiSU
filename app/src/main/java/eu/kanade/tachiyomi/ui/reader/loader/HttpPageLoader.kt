@@ -298,19 +298,19 @@ internal class HttpPageLoader(
                     if (forceRefresh || !chapterCache.isImageInCache(imageUrl) || !cachedFile.exists() || cachedFile.length() == 0L) {
                         page.status = Page.State.DownloadImage
                         val loadContext = currentCoroutineContext()
-                        fetchedImage = if (useLimiter) {
-                            SourceRateLimiter.withPermitOrDefer(source.id, priority) {
-                                requestedSource = true
-                                chapterCache.putImageToCache(imageUrl, source.getImage(page, dataSaver)) {
-                                    loadContext.ensureActive()
-                                }
-                            }
-                        } else {
+                        // KMK -->
+                        suspend fun download(): Boolean {
                             requestedSource = true
-                            chapterCache.putImageToCache(imageUrl, source.getImage(page, dataSaver)) {
-                                loadContext.ensureActive()
-                            }
+                            val generation = chapterCache.beginImageRequest()
+                            val response = source.getImage(page, dataSaver)
+                            return chapterCache.putImageToCache(imageUrl, response, generation) { loadContext.ensureActive() }
                         }
+                        fetchedImage = if (useLimiter) {
+                            SourceRateLimiter.withPermitOrDefer(source.id, priority) { download() }
+                        } else {
+                            download()
+                        }
+                        // KMK <--
                         if (forceRefresh && !fetchedImage) {
                             throw java.io.IOException("Image cache entry is busy")
                         }

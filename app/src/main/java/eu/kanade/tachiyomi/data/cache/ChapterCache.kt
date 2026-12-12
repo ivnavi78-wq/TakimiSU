@@ -187,25 +187,31 @@ class ChapterCache(
         return File(diskCache.directory, imageName)
     }
 
+    // KMK -->
+    internal fun beginImageRequest(): Long = synchronized(diskCache) { imageGeneration }
+    // KMK <--
+
     /**
      * Add image to cache.
      *
      * @param imageUrl url of image.
      * @param response http response from page.
-     * @return false if another editor already owns the cache entry, otherwise true after commit returns.
+     * @return false if a clear invalidated this request or another editor owns the entry.
      * @throws IOException image error.
      */
     @Throws(IOException::class)
     fun putImageToCache(
         imageUrl: String,
         response: Response,
+        // KMK -->
+        generation: Long = beginImageRequest(),
+        // KMK <--
         checkActive: () -> Unit = {},
     ): Boolean {
         // Initialize editor (edits the values for an entry).
         var editor: DiskLruCache.Editor? = null
 
         // KMK -->
-        val generation = synchronized(diskCache) { imageGeneration }
         val key = DiskUtil.hashKeyForDisk(imageUrl)
         // KMK <--
         try {
@@ -268,38 +274,22 @@ class ChapterCache(
     fun clear(): Int {
         // KMK --> A reader opened before Clear must not put its signed page URLs back on exit.
         pageListSessions.invalidateAll()
-        synchronized(diskCache) { imageGeneration++ }
+        return synchronized(diskCache) {
+            imageGeneration++
+            // Only committed files are cache entries. Leave the journal and live editor files to DiskLruCache.
+            cacheDir.list()?.count { name ->
+                if (!name.endsWith(".0")) return@count false
+                try {
+                    diskCache.remove(name.removeSuffix(".0"))
+                } catch (_: IOException) {
+                    logcat(LogPriority.WARN) { "Failed to remove file from cache" }
+                    false
+                } catch (_: IllegalArgumentException) {
+                    false
+                }
+            } ?: 0
+        }
         // KMK <--
-        var deletedFiles = 0
-        cacheDir.listFiles()?.forEach {
-            if (removeFileFromCache(it.name)) {
-                deletedFiles++
-            }
-        }
-        return deletedFiles
-    }
-
-    /**
-     * Remove file from cache.
-     *
-     * @param file name of file "md5.0".
-     * @return status of deletion for the file.
-     */
-    private fun removeFileFromCache(file: String): Boolean {
-        // Make sure we don't delete the journal file (keeps track of cache)
-        if (file == "journal" || file.startsWith("journal.")) {
-            return false
-        }
-
-        return try {
-            // Remove the extension from the file to get the key of the cache
-            val key = file.substringBeforeLast(".")
-            // Remove file from cache
-            diskCache.remove(key)
-        } catch (e: Exception) {
-            logcat(LogPriority.WARN) { "Failed to remove file from cache" }
-            false
-        }
     }
 
     private fun getKey(chapter: Chapter): String {
