@@ -378,26 +378,17 @@ class UpdateMangaFromRemote(
                 null
             }
 
-        val coverLastModified = when {
-            // Never refresh covers if the url is empty to avoid "losing" existing covers
-            remoteManga.thumbnail_url.isNullOrEmpty() -> null
-            // KMK -->
-            // Compare source URL with source URL: `thumbnailUrl` would be the user's custom cover URL
-            // when one is set, so the cover cache would be wiped on every update.
-            !manualFetch && localManga.ogThumbnailUrl == remoteManga.thumbnail_url -> null
-            // KMK <--
-            localManga.isLocal() -> Instant.now().toEpochMilli()
-            localManga.hasCustomCover(coverCache) -> {
-                coverCache.deleteFromCache(localManga, false)
-                null
-            }
-            else -> {
-                coverCache.deleteFromCache(localManga, false)
-                Instant.now().toEpochMilli()
-            }
-        }
-
+        // KMK --> Only invalidate the source image. The chosen URL may point at an independent custom cover.
         val thumbnailUrl = remoteManga.thumbnail_url?.takeIf { it.isNotEmpty() }
+        val refreshCover = thumbnailUrl != null && (manualFetch || localManga.ogThumbnailUrl != thumbnailUrl)
+        val displaysSourceCover = localManga.thumbnailUrl == localManga.ogThumbnailUrl
+        val coverLastModified = when {
+            !refreshCover || !displaysSourceCover -> null
+            localManga.isLocal() -> Instant.now().toEpochMilli()
+            localManga.hasCustomCover(coverCache) -> null
+            else -> Instant.now().toEpochMilli()
+        }
+        // KMK <--
 
         val update = MangaUpdate(
             id = localManga.id,
@@ -418,6 +409,11 @@ class UpdateMangaFromRemote(
         if (!manualFetch && !hasRemoteMetadataChange(localManga, update)) return true
 
         val success = mangaRepository.update(update)
+        // KMK --> On a failed write the old image is still the current one and must remain usable offline.
+        if (success && refreshCover && displaysSourceCover && !localManga.isLocal()) {
+            coverCache.deleteFromCache(localManga, false)
+        }
+        // KMK <--
         if (success && title != null && title != localManga.ogTitle) {
             downloadManager.renameManga(localManga, title)
         }

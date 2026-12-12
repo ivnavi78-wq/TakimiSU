@@ -113,12 +113,28 @@ class UpdateMangaFromRemoteTest {
         updateMangaFromRemote.refreshLibraryCover(source, manga)
 
         mangaUpdate.captured.thumbnailUrl shouldBe NEW_SOURCE_URL
+        mangaUpdate.captured.coverLastModified shouldBe null
+        verify(exactly = 0) { coverCache.deleteFromCache(any(), any()) }
         mangaUpdate.captured.author shouldBe "Updated author"
         mangaUpdate.captured.title shouldBe null
         coVerify(exactly = 0) { source.fetchChaptersAndSync(any(), any()) }
         coVerify(exactly = 0) { chapterRepository.getChapterByMangaId(any(), any()) }
         coVerify(exactly = 0) { syncChaptersWithSource.await(any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { downloadManager.renameManga(any(), any()) }
+    }
+
+    @Test
+    fun `failed source cover write preserves the image and a successful retry invalidates it once`() = runBlocking<Unit> {
+        val title = manga.copy()
+        val source = mockk<Source>()
+        val details = SManga.create().apply { thumbnail_url = NEW_SOURCE_URL }
+        coEvery { source.getMangaUpdate(any(), emptyList(), true, false) } returns SMangaUpdate(details, emptyList())
+        coEvery { mangaRepository.update(any()) } returnsMany listOf(false, true)
+        val failure = runCatching { updateMangaFromRemote.refreshLibraryCover(source, title) }.exceptionOrNull()
+        (failure is IllegalStateException) shouldBe true
+        verify(exactly = 0) { coverCache.deleteFromCache(any(), any()) }
+        updateMangaFromRemote.refreshLibraryCover(source, title)
+        verify(exactly = 1) { coverCache.deleteFromCache(title, false) }
     }
 
     @Test
