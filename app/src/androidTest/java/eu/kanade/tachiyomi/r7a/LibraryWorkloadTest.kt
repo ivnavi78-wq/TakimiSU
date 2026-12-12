@@ -287,6 +287,12 @@ class LibraryWorkloadTest {
         assertTrue(checkNotNull(tail.durationMillis) > 0L)
         assertEquals(21, summary.sourceCount)
         assertEquals(880, main.remoteLatency?.samples)
+        val fetchTiming = checkNotNull(main.fetchTiming)
+        assertEquals(880, fetchTiming.samples)
+        assertEquals(0, fetchTiming.deadlines)
+        assertEquals(0, fetchTiming.cancellations)
+        assertTrue(report.start?.transport != null)
+        assertTrue(report.end?.transport != null)
         assertEquals(if (mode == 0) 3 else 2, main.effectiveConcurrency)
         assertEquals(sizes, sources.map { it.seen.size })
     }
@@ -342,6 +348,8 @@ class LibraryWorkloadTest {
         assertEquals(auth.failureReasons, auth.sourceTimings.single().failureReasons)
         assertEquals(3, auth.sourceTimings.single().remoteFailureDetails["fetch.http_404_login_hint"])
         val evidence = LibraryDiagnosticEvidence.collect(context)
+        val exits = evidence.getJSONObject("recent_app_exit_reasons_at_preview")
+        assertTrue(exits.keys().asSequence().sumOf { exits.getInt(it) } in 0..8)
         assertEquals(3, evidence.getJSONObject("favorite_error_journal").getInt("http_404_login_hint"))
         assertTrue(!evidence.toString().contains("Please sign in"))
         // KMK <--

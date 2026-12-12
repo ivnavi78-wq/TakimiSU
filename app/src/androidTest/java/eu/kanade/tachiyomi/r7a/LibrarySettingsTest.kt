@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.r7a
 
 import android.content.Intent
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.paging.PagingSource
@@ -24,6 +25,7 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.view.setComposeContent
+import exh.debug.SettingsDebugScreen
 import exh.metadata.metadata.RankedSearchMetadata
 import exh.recs.BrowseRecommendsScreen
 import exh.recs.BrowseRecommendsScreenModel
@@ -40,6 +42,7 @@ import org.junit.Test
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -85,6 +88,46 @@ internal object FixtureUi {
 class LibrarySettingsTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
+
+    @Test
+    fun debugTools() {
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        val activity = instrumentation.startActivitySync(intent) as MainActivity
+        try {
+            instrumentation.runOnMainSync {
+                activity.setComposeContent { Navigator(SettingsDebugScreen()) }
+            }
+            val search = context.stringResource(KMR.strings.takimi_debug_title)
+            fun filter(label: String) {
+                visible(search)
+                val nodes = ArrayDeque<AccessibilityNodeInfo>()
+                nodes.addLast(checkNotNull(instrumentation.uiAutomation.rootInActiveWindow))
+                while (nodes.isNotEmpty()) {
+                    val node = nodes.removeFirst()
+                    if (node.isEditable && node.isVisibleToUser) {
+                        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, label) }
+                        assertTrue(node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
+                        instrumentation.waitForIdleSync()
+                        return
+                    }
+                    repeat(node.childCount) { index -> node.getChild(index)?.let(nodes::addLast) }
+                }
+                error("Debug command search unavailable")
+            }
+            val read = context.stringResource(KMR.strings.takimi_cmd_count_manga_in_database_in_library)
+            filter(read.take(8))
+            tap(read)
+            tap(context.stringResource(KMR.strings.takimi_debug_close))
+            val write = context.stringResource(KMR.strings.takimi_cmd_clear_saved_searches)
+            filter(write.take(8))
+            tap(write)
+            visible(context.stringResource(KMR.strings.takimi_debug_warning))
+            tap(context.stringResource(MR.strings.action_cancel))
+            visible(write)
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
 
     @Test
     fun recommendationRefresh() {

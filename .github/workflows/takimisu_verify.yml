@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Verify sleep accounting and compact reader controls on the full feedback snapshot.
+# Verify safe logging, explicit developer actions and opted-in library deadline measurements.
 
 on:
   push:
