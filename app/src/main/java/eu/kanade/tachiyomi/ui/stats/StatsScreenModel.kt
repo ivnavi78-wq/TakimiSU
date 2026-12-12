@@ -38,12 +38,9 @@ import tachiyomi.domain.track.model.Track
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.temporal.TemporalAdjusters
 
 class StatsScreenModel(
     private val downloadManager: DownloadManager = Injekt.get(),
@@ -201,80 +198,27 @@ class StatsScreenModel(
     ): StatsData.TakimiAnalytics = withIOContext {
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
-        val todayDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        val todayDay = todayDate.toEpochDay()
-
-        val day7Cutoff = todayDate.minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli()
-        val day30Cutoff = todayDate.minusDays(29).atStartOfDay(zone).toInstant().toEpochMilli()
-        val yearStart = todayDate.withDayOfMonth(1).minusMonths(11)
-        val yearCutoff = yearStart.atStartOfDay(zone).toInstant().toEpochMilli()
-
-        val heatmapStart = todayDate
-            .minusWeeks(11)
-            .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        val heatmapStartDay = heatmapStart.toEpochDay()
-        val activeDays = HashSet<Long>()
-        val dailyChapters = HashMap<Long, MutableSet<Long>>()
-        val chapters7Ids = HashSet<Long>()
-        val chapters30Ids = HashSet<Long>()
-        val chaptersYearIds = HashSet<Long>()
-        val dailyDuration = HashMap<LocalDate, Long>()
-        var duration7Ms = 0L
-        var duration30Ms = 0L
-        var scopedDurationMs = 0.0
-        val scopedChapterIds = HashSet<Long>()
-
         val libraryIds = libraryManga.map { it.id }.toSet()
-        val donorIds = TakimiChapterBridgeStore.linksByPrimary.value.values
+        val donors = TakimiChapterBridgeStore.linksByPrimary.value.values
             .filter { it.primaryMangaId in libraryIds }
-            .map { it.bridgeMangaId }
+            .associateBy { it.bridgeMangaId }
+        val donorIds = donors.keys
         val sessions = Injekt.get<tachiyomi.domain.history.repository.HistoryRepository>()
             .getAllReadingSessions()
-        for (session in sessions) {
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            val end = session.readAt.time
-            val duration = session.sessionReadDuration
-            if (end !in 1L..now || duration !in 1L..minOf(end, 7L * 86_400_000L)) continue
-            val start = end - duration
-            scopedDurationMs += duration.toDouble()
-            scopedChapterIds += session.chapterId
-            if (end > day7Cutoff) {
-                chapters7Ids += session.chapterId
-                duration7Ms += end - maxOf(start, day7Cutoff)
-            }
-            if (end > day30Cutoff) {
-                chapters30Ids += session.chapterId
-                duration30Ms += end - maxOf(start, day30Cutoff)
-            }
-            if (end > yearCutoff) chaptersYearIds += session.chapterId
-            var cursor = start
-            while (cursor < end) {
-                val day = Instant.ofEpochMilli(cursor).atZone(zone).toLocalDate()
-                val epochDay = day.toEpochDay()
-                activeDays += epochDay
-                if (epochDay >= heatmapStartDay) {
-                    dailyChapters.getOrPut(epochDay) { HashSet() }.add(session.chapterId)
-                }
-                val next = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-                if (next <= cursor) break
-                val segmentEnd = minOf(end, next)
-                if (!day.isBefore(yearStart)) {
-                    dailyDuration[day] = (dailyDuration[day] ?: 0L) + segmentEnd - cursor
-                }
-                cursor = segmentEnd
-            }
-        }
-        val chapters7 = chapters7Ids.size
-        val chapters30 = chapters30Ids.size
-        val scopedHistoryCount = scopedChapterIds.size
-
+        // KMK -->
+        val calendar = readingCalendar(sessions, now, zone)
+        val todayDate = calendar.today
+        val dailyDuration = calendar.durationByDate
+        val scopedHistoryCount = calendar.chapterCount
+        val scopedDurationMs = calendar.totalDuration
         val titleByChapter = HashMap<Long, Long>()
         val statsDb = Injekt.get<tachiyomi.data.DatabaseHandler>()
-        for (chapterIds in chaptersYearIds.toList().chunked(400)) {
+        for (chapterIds in calendar.yearly.toList().chunked(400)) {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val identities = statsDb.await {
-                chaptersQueries.getReadingTitleIdsByChapterIds(chapterIds) { chapterId, mangaId ->
-                    chapterId to mangaId
+                chaptersQueries.getReadingTitleIdsByChapterIds(chapterIds) { chapterId, mangaId, source, url ->
+                    val link = donors[mangaId]?.takeIf { it.bridgeSourceId == source && it.bridgeUrl == url }
+                    chapterId to (link?.primaryMangaId ?: mangaId)
                 }.executeAsList()
             }
             identities.forEach { (chapterId, mangaId) -> titleByChapter[chapterId] = mangaId }
@@ -288,44 +232,12 @@ class StatsScreenModel(
                 activity = buckets,
             )
         val readingPeriods = listOf(
-            period(7, chapters7Ids, readingActivityBuckets(todayDate.minusDays(6), todayDate, dailyDuration, 1)),
-            period(30, chapters30Ids, readingActivityBuckets(todayDate.minusDays(29), todayDate, dailyDuration, 5)),
-            period(365, chaptersYearIds, readingActivityBuckets(yearStart, todayDate, dailyDuration, null)),
+            period(7, calendar.weekly, readingActivityBuckets(todayDate.minusDays(6), todayDate, dailyDuration, 1)),
+            period(30, calendar.monthly, readingActivityBuckets(todayDate.minusDays(29), todayDate, dailyDuration, 5)),
+            period(365, calendar.yearly, readingActivityBuckets(calendar.yearStart, todayDate, dailyDuration, null)),
         )
 
-        // 12-недельная тепловая карта (Пн..Вс, 84 ячейки; будущие дни текущей недели = -1)
-        val heatmapDays = List(84) { offset ->
-            val day = heatmapStartDay + offset
-            if (day > todayDay) -1 else (dailyChapters[day]?.size ?: 0)
-        }
-
-        var currentStreak = 0
-        var cursor = when {
-            todayDay in activeDays -> todayDay
-            (todayDay - 1L) in activeDays -> todayDay - 1L
-            else -> -1L
-        }
-        if (cursor >= 0L) {
-            while (cursor in activeDays) {
-                currentStreak++
-                cursor--
-            }
-        }
-
-        var longestStreak = 0
-        if (activeDays.isNotEmpty()) {
-            val sortedDays = activeDays.sorted()
-            var run = 1
-            longestStreak = 1
-            for (i in 1 until sortedDays.size) {
-                if (sortedDays[i] == sortedDays[i - 1] + 1L) {
-                    run++
-                    if (run > longestStreak) longestStreak = run
-                } else {
-                    run = 1
-                }
-            }
-        }
+        // KMK <--
 
         val unreadBacklog = libraryManga.sumOf { it.unreadCount }.toInt().coerceAtLeast(0)
         val avgMsPerChapter = if (scopedHistoryCount > 0) {
@@ -456,17 +368,17 @@ class StatsScreenModel(
             .map { it.key to it.value }
 
         StatsData.TakimiAnalytics(
-            currentStreakDays = currentStreak,
-            longestStreakDays = longestStreak,
-            chaptersLast7Days = chapters7,
-            chaptersLast30Days = chapters30,
+            currentStreakDays = calendar.currentStreak,
+            longestStreakDays = calendar.longestStreak,
+            chaptersLast7Days = calendar.weekly.size,
+            chaptersLast30Days = calendar.monthly.size,
             unreadChaptersBacklog = unreadBacklog,
             estimatedBacklogHours = backlogHours,
             topGenres = topGenres,
             topSources = topSources,
-            readDurationLast7DaysMs = duration7Ms,
-            readDurationLast30DaysMs = duration30Ms,
-            heatmapDays = heatmapDays,
+            readDurationLast7DaysMs = readingPeriods[0].durationMs,
+            readDurationLast30DaysMs = readingPeriods[1].durationMs,
+            heatmapDays = calendar.heatmap,
             topRatedGenres = topRatedGenres,
             topScanlators = topScanlators,
             scanlatorsFromPins = scanlatorsFromPins,

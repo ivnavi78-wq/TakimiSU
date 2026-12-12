@@ -111,10 +111,13 @@ GROUP BY scanlator
 ORDER BY MIN(_id);
 
 -- Resolve only identities for recorded reading sessions, in bounded ID batches.
+-- KMK -->
 getReadingTitleIdsByChapterIds:
-SELECT _id, manga_id
-FROM chapters
-WHERE _id IN :chapterIds;
+SELECT C._id, C.manga_id, M.source, M.url
+FROM chapters C
+JOIN mangas M ON M._id = C.manga_id
+WHERE C._id IN :chapterIds;
+-- KMK <--
 
 getScanlatorsByMangaId:
 SELECT scanlator
