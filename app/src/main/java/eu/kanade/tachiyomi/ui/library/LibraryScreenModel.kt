@@ -125,6 +125,7 @@ import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.applyFilter
+import tachiyomi.domain.manga.model.declaredAliases
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracks
@@ -1501,7 +1502,7 @@ class LibraryScreenModel(
             val titleNorm = norm(manga.title)
             val ogTitleNorm = norm(manga.ogTitle)
             val customQ = norm(eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.getRadarQuery(manga.id))
-            val altNorms = TakimiTitleEngine.extractAltTitles(manga.description)
+            val altNorms = manga.declaredAliases()
                 .map { norm(it) }
             val genresNorm = manga.genre.orEmpty().map { norm(it) }
             val authorNorm = norm(manga.author.orEmpty())

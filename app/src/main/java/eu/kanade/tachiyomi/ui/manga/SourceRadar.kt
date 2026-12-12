@@ -61,6 +61,8 @@ import tachiyomi.domain.chapter.service.missingChapterRanges
 import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrors
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.declaredAliases
+import tachiyomi.domain.manga.model.workTitles
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
@@ -478,7 +480,7 @@ class SourceRadar(
         val customRadarQuery = TakimiMetadataStore.getRadarQuery(manga.id)
         val altTitles = buildList {
             if (customRadarQuery.isNotBlank()) add(customRadarQuery)
-            addAll(extractAltTitlesFromDescription(manga.description))
+            addAll(manga.declaredAliases())
         }.distinct()
         val baseSearchQueries = buildSearchQueries(manga.ogTitle, manga.title, altTitles)
         val searchQueries = if (customRadarQuery.isNotBlank()) {
@@ -493,11 +495,7 @@ class SourceRadar(
             return@withIOContext null
         }
 
-        val candidateTitles = buildList {
-            addAll(extractAltTitlesFromDescription(manga.description))
-            add(manga.title.trim())
-            add(manga.ogTitle.trim())
-        }.filter { it.isNotBlank() }.distinct()
+        val candidateTitles = manga.workTitles()
 
         val previewNames = candidateSources.take(3).joinToString(", ") { it.name }
         setStatus(manga.id, "Проверяю ${candidateSources.size} ист. ($previewNames...)")
@@ -833,7 +831,7 @@ class SourceRadar(
             return true
         }
         val candTags = extractEditionTags(candidateTitle)
-        val expTags = expectedTitles.flatMap { extractEditionTags(it) }.toSet()
+        val expTags = extractEditionTags(expectedTitles.firstOrNull().orEmpty())
         return candTags != expTags
     }
 
@@ -1041,8 +1039,7 @@ class SourceRadar(
     private fun candidateIdentityTitles(candidate: SManga): List<String> =
         (
             listOf(candidate.title, candidate.originalTitle) +
-                TakimiTitleEngine.extractAltTitles(candidate.description) +
-                TakimiTitleEngine.extractAltTitles(candidate.originalDescription)
+                TakimiTitleEngine.aliases(candidate.description, candidate.originalDescription)
             )
             .filter { TakimiTitleEngine.normalize(it).length >= 2 }
             .distinct()
@@ -1065,10 +1062,6 @@ class SourceRadar(
                 TakimiTitleEngine.similarity(title, expected).score
             } ?: 0.0
         } ?: 0.0
-    }
-
-    private fun extractAltTitlesFromDescription(description: String?): List<String> {
-        return extractAltTitlesPublic(description)
     }
 
     private fun buildSearchQueries(
@@ -1167,10 +1160,7 @@ class SourceRadar(
         ) {
             return false
         }
-        val expectedTitles = (
-            listOf(manga.title, manga.ogTitle) +
-                extractAltTitlesFromDescription(manga.description)
-            ).filter { it.isNotBlank() }.distinct()
+        val expectedTitles = manga.workTitles()
         val remote = SManga.create().apply {
             this.url = url
             this.title = title
@@ -1260,7 +1250,7 @@ class SourceRadar(
         val customRadarQuery = TakimiMetadataStore.getRadarQuery(manga.id)
         val altTitles = buildList {
             if (customRadarQuery.isNotBlank()) add(customRadarQuery)
-            addAll(extractAltTitlesFromDescription(manga.description))
+            addAll(manga.declaredAliases())
         }.distinct()
         val baseSearchQueries = buildSearchQueries(manga.ogTitle, manga.title, altTitles)
         val searchQueries = if (customRadarQuery.isNotBlank()) {
@@ -1271,11 +1261,7 @@ class SourceRadar(
         }
         if (searchQueries.isEmpty()) return@withIOContext emptyList()
 
-        val candidateTitles = buildList {
-            addAll(extractAltTitlesFromDescription(manga.description))
-            add(manga.title.trim())
-            add(manga.ogTitle.trim())
-        }.filter { it.isNotBlank() }.distinct()
+        val candidateTitles = manga.workTitles()
 
         val found = mutableListOf<RadarRepairCandidate>()
 
@@ -1498,26 +1484,13 @@ class SourceRadar(
             }.onFailure { if (it is CancellationException) throw it }.getOrNull()
         }
 
-        fun extractEditionTags(raw: String): Set<String> {
-            val low = raw.lowercase()
-            val tags = mutableSetOf<String>()
-            if (Regex("""(?:\bremake\b|ремейк|римейк)""").containsMatchIn(low)) tags += "remake"
-            if (Regex("""(?:\breboot\b|ребут|перезапуск)""").containsMatchIn(low)) tags += "reboot"
-            if (Regex("""(?:\bnovel\b|\bln\b|новелл|ранобэ)""").containsMatchIn(low)) tags += "novel"
-            if (Regex("""(?:spin[\s-]?off|спин[\s-]?офф|ответвлен)""").containsMatchIn(low)) tags += "spinoff"
-            if (Regex("""(?:one[\s-]?shot|ваншот|сингл)""").containsMatchIn(low)) tags += "oneshot"
-            if (Regex("""(?:\banthology\b|антологи)""").containsMatchIn(low)) tags += "anthology"
-            if (Regex("""(?:\bdoujinshi\b|додзинси|fan[\s-]?comic|фан[\s-]?комикс)""").containsMatchIn(low)) tags += "doujin"
-            if (Regex("""(?:\bcolored\b|\bfull\s*color\b|цветн\p{L}*|в\s+цвете)""").containsMatchIn(low)) tags += "colored"
-            if (Regex("""(?:\bsequel\b|сиквел|\bprequel\b|приквел)""").containsMatchIn(low)) tags += "sequel"
-            return tags
-        }
-
-        fun extractAltTitlesPublic(description: String?): List<String> = TakimiTitleEngine.extractAltTitles(description)
+        // KMK -->
+        fun extractEditionTags(raw: String): Set<String> = TakimiTitleEngine.editionTags(raw)
+        // KMK <--
 
         fun extractFallbackQueriesForManga(manga: Manga): List<String> {
             val custom = TakimiMetadataStore.getRadarQuery(manga.id)
-            val alts = extractAltTitlesPublic(manga.description)
+            val alts = manga.declaredAliases()
             val mainLow = manga.title.trim().lowercase()
             return buildList {
                 if (custom.isNotBlank()) add(custom.trim())

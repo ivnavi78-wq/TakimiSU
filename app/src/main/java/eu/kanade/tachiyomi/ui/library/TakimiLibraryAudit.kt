@@ -187,6 +187,7 @@ data class AuditMangaSnapshot(
     val artist: String? = null,
     val catalogIds: Set<TakimiTitleEngine.CatalogId> = emptySet(),
     val mangaUrl: String? = null,
+    val sourceTitle: String = title,
 )
 
 data class FreezeActionPlan(
@@ -411,20 +412,9 @@ object TakimiLibraryAudit {
 
     fun makePairKey(id1: Long, id2: Long): String = "${minOf(id1, id2)}_${maxOf(id1, id2)}"
 
-    fun extractEditionTags(raw: String): Set<String> {
-        val low = raw.lowercase()
-        val tags = mutableSetOf<String>()
-        if (Regex("""(?:\bremake\b|ремейк|римейк)""").containsMatchIn(low)) tags += "remake"
-        if (Regex("""(?:\breboot\b|ребут|перезапуск)""").containsMatchIn(low)) tags += "reboot"
-        if (Regex("""(?:\bnovel\b|\bln\b|новелл|ранобэ)""").containsMatchIn(low)) tags += "novel"
-        if (Regex("""(?:spin[\s-]?off|спин[\s-]?офф|ответвлен)""").containsMatchIn(low)) tags += "spinoff"
-        if (Regex("""(?:one[\s-]?shot|ваншот|сингл)""").containsMatchIn(low)) tags += "oneshot"
-        if (Regex("""(?:\banthology\b|антологи)""").containsMatchIn(low)) tags += "anthology"
-        if (Regex("""(?:\bdoujinshi\b|додзинси|fan[\s-]?comic|фан[\s-]?комикс)""").containsMatchIn(low)) tags += "doujin"
-        if (Regex("""(?:\bcolored\b|\bfull\s*color\b|цветн\p{L}*|в\s+цвете)""").containsMatchIn(low)) tags += "colored"
-        if (Regex("""(?:\bsequel\b|сиквел|\bprequel\b|приквел)""").containsMatchIn(low)) tags += "sequel"
-        return tags
-    }
+    // KMK -->
+    fun extractEditionTags(raw: String): Set<String> = TakimiTitleEngine.editionTags(raw)
+    // KMK <--
 
     fun dismissDuplicatePair(firstMangaId: Long, secondMangaId: Long) {
         if (firstMangaId <= 0L || secondMangaId <= 0L || firstMangaId == secondMangaId) return
@@ -474,7 +464,7 @@ object TakimiLibraryAudit {
                 }
             }
             val tokens = mainNorm.split(' ').filter { it.length >= 4 }.toSet()
-            val editionTags = extractEditionTags(item.title)
+            val editionTags = extractEditionTags(item.sourceTitle.ifBlank { item.title })
             IndexedAuditItem(
                 item = item,
                 mainNorm = mainNorm,
@@ -495,14 +485,24 @@ object TakimiLibraryAudit {
                 val b = indexed[j]
                 if (a.item.mangaId == b.item.mangaId) continue
                 if (a.editionTags != b.editionTags) continue
-                val pairKey = makePairKey(a.item.mangaId, b.item.mangaId)
-                if (pairKey in dismissed) continue
 
                 val coverDist = if (a.item.coverDHash != null && b.item.coverDHash != null) {
                     java.lang.Long.bitCount(a.item.coverDHash xor b.item.coverDHash)
                 } else {
                     Int.MAX_VALUE
                 }
+
+                // KMK -->
+                // With neither a cover nor a possible title/ID match, skip the expensive creator comparison.
+                if (coverDist > 12 && a.mainCompact != b.mainCompact &&
+                    a.allNorms.none { it in b.allNorms } && a.allCompacts.keys.none { it in b.allCompacts } &&
+                    a.item.catalogIds.none { it in b.item.catalogIds }
+                ) {
+                    continue
+                }
+                val pairKey = makePairKey(a.item.mangaId, b.item.mangaId)
+                if (pairKey in dismissed) continue
+                // KMK <--
 
                 val catalogEvidence = TakimiTitleEngine.compareCatalogIds(a.item.catalogIds, b.item.catalogIds)
 

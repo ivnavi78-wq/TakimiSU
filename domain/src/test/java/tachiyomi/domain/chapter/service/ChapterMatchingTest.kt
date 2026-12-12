@@ -73,4 +73,22 @@ class ChapterMatchingTest {
         check(ChapterVariants.group(listOf(a, b.copy(name = "Season 2 Chapter 15"))).size == 2)
         check(ChapterVariants.group(listOf(a, b.copy(name = "Chapter 15 Extra"))).size == 2)
     }
+
+    // KMK -->
+    @Test
+    fun mixedScriptCoverage() {
+        val target = item(50, "第2季 第12話", 12.0)
+        val parts = listOf(
+            item(1, "시즌2 12화 파트1/2", 12.1, true),
+            item(2, "第２季 第１２話 パート２/２", 12.2, true),
+        )
+        check(ChapterCoverage.resolve(target, parts, listOf(target))?.allRead == true)
+        check(ChapterCoverage.resolve(target, parts.map { it.copy(id = 1) }, listOf(target)) == null)
+        check(ChapterCoverage.resolve(target, parts, listOf(item(50, "Season 2 Chapter 12 Part 1/2", 12.0))) == null)
+        check(ChapterCoverage.resolve(target, parts + item(3, "12화", 12.0), listOf(target)) == null)
+        check(key("12화 파트1/0", 12.0).kind == ChapterIdentity.Kind.UNKNOWN)
+        check(key("第12話 番外編", 12.0).kind == ChapterIdentity.Kind.EXTRA)
+        check(ChapterCoverage.contiguousAhead(setOf(Int.MAX_VALUE), setOf(Int.MAX_VALUE, Int.MIN_VALUE)) == 0)
+    }
+    // KMK <--
 }

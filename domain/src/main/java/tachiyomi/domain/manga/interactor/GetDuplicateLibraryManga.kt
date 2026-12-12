@@ -3,6 +3,7 @@ package tachiyomi.domain.manga.interactor
 import tachiyomi.core.common.util.TakimiTitleEngine
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaWithChapterCount
+import tachiyomi.domain.manga.model.workTitles
 import tachiyomi.domain.manga.repository.MangaRepository
 
 class GetDuplicateLibraryManga(
@@ -10,8 +11,8 @@ class GetDuplicateLibraryManga(
 ) {
 
     suspend operator fun invoke(manga: Manga): List<MangaWithChapterCount> {
-        val targetEditionTags = extractEditionTags(manga.title)
-        val targetTitles = titlesOf(manga)
+        val targetEditionTags = TakimiTitleEngine.editionTags(manga.ogTitle.ifBlank { manga.title })
+        val targetTitles = manga.workTitles()
         val targetNorms = targetTitles.map(TakimiTitleEngine::normalize).filter { it.length >= 2 }.toSet()
         if (targetNorms.isEmpty()) return emptyList()
         val targetCompacts = targetNorms.map { it.replace(" ", "") }.filter { it.length >= 6 }.toSet()
@@ -23,9 +24,9 @@ class GetDuplicateLibraryManga(
             .mapNotNull { lib ->
                 val candidate = lib.manga
                 if (candidate.id == manga.id || !candidate.favorite) return@mapNotNull null
-                if (extractEditionTags(candidate.title) != targetEditionTags) return@mapNotNull null
+                if (TakimiTitleEngine.editionTags(candidate.ogTitle.ifBlank { candidate.title }) != targetEditionTags) return@mapNotNull null
 
-                val candidateTitles = titlesOf(candidate)
+                val candidateTitles = candidate.workTitles()
                 val norms = candidateTitles.map(TakimiTitleEngine::normalize).filter { it.length >= 2 }.toSet()
                 val exact = norms.any { it in targetNorms }
                 val compact = norms.any { it.replace(" ", "") in targetCompacts }
@@ -41,27 +42,5 @@ class GetDuplicateLibraryManga(
 
                 MangaWithChapterCount(candidate, lib.totalChapters)
             }
-    }
-
-    private fun titlesOf(manga: Manga): List<String> =
-        (listOf(manga.title, manga.ogTitle) + TakimiTitleEngine.extractAltTitles(manga.description))
-            .filter { it.isNotBlank() }
-            .distinct()
-
-    companion object {
-        private fun extractEditionTags(raw: String): Set<String> {
-            val low = raw.lowercase()
-            val tags = mutableSetOf<String>()
-            if (Regex("""(?:\bremake\b|ремейк|римейк)""").containsMatchIn(low)) tags += "remake"
-            if (Regex("""(?:\breboot\b|ребут|перезапуск)""").containsMatchIn(low)) tags += "reboot"
-            if (Regex("""(?:\bnovel\b|\bln\b|новелл|ранобэ)""").containsMatchIn(low)) tags += "novel"
-            if (Regex("""(?:spin[\s-]?off|спин[\s-]?офф|ответвлен)""").containsMatchIn(low)) tags += "spinoff"
-            if (Regex("""(?:one[\s-]?shot|ваншот|сингл)""").containsMatchIn(low)) tags += "oneshot"
-            if (Regex("""(?:\banthology\b|антологи)""").containsMatchIn(low)) tags += "anthology"
-            if (Regex("""(?:\bdoujinshi\b|додзинси|fan[\s-]?comic|фан[\s-]?комикс)""").containsMatchIn(low)) tags += "doujin"
-            if (Regex("""(?:\bcolored\b|\bfull\s*color\b|цветн\p{L}*|в\s+цвете)""").containsMatchIn(low)) tags += "colored"
-            if (Regex("""(?:\bsequel\b|сиквел|\bprequel\b|приквел)""").containsMatchIn(low)) tags += "sequel"
-            return tags
-        }
     }
 }

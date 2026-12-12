@@ -60,6 +60,7 @@ import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
+import tachiyomi.domain.manga.model.declaredAliases
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
@@ -738,7 +739,7 @@ object TakimiV21Coordinator {
             val m = lib.manga
             val altTitles = buildList {
                 if (m.ogTitle.isNotBlank() && m.ogTitle != m.title) add(m.ogTitle)
-                addAll(SourceRadar.extractAltTitlesPublic(m.description))
+                addAll(m.declaredAliases())
             }.distinct()
             val coverHash = runBridgeCatching {
                 val file = coverCache.getCoverFile(m.thumbnailUrl)
@@ -763,6 +764,7 @@ object TakimiV21Coordinator {
                 latestChapterTimestamp = 0L,
                 unreadCount = lib.unreadCount.toInt(),
                 altTitles = altTitles,
+                sourceTitle = m.ogTitle,
                 coverDHash = coverHash,
                 author = m.author,
                 artist = m.artist,

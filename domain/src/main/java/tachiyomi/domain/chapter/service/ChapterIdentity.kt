@@ -48,7 +48,10 @@ object ChapterIdentity {
         val partMatch = partMatches.firstOrNull()
         val part = partMatch?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
         val total = partMatch?.groupValues?.get(2)?.toIntOrNull()?.takeIf { it > 0 }
-        val base = if (part != null && explicitNumber != null) explicitNumber else explicitNumber ?: parsed
+        // KMK -->
+        val base = explicitNumber ?: parsed
+        val malformedTotal = partMatch != null && partMatch.groupValues[2].isNotEmpty() && total == null
+        // KMK <--
         val conflicting = seasons.size > 1 || volumes.size > 1 || chapterNumbers.size > 1 ||
             partMatches.map { it.groupValues.drop(1) }.distinct().size > 1 ||
             (
@@ -59,7 +62,7 @@ object ChapterIdentity {
             conflicting -> Kind.UNKNOWN
             extraPattern.containsMatchIn(text) || asianExtra.containsMatchIn(text) -> Kind.EXTRA
             base == null -> Kind.UNKNOWN
-            partMatch != null && (part == null || (total != null && part > total)) -> Kind.UNKNOWN
+            partMatch != null && (part == null || malformedTotal || (total != null && part > total)) -> Kind.UNKNOWN
             part != null -> Kind.PART
             base.scale() > 0 -> Kind.FRACTION
             else -> Kind.WHOLE

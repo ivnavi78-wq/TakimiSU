@@ -17,20 +17,21 @@ internal object RadarErrorPolicy {
 
     fun classify(message: String): Kind {
         val msg = message.trim().lowercase()
-        val code = httpStatus.find(msg)?.groupValues?.get(1)?.toIntOrNull()
-            ?: bareStatus.matchEntire(msg)?.value?.toIntOrNull()
+        // KMK -->
+        val codes = buildSet {
+            bareStatus.matchEntire(msg)?.value?.toIntOrNull()?.let(::add)
+            httpStatus.findAll(msg).mapNotNullTo(this) { it.groupValues[1].toIntOrNull() }
+        }
         return when {
-            code == 451 -> Kind.ACCESS_RESTRICTED
+            451 in codes -> Kind.ACCESS_RESTRICTED
+            // KMK <--
             // KMK -->
             eu.kanade.tachiyomi.network.SourceFailureSignal.requestsLogin(msg) -> Kind.AUTH_REQUIRED
             // KMK <--
             "авториз" in msg || "login" in msg || "webview" in msg ||
                 "authentication" in msg || "unauthorized" in msg ||
-                code == 401 || code == 403 -> Kind.AUTH_REQUIRED
-            "нет глав" in msg || "no chapters" in msg -> Kind.EMPTY_CHAPTERS
-            "источник не найден" in msg || "source not found" in msg ||
-                "source not installed" in msg -> Kind.MISSING_SOURCE
-            code == 429 || (code != null && code in 500..599) ||
+                401 in codes || 403 in codes -> Kind.AUTH_REQUIRED
+            codes.any { it == 429 || it in 500..599 } ||
                 "cloudflare" in msg || "captcha" in msg ||
                 "cooldown" in msg || "cooling down" in msg ||
                 "too many requests" in msg || "rate limit" in msg ||
@@ -38,8 +39,11 @@ internal object RadarErrorPolicy {
                 "unable to resolve host" in msg || "failed to connect" in msg ||
                 "connection reset" in msg || "connection refused" in msg ||
                 "connection closed" in msg || "предохранителем" in msg -> Kind.TEMPORARY_NETWORK
+            "нет глав" in msg || "no chapters" in msg -> Kind.EMPTY_CHAPTERS
+            "источник не найден" in msg || "source not found" in msg ||
+                "source not installed" in msg -> Kind.MISSING_SOURCE
             // KMK -->
-            code == 404 || code == 410 || eu.kanade.tachiyomi.network.SourceFailureSignal.indicatesObsoleteUrl(msg) -> Kind.URL_CHANGED
+            404 in codes || 410 in codes || eu.kanade.tachiyomi.network.SourceFailureSignal.indicatesObsoleteUrl(msg) -> Kind.URL_CHANGED
             // KMK <--
             else -> Kind.UNKNOWN
         }

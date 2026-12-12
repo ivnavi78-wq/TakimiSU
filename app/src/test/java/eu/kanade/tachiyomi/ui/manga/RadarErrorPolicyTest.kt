@@ -51,4 +51,21 @@ class RadarErrorPolicyTest {
         assertEquals(RadarErrorPolicy.Kind.TEMPORARY_NETWORK, RadarErrorPolicy.classify("Source 123 is cooling down"))
         assertEquals(RadarErrorPolicy.Kind.UNKNOWN, RadarErrorPolicy.classify("Failed to parse item 404"))
     }
+
+    // KMK -->
+    @Test
+    fun partialTransportEvidenceVetoesAutomaticRepair() {
+        for (error in listOf(
+            "source not found, HTTP 503",
+            "HTTP 404, retry HTTP status code 429",
+            "HTTP 410, redirected to HTTP 403",
+            "source not found: connection reset",
+            "источник не найден, таймаут",
+            "HTTP 404, HTTP 451",
+        )) {
+            assertEquals(RadarErrorCategory.TEMPORARY_OR_AUTH, RadarErrorPolicy.repairCategory(error), error)
+        }
+        assertEquals(RadarErrorCategory.URL_OR_404, RadarErrorPolicy.repairCategory("HTTP status 410"))
+    }
+    // KMK <--
 }

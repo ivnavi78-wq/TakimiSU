@@ -19,6 +19,41 @@ object TakimiTitleEngine {
             .replace(multiSpaceRegex, " ")
             .trim()
 
+    // KMK -->
+    private val editionMarkers = listOf(
+        "remake" to Regex("""(?:\bremake\b|ремейк|римейк)"""),
+        "reboot" to Regex("""(?:\breboot\b|ребут|перезапуск)"""),
+        "novel" to Regex("""(?:\bnovel\b|\bln\b|новелл|ранобэ)"""),
+        "spinoff" to Regex("""(?:spin[\s-]?off|спин[\s-]?офф|ответвлен)"""),
+        "oneshot" to Regex("""(?:one[\s-]?shot|ваншот|сингл)"""),
+        "anthology" to Regex("""(?:\banthology\b|антологи)"""),
+        "doujin" to Regex("""(?:\bdoujinshi\b|додзинси|fan[\s-]?comic|фан[\s-]?комикс)"""),
+        "colored" to Regex("""(?:\bcolored\b|\bfull\s*color\b|цветн\p{L}*|в\s+цвете)"""),
+        "sequel" to Regex("""(?:\bsequel\b|сиквел|\bprequel\b|приквел)"""),
+    )
+    private val season = Regex(
+        """(?:(?<![\p{L}\p{N}])(?:season|сезон)|시즌|シーズン)\s*[:.]?\s*(\d+)|第\s*(\d+)\s*[季期]""",
+    )
+
+    fun editionTags(raw: String): Set<String> {
+        val text = Normalizer.normalize(raw, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
+        return buildSet {
+            for ((tag, marker) in editionMarkers) if (marker.containsMatchIn(text)) add(tag)
+            for (match in season.findAll(text)) {
+                val digits = match.groupValues[1].ifEmpty { match.groupValues[2] }
+                add("season-" + digits.trimStart('0').ifEmpty { "0" })
+            }
+        }
+    }
+
+    /** An edited synopsis can add aliases without hiding the source's own declarations. */
+    fun aliases(description: String?, original: String?): List<String> {
+        val edited = extractAltTitles(description)
+        if (description == original || original.isNullOrBlank()) return edited
+        return (edited + extractAltTitles(original)).distinct()
+    }
+    // KMK <--
+
     fun compact(raw: String): String = normalize(raw).replace(" ", "")
 
     enum class Match {
@@ -65,7 +100,7 @@ object TakimiTitleEngine {
         val numbersB = numberRegex.findAll(b).map { it.value }.toList()
         val conflicting = numbersA != numbersB
         if (conflicting) return Similarity(Match.NONE, 0.0, true)
-        val match = compare(a, b)
+        val match = compareNormalized(a, b)
         if (match == Match.NORMALIZED) return Similarity(match, 1.0, false)
         if (match == Match.COMPACT) return Similarity(match, 0.98, false)
         // Limit quadratic work and avoid fuzzy matching very short names.
@@ -130,6 +165,11 @@ object TakimiTitleEngine {
         val author: CreatorMatch,
         val artist: CreatorMatch,
     ) {
+        // KMK -->
+        val confirmed: Boolean
+            get() = !hasCreatorConflict && !title.conflictingNumbers &&
+                (title.match == Match.NORMALIZED || (title.match == Match.COMPACT && hasCreatorAgreement))
+        // KMK <--
         val hasCreatorConflict: Boolean
             get() = author == CreatorMatch.CONFLICT || artist == CreatorMatch.CONFLICT
         val hasCreatorAgreement: Boolean

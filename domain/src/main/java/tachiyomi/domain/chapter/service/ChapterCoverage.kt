@@ -25,7 +25,7 @@ object ChapterCoverage {
     /** Count only consecutive chapters after a verified local boundary. */
     fun contiguousAhead(local: Set<Int>, remote: Set<Int>): Int {
         val boundary = local.maxOrNull() ?: return 0
-        if (boundary !in remote) return 0
+        if (boundary !in 1..9999 || boundary !in remote) return 0
         var next = boundary + 1
         while (next in remote && next <= 9999) next++
         return next - boundary - 1
@@ -50,7 +50,14 @@ object ChapterCoverage {
                     (item.key.volume != key.volume && (item.key.volume == null || key.volume == null))
                 )
         if (source.any(::uncertainScope) || destination.any(::uncertainScope)) return null
-        if (targetGroup.none { it.id == target.id }) return null
+        // KMK -->
+        // An ID can be recycled after refresh. Require the actual target and unambiguous row owners.
+        if (targetGroup.singleOrNull { it.id == target.id }?.key != target.key ||
+            candidates.distinctBy { it.id }.size != candidates.size
+        ) {
+            return null
+        }
+        // KMK <--
         val exact = candidates.filter { ChapterIdentity.compare(it.key, key) == ChapterIdentity.Match.EXACT }
         if (exact.isNotEmpty()) {
             return Evidence(exact.map { it.id }.toSet(), Mode.EXACT, exact.any { it.read })

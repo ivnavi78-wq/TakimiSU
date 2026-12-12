@@ -40,6 +40,7 @@ import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.workTitles
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -220,11 +221,7 @@ class MigrationListScreenModel(
         if (SourceRateLimiter.remainingCooldownMillis(source.id) > 0L) return null
         return try {
             val engine = tachiyomi.core.common.util.TakimiTitleEngine
-            fun titlesOf(work: Manga) = (
-                listOf(work.title, work.ogTitle) +
-                    engine.extractAltTitles(work.description)
-                ).filter { it.isNotBlank() }.distinct()
-            val referenceTitles = titlesOf(manga)
+            val referenceTitles = manga.workTitles()
             val custom = eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.getRadarQuery(manga.id)
             val queryTitles = (referenceTitles + custom).filter { it.isNotBlank() }.distinct()
             val searchResult = if (deepSearchMode) {
@@ -245,14 +242,14 @@ class MigrationListScreenModel(
             }
             val evidence = engine.identityEvidence(
                 referenceTitles,
-                titlesOf(updated),
+                updated.workTitles(),
                 manga.author,
                 updated.author,
                 manga.artist,
                 updated.artist,
             )
-            fun editionTags(title: String) = eu.kanade.tachiyomi.ui.manga.SourceRadar.extractEditionTags(title)
-            if (evidence.title.score < 0.98 || evidence.hasCreatorConflict ||
+            fun editionTags(title: String) = engine.editionTags(title)
+            if (!evidence.confirmed ||
                 editionTags(manga.ogTitle.ifBlank { manga.title }) != editionTags(updated.ogTitle.ifBlank { updated.title })
             ) {
                 return null

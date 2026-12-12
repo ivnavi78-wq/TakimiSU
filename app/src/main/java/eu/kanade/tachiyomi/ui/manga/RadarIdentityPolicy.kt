@@ -19,11 +19,8 @@ internal object RadarIdentityPolicy {
             expectedArtist,
             actualArtist,
         )
-        if (evidence.hasCreatorConflict || evidence.title.conflictingNumbers) return false
-        return when (evidence.title.match) {
-            TakimiTitleEngine.Match.NORMALIZED -> true
-            TakimiTitleEngine.Match.COMPACT -> evidence.hasCreatorAgreement
-            TakimiTitleEngine.Match.NONE -> false
-        }
+        // KMK -->
+        return evidence.confirmed
+        // KMK <--
     }
 }
