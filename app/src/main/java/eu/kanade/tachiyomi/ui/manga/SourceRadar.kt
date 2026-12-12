@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -173,7 +174,6 @@ class SourceRadar(
     private val sourcePreferences: SourcePreferences,
     private val sourceManager: SourceManager,
 ) {
-    private val cachePref = preferenceStore.getString(CACHE_PREF_KEY, "{}")
     private val autoScanPref = preferenceStore.getBoolean(AUTO_SCAN_PREF_KEY, true)
     private val maxSourcesPref = preferenceStore.getInt(MAX_SOURCES_PREF_KEY, RADAR_MAX_SOURCES)
     private val sameLangOnlyPref = preferenceStore.getBoolean(SAME_LANG_ONLY_PREF_KEY, true)
@@ -222,7 +222,7 @@ class SourceRadar(
             .take(350)
             .associate { it.key to it.value }
         if (!writeCacheEntries(pruned, preferenceStore)) return false
-        refreshAheadMapFromEntries(pruned)
+        refreshAheadMapFromEntries(pruned, preferenceStore)
         return true
     }
 
@@ -1570,13 +1570,33 @@ class SourceRadar(
                             if (writeCacheEntries(entries, preferenceStore)) {
                                 preferenceStore.getString(CACHE_PREF_KEY, "{}").set("{}")
                             }
-                        }.onFailure { Log.e("SourceRadar", "Legacy cache migration failed", it) }
+                        }.onFailure { Log.e("SourceRadar", "Legacy cache migration failed") }
                     }
                 }
             }
         }
 
+        // KMK -->
         private fun readCacheEntries(preferenceStore: PreferenceStore): Map<String, RadarCacheEntry> {
+            val raw = readRawCache(preferenceStore)
+            if (raw.isEmpty()) return raw
+            val ignored = preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet()).get()
+            val sources = preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet()).get()
+            if (ignored.isEmpty() && sources.isEmpty()) return raw
+            return buildMap {
+                for ((key, entry) in raw) {
+                    if (key in ignored) continue
+                    val match = entry.match
+                    if (match == null || sources.isEmpty()) {
+                        put(key, entry)
+                    } else if (match.sourceId.toString() !in sources) {
+                        put(key, entry.copy(match = match.copy(alternatives = match.alternatives.filterNot { it.sourceId.toString() in sources })))
+                    }
+                }
+            }
+        }
+
+        private fun readRawCache(preferenceStore: PreferenceStore): Map<String, RadarCacheEntry> {
             synchronized(cacheFileLock) {
                 val file = cacheFile
                 val raw = if (file != null && (
@@ -1585,7 +1605,7 @@ class SourceRadar(
                         )
                 ) {
                     runCatching { AtomicFile(file).readFully().toString(Charsets.UTF_8) }
-                        .onFailure { Log.e("SourceRadar", "Cannot read radar cache", it) }
+                        .onFailure { Log.e("SourceRadar", "Cannot read radar cache") }
                         .getOrDefault("")
                 } else {
                     preferenceStore.getString(CACHE_PREF_KEY, "{}").get()
@@ -1596,6 +1616,8 @@ class SourceRadar(
                 }.getOrDefault(emptyMap())
             }
         }
+
+        // KMK <--
 
         private fun writeCacheEntries(
             entries: Map<String, RadarCacheEntry>,
@@ -1625,7 +1647,16 @@ class SourceRadar(
                 _cacheRevision.value = _cacheRevision.value + 1
                 true
             } catch (e: Exception) {
-                Log.e("SourceRadar", "Cannot persist radar cache", e)
+                // KMK -->
+                // This is a rebuildable cache. Never resurrect a failed clear on the next screen.
+                cacheFile?.let { AtomicFile(it).delete() }
+                preferenceStore.getString(CACHE_PREF_KEY, "{}").set("{}")
+                expiryJob?.cancel()
+                _aheadMap.value = emptyMap()
+                _matchMap.value = emptyMap()
+                _cacheRevision.value = _cacheRevision.value + 1
+                Log.e("SourceRadar", "Cannot persist radar cache")
+                // KMK <--
                 false
             }
         }
@@ -1644,7 +1675,7 @@ class SourceRadar(
                 val key = mangaId.toString()
                 if (key in parsed) {
                     val updated = parsed - key
-                    if (writeCacheEntries(updated, preferenceStore)) refreshAheadMapFromEntries(updated)
+                    if (writeCacheEntries(updated, preferenceStore)) refreshAheadMapFromEntries(updated, preferenceStore)
                 } else {
                     _aheadMap.value = _aheadMap.value - mangaId
                     _matchMap.value = _matchMap.value - mangaId
@@ -1741,13 +1772,17 @@ class SourceRadar(
             synchronized(cacheIoLock) {
                 if (aheadMapLoaded) return
                 val parsed = readCacheEntries(preferenceStore)
-                refreshAheadMapFromEntries(parsed)
+                refreshAheadMapFromEntries(parsed, preferenceStore)
                 aheadMapLoaded = true
             }
         }
 
+        // KMK -->
+        private var expiryJob: Job? = null
+
         private fun refreshAheadMapFromEntries(
             entries: Map<String, RadarCacheEntry>,
+            preferenceStore: PreferenceStore,
             maxAgeMillis: Long = RADAR_CACHE_TTL_MILLIS,
         ) {
             val now = System.currentTimeMillis()
@@ -1764,12 +1799,28 @@ class SourceRadar(
                 .filter { it.aheadBy >= 1 }
                 .associate { it.mangaId to it.aheadBy }
             _matchMap.value = freshMatches.associateBy { it.mangaId }
+            expiryJob?.cancel()
+            val oldest = entries.values.filter {
+                it.match != null && RadarCachePolicy.isFresh(it.checkedAtMillis, now, maxAgeMillis)
+            }.minOfOrNull { it.checkedAtMillis } ?: return
+            // One wakeup at the next expiry, even if the user leaves the library open.
+            expiryJob = batchScope.launch {
+                delay(maxAgeMillis - (now - oldest) + 1L)
+                synchronized(cacheIoLock) {
+                    if (isActive) {
+                        refreshAheadMapFromEntries(readCacheEntries(preferenceStore), preferenceStore)
+                        _cacheRevision.value = _cacheRevision.value + 1
+                    }
+                }
+            }
         }
+        // KMK <--
 
         fun clearCache(preferenceStore: PreferenceStore = Injekt.get()) {
             synchronized(cacheIoLock) {
                 cacheEpoch.incrementAndGet()
-                if (!writeCacheEntries(emptyMap(), preferenceStore)) return
+                expiryJob?.cancel()
+                writeCacheEntries(emptyMap(), preferenceStore)
                 preferenceStore.getString(CACHE_PREF_KEY, "{}").set("{}")
                 preferenceStore.getString(DONOR_MEMORY_KEY, "{}").set("{}")
                 _aheadMap.value = emptyMap()
@@ -1783,10 +1834,10 @@ class SourceRadar(
                 val pref = preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet())
                 val next: Set<String> = pref.get() + mangaId.toString()
                 pref.set(next)
-                val parsed = readCacheEntries(preferenceStore)
+                val parsed = readRawCache(preferenceStore)
                 if (parsed.containsKey(mangaId.toString())) {
                     val updated = parsed - mangaId.toString()
-                    if (writeCacheEntries(updated, preferenceStore)) refreshAheadMapFromEntries(updated)
+                    if (writeCacheEntries(updated, preferenceStore)) refreshAheadMapFromEntries(readCacheEntries(preferenceStore), preferenceStore)
                 }
                 // Do not display an ignored title even if cache persistence failed.
                 _aheadMap.value = _aheadMap.value - mangaId
@@ -1817,7 +1868,7 @@ class SourceRadar(
                 cacheEpoch.incrementAndGet()
                 val pref = preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet())
                 pref.set(pref.get() + sourceId.toString())
-                val parsed = readCacheEntries(preferenceStore)
+                val parsed = readRawCache(preferenceStore)
                 var changed = false
                 val updated = parsed.toMutableMap()
                 for ((key, entry) in parsed) {
@@ -1849,7 +1900,7 @@ class SourceRadar(
                     }
                 }
                 if (changed) {
-                    if (writeCacheEntries(updated, preferenceStore)) refreshAheadMapFromEntries(updated)
+                    if (writeCacheEntries(updated, preferenceStore)) refreshAheadMapFromEntries(readCacheEntries(preferenceStore), preferenceStore)
                 }
                 // Suppress ignored-source badges even when disk persistence fails.
                 _matchMap.value = _matchMap.value.filterValues { it.sourceId != sourceId }
