@@ -47,6 +47,11 @@ class ChapterCache(
     private val diskCache = setupDiskCache(readerPreferences.cacheSize().get().toLong())
     private val pageListSessions = PageListCacheSessions<String>()
 
+    // KMK -->
+    // DiskLruCache skips active editors during remove. Serialize only publication with clear, never network I/O.
+    private var imageGeneration = 0L
+    // KMK <--
+
     init {
         readerPreferences.cacheSize().changes()
             .onEach {
@@ -199,16 +204,25 @@ class ChapterCache(
         // Initialize editor (edits the values for an entry).
         var editor: DiskLruCache.Editor? = null
 
+        // KMK -->
+        val generation = synchronized(diskCache) { imageGeneration }
+        val key = DiskUtil.hashKeyForDisk(imageUrl)
+        // KMK <--
         try {
             checkActive()
             if (!response.isSuccessful) throw IOException("Image HTTP status: ${response.code}")
-            val key = DiskUtil.hashKeyForDisk(imageUrl)
-            editor = diskCache.edit(key) ?: return false
+            // KMK -->
+            val activeEditor = synchronized(diskCache) {
+                if (generation != imageGeneration) return false
+                diskCache.edit(key)
+            } ?: return false
+            editor = activeEditor
+            // KMK <--
 
             val expected = response.body.contentLength()
             var written = 0L
             response.body.byteStream().use { input ->
-                editor.newOutputStream(0).use { output ->
+                activeEditor.newOutputStream(0).use { output ->
                     val buffer = ByteArray(16 * 1024)
                     while (true) {
                         checkActive()
@@ -224,20 +238,37 @@ class ChapterCache(
                 throw IOException("Incomplete image response")
             }
             checkActive()
-            editor.commit()
+            // KMK -->
+            synchronized(diskCache) {
+                if (generation != imageGeneration) return false
+                activeEditor.commit()
+                editor = null
+                // The editor may swallow an I/O failure. Do not publish an absent or truncated image.
+                if (getImageFile(imageUrl).length() != written) {
+                    diskCache.remove(key)
+                    throw IOException("Incomplete cache entry")
+                }
+            }
             return true
         } finally {
             try {
                 response.body.close()
             } finally {
-                editor?.abortUnlessCommitted()
+                editor?.let { unfinished ->
+                    synchronized(diskCache) {
+                        unfinished.abortUnlessCommitted()
+                        if (generation != imageGeneration) diskCache.remove(key)
+                    }
+                }
             }
+            // KMK <--
         }
     }
 
     fun clear(): Int {
         // KMK --> A reader opened before Clear must not put its signed page URLs back on exit.
         pageListSessions.invalidateAll()
+        synchronized(diskCache) { imageGeneration++ }
         // KMK <--
         var deletedFiles = 0
         cacheDir.listFiles()?.forEach {

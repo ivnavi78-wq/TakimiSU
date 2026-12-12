@@ -188,6 +188,15 @@ class ReaderArchiveTest {
         val replacement = assets.open("r7a/page.webp").use { it.readBytes() }
         assertTrue(cache.putImageToCache(url, response(replacement)))
         assertArrayEquals(replacement, cache.getImageFile(url).readBytes())
+
+        // Clear while a replacement has a dirty file and an earlier successful entry.
+        checks = 0
+        val obsolete = cache.putImageToCache(url, response(ByteArray(64 * 1024))) {
+            if (++checks == 3) cache.clear()
+        }
+        check(!obsolete && !cache.isImageInCache(url) && !cache.getImageFile(url).exists())
+        assertTrue(cache.putImageToCache(url, response(original)))
+        assertArrayEquals(original, cache.getImageFile(url).readBytes())
     }
 
     @Test
