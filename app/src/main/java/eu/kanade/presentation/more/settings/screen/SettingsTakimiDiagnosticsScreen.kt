@@ -44,7 +44,7 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.library.components.updateSourceName
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.BuildConfig
-import eu.kanade.tachiyomi.data.backup.writeNewDocument
+import eu.kanade.tachiyomi.data.backup.writeDiagnosticDocument
 import eu.kanade.tachiyomi.data.library.LibraryDiagnosticEvidence
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
 import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics
@@ -516,11 +516,11 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                 scope.launch {
                     try {
                         message = withIOContext {
-                            if (consentPreference.get() != payload.first) return@withIOContext "Экспорт отменён"
                             // KMK -->
-                            writeNewDocument(context.contentResolver, uri, payload.second.toByteArray(Charsets.UTF_8)) {
-                                check(consentPreference.get() == payload.first)
+                            val saved = writeDiagnosticDocument(context.contentResolver, uri, payload.second.toByteArray(Charsets.UTF_8)) {
+                                consentPreference.get() == payload.first
                             }
+                            if (!saved) return@withIOContext "Экспорт отменён"
                             // KMK <--
                             "Диагностика JSON сохранена"
                         }

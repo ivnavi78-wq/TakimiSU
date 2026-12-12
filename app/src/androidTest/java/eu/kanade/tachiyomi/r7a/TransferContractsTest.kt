@@ -15,7 +15,9 @@ import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
+import eu.kanade.tachiyomi.data.backup.writeDiagnosticDocument
 import eu.kanade.tachiyomi.data.backup.writeNewDocument
+import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
 import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
 import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
 import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
@@ -36,6 +38,7 @@ import mihon.domain.migration.usecases.MigrationMetadata
 import mihon.domain.migration.usecases.TakimiMigrationJournal
 import mihon.domain.migration.usecases.TakimiMigrationJournal.Stage
 import org.junit.Test
+import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
@@ -55,7 +58,7 @@ class TransferContractsTest {
     fun verifyDocuments() = runBlocking {
         val resolver = context.contentResolver
         val bytes = ByteArray(49161) { (it % 239).toByte() }
-        for (cancel in listOf(true, false)) {
+        for (scenario in listOf("cancel", "revoke", "complete")) {
             val uri = checkNotNull(
                 resolver.insert(
                     MediaStore.Downloads.EXTERNAL_CONTENT_URI,
@@ -69,7 +72,20 @@ class TransferContractsTest {
             try {
                 // MediaStore may insert only a pending row. CreateDocument hands us an actual empty file.
                 checkNotNull(resolver.openFileDescriptor(uri, "rw")).use { check(it.statSize == 0L) }
-                if (cancel) {
+                if (scenario == "revoke") {
+                    val store = Injekt.get<PreferenceStore>()
+                    check(LibraryUpdateSummary.setEnabled(store, true))
+                    val token = checkNotNull(LibraryUpdateSummary.begin(store))
+                    var checks = 0
+                    val saved = writeDiagnosticDocument(resolver, uri, bytes) {
+                        if (++checks == 5) check(LibraryUpdateSummary.setEnabled(store, false))
+                        LibraryUpdateSummary.consentPreference(store).get() == token
+                    }
+                    check(!saved && checks == 5)
+                    val partial = checkNotNull(resolver.openInputStream(uri)).use { it.readBytes() }
+                    check(partial.size in 1 until bytes.size && partial.contentEquals(bytes.copyOf(partial.size)))
+                    check(!writeDiagnosticDocument(resolver, uri, bytes) { false })
+                } else if (scenario == "cancel") {
                     var checks = 0
                     val e = runCatching {
                         writeNewDocument(resolver, uri, bytes) {

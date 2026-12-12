@@ -31,6 +31,23 @@ internal suspend fun writeNewDocument(
     )
 }
 
+private class ConsentWithdrawn : IOException()
+
+/** An expired diagnostics session must not publish a success message. Coroutine cancellation still propagates. */
+internal suspend fun writeDiagnosticDocument(
+    resolver: ContentResolver,
+    uri: Uri,
+    payload: ByteArray,
+    hasConsent: () -> Boolean,
+): Boolean = try {
+    writeNewDocument(resolver, uri, payload) {
+        if (!hasConsent()) throw ConsentWithdrawn()
+    }
+    true
+} catch (_: ConsentWithdrawn) {
+    false
+}
+
 internal fun writeVerifiedDocument(
     payload: ByteArray,
     read: () -> InputStream,

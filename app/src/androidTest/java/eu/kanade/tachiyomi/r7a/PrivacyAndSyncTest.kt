@@ -52,6 +52,19 @@ class PrivacyAndSyncTest {
         check(LibraryUpdateSummary.begin(store) != consent)
         LibraryUpdateSummary.withConsent(store, consent) { error("Expired consent accepted") }
         val fresh = checkNotNull(LibraryUpdateSummary.begin(store))
+        val summary = LibraryUpdateSummary(
+            elapsedMillis = 411L, queued = 3, successful = 3, deferred = 0, skipped = 0, failed = 0, newTitles = 1,
+            newChapters = 7, status = "completed", automatic = false, versionCode = 200, selectionScope = "all_library", attempted = 3,
+        )
+        val localIds = listOf(87491234042L)
+        val previous = summary.copy(elapsedMillis = 412L)
+        LibraryUpdateSummary.save(store, fresh, previous, localIds)
+        LibraryUpdateSummary.save(store, fresh, summary, localIds)
+        val encoded = LibraryUpdateSummary.preference(store).get()
+        check(LibraryUpdateSummary.decode(encoded) == summary)
+        check(LibraryUpdateSummary.history(store, fresh) == listOf(previous))
+        check(LibraryUpdateSummary.localSourceIds(fresh, encoded) == localIds)
+        check(localIds.single().toString() !in encoded)
         store.getBoolean("analytics", false).set(true)
         store.getString("connection_google_drive_access_token", "").set("legacy-marker")
         store.getString("reader_fixture", "").set("portable")
@@ -76,7 +89,7 @@ class PrivacyAndSyncTest {
                 for (group in listOf(manual, exchange)) {
                     check(group.none { Preference.isAppState(it.key) || it.key == "analytics" || it.key.startsWith("connection_google_drive_") })
                     check(group.any { it.key == "reader_fixture" })
-                    check(group.none { (it.value as? StringPreferenceValue)?.value in setOf(fresh, "refresh-two", "legacy-marker") })
+                    check(group.none { (it.value as? StringPreferenceValue)?.value in setOf(fresh, encoded, "refresh-two", "legacy-marker") })
                 }
                 check(exchange.none { it.key in SyncSecretStore.portableKeys })
                 val secrets = manual.filter { it.key in SyncSecretStore.portableKeys }
@@ -89,12 +102,18 @@ class PrivacyAndSyncTest {
             }
         }
         check(LibraryUpdateSummary.setEnabled(store, false))
+        LibraryUpdateSummary.save(store, fresh, summary, localIds)
+        check(LibraryUpdateSummary.preference(store).get().isEmpty())
+        check(LibraryUpdateSummary.history(store, fresh).isEmpty())
+        check(LibraryUpdateSummary.localSourceIds(fresh, encoded).isEmpty())
         check(LibraryUpdateSummary.begin(store) == null)
     }
 
     @Test
     fun rotationAndQueuedSync() = runBlocking {
         check(LibraryUpdateSummary.begin(store) == null)
+        check(LibraryUpdateSummary.preference(store).get().isEmpty())
+        check(!preferences.contains(Preference.appStateKey("takimisu_update_history_v1")))
         check(drive.read().refresh == "refresh-two" && sync.webDavPassword().get() == "dav-fixture")
         check(preferences.edit().putString(DriveCredentialStore.PAIR, "invalid-fixture").commit())
         val failure = runCatching { drive.read() }.exceptionOrNull()
