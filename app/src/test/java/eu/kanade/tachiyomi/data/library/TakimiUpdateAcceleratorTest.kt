@@ -40,6 +40,19 @@ class TakimiUpdateAcceleratorTest {
     }
 
     @Test
+    fun `a throttled second queue cannot hold the healthy automatic tail at background pace`() {
+        val fast = SourceRequestPriority.LIBRARY_TAIL
+        val normal = SourceRequestPriority.BACKGROUND
+        val ready = TakimiUpdateAccelerator.isLargeQueue(877, 1789) &&
+            TakimiUpdateAccelerator.canAddTailWorker(2, 8, false)
+        assertEquals(fast, SourceRequestPriority.forLibraryUpdate(true, 2, false, ready, throttledPeer = true))
+        assertEquals(normal, SourceRequestPriority.forLibraryUpdate(true, 2, false, ready, throttledPeer = false))
+        assertEquals(normal, SourceRequestPriority.forLibraryUpdate(true, 2, true, ready, throttledPeer = true))
+        assertEquals(normal, SourceRequestPriority.forLibraryUpdate(true, 3, false, ready, throttledPeer = true))
+        assertEquals(normal, SourceRequestPriority.forLibraryUpdate(true, 2, false, false, throttledPeer = true))
+    }
+
+    @Test
     fun `large manual sources can use spare capacity after healthy responses only`() {
         assertTrue(TakimiUpdateAccelerator.isLargeQueue(880, 1805))
         assertTrue(TakimiUpdateAccelerator.isLargeQueue(877, 1789))

@@ -128,7 +128,6 @@ import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
-import java.util.concurrent.atomic.AtomicBoolean as JAtomicBoolean
 
 @OptIn(ExperimentalAtomicApi::class)
 class LibraryUpdateJob(private val context: Context, workerParams: WorkerParameters) :
@@ -643,6 +642,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         lastShownCompletedCount = 0
         val semaphore = Semaphore(maxConcurrentSources)
         val remainingSources = MutableStateFlow(mangaToUpdate.map { it.manga.source }.distinct().size)
+        // KMK --> A queue already reduced to one worker must not slow down the other healthy source.
+        val throttledSources = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+        // KMK <--
         val progressCount = AtomicInt(0)
         val currentlyUpdatingManga = CopyOnWriteArrayList<Manga>()
         // KMK --> Consumers read new chapters only after all writers have joined.
@@ -780,7 +782,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                 }
                                 val nextMangaIndex = AtomicInteger(0)
                                 val throttleMutex = Mutex()
-                                val throttledToSingle = JAtomicBoolean(false)
                                 val consecutiveFailures = AtomicInteger(0)
                                 val recoveredSuccesses = AtomicInteger(0)
                                 val throttledTitles = AtomicInteger(0)
@@ -796,7 +797,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                 fun canAddTailWorker(): Boolean = TakimiUpdateAccelerator.canAddTailWorker(
                                     remainingSources.value,
                                     healthyStreak.value,
-                                    throttledToSingle.get() || SourceRateLimiter.hasActiveBackoff(sourceId),
+                                    sourceId in throttledSources || SourceRateLimiter.hasActiveBackoff(sourceId),
                                     spareCapacityForLargeQueue = !automatic && largeQueue && remainingSources.value < maxConcurrentSources,
                                 )
 
@@ -828,7 +829,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                     return@executeOne
                                                 }
 
-                                                if (throttledToSingle.get()) throttledTitles.incrementAndGet()
+                                                if (sourceId in throttledSources) throttledTitles.incrementAndGet()
 
                                                 // Re-read after waiting; never fetch a stale queue identity.
                                                 val liveManga = try {
@@ -870,8 +871,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             val priority = SourceRequestPriority.forLibraryUpdate(
                                                                 automatic,
                                                                 remainingSources.value,
-                                                                throttledToSingle.get(),
+                                                                sourceId in throttledSources,
                                                                 largeQueueReady = largeQueue && canAddTailWorker(),
+                                                                throttledPeer = throttledSources.isNotEmpty() && sourceId !in throttledSources,
                                                             )
                                                             updateManga(
                                                                 liveManga,
@@ -889,8 +891,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                         val newChapters = fetched.chapters.sortedByDescending { it.sourceOrder }
 
                                                         consecutiveFailures.set(0)
-                                                        if (throttledToSingle.get() && recoveredSuccesses.incrementAndGet() >= 2) {
-                                                            throttledToSingle.set(false)
+                                                        if (sourceId in throttledSources && recoveredSuccesses.incrementAndGet() >= 2) {
+                                                            throttledSources.remove(sourceId)
                                                             recoveredSuccesses.set(0)
                                                         }
 
@@ -983,7 +985,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             )
                                                             recoveredSuccesses.set(0)
                                                             if (cbEnabled && consecutiveFailures.incrementAndGet() >= cbThreshold) {
-                                                                throttledToSingle.set(true)
+                                                                throttledSources.add(sourceId)
                                                             }
                                                         }
                                                     } catch (e: CancellationException) {
@@ -1062,7 +1064,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                         // The limiter already enforces explicit server cooldowns.
                                                         // Reduce concurrency for a challenge without a source-wide cooldown only.
                                                         if (cbEnabled && isRateOrCf && SourceRateLimiter.remainingCooldownMillis(sourceId) == 0L) {
-                                                            throttledToSingle.set(true)
+                                                            throttledSources.add(sourceId)
                                                         }
                                                         if (sourceId != MERGED_SOURCE_ID) {
                                                             if (isRateOrCf || isCbTrippable) {
@@ -1079,7 +1081,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                 SourceRateLimiter.remainingCooldownMillis(sourceId) > 0L
                                                             if (cbEnabled && isCbTrippable && !coveredByCooldown) {
                                                                 if (consecutiveFailures.incrementAndGet() >= cbThreshold) {
-                                                                    throttledToSingle.set(true)
+                                                                    throttledSources.add(sourceId)
                                                                 }
                                                             } else if (!isCbTrippable && !signal.deferred) {
                                                                 // Non-transport failures break a consecutive transport-error streak.
@@ -1100,7 +1102,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                 }
                                                 // KMK <--
                                             }
-                                            if (effectiveConcurrency <= 1 || throttledToSingle.get()) {
+                                            if (effectiveConcurrency <= 1 || sourceId in throttledSources) {
                                                 throttleMutex.withLock { executeOne() }
                                             } else {
                                                 executeOne()
@@ -1121,6 +1123,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                         )
                                         sourceCompleted = true
                                     } finally {
+                                        throttledSources.remove(sourceId)
                                         // All child workers have unwound, including their active phase timers.
                                         // This is an in-memory snapshot; the outer summary still checks consent.
                                         if (diagnosticConsent != null) {

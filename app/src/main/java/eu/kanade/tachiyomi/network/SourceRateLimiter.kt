@@ -26,9 +26,10 @@ enum class SourceRequestPriority(val baseDelayMs: Long, val yieldsToReader: Bool
             remainingSources: Int,
             throttled: Boolean,
             largeQueueReady: Boolean = false,
+            throttledPeer: Boolean = false,
         ): SourceRequestPriority = when {
             throttled -> BACKGROUND
-            automatic && remainingSources == 1 && largeQueueReady -> LIBRARY_TAIL
+            automatic && largeQueueReady && (remainingSources == 1 || (remainingSources == 2 && throttledPeer)) -> LIBRARY_TAIL
             !automatic && (remainingSources == 1 || largeQueueReady) -> LIBRARY_TAIL
             else -> BACKGROUND
         }
