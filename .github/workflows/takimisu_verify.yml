@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Validate frame capture ownership alongside the complete app and backup regression suite.
+# Verify screen-off library timing, foreground requests and the full regression suite.
 
 on:
   push:

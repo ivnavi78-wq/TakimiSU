@@ -234,9 +234,47 @@ class LibraryWorkloadTest {
         sources.forEach { it.scenario = Scenario.FULL }
         store.getInt(TakimiUpdateAccelerator.PER_SOURCE_CONCURRENCY_KEY, 0).set(mode)
         assertTrue(LibraryUpdateJob.startNow(context))
+        // Only this disposable, emulator-only full queue exercises an actual interactive transition.
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val power = checkNotNull(context.getSystemService(android.os.PowerManager::class.java))
+        fun key(name: String) {
+            val descriptor = automation.executeShellCommand("input keyevent KEYCODE_$name")
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
+        }
+        withTimeout(420_000L) {
+            while (liveLibraryUpdate.tailSnapshot() == null) delay(250)
+        }
+        suspend fun sample(interactive: Boolean, duration: Long): String {
+            withTimeout(10_000L) { while (power.isInteractive != interactive) delay(100) }
+            fun primary() = checkNotNull(liveLibraryUpdate.snapshot()).sources.single { it.total == 880 }
+            val start = primary()
+            delay(duration)
+            val end = primary()
+            check(power.isInteractive == interactive)
+            return "${end.successful - start.successful}/${end.elapsedMillis - start.elapsedMillis}"
+        }
+        key("WAKEUP")
+        val before = sample(true, 20_000L)
+        val during = try {
+            key("SLEEP")
+            sample(false, 45_000L)
+        } finally {
+            key("WAKEUP")
+        }
+        val after = sample(true, 20_000L)
+        android.util.Log.i("R3-queue", "full mode=$mode source880 successes/ms before=$before during=$during after=$after")
         waitForWork("LibraryUpdate-manual")
         val summary = checkNotNull(LibraryUpdateSummary.decode(LibraryUpdateSummary.preference(store).get()))
         val main = summary.sourceTimings.single { it.queued == 880 }
+        val report = checkNotNull(summary.power)
+        val split = checkNotNull(main.power)
+        android.util.Log.i("R3-queue", "full mode=$mode foreground=${summary.foregroundRequestAccepted} power=$report source880=$split")
+        assertTrue(report.transitions >= 2)
+        assertEquals(1805, report.windows.interactive.successful + report.windows.nonInteractive.successful)
+        assertTrue(split.interactive.successful > 0)
+        assertTrue(split.nonInteractive.elapsedMillis >= 30_000L)
+        assertTrue(split.nonInteractive.successful > 0)
+        assertEquals(880, split.interactive.successful + split.nonInteractive.successful)
         val tail = checkNotNull(summary.tail)
         android.util.Log.i("R3-queue", "full mode=$mode ms=${summary.elapsedMillis} ok=${summary.successful} queued=${summary.queued} tail=$tail main=$main")
         assertEquals("all_library", summary.selectionScope)
