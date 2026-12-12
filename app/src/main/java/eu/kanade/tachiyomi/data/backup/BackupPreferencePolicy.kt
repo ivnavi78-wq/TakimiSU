@@ -37,10 +37,13 @@ internal object BackupPreferencePolicy {
     private fun isSyncConfiguration(key: String): Boolean =
         key.startsWith("sync_") ||
             key.startsWith("connection_sync_") ||
-            key.startsWith("connection_webdav_") ||
-            key.startsWith("connection_google_drive_")
+            key.startsWith("connection_webdav_")
 
     fun allowApp(key: String, includePrivate: Boolean, forSync: Boolean = false): Boolean {
+        // KMK -->
+        // Retired telemetry toggles and OAuth grants must never be revived by old backups.
+        if (key == "analytics" || key == "crashlytics" || key.startsWith("connection_google_drive_")) return false
+        // KMK <--
         if (Preference.isAppState(key) || key == "sync_etag" || key == "takimisu_portable_tachibk_v2" ||
             isLocalIdentityKey(key) || key in localCacheKeys
         ) {

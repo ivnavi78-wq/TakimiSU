@@ -9,7 +9,6 @@ import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.SyncSecretStore
 import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.domain.ui.UiPreferences
-import eu.kanade.tachiyomi.core.security.PrivacyPreferences
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import eu.kanade.tachiyomi.network.NetworkPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
@@ -43,9 +42,6 @@ class PreferenceModule(val app: Application) : InjektModule {
         }
         addSingletonFactory {
             SecurityPreferences(get())
-        }
-        addSingletonFactory {
-            PrivacyPreferences(get())
         }
         addSingletonFactory {
             LibraryPreferences(get())

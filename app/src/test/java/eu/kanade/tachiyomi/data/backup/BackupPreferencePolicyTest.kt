@@ -81,4 +81,16 @@ class BackupPreferencePolicyTest {
         }
         assertTrue(BackupPreferencePolicy.allowApp("takimisu_reader_autoscroll_speed_v1", false, forSync = true))
     }
+
+    // KMK -->
+    @Test
+    fun retiredConsentAndUnprefixedOauthNeverTravel() {
+        for (key in listOf("analytics", "crashlytics", "connection_google_drive_access_token", "connection_google_drive_refresh_token")) {
+            for (includePrivate in listOf(false, true)) {
+                assertFalse(BackupPreferencePolicy.allowApp(key, includePrivate))
+                assertFalse(BackupPreferencePolicy.allowApp(key, includePrivate, forSync = true))
+            }
+        }
+    }
+    // KMK <--
 }

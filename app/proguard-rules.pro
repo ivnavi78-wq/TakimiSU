@@ -188,12 +188,9 @@
 # === RxBinding
 -dontwarn com.google.auto.value.AutoValue
 
-# === Crashlytics
+# Keep metadata used by local crash diagnostics.
 -keepattributes *Annotation*
 -keepattributes SourceFile,LineNumberTable
--keep class com.crashlytics.** { *; }
--dontwarn com.crashlytics.**
--keep class com.google.firebase.crashlytics.** { *; }
 -keep public class * extends java.lang.Exception  # Optional: Keep custom exceptions.
 
 # === Humanize + Guava: https://github.com/google/guava/wiki/UsingProGuardWithGuava
