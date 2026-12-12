@@ -130,6 +130,7 @@ import tachiyomi.domain.chapter.service.getChapterSort
 import tachiyomi.domain.chapter.service.missingChapterRanges
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.libraryUpdateError.interactor.DeleteLibraryUpdateErrors
+import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrors
 import tachiyomi.domain.libraryUpdateError.interactor.InsertLibraryUpdateErrors
 import tachiyomi.domain.libraryUpdateError.model.LibraryUpdateError
 import tachiyomi.domain.libraryUpdateErrorMessage.interactor.InsertLibraryUpdateErrorMessages
@@ -625,6 +626,19 @@ class MangaScreenModel(
         val state = successState ?: return
         try {
             withIOContext {
+                // KMK --> Never claim a chapter retry when only the cover/details were fetched.
+                val previousError = if (fetchChapters) {
+                    try {
+                        Injekt.get<GetLibraryUpdateErrors>().snapshot(setOf(state.manga.id))[state.manga.id]
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                }
+                // KMK <--
                 val update = updateMangaFromRemote(
                     source = state.source,
                     manga = state.manga,
@@ -650,8 +664,10 @@ class MangaScreenModel(
                 // TakimiSU v2.1.1 <--
 
                 // KMK -->
-                clearErrorFromDB(state.manga.id)
-                SourceRadar.clearBrokenError(state.manga.id)
+                if (fetchChapters) {
+                    previousError?.let { deleteLibraryUpdateErrors.afterRefresh(it) }
+                    SourceRadar.clearBrokenError(state.manga.id)
+                }
                 // KMK <--
 
                 if (manualFetch) {
@@ -677,6 +693,7 @@ class MangaScreenModel(
                 snackbarHostState.showSnackbar(message = message)
             }
             // KMK -->
+            if (!fetchChapters) return
             val formattedErr = with(context) { e.formattedMessage }
             writeErrorToDB(state.manga to formattedErr)
             val brokenMsg = if (formattedErr.isNullOrBlank()) message else formattedErr
@@ -686,10 +703,6 @@ class MangaScreenModel(
     }
 
     // KMK -->
-    private suspend fun clearErrorFromDB(mangaId: Long) {
-        deleteLibraryUpdateErrors.deleteMangaError(mangaIds = listOf(mangaId))
-    }
-
     private suspend fun writeErrorToDB(error: Pair<Manga, String?>) {
         val errorMessage = error.second ?: context.stringResource(MR.strings.unknown_error)
         val errorMessageId = insertLibraryUpdateErrorMessages.insert(

@@ -52,7 +52,6 @@ import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorItem
-import eu.kanade.tachiyomi.ui.libraryUpdateError.TakimiErrorRepairDialog
 import eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.system.toast
@@ -60,7 +59,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.libraryUpdateError.model.LibraryUpdateErrorWithRelations
-import tachiyomi.domain.libraryUpdateErrorMessage.model.LibraryUpdateErrorMessage
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
@@ -82,6 +80,9 @@ internal fun LazyListScope.libraryUpdateErrorUiItems(
     onClick: (LibraryUpdateErrorItem) -> Unit,
     onClickCover: (LibraryUpdateErrorItem) -> Unit,
     onDelete: (Long) -> Unit,
+    // KMK -->
+    onRepair: (List<LibraryUpdateErrorItem>) -> Unit,
+    // KMK <--
 ) {
     uiModels.forEach { uiModel ->
         when (uiModel) {
@@ -98,6 +99,9 @@ internal fun LazyListScope.libraryUpdateErrorUiItems(
                         bySource = bySource,
                         onToggle = { onToggle(uiModel.id) },
                         groupItems = uiModel.entries,
+                        // KMK -->
+                        onRepair = { onRepair(uiModel.entries) },
+                        // KMK <--
                         selectionMode = selectionMode,
                     )
                 }
@@ -270,6 +274,9 @@ private fun TakimiErrorGroupHeader(
     expanded: Boolean,
     onToggle: () -> Unit,
     groupItems: List<LibraryUpdateErrorItem>,
+    // KMK -->
+    onRepair: () -> Unit,
+    // KMK <--
     selectionMode: Boolean,
 ) {
     val context = LocalContext.current
@@ -280,28 +287,11 @@ private fun TakimiErrorGroupHeader(
     val expandedLabel = stringResource(if (expanded) KMR.strings.backup_group_expanded else KMR.strings.backup_group_collapsed)
     var submitting by remember(groupMangaIds) { mutableStateOf(false) }
     // KMK <--
-    val lowMsg = errorMessage.lowercase()
     // KMK -->
-    val kind = remember(errorMessage) { RadarErrorPolicy.classify(errorMessage) }
+    val kind = remember(bySource, errorMessage) {
+        if (bySource) null else RadarErrorPolicy.classify(errorMessage)
+    }
     val showSmartRepair = kind == RadarErrorPolicy.Kind.URL_CHANGED || kind == RadarErrorPolicy.Kind.MISSING_SOURCE
-    // KMK <--
-    var showGroupRepair by remember(errorMessage) { mutableStateOf(false) }
-    // KMK -->
-    val showWebView = kind == RadarErrorPolicy.Kind.AUTH_REQUIRED || "webview" in lowMsg ||
-        "авториз" in lowMsg ||
-        "войдит" in lowMsg ||
-        "login" in lowMsg ||
-        "logged in" in lowMsg ||
-        "cloudflare" in lowMsg ||
-        "captcha" in lowMsg ||
-        "401" in lowMsg ||
-        "403" in lowMsg ||
-        "502" in lowMsg ||
-        "503" in lowMsg ||
-        "504" in lowMsg ||
-        "таймаут" in lowMsg ||
-        "timeout" in lowMsg ||
-        "предохранител" in lowMsg
     // KMK <--
 
     Surface(
@@ -350,11 +340,11 @@ private fun TakimiErrorGroupHeader(
                         Text(stringResource(KMR.strings.takimi_update_retry_group, groupMangaIds.size))
                     }
                     if (!bySource && showSmartRepair) {
-                        TextButton(onClick = { showGroupRepair = true }) {
+                        TextButton(onClick = onRepair) {
                             Text(stringResource(KMR.strings.takimi_update_repair_group, groupMangaIds.size))
                         }
                     }
-                    if (singleSource != null && (bySource || showWebView)) {
+                    if (singleSource != null) {
                         TextButton(
                             onClick = {
                                 scope.launch {
@@ -378,18 +368,6 @@ private fun TakimiErrorGroupHeader(
             }
             // KMK <--
         }
-    }
-
-    if (showGroupRepair && groupItems.isNotEmpty()) {
-        val groupMsgs = remember(groupItems, errorMessage) {
-            groupItems.map { it.error.messageId }.distinct().map { LibraryUpdateErrorMessage(it, errorMessage) }
-        }
-        TakimiErrorRepairDialog(
-            items = groupItems,
-            messages = groupMsgs,
-            fromManualSelection = true,
-            onDismiss = { showGroupRepair = false },
-        )
     }
 }
 

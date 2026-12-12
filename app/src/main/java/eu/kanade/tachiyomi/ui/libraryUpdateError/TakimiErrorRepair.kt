@@ -9,8 +9,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -60,6 +61,8 @@ import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.i18n.kmk.KMR
+import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -69,7 +72,6 @@ private data class RepairScanRow(
     // KMK <--
     val manga: Manga,
     val oldSourceName: String,
-    val category: RadarErrorCategory,
     val maxReadChapter: Double,
     val candidate: RadarRepairCandidate?,
     val hasProgressWarning: Boolean,
@@ -87,25 +89,30 @@ private enum class RepairPhase {
 fun TakimiErrorRepairDialog(
     items: List<LibraryUpdateErrorItem>,
     messages: List<LibraryUpdateErrorMessage>,
-    fromManualSelection: Boolean,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val msgById = remember(messages) { messages.associate { it.id to it.message } }
 
+    // KMK --> The counts and the review share a single classification per distinct message.
     val classified = remember(items, msgById) {
+        val kinds = mutableMapOf<Long, RadarErrorPolicy.Kind>()
         items.distinctBy { it.error.mangaId }.map { item ->
-            val msg = msgById[item.error.messageId].orEmpty()
-            Triple(item, msg, SourceRadar.classifyErrorMessage(msg))
+            val kind = kinds.getOrPut(item.error.messageId) {
+                RadarErrorPolicy.classify(msgById[item.error.messageId].orEmpty())
+            }
+            Triple(item, kind, RadarErrorPolicy.repairCategory(kind))
         }
     }
 
     val urlBrokenCount = remember(classified) { classified.count { it.third == RadarErrorCategory.URL_OR_404 } }
     val deadSourceCount = remember(classified) { classified.count { it.third == RadarErrorCategory.DEAD_OR_MISSING_SOURCE } }
     val tempCount = remember(classified) { classified.count { it.third == RadarErrorCategory.TEMPORARY_OR_AUTH } }
-    val restrictedCount = remember(classified) { classified.count { RadarErrorPolicy.classify(it.second) == RadarErrorPolicy.Kind.ACCESS_RESTRICTED } }
-    val emptyCount = remember(classified) { classified.count { RadarErrorPolicy.classify(it.second) == RadarErrorPolicy.Kind.EMPTY_CHAPTERS } }
+    val restrictedCount = remember(classified) { classified.count { it.second == RadarErrorPolicy.Kind.ACCESS_RESTRICTED } }
+    val emptyCount = remember(classified) { classified.count { it.second == RadarErrorPolicy.Kind.EMPTY_CHAPTERS } }
+    val loginCount = remember(classified) { classified.count { it.second == RadarErrorPolicy.Kind.AUTH_REQUIRED } }
+    // KMK <--
 
     var includeTemporary by remember { mutableStateOf(false) }
     var phase by remember { mutableStateOf(RepairPhase.CONFIG) }
@@ -147,13 +154,27 @@ fun TakimiErrorRepairDialog(
             val sourcePrefs = Injekt.get<SourcePreferences>()
             val sourceManager = Injekt.get<SourceManager>()
             val getManga = Injekt.get<GetManga>()
+            // KMK -->
+            val errors = Injekt.get<GetLibraryUpdateErrors>()
+            // KMK <--
             val getChapters = Injekt.get<GetChaptersByMangaId>()
             val radar = SourceRadar(prefStore, sourcePrefs, sourceManager)
 
             for ((errItem, _, cat) in targetsToScan) {
                 if (!isActive) break
-                val manga = withIOContext { getManga.awaitStrict(errItem.error.mangaId) }
-                if (manga == null || !manga.favorite) {
+                // KMK --> The error may have disappeared or changed during the previous scan.
+                val manga = withIOContext {
+                    try {
+                        if (!errors.isCurrent(errItem.error.snapshot())) return@withIOContext null
+                        getManga.awaitStrict(errItem.error.mangaId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                if (manga == null || !manga.favorite || manga.source != errItem.error.mangaSource) {
+                    // KMK <--
                     progressDone++
                     continue
                 }
@@ -173,13 +194,21 @@ fun TakimiErrorRepairDialog(
                 )
 
                 val candidate = withIOContext {
+                    // KMK --> The Radar checks cooldowns for each candidate source independently.
                     if (!includeTemporary && SourceRateLimiter.remainingCooldownMillis(manga.source) > 0L) return@withIOContext null
-                    radar.findRepairCandidate(
-                        manga = manga,
-                        localChapters = localChapters,
-                        trySameSourceFirst = (cat == RadarErrorCategory.URL_OR_404),
-                        automatic = false,
-                    )
+                    try {
+                        radar.findRepairCandidate(
+                            manga = manga,
+                            localChapters = localChapters,
+                            trySameSourceFirst = cat == RadarErrorCategory.URL_OR_404,
+                            automatic = false,
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    // KMK <--
                 }
                 val progressWarn = candidate != null && maxRead > 0.0 && candidate.remoteMaxChapter + 0.001 < maxRead
                 results += RepairScanRow(
@@ -188,7 +217,6 @@ fun TakimiErrorRepairDialog(
                     // KMK <--
                     manga = manga,
                     oldSourceName = errItem.sourceName,
-                    category = cat,
                     maxReadChapter = maxRead,
                     candidate = candidate,
                     hasProgressWarning = progressWarn,
@@ -231,6 +259,9 @@ fun TakimiErrorRepairDialog(
                 currentTitle = row.manga.title
                 val migrated = withIOContext {
                     runCatching {
+                        // KMK -->
+                        if (!liveErrors.isCurrent(row.reviewedError)) return@runCatching false
+                        // KMK <--
                         val current = getManga.awaitStrict(row.manga.id) ?: return@runCatching false
                         if (!current.favorite || current.source != row.manga.source || current.url != row.manga.url ||
                             getManga.awaitAllExact(current.url, current.source).singleOrNull()?.id != current.id
@@ -317,16 +348,23 @@ fun TakimiErrorRepairDialog(
         text = {
             when (phase) {
                 RepairPhase.CONFIG -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // KMK -->
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Text(
-                            text = "Безопасный режим: сначала только поиск, перенос — только после твоего подтверждения. Недоступные везде тайтлы остаются в библиотеке.",
+                            text = stringResource(KMR.strings.takimi_repair_preview_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Text("• 404 / битый URL (сначала чиним URL на том же сайте): $urlBrokenCount", style = MaterialTheme.typography.bodyMedium)
-                        Text("• Отсутствующий источник: $deadSourceCount", style = MaterialTheme.typography.bodyMedium)
-                        Text("• Ограничения доступа: $restrictedCount; пустые главы: $emptyCount", style = MaterialTheme.typography.bodyMedium)
-                        Text("• Временные или неоднозначные ошибки (включая ограничения и пустые главы): $tempCount", style = MaterialTheme.typography.bodyMedium)
+                        if (urlBrokenCount > 0) Text(stringResource(KMR.strings.takimi_repair_missing_url, urlBrokenCount))
+                        if (deadSourceCount > 0) Text(stringResource(KMR.strings.takimi_repair_missing_source, deadSourceCount))
+                        if (loginCount > 0) Text(stringResource(KMR.strings.takimi_repair_login, loginCount))
+                        if (restrictedCount > 0) Text(stringResource(KMR.strings.takimi_repair_restricted, restrictedCount))
+                        if (emptyCount > 0) Text(stringResource(KMR.strings.takimi_repair_empty, emptyCount))
+                        val otherCount = tempCount - loginCount - restrictedCount - emptyCount
+                        if (otherCount > 0) Text(stringResource(KMR.strings.takimi_repair_other, otherCount))
                         if (tempCount > 0) {
                             Row(
                                 modifier = Modifier
@@ -340,7 +378,7 @@ fun TakimiErrorRepairDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "Дополнительно искать варианты для неоднозначных ошибок",
+                                    text = stringResource(KMR.strings.takimi_repair_optional),
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 )
@@ -350,7 +388,7 @@ fun TakimiErrorRepairDialog(
                             }
                         }
                         Text(
-                            text = "К проверке: ${targetsToScan.size}",
+                            text = stringResource(KMR.strings.takimi_repair_targets, targetsToScan.size),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
@@ -358,6 +396,7 @@ fun TakimiErrorRepairDialog(
                     }
                 }
 
+                // KMK <--
                 RepairPhase.SCANNING, RepairPhase.APPLYING -> {
                     val frac = if (progressTotal > 0) progressDone.toFloat() / progressTotal.toFloat() else 0f
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -384,13 +423,18 @@ fun TakimiErrorRepairDialog(
 
                 RepairPhase.REVIEW -> {
                     val foundCount = results.count { it.candidate != null }
-                    val unmatchedCount = results.size - foundCount
+                    // KMK -->
+                    val unmatchedCount = progressTotal - foundCount
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "Найдено: $foundCount • Останутся как есть: $unmatchedCount",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                         )
+                        val omitted = progressTotal - results.size
+                        if (omitted > 0) {
+                            Text(stringResource(KMR.strings.takimi_repair_omitted, omitted), style = MaterialTheme.typography.bodySmall)
+                        }
                         HorizontalDivider()
                         LazyColumn(
                             modifier = Modifier
@@ -398,7 +442,7 @@ fun TakimiErrorRepairDialog(
                                 .heightIn(max = 320.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            items(results.indices.toList()) { idx ->
+                            items(results.size, key = { results[it].reviewedError.id }) { idx ->
                                 val row = results[idx]
                                 val cand = row.candidate
                                 Row(
@@ -421,6 +465,7 @@ fun TakimiErrorRepairDialog(
                                         modifier = Modifier.padding(end = 12.dp),
                                         // KMK <--
                                     )
+                                    // KMK <--
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = row.manga.title,

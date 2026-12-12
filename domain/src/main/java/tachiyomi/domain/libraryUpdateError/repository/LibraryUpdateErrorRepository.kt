@@ -15,6 +15,14 @@ interface LibraryUpdateErrorRepository {
 
     fun getAllAsFlow(): Flow<List<LibraryUpdateError>>
 
+    // KMK -->
+    suspend fun getSelectedErrors(mangaIds: Set<Long>): List<LibraryUpdateError>
+
+    suspend fun deleteAfterRefresh(reviewed: LibraryUpdateError)
+
+    suspend fun getFavoriteErrorMessage(mangaId: Long): String?
+    // KMK <--
+
     suspend fun deleteAll()
 
     suspend fun delete(errorIds: List<Long>)

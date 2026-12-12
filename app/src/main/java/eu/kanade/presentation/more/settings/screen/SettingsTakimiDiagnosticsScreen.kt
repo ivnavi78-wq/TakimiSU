@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.library.components.updateSourceName
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
@@ -48,6 +49,7 @@ import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics.LibraryProbe
 import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics.MemoryProbe
 import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.library.TakimiTimings.Metric
+import eu.kanade.tachiyomi.data.library.manualRuns
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -372,18 +374,20 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         val consent by consentPreference.collectPreference()
         val summaryPreference = remember { LibraryUpdateSummary.preference(store) }
         val summaryRaw by summaryPreference.collectPreference()
-        val localSourceIds = remember(consent, summaryRaw) { LibraryUpdateSummary.localSourceIds(consent, summaryRaw) }
         val sourceManager = remember { Injekt.get<tachiyomi.domain.source.service.SourceManager>() }
         val enabled = consent.isNotEmpty()
         val sameSession = sessionConsent == consent
-        val summary = remember(summaryRaw, enabled) {
-            if (enabled) LibraryUpdateSummary.decode(summaryRaw) else null
-        }
+        // KMK --> Decode the current run and its comparison together off the UI thread.
+        var lastReport by remember(consent, summaryRaw) { mutableStateOf<LibraryUpdateSummary?>(null) }
+        val summary = lastReport
+        var comparisons by remember(consent, summaryRaw) { mutableStateOf(emptyList<LibraryUpdateSummary>()) }
+        var localSourceIds by remember(consent, summaryRaw) { mutableStateOf(emptyList<Long>()) }
+        // KMK <--
         var timings by remember { mutableStateOf<Map<TakimiTimings.Metric, TakimiTimings.Bucket>>(emptyMap()) }
         var history by remember { mutableStateOf<List<Pair<TakimiTimings.Metric, TakimiTimings.Bucket>>>(emptyList()) }
-        var refreshing by remember(consent) { mutableStateOf(false) }
+        var refreshing by remember(consent, summaryRaw) { mutableStateOf(false) }
         var refreshError by remember(consent) { mutableStateOf(false) }
-        var loaded by remember(consent) { mutableStateOf(false) }
+        var loaded by remember(consent, summaryRaw) { mutableStateOf(false) }
         var showDetails by remember { mutableStateOf(false) }
         var writingCheck by remember(consent) { mutableStateOf<Check?>(null) }
         var writeError by remember(consent) { mutableStateOf<Check?>(null) }
@@ -403,6 +407,14 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                 if (snapshot != null && consentPreference.get() == consent) {
                     timings = snapshot.current
                     history = snapshot.history
+                    // KMK -->
+                    if (summaryPreference.get() == summaryRaw) {
+                        lastReport = snapshot.lastUpdate
+                        comparisons = snapshot.lastUpdate?.takeIf { it.versionCode == BuildConfig.VERSION_CODE }
+                            ?.manualRuns(snapshot.updateHistory).orEmpty()
+                        localSourceIds = LibraryUpdateSummary.localSourceIds(consent, summaryRaw)
+                    }
+                    // KMK <--
                     loaded = true
                 }
             } catch (e: CancellationException) {
@@ -414,7 +426,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             }
         }
 
-        LaunchedEffect(consent) {
+        LaunchedEffect(consent, summaryRaw) {
             if (sessionConsent != consent) resetSession(store, consent)
             if (enabled) refreshMeasurements()
         }
@@ -538,8 +550,34 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             if (message.isNotEmpty()) Text(message)
                         }
                     }
+                    // KMK -->
+                    val manualRuns = comparisons
+                    if (manualRuns.size == 2) {
+                        item {
+                            DiagnosticCard(stringResource(KMR.strings.takimi_manual_runs)) {
+                                ManualRun(manualRuns.first(), stringResource(KMR.strings.takimi_run_latest))
+                                ManualRun(manualRuns.last(), stringResource(KMR.strings.takimi_run_previous))
+                                Text(
+                                    stringResource(KMR.strings.takimi_run_conditions),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    // KMK <--
                     item {
                         DiagnosticCard(stringResource(KMR.strings.takimi_update_log_title)) {
+                            // KMK -->
+                            if (summary == null && summaryRaw.isNotEmpty()) {
+                                if (refreshError || (loaded && !refreshing)) {
+                                    Text(stringResource(KMR.strings.takimi_run_unavailable))
+                                } else {
+                                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                                }
+                                return@DiagnosticCard
+                            }
+                            // KMK <--
                             Text(
                                 when {
                                     summary == null -> stringResource(KMR.strings.takimi_update_empty)
@@ -608,7 +646,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                     // KMK <--
                                     visibleSources.forEachIndexed { index, source ->
                                         val name = localSourceIds.getOrNull(index)?.let { id ->
-                                            remember(id) { sourceManager.getOrStub(id).name }
+                                            updateSourceName(id, sourceManager)
                                         } ?: "Источник ${index + 1}"
                                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text(
@@ -1043,6 +1081,38 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             )
         }
     }
+
+    // KMK -->
+    @Composable
+    private fun ManualRun(run: LibraryUpdateSummary, label: String) {
+        val mode = when (run.adaptiveSourceConcurrency) {
+            true -> stringResource(KMR.strings.takimi_source_adaptive)
+            false -> stringResource(KMR.strings.takimi_run_fixed, run.perSourceConcurrency?.toString() ?: "—")
+            null -> "—"
+        }
+        val details = when (run.fetchDetails) {
+            true -> stringResource(KMR.strings.takimi_update_mode_full)
+            false -> stringResource(KMR.strings.takimi_update_mode_chapters)
+            null -> "—"
+        }
+        val seconds = run.elapsedMillis / 1000
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                stringResource(KMR.strings.takimi_run_time, label, seconds / 60, seconds % 60),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text("$mode · $details", style = MaterialTheme.typography.bodyMedium)
+            run.tail?.durationMillis?.let {
+                Text(stringResource(KMR.strings.takimi_tail_duration, it / 1000))
+            }
+            Text(
+                stringResource(KMR.strings.takimi_run_counts, run.queued, run.attempted ?: 0, run.failed, run.deferred, run.skipped),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+    // KMK <--
 
     @Composable
     private fun UpdateSummaryOverview(summary: LibraryUpdateSummary) {

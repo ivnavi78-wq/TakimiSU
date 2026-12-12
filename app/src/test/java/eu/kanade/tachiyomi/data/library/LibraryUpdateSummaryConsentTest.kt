@@ -170,4 +170,65 @@ class LibraryUpdateSummaryConsentTest {
         assertNull(TakimiTimings.exportSnapshot(store, consent))
         assertEquals(emptyMap<TakimiTimings.Metric, TakimiTimings.Bucket>(), TakimiTimings.exportSnapshot(store, next)?.current)
     }
+
+    // KMK -->
+    @Test
+    fun `manual comparison survives retries schedule and cancellation but not consent withdrawal`() {
+        LibraryUpdateSummary.setEnabled(store, true)
+        val token = requireNotNull(LibraryUpdateSummary.begin(store))
+        val fixed = report.copy(
+            versionCode = 199,
+            selectionScope = "all_library",
+            automatic = false,
+            attempted = 1,
+            perSourceConcurrency = 2,
+            adaptiveSourceConcurrency = false,
+            fetchDetails = true,
+        )
+        val adaptive = fixed.copy(elapsedMillis = 888, adaptiveSourceConcurrency = true, failed = 1, successful = 0)
+        fun save(sample: LibraryUpdateSummary) = LibraryUpdateSummary.save(store, token, sample)
+        fun export() = requireNotNull(TakimiTimings.exportSnapshot(store, token))
+        save(fixed)
+        save(fixed.copy(selectionScope = "selected_titles"))
+        save(adaptive)
+        assertEquals(listOf(fixed), export().updateHistory)
+        val interrupted = fixed.copy(status = "cancelled", successful = 0)
+        for (later in listOf(
+            fixed.copy(automatic = true),
+            fixed.copy(selectionScope = "category"),
+            fixed.copy(attempted = 0, successful = 0, deferred = 1),
+            fixed.copy(successful = 0),
+            interrupted,
+        )) {
+            save(later)
+            val snapshot = export()
+            assertEquals(later, snapshot.lastUpdate)
+            assertEquals(listOf(adaptive, fixed), requireNotNull(snapshot.lastUpdate).manualRuns(snapshot.updateHistory))
+        }
+        val last = fixed.copy(elapsedMillis = 770)
+        save(last)
+        assertEquals(listOf(adaptive), export().updateHistory)
+        LibraryUpdateSummary.clear(store)
+        save(fixed)
+        assertNull(TakimiTimings.exportSnapshot(store, token))
+        val next = requireNotNull(LibraryUpdateSummary.begin(store))
+        assertEquals(emptyList<LibraryUpdateSummary>(), LibraryUpdateSummary.history(store, next))
+        assertEquals("", LibraryUpdateSummary.preference(store).get())
+    }
+
+    @Test
+    fun `comparison is bounded separately from older builds even when durations repeat`() {
+        val manual = report.copy(versionCode = 199, selectionScope = "all_library", automatic = false, attempted = 1)
+        val old = (198 downTo 196).map { manual.copy(versionCode = it) }
+        val history = manual.archiveAfter(manual, old)
+        assertEquals(listOf(199, 198, 197), history.map { it.versionCode })
+        assertEquals(listOf(manual, manual), manual.manualRuns(history))
+        val newer = manual.copy(versionCode = 200)
+        val next = newer.archiveAfter(manual, history)
+        assertEquals(listOf(199, 198), next.map { it.versionCode })
+        assertEquals(listOf(newer), newer.manualRuns(next))
+        val legacy = manual.copy(attempted = null)
+        assertEquals(emptyList<LibraryUpdateSummary>(), legacy.manualRuns(old))
+    }
+    // KMK <--
 }

@@ -62,7 +62,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
@@ -97,6 +96,7 @@ import tachiyomi.domain.library.service.LibraryPreferences.Companion.MANGA_NON_C
 import tachiyomi.domain.library.service.LibraryPreferences.Companion.MANGA_NON_READ
 import tachiyomi.domain.library.service.LibraryPreferences.Companion.MANGA_OUTSIDE_RELEASE_PERIOD
 import tachiyomi.domain.libraryUpdateError.interactor.DeleteLibraryUpdateErrors
+import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrors
 import tachiyomi.domain.libraryUpdateError.interactor.InsertLibraryUpdateErrors
 import tachiyomi.domain.libraryUpdateError.model.LibraryUpdateError
 import tachiyomi.domain.libraryUpdateErrorMessage.interactor.InsertLibraryUpdateErrorMessages
@@ -118,6 +118,7 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.time.Instant
 import java.time.ZonedDateTime
+import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
@@ -159,6 +160,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     // KMK -->
     private val libraryUpdateStatus: LibraryUpdateStatus = Injekt.get()
     private val deleteLibraryUpdateErrors: DeleteLibraryUpdateErrors = Injekt.get()
+    private var previousErrors: Map<Long, LibraryUpdateError>? = null
     private val insertLibraryUpdateErrors: InsertLibraryUpdateErrors = Injekt.get()
     private val insertLibraryUpdateErrorMessages: InsertLibraryUpdateErrorMessages = Injekt.get()
     private val chapterRepository: ChapterRepository = Injekt.get()
@@ -384,7 +386,16 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         queueExclusions.clear()
         val target = inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS
         val automaticChapterUpdate = WORK_NAME_AUTO in tags && target == Target.CHAPTERS
+        // KMK --> The worker owns this immutable snapshot. Never clear a newer failure from the title screen.
         if (target == Target.CHAPTERS) {
+            previousErrors = try {
+                Injekt.get<GetLibraryUpdateErrors>().snapshot(targetMangaIds)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                logcat(LogPriority.WARN) { "Update errors unavailable, skipping smart exclusions and error cleanup" }
+                null
+            }
             val favorites = libraryManga.mapTo(HashSet()) { it.manga.id.toString() }
             synchronized(deferredIdsLock) {
                 val previous = deferredIdsPref.get()
@@ -393,6 +404,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             }
         }
         val deferredIds = deferredIdsPref.get()
+        // KMK <--
         // SY -->
         val groupLibraryUpdateType = libraryPreferences.groupLibraryUpdateType().get()
         // SY <--
@@ -496,16 +508,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
         val restrictions = TakimiUpdateAccelerator.activeSmartRestrictions(automaticChapterUpdate, libraryPreferences.autoUpdateMangaRestrictions().get())
         val (_, fetchWindowUpperBound) = fetchInterval.getWindow(ZonedDateTime.now())
-        val smartWindowActive = automaticChapterUpdate && categoryId == -1L &&
+        // KMK -->
+        val smartWindowActive = previousErrors != null && automaticChapterUpdate && categoryId == -1L &&
             group == LibraryGroup.BY_DEFAULT &&
             TakimiUpdateAccelerator.isSmartWindowEnabled(Injekt.get<PreferenceStore>())
         val nowForSmartWindowMs = System.currentTimeMillis()
-        val failedMangaIds = if (smartWindowActive) {
-            Injekt.get<tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrorWithRelations>()
-                .subscribeAll().first().map { it.mangaId }.toSet()
-        } else {
-            emptySet<Long>()
-        }
+        val failedMangaIds = previousErrors.orEmpty().keys
+        // KMK <--
         val uniqueManga = listToUpdate.distinctBy { it.manga.id }
         selectedScopeSize = uniqueManga.size
         releasePriorityIds = if (smartWindowActive) {
@@ -636,8 +645,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val remainingSources = MutableStateFlow(mangaToUpdate.map { it.manga.source }.distinct().size)
         val progressCount = AtomicInt(0)
         val currentlyUpdatingManga = CopyOnWriteArrayList<Manga>()
-        val newUpdates = CopyOnWriteArrayList<Pair<Manga, Array<Chapter>>>()
-        val failedUpdates = CopyOnWriteArrayList<Pair<Manga, String?>>()
+        // KMK --> Consumers read new chapters only after all writers have joined.
+        val newUpdates = Collections.synchronizedList(mutableListOf<Pair<Manga, Array<Chapter>>>())
+        val failedCount = AtomicInteger(0)
+        // KMK <--
         val hasDownloads = AtomicBoolean(false)
         // KMK -->
         val attemptedCount = if (diagnosticConsent != null) AtomicInteger(0) else null
@@ -652,7 +663,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             failureReasons.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
         }
         suspend fun saveFailure(manga: Manga, message: String?, markRadarBroken: Boolean = manga.source != MERGED_SOURCE_ID) {
-            failedUpdates.add(manga to message)
+            // KMK -->
+            failedCount.incrementAndGet()
+            // KMK <--
             try {
                 writeErrorToDB(manga to message, markRadarBroken = markRadarBroken)
             } catch (e: CancellationException) {
@@ -924,7 +937,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             chaptersUpdated = false
                                                             throw it
                                                         }
-                                                        clearErrorFromDB(mangaId = manga.id)
+                                                        // KMK -->
+                                                        previousErrors?.get(manga.id)?.let { deleteLibraryUpdateErrors.afterRefresh(it) }
+                                                        // KMK <--
                                                         SourceRadar.clearBrokenError(manga.id)
                                                         clearDeferred(manga.id)
                                                         if (sourceId != MERGED_SOURCE_ID) {
@@ -978,8 +993,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                         val errorMessage = when (e) {
                                                             is NoChaptersException ->
                                                                 context.stringResource(MR.strings.no_chapters_error)
-                                                            // failedUpdates will already have the source,
-                                                            // don't need to copy it into the message
                                                             is SourceNotInstalledException -> context.stringResource(
                                                                 MR.strings.loader_not_implemented_error,
                                                             )
@@ -1135,17 +1148,15 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 }
             }
 
-            if (failedUpdates.isNotEmpty()) {
-                notifier.showUpdateErrorNotification(
-                    failedUpdates.size,
-                )
-            }
+            // KMK -->
+            if (failedCount.get() > 0) notifier.showUpdateErrorNotification(failedCount.get())
+            // KMK <--
             summaryStatus = "completed"
         } catch (e: CancellationException) {
             summaryStatus = "cancelled"
             throw e
         } finally {
-            // Keep only the last aggregate, never title IDs, URLs or raw errors.
+            // Store only aggregate measurements, never title IDs, URLs or raw errors.
             runCatching {
                 if (diagnosticConsent != null) {
                     val orderedTimings = sourceTimings.entries.sortedWith(
@@ -1170,7 +1181,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             successful = successfulCount.get(),
                             deferred = deferredCount.get(),
                             skipped = skippedCount.get(),
-                            failed = failedUpdates.size,
+                            failed = failedCount.get(),
                             newTitles = newUpdates.size,
                             newChapters = newUpdates.sumOf { it.second.size.toLong() },
                             status = summaryStatus,
@@ -1496,10 +1507,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     }
 
     // KMK -->
-    private suspend fun clearErrorFromDB(mangaId: Long) {
-        deleteLibraryUpdateErrors.deleteMangaError(mangaIds = listOf(mangaId))
-    }
-
     private suspend fun writeErrorToDB(error: Pair<Manga, String?>, markRadarBroken: Boolean = true) {
         val errorMessage = error.second ?: context.stringResource(MR.strings.unknown_error)
         val errorMessageId = insertLibraryUpdateErrorMessages.insert(
@@ -1510,22 +1517,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             LibraryUpdateError(id = -1L, mangaId = error.first.id, messageId = errorMessageId),
         )
         if (markRadarBroken) SourceRadar.markBrokenError(error.first.id, errorMessage)
-    }
-
-    private suspend fun writeErrorsToDB(errors: List<Pair<Manga, String?>>) {
-        val libraryErrors = errors.groupBy({ it.second }, { it.first })
-        val errorMessages = insertLibraryUpdateErrorMessages.insertAll(
-            libraryUpdateErrorMessages = libraryErrors.keys.map { errorMessage ->
-                LibraryUpdateErrorMessage(-1L, errorMessage.orEmpty())
-            },
-        )
-        val errorList = mutableListOf<LibraryUpdateError>()
-        errorMessages.forEach {
-            libraryErrors[it.second]?.forEach { manga ->
-                errorList.add(LibraryUpdateError(id = -1L, mangaId = manga.id, messageId = it.first))
-            }
-        }
-        insertLibraryUpdateErrors.insertAll(errorList)
     }
     // KMK <--
 

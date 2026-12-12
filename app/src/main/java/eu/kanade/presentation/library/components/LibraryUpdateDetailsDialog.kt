@@ -423,7 +423,7 @@ private fun UpdateMetric(label: String, value: Int, color: Color, modifier: Modi
 }
 
 @Composable
-private fun updateSourceName(id: Long, manager: SourceManager): String {
+internal fun updateSourceName(id: Long, manager: SourceManager): String {
     manager.get(id)?.let { return it.name }
     val name by produceState<String?>(null, id, manager) {
         value = try {

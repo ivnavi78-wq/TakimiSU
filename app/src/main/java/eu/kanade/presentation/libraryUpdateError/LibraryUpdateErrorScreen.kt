@@ -73,7 +73,9 @@ fun LibraryUpdateErrorScreen(
     onErrorsDelete: () -> Unit,
     onErrorDelete: (Long) -> Unit,
     onErrorSelected: (LibraryUpdateErrorItem, Boolean, Boolean) -> Unit,
-    onSmartRepairClicked: () -> Unit = {},
+    // KMK -->
+    onSmartRepairClicked: (List<LibraryUpdateErrorItem>) -> Unit,
+    // KMK <--
     navigateUp: () -> Unit,
 ) {
     BackHandler(enabled = state.selectionMode, onBack = { onSelectAll(false) })
@@ -140,14 +142,18 @@ fun LibraryUpdateErrorScreen(
                 onClickSelectAll = { onSelectAll(true) },
                 onClickInvertSelection = onInvertSelection,
                 onClickDeleteErrors = onErrorsDelete,
-                onSmartRepairClicked = onSmartRepairClicked,
+                // KMK -->
+                onSmartRepairClicked = { onSmartRepairClicked(state.selected) },
+                // KMK <--
                 scrollBehavior = scrollBehavior,
             )
         },
         bottomBar = {
             if (!state.selectionMode && state.items.isNotEmpty()) {
                 androidx.compose.material3.Button(
-                    onClick = onSmartRepairClicked,
+                    // KMK -->
+                    onClick = { onSmartRepairClicked(state.items) },
+                    // KMK <--
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
                 ) { Text(stringResource(KMR.strings.error_log_radar)) }
             }
@@ -189,6 +195,9 @@ fun LibraryUpdateErrorScreen(
                         onClick = onClick,
                         onClickCover = onClickCover,
                         onDelete = onErrorDelete,
+                        // KMK -->
+                        onRepair = onSmartRepairClicked,
+                        // KMK <--
                     )
                 }
             }

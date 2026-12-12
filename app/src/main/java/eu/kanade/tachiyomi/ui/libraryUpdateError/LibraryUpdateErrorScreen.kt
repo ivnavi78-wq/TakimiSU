@@ -23,7 +23,9 @@ class LibraryUpdateErrorScreen : Screen() {
         // KMK -->
         val state by screenModel.state.collectAsStateWithLifecycle()
         // KMK <--
-        var showSmartRepairDialog by remember { mutableStateOf(false) }
+        // KMK --> Pin the chosen rows and their messages for the lifetime of this preview.
+        var repair by remember { mutableStateOf<LibraryUpdateErrorScreenState?>(null) }
+        // KMK <--
 
         LibraryUpdateErrorScreen(
             state = state,
@@ -40,17 +42,20 @@ class LibraryUpdateErrorScreen : Screen() {
             onErrorsDelete = screenModel::deleteSelected,
             onErrorDelete = screenModel::delete,
             onErrorSelected = screenModel::toggleSelection,
-            onSmartRepairClicked = { showSmartRepairDialog = true },
+            // KMK -->
+            onSmartRepairClicked = { items -> repair = state.copy(items = items) },
+            // KMK <--
             navigateUp = navigator::pop,
         )
 
-        if (showSmartRepairDialog) {
+        // KMK -->
+        repair?.let { snapshot ->
             TakimiErrorRepairDialog(
-                items = if (state.selectionMode) state.selected else state.items,
-                messages = state.messages,
-                fromManualSelection = state.selectionMode,
-                onDismiss = { showSmartRepairDialog = false },
+                items = snapshot.items,
+                messages = snapshot.messages,
+                onDismiss = { repair = null },
             )
         }
+        // KMK <--
     }
 }

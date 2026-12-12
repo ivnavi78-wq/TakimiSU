@@ -16,6 +16,15 @@ class GetLibraryUpdateErrors(
         return libraryUpdateErrorRepository.getAllAsFlow()
     }
 
+    // KMK -->
+    suspend fun snapshot(mangaIds: Set<Long>?): Map<Long, LibraryUpdateError> {
+        val rows = if (mangaIds == null) await() else libraryUpdateErrorRepository.getSelectedErrors(mangaIds)
+        return rows.associateBy { it.mangaId }
+    }
+
+    suspend fun favoriteMessage(mangaId: Long): String? = libraryUpdateErrorRepository.getFavoriteErrorMessage(mangaId)
+    // KMK <--
+
     suspend fun await(): List<LibraryUpdateError> {
         return libraryUpdateErrorRepository.getAll()
     }

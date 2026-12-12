@@ -71,6 +71,7 @@ def main():
         benchmark_dependent_guards(db)
         benchmark_sync_identity_map(db)
         benchmark_history_lookup(db)
+        benchmark_update_errors(db)
 
 
 def benchmark_sync_comparison(db, title_count=2000):
@@ -198,6 +199,29 @@ def benchmark_sync_identity_map(db):
     assert sorted(expected) == sorted(rows)
     print(f"Sync identity map: materialized rows {len(all_rows)} -> {len(rows)}; "
           f"VM steps {all_steps} -> {steps}; SQL queries 1 -> {calls}; equivalent incoming matches")
+
+
+# KMK -->
+def benchmark_update_errors(db):
+    """All titles succeed. Compare only the error lookup portion of the chapter update."""
+    db.executescript(schema("libraryUpdateError", "getAllErrors"))
+    lookup = query("libraryUpdateError", "getFirstMangaErrorId").replace(":mangaIds", "(?)")
+    all_errors = query("libraryUpdateError", "getAllErrors")
+    for size in (0, 200, 1805):
+        db.execute("DELETE FROM libraryUpdateError")
+        db.executemany(query("libraryUpdateError", "upsert"),
+                       ({"mangaId": i, "messageId": 1} for i in range(1, size + 1)))
+        original, steps = {}, 0
+        for manga_id in range(1, 1806):
+            rows, count, _ = measure(db, lookup, (manga_id,))
+            steps += count
+            if rows:
+                original[manga_id] = rows[0][0]
+        rows, now, _ = measure(db, all_errors, ())
+        assert original == {row[1]: row[0] for row in rows}
+        print(f"Update error lookup: {size} previous errors; SELECTs 1805 -> 1; "
+              f"VM steps {steps} -> {now}; equivalent error IDs")
+# KMK <--
 
 
 def benchmark_history_lookup(db):

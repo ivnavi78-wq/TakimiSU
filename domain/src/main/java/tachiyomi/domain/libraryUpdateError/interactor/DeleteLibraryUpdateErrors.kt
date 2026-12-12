@@ -21,6 +21,16 @@ class DeleteLibraryUpdateErrors(
     }
     // KMK <--
 
+    // KMK --> A completed refresh should never discard an error written while it was in flight.
+    suspend fun afterRefresh(reviewed: LibraryUpdateError) = withNonCancellableContext {
+        try {
+            libraryUpdateErrorRepository.deleteAfterRefresh(reviewed)
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e)
+        }
+    }
+    // KMK <--
+
     suspend fun deleteAll() = withNonCancellableContext {
         try {
             libraryUpdateErrorRepository.deleteAll()

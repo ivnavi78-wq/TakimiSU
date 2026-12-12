@@ -156,6 +156,69 @@ class RestoreSqlTest(unittest.TestCase):
         self.db.execute(query("libraryUpdateError", "deleteErrors").replace(":_ids", "(?)"), (reviewed[0],))
         self.assertIsNone(self.db.execute(lookup, params).fetchone())
 
+    def test_late_refresh_can_only_dismiss_the_observed_failure(self):
+        self.db.executescript(schema("libraryUpdateError", "getAllErrors"))
+        write = query("libraryUpdateError", "upsert")
+        clear = query("libraryUpdateError", "deleteAfterRefresh")
+        read = query("libraryUpdateError", "getAllErrors")
+        self.db.execute(write, {"mangaId": 1, "messageId": 10})
+        snapshot = self.db.execute(read).fetchone()
+        args = dict(zip(("id", "mangaId", "messageId", "lastUpdate"), snapshot))
+        self.db.execute(write, {"mangaId": 1, "messageId": 20})
+        self.assertEqual(self.db.execute(clear, args).rowcount, 0)
+        self.db.execute("UPDATE libraryUpdateError SET message_id=10, last_update=:now", {"now": snapshot[3]+1})
+        self.assertEqual(self.db.execute(clear, args).rowcount, 0)
+        args["lastUpdate"] += 1
+        self.assertEqual(self.db.execute(clear, dict(args, mangaId=2)).rowcount, 0)
+        self.assertEqual(self.db.execute(clear, dict(args, id=999)).rowcount, 0)
+        self.assertEqual(self.db.execute(clear, args).rowcount, 1)
+        self.assertIsNone(self.db.execute(read).fetchone())
+
+    def test_same_second_retry_and_return_to_previous_message_invalidate_review(self):
+        self.db.executescript(schema("libraryUpdateError", "getAllErrors"))
+        # Freeze the clock for all writes, including a repeated failure with identical text.
+        self.db.create_function("strftime", 2, lambda fmt, when: "1800000000")
+        save = query("libraryUpdateError", "upsert")
+        clear = query("libraryUpdateError", "deleteAfterRefresh")
+        read = query("libraryUpdateError", "getAllErrors")
+        self.db.execute(save, {"mangaId": 1, "messageId": 10})
+        original = self.db.execute(read).fetchone()
+        stale = dict(zip(("id", "mangaId", "messageId", "lastUpdate"), original))
+        for index, message in enumerate((10, 20, 10), 1):
+            self.db.execute(save, {"mangaId": 1, "messageId": message})
+            current = self.db.execute(read).fetchone()
+            self.assertEqual(current, (original[0], 1, message, original[3] + index))
+            self.assertEqual(self.db.execute(clear, stale).rowcount, 0)
+        self.assertEqual(self.db.execute(clear, dict(stale, lastUpdate=current[3])).rowcount, 1)
+
+    def test_error_snapshot_observes_only_requested_titles_across_batches(self):
+        self.db.executescript(schema("libraryUpdateError", "getAllErrors"))
+        self.db.executemany(query("libraryUpdateError", "upsert"),
+                            ({"mangaId": i, "messageId": 7} for i in range(1, 2001)))
+        selected = list(range(1, 1806, 2))
+        sql = query("libraryUpdateError", "getSelectedErrors")
+        snapshot = {}
+        for offset in range(0, len(selected), 500):
+            batch = selected[offset:offset + 500]
+            cursor = self.db.execute(sql.replace(":mangaIds", "(" + ",".join("?" for _ in batch) + ")"), batch)
+            snapshot.update({row[1]: row[0] for row in cursor})
+        self.assertEqual(set(selected), set(snapshot))
+        self.assertEqual(len(selected), len(set(snapshot.values())))
+
+    def test_radar_reads_only_current_favorite_error(self):
+        self.db.executescript(schema("libraryUpdateError", "getAllErrors"))
+        self.db.executescript(schema("libraryUpdateErrorMessage", "getAllErrorMessages"))
+        self.db.executemany("INSERT INTO libraryUpdateErrorMessage VALUES (?,?)", [(1, "old"), (2, "login")])
+        write = query("libraryUpdateError", "upsert")
+        read = query("libraryUpdateError", "getFavoriteErrorMessage").replace(":mangaId", "?")
+        self.db.executemany(write, [{"mangaId": m, "messageId": msg} for m, msg in [(1, 1), (2, 1), (1, 2)]])
+        self.assertEqual(self.db.execute(read, (1,)).fetchall(), [("login",)])
+        self.assertEqual(self.db.execute(read, (2,)).fetchall(), [("old",)])
+        self.db.execute("UPDATE mangas SET favorite=0 WHERE _id=1")
+        self.assertIsNone(self.db.execute(read, (1,)).fetchone())
+        self.db.execute("DELETE FROM libraryUpdateErrorMessage WHERE _id=1")
+        self.assertIsNone(self.db.execute(read, (2,)).fetchone())
+
     def test_update_error_lookup_and_cleanup_are_limited_to_requested_titles(self):
         self.db.executescript(schema("libraryUpdateError", "getAllErrors"))
         for manga_id in (1, 2, 3):

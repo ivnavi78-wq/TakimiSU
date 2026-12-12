@@ -244,12 +244,13 @@ internal data class LibraryUpdateSummary(
         ) = synchronized(lock) {
             if (token.isNotEmpty() && consentPreference(store).get() == token) {
                 val previous = decode(preference(store).get())
-                if (previous != null && previous.versionCode != summary.versionCode) {
-                    val archive = (listOf(previous) + readHistory(store))
-                        .filter { it.versionCode != summary.versionCode }
-                        .distinctBy { it.versionCode }.take(2)
-                    historyPreference(store).set(Json.encodeToString(historySerializer, archive))
+                // KMK --> The current report stays separate. Do not rewrite history for every small retry.
+                if (previous != null && (previous.versionCode != summary.versionCode || previous.isManualRun || summary.isManualRun)) {
+                    val history = readHistory(store)
+                    val archive = summary.archiveAfter(previous, history)
+                    if (archive != history) historyPreference(store).set(Json.encodeToString(historySerializer, archive))
                 }
+                // KMK <--
                 val encoded = Json.encodeToString(serializer(), summary)
                 localSources = LocalSources(token, encoded, localSourceIds.toList())
                 preference(store).set(encoded)
@@ -257,6 +258,25 @@ internal data class LibraryUpdateSummary(
         }
     }
 }
+
+// KMK --> Keep two completed whole-library runs including the latest, plus one report per older build.
+private val LibraryUpdateSummary.isManualRun: Boolean
+    get() = versionCode != null && automatic == false && selectionScope == "all_library" &&
+        status == "completed" && queued > 0 && unfinished == 0 && attempted != null && attempted > 0
+
+internal fun LibraryUpdateSummary.archiveAfter(
+    previous: LibraryUpdateSummary,
+    history: List<LibraryUpdateSummary>,
+): List<LibraryUpdateSummary> {
+    val reports = listOf(previous) + history
+    val sameBuild = reports.filter { it.versionCode == versionCode && it.isManualRun }
+    val older = reports.filter { it.versionCode != versionCode }.distinctBy { it.versionCode }.take(2)
+    return sameBuild.take(if (isManualRun) 1 else 2) + older
+}
+
+internal fun LibraryUpdateSummary.manualRuns(history: List<LibraryUpdateSummary>): List<LibraryUpdateSummary> =
+    (listOf(this) + history).filter { it.versionCode == versionCode && it.isManualRun }.take(2)
+// KMK <--
 
 internal fun libraryUpdateDeferredReasonLabel(reason: String): String = when (reason) {
     "offline" -> "Нет подключения к сети"

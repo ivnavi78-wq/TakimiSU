@@ -46,9 +46,13 @@ internal object RadarErrorPolicy {
         }
     }
 
-    fun repairCategory(message: String): RadarErrorCategory = when (classify(message)) {
+    // KMK -->
+    fun repairCategory(message: String): RadarErrorCategory = repairCategory(classify(message))
+
+    fun repairCategory(kind: Kind): RadarErrorCategory = when (kind) {
         Kind.URL_CHANGED -> RadarErrorCategory.URL_OR_404
         Kind.MISSING_SOURCE -> RadarErrorCategory.DEAD_OR_MISSING_SOURCE
         else -> RadarErrorCategory.TEMPORARY_OR_AUTH
     }
+    // KMK <--
 }

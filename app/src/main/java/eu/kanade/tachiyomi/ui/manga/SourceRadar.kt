@@ -40,7 +40,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -59,8 +58,7 @@ import tachiyomi.domain.chapter.service.ChapterCoverage
 import tachiyomi.domain.chapter.service.ChapterIdentity
 import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.chapter.service.missingChapterRanges
-import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrorWithRelations
-import tachiyomi.domain.libraryUpdateErrorMessage.interactor.GetLibraryUpdateErrorMessages
+import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrors
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
@@ -1494,10 +1492,9 @@ class SourceRadar(
         suspend fun detectUpdateErrorForManga(mangaId: Long): String? {
             brokenErrorsByManga[mangaId]?.let { return it }
             return runCatching {
-                val errors = Injekt.get<GetLibraryUpdateErrorWithRelations>().subscribeAll().first()
-                val err = errors.firstOrNull { it.mangaId == mangaId } ?: return@runCatching null
-                val msgs = Injekt.get<GetLibraryUpdateErrorMessages>().await()
-                msgs.firstOrNull { it.id == err.messageId }?.message
+                // KMK --> A single indexed lookup also keeps the error and message in one snapshot.
+                Injekt.get<GetLibraryUpdateErrors>().favoriteMessage(mangaId)
+                // KMK <--
             }.onFailure { if (it is CancellationException) throw it }.getOrNull()
         }
 

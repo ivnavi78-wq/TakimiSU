@@ -41,7 +41,7 @@ internal data class SourceFailureSignal(
         private val explicitStatus = Regex("""\bhttp(?:\s+error|\s+status(?:\s+code)?)?\s*[:=]?\s*(\d{3})\b""")
         private val bareStatus = Regex("""^[1-5]\d{2}$""")
         private val authRequirement = Regex("""\b(?:authentication (?:required|failed|needed)|authorization (?:required|failed|needed)|unauthorized|login (?:required|failed|needed)|(?:please|must|need to) (?:log in|sign in|login)|not (?:logged|signed) in)\b""")
-        private val russianAuthRequirement = Regex("""(?:необходим[ао]?|требуется|нужна|пройдите|выполните|ошибка)\s+(?:повторная\s+)?авторизац|авторизац\w*\s+(?:необходима|требуется|не выполнена|не удалась)|(?:войдите|авторизуйтесь)""")
+        private val russianAuthRequirement = Regex("""(?:необходим[ао]?|требуется|нужна|пройдите|выполните|ошибка)\s+(?:повторная\s+)?авторизац|авторизац\w*\s+(?:необходима|требуется|не выполнена|не удалась)|(?:войдите|авторизуйтесь)|(?:требуется|необходим)\s+вход""")
         private val urlText = Regex("""https?://\S+""")
         private val explicitChallenge = Regex("""\b(?:cloudflare\s+(?:challenge|protection|blocked|bypass|error)|captcha\s+(?:required|failed|challenge)|(?:solve|complete|verify|blocked by)\s+(?:a\s+)?captcha|ddos\s+protection|just a moment)\b""")
         private val explicitRateLimit = Regex("""\b(?:too many requests|rate limit(?:ed| exceeded| reached)|rate-limit(?:ed| exceeded| reached))\b""")

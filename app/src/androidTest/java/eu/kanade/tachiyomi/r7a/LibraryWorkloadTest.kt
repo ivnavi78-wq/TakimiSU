@@ -54,6 +54,10 @@ import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.libraryUpdateError.interactor.DeleteLibraryUpdateErrors
 import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrorWithRelations
 import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrors
+import tachiyomi.domain.libraryUpdateError.interactor.InsertLibraryUpdateErrors
+import tachiyomi.domain.libraryUpdateError.model.LibraryUpdateError
+import tachiyomi.domain.libraryUpdateErrorMessage.interactor.InsertLibraryUpdateErrorMessages
+import tachiyomi.domain.libraryUpdateErrorMessage.model.LibraryUpdateErrorMessage
 import tachiyomi.domain.manga.interactor.FetchInterval
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.interactor.GetManga
@@ -80,7 +84,7 @@ class LibraryWorkloadTest {
     }
     private val sources = sizes.indices.map { DelayedSource(it) }
 
-    private enum class Scenario { TIMED, HOLD, HEALTHY, AUTH, AUTH_AGAIN, TIMEOUT, OFFLINE, REMOVED, FULL }
+    private enum class Scenario { TIMED, HOLD, HEALTHY, AUTH, AUTH_AGAIN, TIMEOUT, OFFLINE, REMOVED, REPLACED_ERROR, FULL }
 
     private class DelayedSource(val index: Int) : HttpSource() {
         override val name = "Queue fixture $index"
@@ -91,6 +95,7 @@ class LibraryWorkloadTest {
         @Volatile
         var scenario = Scenario.TIMED
         val resume = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val finishRetry = kotlinx.coroutines.CompletableDeferred<Unit>()
         val seen = ConcurrentHashMap.newKeySet<String>()
 
         override suspend fun getMangaUpdate(
@@ -103,6 +108,7 @@ class LibraryWorkloadTest {
             if (!seen.add(manga.url)) check(scenario == Scenario.OFFLINE || scenario == Scenario.TIMEOUT)
             when (scenario) {
                 Scenario.REMOVED -> resume.await()
+                Scenario.REPLACED_ERROR -> finishRetry.await()
                 Scenario.FULL -> {
                     // Scaled latencies to finish within the worker budget. Chapter and metadata requests are combined.
                     val ordinal = manga.url.substringAfterLast('/').toInt()
@@ -249,7 +255,9 @@ class LibraryWorkloadTest {
         assertEquals(3, auth.successful)
         assertEquals(0, auth.deferred)
         val errors = Injekt.get<GetLibraryUpdateErrorWithRelations>()
-        assertEquals(3, errors.subscribeAll().first().count { it.mangaId in ids })
+        val initial = errors.subscribeAll().first().filter { it.mangaId in ids }
+        assertEquals(3, initial.size)
+        checkNewerError(source, manual, initial.first().mangaId, initial.first().messageId)
         assertEquals(ids.size, run(Scenario.HEALTHY).successful)
         assertTrue(errors.subscribeAll().first().none { it.mangaId in ids })
         source.seen.clear()
@@ -291,6 +299,27 @@ class LibraryWorkloadTest {
         assertEquals(3, run(Scenario.AUTH).failed)
         checkErrorNotification(source, manual)
         assertTrue(errors.subscribeAll().first().none { it.mangaId in ids })
+    }
+
+    private suspend fun checkNewerError(source: DelayedSource, manual: String, mangaId: Long, previous: Long) {
+        val errors = Injekt.get<GetLibraryUpdateErrors>()
+        source.seen.clear()
+        source.scenario = Scenario.REPLACED_ERROR
+        assertTrue(LibraryUpdateJob.startNow(context, mangaIds = listOf(mangaId)))
+        val prompt = "HTTP 401. Требуется вход"
+        try {
+            withTimeout(30_000) { while (source.seen.isEmpty()) delay(50) }
+            val messageId = Injekt.get<InsertLibraryUpdateErrorMessages>().insert(LibraryUpdateErrorMessage(-1L, prompt))
+            Injekt.get<InsertLibraryUpdateErrors>().upsert(LibraryUpdateError(-1L, mangaId, messageId))
+            assertTrue(errors.snapshot(setOf(mangaId)).getValue(mangaId).messageId != previous)
+        } finally {
+            source.finishRetry.complete(Unit)
+        }
+        waitForWork(manual)
+        val result = checkNotNull(LibraryUpdateSummary.decode(LibraryUpdateSummary.preference(store).get()))
+        assertEquals(1, result.successful)
+        assertEquals(prompt, errors.favoriteMessage(mangaId))
+        assertEquals(prompt, eu.kanade.tachiyomi.ui.manga.SourceRadar.detectUpdateErrorForManga(mangaId))
     }
 
     private suspend fun checkErrorNotification(source: DelayedSource, manual: String) {

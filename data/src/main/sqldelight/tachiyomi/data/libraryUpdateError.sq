@@ -15,6 +15,24 @@ SELECT *
 FROM libraryUpdateError
 WHERE _id = :id;
 
+getSelectedErrors:
+SELECT *
+FROM libraryUpdateError
+WHERE manga_id IN :mangaIds;
+
+-- One atomic check for the background worker. The user-facing delete also
+-- needs to return the removed titles and keeps its existing transaction.
+deleteAfterRefresh:
+DELETE FROM libraryUpdateError
+WHERE _id = :id AND manga_id = :mangaId AND message_id = :messageId AND last_update = :lastUpdate;
+
+getFavoriteErrorMessage:
+SELECT msg.message
+FROM libraryUpdateError AS err
+JOIN libraryUpdateErrorMessage AS msg ON msg._id = err.message_id
+JOIN mangas AS m ON m._id = err.manga_id
+WHERE err.manga_id = :mangaId AND m.favorite = 1;
+
 getFirstMangaErrorId:
 SELECT _id
 FROM libraryUpdateError
@@ -32,7 +50,10 @@ ON CONFLICT(manga_id)
 DO UPDATE
 SET
     message_id = :messageId,
-    last_update = strftime('%s', 'now')
+    -- KMK --> Used for sorting and snapshot identity. Two identical failures
+    -- within one second must still invalidate the previous review.
+    last_update = MAX(last_update + 1, CAST(strftime('%s', 'now') AS INTEGER))
+    -- KMK <--
 WHERE manga_id = :mangaId;
 
 deleteAllErrors:

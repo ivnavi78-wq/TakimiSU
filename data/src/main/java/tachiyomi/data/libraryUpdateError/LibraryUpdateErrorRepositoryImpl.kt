@@ -37,6 +37,32 @@ class LibraryUpdateErrorRepositoryImpl(
         }
     }
 
+    // KMK -->
+    override suspend fun getSelectedErrors(mangaIds: Set<Long>): List<LibraryUpdateError> {
+        if (mangaIds.isEmpty()) return emptyList()
+        return handler.await(inTransaction = mangaIds.size > 500) {
+            mangaIds.chunked(500).flatMap {
+                libraryUpdateErrorQueries.getSelectedErrors(it, libraryUpdateErrorMapper).executeAsList()
+            }
+        }
+    }
+
+    override suspend fun deleteAfterRefresh(reviewed: LibraryUpdateError) {
+        handler.await {
+            libraryUpdateErrorQueries.deleteAfterRefresh(
+                id = reviewed.id,
+                mangaId = reviewed.mangaId,
+                messageId = reviewed.messageId,
+                lastUpdate = reviewed.lastUpdate,
+            )
+        }
+    }
+
+    override suspend fun getFavoriteErrorMessage(mangaId: Long): String? = handler.awaitOneOrNull {
+        libraryUpdateErrorQueries.getFavoriteErrorMessage(mangaId)
+    }
+    // KMK <--
+
     override suspend fun deleteAll() {
         return handler.await { libraryUpdateErrorQueries.deleteAllErrors() }
     }
