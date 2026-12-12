@@ -173,24 +173,35 @@ object SettingsAdvancedScreen : SearchableSettings {
             getDataSaverGroup(),
             getDataGroup(),
             Preference.PreferenceGroup(
-                title = "Диагностика и помощь",
+                // KMK -->
+                title = stringResource(KMR.strings.takimi_diagnostics_group),
                 preferenceItems = persistentListOf(
-                    /* SY --> Preference.PreferenceItem.SwitchPreference(
-                        preference = networkPreferences.verboseLogging(),
-                        title = stringResource(MR.strings.pref_verbose_logging),
-                        subtitle = stringResource(MR.strings.pref_verbose_logging_summary),
-                        onValueChanged = {
-                            context.toast(MR.strings.requires_app_restart)
-                            true
-                        },
-                    ), SY <-- */
                     Preference.PreferenceItem.TextPreference(
-                        title = stringResource(MR.strings.pref_debug_info),
-                        onClick = { navigator.push(DebugInfoScreen()) },
+                        title = stringResource(KMR.strings.takimi_diagnostics_entry),
+                        subtitle = stringResource(KMR.strings.takimi_diagnostics_entry_hint),
+                        onClick = { navigator.push(SettingsTakimiDiagnosticsScreen) },
                     ),
                     Preference.PreferenceItem.TextPreference(
-                        title = stringResource(MR.strings.pref_dump_crash_logs),
-                        subtitle = stringResource(MR.strings.pref_dump_crash_logs_summary),
+                        title = stringResource(MR.strings.pref_debug_info),
+                        subtitle = stringResource(KMR.strings.takimi_debug_info_hint),
+                        onClick = { navigator.push(DebugInfoScreen()) },
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = exhPreferences.logLevel(isDebugBuildType),
+                        entries = persistentMapOf(
+                            EHLogLevel.MINIMAL.ordinal to stringResource(KMR.strings.takimi_log_min),
+                            EHLogLevel.EXTRA.ordinal to stringResource(KMR.strings.takimi_log_extra),
+                            EHLogLevel.EXTREME.ordinal to stringResource(KMR.strings.takimi_log_extreme),
+                        ),
+                        title = stringResource(KMR.strings.takimi_log_level),
+                        subtitleProvider = { value, levels ->
+                            stringResource(KMR.strings.takimi_log_hint, levels[value] ?: levels.getValue(EHLogLevel.MINIMAL.ordinal))
+                        },
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(KMR.strings.takimi_share_build),
+                        subtitle = stringResource(KMR.strings.takimi_share_build_hint),
+                        // KMK <--
                         onClick = {
                             scope.launch {
                                 CrashLogUtil(context).dumpLogs()
@@ -814,18 +825,6 @@ object SettingsAdvancedScreen : SearchableSettings {
                             .joinToString(),
                     ),
                 ),
-                Preference.PreferenceItem.ListPreference(
-                    // KMK -->
-                    preference = exhPreferences.logLevel(isDebugBuildType),
-                    // KMK <--
-                    entries = EHLogLevel.entries.mapIndexed { index, ehLogLevel ->
-                        index to "${context.stringResource(ehLogLevel.nameRes)} (${
-                            context.stringResource(ehLogLevel.description)
-                        })"
-                    }.toMap().toImmutableMap(),
-                    title = stringResource(SYMR.strings.log_level),
-                    subtitle = stringResource(SYMR.strings.log_level_summary),
-                ),
                 run {
                     var enableEncryptDatabase by rememberSaveable { mutableStateOf(false) }
 
@@ -876,13 +875,10 @@ object SettingsAdvancedScreen : SearchableSettings {
                     )
                 },
                 Preference.PreferenceItem.TextPreference(
-                    title = stringResource(SYMR.strings.open_debug_menu),
-                    subtitle = remember {
-                        HtmlCompat.fromHtml(
-                            context.stringResource(SYMR.strings.open_debug_menu_summary),
-                            HtmlCompat.FROM_HTML_MODE_COMPACT,
-                        ).toAnnotatedString()
-                    },
+                    // KMK -->
+                    title = stringResource(KMR.strings.takimi_debug_title),
+                    subtitle = stringResource(KMR.strings.takimi_debug_hint),
+                    // KMK <--
                     onClick = { navigator.push(SettingsDebugScreen()) },
                 ),
             ),

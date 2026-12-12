@@ -15,7 +15,7 @@ import exh.source.NHENTAI_SOURCE_ID
 import exh.source.nHentaiSourceIds
 import exh.util.ThrottleManager
 import exh.util.jobScheduler
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.guava.await
 import kotlinx.serialization.protobuf.schema.ProtoBufSchemaGenerator
 import mihon.core.migration.MigrationContext
 import mihon.core.migration.MigrationJobFactory
@@ -31,13 +31,11 @@ import tachiyomi.domain.manga.interactor.GetFlatMetadataById
 import tachiyomi.domain.manga.interactor.GetSearchMetadata
 import tachiyomi.domain.manga.interactor.InsertFlatMetadata
 import tachiyomi.domain.source.service.SourceManager
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.util.UUID
 
-@Suppress("unused")
-object DebugFunctions {
+// KMK --> Directly called by the reviewed command list.
+internal object DebugFunctions {
     private val app: Application by injectLazy()
     private val handler: DatabaseHandler by injectLazy()
     private val sourceManager: SourceManager by injectLazy()
@@ -49,108 +47,100 @@ object DebugFunctions {
     private val getSearchMetadata: GetSearchMetadata by injectLazy()
     private val getAllManga: GetAllManga by injectLazy()
 
-    fun forceUpgradeMigration(): Boolean {
+    suspend fun forceUpgradeMigration(): Boolean {
         val migrationContext = MigrationContext(dryrun = false)
         val migrationJobFactory = MigrationJobFactory(migrationContext, Migrator.scope)
         val migrationStrategyFactory = MigrationStrategyFactory(migrationJobFactory) {}
         val strategy = migrationStrategyFactory.create(1, BuildConfig.VERSION_CODE)
-        return runBlocking { strategy(migrations).await() }
+        return strategy(migrations).await()
     }
 
-    fun forceSetupJobs(): Boolean {
+    suspend fun forceSetupJobs(): Boolean {
         val migrationContext = MigrationContext(dryrun = false)
         val migrationJobFactory = MigrationJobFactory(migrationContext, Migrator.scope)
         val migrationStrategyFactory = MigrationStrategyFactory(migrationJobFactory) {}
         val strategy = migrationStrategyFactory.create(0, BuildConfig.VERSION_CODE)
-        return runBlocking { strategy(migrations).await() }
+        return strategy(migrations).await()
     }
 
-    fun resetAgedFlagInExhManga() {
-        runBlocking {
-            getExhFavoriteMangaWithMetadata.await().forEach { manga ->
-                val meta = getFlatMetadataById.await(manga.id)?.raise<EHentaiSearchMetadata>() ?: return@forEach
-                // remove age flag
-                meta.aged = false
-                insertFlatMetadata.await(meta)
-            }
+    suspend fun resetAgedFlagInExhManga() {
+        getExhFavoriteMangaWithMetadata.await().forEach { manga ->
+            val meta = getFlatMetadataById.await(manga.id)?.raise<EHentaiSearchMetadata>() ?: return@forEach
+            // remove age flag
+            meta.aged = false
+            insertFlatMetadata.await(meta)
         }
     }
+
     private val throttleManager = ThrottleManager()
 
     fun getDelegatedSourceList(): String = AndroidSourceManager.currentDelegatedSources.map {
         it.value.sourceName + " : " + it.value.sourceId + " : " + it.value.factory
     }.joinToString(separator = "\n")
 
-    fun resetEHGalleriesForUpdater() {
+    suspend fun resetEHGalleriesForUpdater() {
         throttleManager.resetThrottle()
-        runBlocking {
-            val allManga = getExhFavoriteMangaWithMetadata.await()
+        val allManga = getExhFavoriteMangaWithMetadata.await()
 
-            val eh = sourceManager.getOrStub(EH_SOURCE_ID)
-            val ex = sourceManager.getOrStub(EXH_SOURCE_ID)
+        val eh = sourceManager.getOrStub(EH_SOURCE_ID)
+        val ex = sourceManager.getOrStub(EXH_SOURCE_ID)
 
-            allManga.forEach { manga ->
-                throttleManager.throttle()
+        allManga.forEach { manga ->
+            throttleManager.throttle()
 
-                updateMangaFromRemote(
-                    source = when (manga.source) {
-                        EH_SOURCE_ID -> eh
-                        EXH_SOURCE_ID -> ex
-                        else -> return@forEach
-                    },
-                    manga = manga,
-                    fetchDetails = true,
-                    // KMK -->
-                    manualFetch = true,
-                    // KMK <--
-                )
-            }
-        }
-    }
-
-    fun getEHMangaListWithAgedFlagInfo(): String {
-        return runBlocking {
-            val result = getExhFavoriteMangaWithMetadata.await().mapNotNull { manga ->
-                val meta = getFlatMetadataById.await(manga.id)?.raise<EHentaiSearchMetadata>()
+            updateMangaFromRemote(
+                source = when (manga.source) {
+                    EH_SOURCE_ID -> eh
+                    EXH_SOURCE_ID -> ex
+                    else -> return@forEach
+                },
+                manga = manga,
+                fetchDetails = true,
                 // KMK -->
-                meta?.let { "Aged: ${meta.aged}\t-\tTitle: ${manga.title}" }
+                manualFetch = true,
+                // KMK <--
+            )
+        }
+    }
+
+    suspend fun getEHMangaListWithAgedFlagInfo(): String {
+        val result = getExhFavoriteMangaWithMetadata.await().mapNotNull { manga ->
+            val meta = getFlatMetadataById.await(manga.id)?.raise<EHentaiSearchMetadata>()
+            // KMK -->
+            meta?.let { "Aged: ${meta.aged}\t-\tTitle: ${manga.title}" }
+        }
+        return (listOf("Count: ${result.size}") + result).joinToString(",\n")
+        // KMK <--
+    }
+
+    suspend fun countAgedFlagInExhManga(): Int {
+        return getExhFavoriteMangaWithMetadata.await()
+            .count { manga ->
+                val meta = getFlatMetadataById.await(manga.id)
+                    ?.raise<EHentaiSearchMetadata>()
+                    ?: return@count false
+                meta.aged
             }
-            listOf("Count: ${result.size}") + result
-            // KMK <--
-        }.joinToString(",\n")
     }
 
-    fun countAgedFlagInExhManga(): Int {
-        return runBlocking {
-            getExhFavoriteMangaWithMetadata.await()
-                .count { manga ->
-                    val meta = getFlatMetadataById.await(manga.id)
-                        ?.raise<EHentaiSearchMetadata>()
-                        ?: return@count false
-                    meta.aged
-                }
-        }
+    suspend fun addAllMangaInDatabaseToLibrary() {
+        handler.await { ehQueries.addAllMangaInDatabaseToLibrary() }
     }
 
-    fun addAllMangaInDatabaseToLibrary() {
-        runBlocking { handler.await { ehQueries.addAllMangaInDatabaseToLibrary() } }
+    suspend fun countMangaInDatabaseInLibrary() = getFavorites.await().size
+
+    suspend fun countMangaInDatabaseNotInLibrary() = getAllManga.await().count { !it.favorite }
+
+    suspend fun countMangaInDatabase() = getAllManga.await().size
+
+    suspend fun countMetadataInDatabase() = getSearchMetadata.await().size
+
+    suspend fun countMangaInLibraryWithMissingMetadata(): Int {
+        val known = getSearchMetadata.await().mapTo(hashSetOf()) { it.mangaId }
+        return getFavorites.await().count { it.id !in known }
     }
 
-    fun countMangaInDatabaseInLibrary() = runBlocking { getFavorites.await().size }
-
-    fun countMangaInDatabaseNotInLibrary() = runBlocking { getAllManga.await() }.count { !it.favorite }
-
-    fun countMangaInDatabase() = runBlocking { getAllManga.await() }.size
-
-    fun countMetadataInDatabase() = runBlocking { getSearchMetadata.await().size }
-
-    fun countMangaInLibraryWithMissingMetadata() = runBlocking {
-        runBlocking { getAllManga.await() }.count {
-            it.favorite && getSearchMetadata.await(it.id) == null
-        }
-    }
-
-    fun clearSavedSearches() = runBlocking { handler.await { saved_searchQueries.deleteAll() } }
+    suspend fun clearSavedSearches() = handler.await { saved_searchQueries.deleteAll() }
 
     fun listAllSources() = sourceManager.getAll().joinToString("\n") {
         "${it.id}: ${it.name} (${it.lang.uppercase()})"
@@ -171,9 +161,9 @@ object DebugFunctions {
         "${it.id}: ${it.name} (${it.lang.uppercase()})"
     }
 
-    fun convertAllEhentaiGalleriesToExhentai() = convertSources(EH_SOURCE_ID, EXH_SOURCE_ID)
+    suspend fun convertAllEhentaiGalleriesToExhentai() = convertSources(EH_SOURCE_ID, EXH_SOURCE_ID)
 
-    fun convertAllExhentaiGalleriesToEhentai() = convertSources(EXH_SOURCE_ID, EH_SOURCE_ID)
+    suspend fun convertAllExhentaiGalleriesToEhentai() = convertSources(EXH_SOURCE_ID, EH_SOURCE_ID)
 
     fun testLaunchEhentaiBackgroundUpdater() {
         EHentaiUpdateWorker.launchBackgroundTest(app)
@@ -183,9 +173,9 @@ object DebugFunctions {
         EHentaiUpdateWorker.scheduleBackground(app)
     }
 
-    fun listScheduledJobs() = app.jobScheduler.allPendingJobs.joinToString(",\n") { j ->
+    suspend fun listScheduledJobs() = app.jobScheduler.allPendingJobs.map { j ->
         val info = j.extras.getString("EXTRA_WORK_SPEC_ID")?.let {
-            app.workManager.getWorkInfoById(UUID.fromString(it)).get()
+            app.workManager.getWorkInfoById(UUID.fromString(it)).await()
         }
 
         if (info != null) {
@@ -209,117 +199,36 @@ object DebugFunctions {
             }
             """.trimIndent()
         }
-    }
+    }.joinToString(",\n")
 
     fun cancelAllScheduledJobs() = app.jobScheduler.cancelAll()
 
-    private fun convertSources(from: Long, to: Long) {
-        runBlocking {
-            handler.await { ehQueries.migrateSource(to, from) }
-        }
+    private suspend fun convertSources(from: Long, to: Long) {
+        handler.await { ehQueries.migrateSource(to, from) }
     }
 
-    /*fun copyEHentaiSavedSearchesToExhentai() {
-        runBlocking {
-            val source = sourceManager.get(EH_SOURCE_ID) as? CatalogueSource ?: return@runBlocking
-            val newSource = sourceManager.get(EXH_SOURCE_ID) as? CatalogueSource ?: return@runBlocking
-            val savedSearches = prefs.savedSearches().get().mapNotNull {
-                try {
-                    val id = it.substringBefore(':').toLong()
-                    if (id != source.id) return@mapNotNull null
-                    Json.decodeFromString<JsonSavedSearch>(it.substringAfter(':'))
-                } catch (t: RuntimeException) {
-                    // Load failed
-                    xLogE("Failed to load saved search!", t)
-                    t.printStackTrace()
-                    null
-                }
-            }.toMutableList()
-            savedSearches += prefs.savedSearches().get().mapNotNull {
-                try {
-                    val id = it.substringBefore(':').toLong()
-                    if (id != newSource.id) return@mapNotNull null
-                    Json.decodeFromString<JsonSavedSearch>(it.substringAfter(':'))
-                } catch (t: RuntimeException) {
-                    // Load failed
-                    xLogE("Failed to load saved search!", t)
-                    t.printStackTrace()
-                    null
-                }
-            }.filterNot { newSavedSearch -> savedSearches.any { it.name == newSavedSearch.name } }
-
-            val otherSerialized = prefs.savedSearches().get().filter {
-                !it.startsWith("${newSource.id}:")
-            }
-            val newSerialized = savedSearches.map {
-                "${newSource.id}:" + Json.encodeToString(it)
-            }
-            prefs.savedSearches().set((otherSerialized + newSerialized).toSet())
-        }
+    suspend fun fixReaderViewerBackupBug() {
+        handler.await { ehQueries.fixReaderViewerBackupBug() }
     }
 
-    fun copyExhentaiSavedSearchesToEHentai() {
-        runBlocking {
-            val source = sourceManager.get(EXH_SOURCE_ID) as? CatalogueSource ?: return@runBlocking
-            val newSource = sourceManager.get(EH_SOURCE_ID) as? CatalogueSource ?: return@runBlocking
-            val savedSearches = prefs.savedSearches().get().mapNotNull {
-                try {
-                    val id = it.substringBefore(':').toLong()
-                    if (id != source.id) return@mapNotNull null
-                    Json.decodeFromString<JsonSavedSearch>(it.substringAfter(':'))
-                } catch (t: RuntimeException) {
-                    // Load failed
-                    xLogE("Failed to load saved search!", t)
-                    t.printStackTrace()
-                    null
-                }
-            }.toMutableList()
-            savedSearches += prefs.savedSearches().get().mapNotNull {
-                try {
-                    val id = it.substringBefore(':').toLong()
-                    if (id != newSource.id) return@mapNotNull null
-                    Json.decodeFromString<JsonSavedSearch>(it.substringAfter(':'))
-                } catch (t: RuntimeException) {
-                    // Load failed
-                    xLogE("Failed to load saved search!", t)
-                    t.printStackTrace()
-                    null
-                }
-            }.filterNot { newSavedSearch -> savedSearches.any { it.name == newSavedSearch.name } }
-
-            val otherSerialized = prefs.savedSearches().get().filter {
-                !it.startsWith("${newSource.id}:")
-            }
-            val newSerialized = savedSearches.map {
-                "${newSource.id}:" + Json.encodeToString(it)
-            }
-            prefs.savedSearches().set((otherSerialized + newSerialized).toSet())
-        }
-    }*/
-
-    fun fixReaderViewerBackupBug() {
-        runBlocking { handler.await { ehQueries.fixReaderViewerBackupBug() } }
+    suspend fun resetReaderViewerForAllManga() {
+        handler.await { ehQueries.resetReaderViewerForAllManga() }
     }
 
-    fun resetReaderViewerForAllManga() {
-        runBlocking { handler.await { ehQueries.resetReaderViewerForAllManga() } }
-    }
-
-    fun migrateLangNhentaiToMultiLangSource() {
+    suspend fun migrateLangNhentaiToMultiLangSource() {
         val sources = nHentaiSourceIds - NHENTAI_SOURCE_ID
 
-        runBlocking { handler.await { ehQueries.migrateAllNhentaiToOtherLang(NHENTAI_SOURCE_ID, sources) } }
+        handler.await { ehQueries.migrateAllNhentaiToOtherLang(NHENTAI_SOURCE_ID, sources) }
     }
 
     fun exportProtobufScheme() = ProtoBufSchemaGenerator.generateSchemaText(Backup.serializer().descriptor)
 
     fun killSyncJobs() {
-        val context = Injekt.get<Application>()
-        SyncDataJob.stop(context)
+        SyncDataJob.stop(app)
     }
 
     fun killLibraryJobs() {
-        val context = Injekt.get<Application>()
-        LibraryUpdateJob.stop(context)
+        LibraryUpdateJob.stop(app)
     }
 }
+// KMK <--

@@ -44,7 +44,9 @@ internal fun crashCategory(error: Throwable?): String = when (error) {
 class CrashLogUtil(private val context: Context) {
 
     suspend fun dumpLogs(exception: Throwable? = null) {
-        val report = getDebugInfo() + "\nError category: ${crashCategory(exception)}\n"
+        // KMK -->
+        val report = if (exception == null) getDebugInfo() else getDebugInfo() + "\nError category: ${crashCategory(exception)}\n"
+        // KMK <--
         try {
             if (!confirmShare(report)) return
             val file = withContext(Dispatchers.IO) {
