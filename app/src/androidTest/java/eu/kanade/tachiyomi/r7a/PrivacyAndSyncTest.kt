@@ -103,7 +103,30 @@ class PrivacyAndSyncTest {
         check(!preferences.contains(DriveCredentialStore.PAIR))
         drive.write(DriveTokens("new-access", "new-refresh"))
         check(drive.read().refresh == "new-refresh")
+        sync.syncService().set(SyncManager.SyncService.GOOGLE_DRIVE.value)
+        sync.syncInterval().set(1440)
+        val hasAsset = runCatching { context.assets.open("client_secrets.json").use { true } }.getOrDefault(false)
+        check(sync.driveConfigured == hasAsset)
+        if (!hasAsset) {
+            // A pre-upgrade request with a current revision and stored credentials must not block chapters.
+            check(!sync.isSyncEnabled())
+            val timestamp = sync.lastSyncTimestamp().get()
+            SyncDataJob.setupTask(context)
+            check(active(SyncWorkPolicy.TAG_AUTO).isEmpty())
+            val queued = OneTimeWorkRequestBuilder<SyncDataJob>()
+                .addTag(SyncWorkPolicy.TAG_JOB).addTag(SyncWorkPolicy.TAG_MANUAL)
+                .addTag(SyncWorkPolicy.TAG_BEFORE_LIBRARY_UPDATE).setInputData(SyncDataJob.selectionData(sync)).build()
+            work.enqueue(queued).result.await()
+            withTimeout(20000) {
+                while (work.getWorkInfoById(queued.id).await()?.state?.isFinished != true) delay(100)
+            }
+            check(work.getWorkInfoById(queued.id).await()?.state == WorkInfo.State.SUCCEEDED)
+            check(sync.lastSyncTimestamp().get() == timestamp)
+            check(sync.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value)
+            check(sync.syncInterval().get() == 1440 && drive.read().refresh == "new-refresh")
+        }
         sync.clearGoogleDriveTokens()
+        check(!sync.isSyncEnabled())
         sync.clientAPIKey().delete()
         sync.webDavPassword().delete()
         check(SyncSecretStore.portableKeys.none { preferences.contains(SyncSecretStore.protectedKey(it)) })

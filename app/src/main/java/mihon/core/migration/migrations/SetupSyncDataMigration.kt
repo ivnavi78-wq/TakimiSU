@@ -3,6 +3,7 @@ package mihon.core.migration.migrations
 import android.app.Application
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
+import eu.kanade.tachiyomi.data.sync.SyncManager
 import mihon.core.migration.Migration
 import mihon.core.migration.MigrationContext
 import uy.kohesive.injekt.Injekt
@@ -15,11 +16,11 @@ class SetupSyncDataMigration : Migration {
         val context = migrationContext.get<Application>() ?: return false
         // KMK -->
         val syncPreferences = Injekt.get<SyncPreferences>()
-        val syncEnabled = syncPreferences.isSyncEnabled()
-        if (syncEnabled) {
-            // KMK <--
+        // A previously configured build may have left periodic work to cancel.
+        if (syncPreferences.syncService().get() != SyncManager.SyncService.NONE.value) {
             SyncDataJob.setupTask(context)
         }
+        // KMK <--
         return true
     }
 }

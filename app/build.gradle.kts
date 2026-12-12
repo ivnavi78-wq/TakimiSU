@@ -119,6 +119,15 @@ android {
         }
     }
 
+    // KMK -->
+    // Only package availability goes in BuildConfig. No client values or main-thread asset reads.
+    buildTypes.configureEach {
+        val driveConfigured = file("src/main/assets/client_secrets.json").isFile ||
+            file("src/$name/assets/client_secrets.json").isFile
+        buildConfigField("boolean", "GOOGLE_DRIVE_CONFIGURED", driveConfigured.toString())
+    }
+    // KMK <--
+
     sourceSets {
         getByName("preview").res.srcDirs("src/beta/res")
         getByName("benchmark").res.srcDirs("src/debug/res")

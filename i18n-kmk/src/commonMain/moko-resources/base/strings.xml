@@ -248,6 +248,7 @@
     <string name="takimi_stats_chart_five_days">По 5 дней · подпись — начало интервала</string>
     <string name="takimi_stats_chart_monthly">По месяцам</string>
     <string name="takimi_data_transfer_title">Перенос и экспорт</string>
+    <string name="takimi_drive_unavailable">В этой сборке Google Диск недоступен. Главы обновляются без синхронизации с Диском.</string>
     <string name="takimi_last_sync_title">Последняя успешная синхронизация</string>
     <string name="takimi_sync_not_completed">Ещё не выполнялась</string>
     <string name="takimi_update_sources_active">Активность источников</string>

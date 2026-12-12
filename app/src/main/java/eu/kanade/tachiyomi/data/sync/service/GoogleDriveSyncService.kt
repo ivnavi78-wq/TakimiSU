@@ -542,6 +542,10 @@ class GoogleDriveService(private val context: Context) {
                 },
             ) { "Authorization attempt superseded" }
 
+            // KMK -->
+            // The service selection alone no longer schedules work before the first sign-in.
+            SyncDataJob.setupTask(context)
+            // KMK <--
             activity.runOnUiThread {
                 onSuccess()
             }

@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Verify directory renewals, settings observers and the latest selection through restart with the backup benchmark.
+# Verify Drive availability, preserved sync selection and independent manual chapter updates.
 
 on:
   push:

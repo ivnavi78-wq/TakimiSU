@@ -542,13 +542,13 @@ class LibraryScreenModel(
                 }
             }
             .launchIn(screenModelScope)
-        syncPreferences.syncService()
-            .changes()
-            .distinctUntilChanged()
-            .onEach { syncService ->
-                mutableState.update { it.copy(isSyncEnabled = syncService != 0) }
+        // KMK -->
+        syncPreferences.syncEnabledChanges()
+            .onEach { enabled ->
+                mutableState.update { it.copy(isSyncEnabled = enabled) }
             }
             .launchIn(screenModelScope)
+        // KMK <--
         // SY <--
 
         // KMK -->

@@ -1,8 +1,14 @@
 package eu.kanade.domain.sync
 
 import eu.kanade.domain.sync.models.SyncSettings
+import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.data.sync.models.SyncTriggerOptions
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import java.util.UUID
@@ -11,6 +17,9 @@ class SyncPreferences(
     private val preferenceStore: PreferenceStore,
     private val driveCredentialStore: DriveCredentialStore? = null,
     private val secretStore: SyncSecretStore? = null,
+    // KMK -->
+    internal val driveConfigured: Boolean = BuildConfig.GOOGLE_DRIVE_CONFIGURED,
+    // KMK <--
 ) {
     // KMK -->
     // Persist an opaque generation, never the connection or a digest of its secrets, in one-time work.
@@ -118,9 +127,32 @@ class SyncPreferences(
             SyncManager.SyncService.NONE -> emptyList()
         }
 
-    fun isSyncEnabled(): Boolean {
-        return syncService().get() != SyncManager.SyncService.NONE.value
+    // KMK -->
+    // Selection survives a build without OAuth. Check presence only, never decrypt on the UI thread.
+    private fun drivePair() = preferenceStore.getString(DriveCredentialStore.PAIR, "")
+    private fun legacyRefresh() = preferenceStore.getString(DriveCredentialStore.REFRESH, "")
+
+    internal fun hasDriveCredentials() = drivePair().get().isNotEmpty() || legacyRefresh().get().isNotBlank()
+
+    internal fun driveCredentialChanges() = combine(
+        drivePair().changes().map { it.isNotEmpty() },
+        legacyRefresh().changes().map { it.isNotBlank() },
+    ) { pair, legacy -> pair || legacy }.distinctUntilChanged()
+
+    fun isSyncEnabled(): Boolean = when (SyncManager.SyncService.fromInt(syncService().get())) {
+        SyncManager.SyncService.NONE -> false
+        SyncManager.SyncService.GOOGLE_DRIVE -> driveConfigured && hasDriveCredentials()
+        SyncManager.SyncService.SYNCYOMI, SyncManager.SyncService.WEB_DAV -> true
     }
+
+    internal fun syncEnabledChanges() = syncService().changes().distinctUntilChanged().flatMapLatest { service ->
+        if (service == SyncManager.SyncService.GOOGLE_DRIVE.value && driveConfigured) {
+            driveCredentialChanges()
+        } else {
+            flowOf(isSyncEnabled())
+        }
+    }.distinctUntilChanged()
+    // KMK <--
 
     fun getSyncSettings(): SyncSettings {
         return SyncSettings(

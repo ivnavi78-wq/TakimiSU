@@ -681,11 +681,7 @@ object SettingsDataScreen : SearchableSettings {
                             // Commit the selection and invalidate pending OAuth under the same monitor.
                             GoogleDriveService.selectSyncService(syncPreferences, it)
                             // KMK -->
-                            if (it != SyncManager.SyncService.NONE.value) {
-                                SyncDataJob.setupTask(context)
-                            } else {
-                                SyncDataJob.setupTask(context, prefInterval = 0)
-                            }
+                            SyncDataJob.setupTask(context)
                             // KMK <--
                             false // Already stored; do not write the selection again outside the monitor.
                         },
@@ -699,34 +695,37 @@ object SettingsDataScreen : SearchableSettings {
     private fun getSyncServicePreferences(syncPreferences: SyncPreferences, syncService: Int): List<Preference> {
         val syncServiceType = SyncManager.SyncService.fromInt(syncService)
 
-        val basePreferences = getBasePreferences(syncServiceType, syncPreferences)
+        // KMK -->
+        val drive = syncServiceType == SyncManager.SyncService.GOOGLE_DRIVE
+        val hasCredentials = drive && remember(syncPreferences) { syncPreferences.driveCredentialChanges() }
+            .collectFlowAsState(initial = syncPreferences.hasDriveCredentials()).value
+        val basePreferences = getBasePreferences(syncServiceType, syncPreferences, hasCredentials)
+        if (syncServiceType == SyncManager.SyncService.NONE) return basePreferences
+        if (drive && (!syncPreferences.driveConfigured || !hasCredentials)) return basePreferences
 
-        return if (syncServiceType != SyncManager.SyncService.NONE) {
-            basePreferences + getAdditionalPreferences(syncPreferences, syncServiceType) +
-                if (syncServiceType == SyncManager.SyncService.GOOGLE_DRIVE &&
-                    syncPreferences.googleDriveRefreshToken().collectAsState().value.isNotBlank() &&
-                    hasDriveConfiguration()
-                ) {
-                    listOf(Preference.PreferenceGroup(title = "Удаление облачных данных", preferenceItems = persistentListOf(getGoogleDrivePurge())))
-                } else {
-                    emptyList()
-                }
+        val preferences = basePreferences + getAdditionalPreferences(syncPreferences, syncServiceType)
+        return if (drive) {
+            preferences + Preference.PreferenceGroup(title = "Удаление облачных данных", preferenceItems = persistentListOf(getGoogleDrivePurge()))
         } else {
-            basePreferences
+            preferences
         }
+        // KMK <--
     }
 
     @Composable
     private fun getBasePreferences(
         syncServiceType: SyncManager.SyncService,
         syncPreferences: SyncPreferences,
+        // KMK -->
+        hasDriveCredentials: Boolean,
+        // KMK <--
     ): List<Preference> {
         val navigator = LocalNavigator.currentOrThrow
         val preferences = when (syncServiceType) {
             SyncManager.SyncService.NONE -> emptyList()
             SyncManager.SyncService.SYNCYOMI -> getSelfHostPreferences(syncPreferences)
-            SyncManager.SyncService.GOOGLE_DRIVE -> getGoogleDrivePreferences()
             // KMK -->
+            SyncManager.SyncService.GOOGLE_DRIVE -> getGoogleDrivePreferences(syncPreferences.driveConfigured, hasDriveCredentials)
             SyncManager.SyncService.WEB_DAV -> getWebDavPreferences(syncPreferences)
             // KMK <--
         }
@@ -763,21 +762,16 @@ object SettingsDataScreen : SearchableSettings {
         )
     }
 
+    // KMK -->
     @Composable
-    private fun hasDriveConfiguration(): Boolean {
-        val context = LocalContext.current
-        return remember(context) { runCatching { context.assets.open("client_secrets.json").use { true } }.getOrDefault(false) }
-    }
-
-    @Composable
-    private fun getGoogleDrivePreferences(): List<Preference.PreferenceItem<out Any, out Any>> {
+    private fun getGoogleDrivePreferences(
+        hasOAuthConfiguration: Boolean,
+        hasCredentials: Boolean,
+    ): List<Preference.PreferenceItem<out Any, out Any>> {
         val context = LocalContext.current
         val googleDriveSync = Injekt.get<GoogleDriveService>()
         val uriHandler = LocalUriHandler.current
-        val hasOAuthConfiguration = hasDriveConfiguration()
-        val syncPreferences = remember { Injekt.get<SyncPreferences>() }
-        val refreshToken by syncPreferences.googleDriveRefreshToken().collectAsState()
-        val hasCredentials = refreshToken.isNotBlank()
+        // KMK <--
         val signInTitle = stringResource(SYMR.strings.pref_google_drive_sign_in)
         val syncNowTitle = stringResource(SYMR.strings.pref_sync_now)
         val syncNow = manualSyncAction()
@@ -821,7 +815,9 @@ object SettingsDataScreen : SearchableSettings {
                         }
                         if (!hasOAuthConfiguration) {
                             Text(
-                                "В этой сборке отсутствует конфигурация Google OAuth",
+                                // KMK -->
+                                stringResource(KMR.strings.takimi_drive_unavailable),
+                                // KMK <--
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
                             )

@@ -11,6 +11,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.manga.interactor.UpdateManga
+import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
@@ -28,6 +29,7 @@ import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
 import eu.kanade.tachiyomi.data.library.liveLibraryUpdate
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.r7a.FixtureUi.tap
 import eu.kanade.tachiyomi.r7a.FixtureUi.visible
@@ -182,12 +184,18 @@ class LibraryWorkloadTest {
                 fullQueue()
                 return@runBlocking
             }
+            val sync = Injekt.get<SyncPreferences>()
+            check(sync.syncService().get() == SyncManager.SyncService.NONE.value)
             for (mode in listOf(2, 0)) {
+                // Same real manual work chain with an unconnected Drive selection and with sync off.
+                val service = if (mode == 2) SyncManager.SyncService.GOOGLE_DRIVE else SyncManager.SyncService.NONE
+                sync.syncService().set(service.value)
                 sources.forEach { it.seen.clear() }
                 store.getInt(TakimiUpdateAccelerator.PER_SOURCE_CONCURRENCY_KEY, 0).set(mode)
                 TakimiTimings.recordMemory(context)
                 assertTrue(LibraryUpdateJob.startNow(context, mangaIds = ids))
                 waitForWork("LibraryUpdate-manual")
+                assertEquals(service.value, sync.syncService().get())
                 val summary = checkNotNull(LibraryUpdateSummary.decode(LibraryUpdateSummary.preference(store).get()))
                 val result = checkNotNull(liveLibraryUpdate.lastResult()).snapshot
                 assertEquals(1805, summary.librarySize)
