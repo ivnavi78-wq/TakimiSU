@@ -39,7 +39,9 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.deeplink.searchRequest
 import eu.kanade.tachiyomi.ui.library.TakimiMarathonStore
+import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.reader.BannerEdit
 import eu.kanade.tachiyomi.ui.reader.BannerHashEntry
 import eu.kanade.tachiyomi.ui.reader.CruisePage
@@ -244,6 +246,37 @@ class PlatformContractsTest {
             exchange(429, 120)
             assertTrue(verifyBlocked(120) - SystemClock.elapsedRealtime() >= 110_000L)
         }
+    }
+
+    @Test
+    fun searchEntryPoints() {
+        val query = "Тест 漫画"
+        for (action in listOf(Intent.ACTION_SEARCH, "com.google.android.gms.actions.SEARCH_ACTION", Intent.ACTION_SEND)) {
+            val incoming = Intent(action).apply {
+                if (action == Intent.ACTION_SEND) {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, android.text.SpannableString(query))
+                } else {
+                    putExtra(android.app.SearchManager.QUERY, query)
+                }
+                clipData = android.content.ClipData.newPlainText("fixture", "fixture")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                putExtra("unrelated", "fixture")
+            }
+            val request = checkNotNull(searchRequest(context, incoming))
+            check(request.action == action && request.component?.className == MainActivity::class.java.name)
+            check(request.getStringExtra(android.app.SearchManager.QUERY) == query)
+            check(request.clipData == null && request.data == null && !request.hasExtra("unrelated"))
+            check(request.flags == (Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        }
+        val filtered = Intent(MainActivity.INTENT_SEARCH)
+            .putExtra(MainActivity.INTENT_SEARCH_QUERY, query)
+            .putExtra(MainActivity.INTENT_SEARCH_FILTER, "ja")
+        val forwarded = checkNotNull(searchRequest(context, filtered))
+        check(forwarded.getStringExtra(MainActivity.INTENT_SEARCH_QUERY) == query)
+        check(forwarded.getStringExtra(MainActivity.INTENT_SEARCH_FILTER) == "ja")
+        check(searchRequest(context, Intent(Intent.ACTION_VIEW)) == null)
+        check(searchRequest(context, Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "   ")) == null)
     }
 
     @Test

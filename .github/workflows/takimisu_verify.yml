@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Verify duplicate merge, portable page identities, reader I/O and recommendation paging.
+# Verify local lock schedules, Compose window updates and explicit search entry points.
 
 on:
   push:
