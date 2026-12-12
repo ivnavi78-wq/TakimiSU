@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Verify the repeated removal clock, shelf write retry and Radar snapshot changes with the backup benchmark.
+# Verify scheduler diagnostics, durable consent, interrupted shelf changes and multilingual aliases with the backup benchmark.
 
 on:
   push:
