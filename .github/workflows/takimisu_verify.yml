@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Verify the feedback 197 fixes for overlapping queues, wrapped login failures and partial backup recovery.
+# Verify feedback journal recovery, remote deadlines and partial native restores.
 
 on:
   push:

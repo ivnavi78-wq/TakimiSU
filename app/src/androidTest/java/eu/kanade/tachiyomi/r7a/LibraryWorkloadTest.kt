@@ -11,11 +11,16 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.manga.interactor.UpdateManga
+import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
+import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
+import eu.kanade.tachiyomi.data.library.LibraryDiagnosticEvidence
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.library.LibraryUpdateLiveProgress
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
@@ -30,7 +35,9 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.notificationManager
@@ -123,7 +130,7 @@ class LibraryWorkloadTest {
                 Scenario.HOLD -> kotlinx.coroutines.awaitCancellation()
                 Scenario.OFFLINE -> throw java.net.UnknownHostException()
                 Scenario.TIMEOUT -> delay(60_000)
-                Scenario.AUTH -> if (manga.url.substringAfterLast('/').toInt() < 3) throw java.io.IOException("HTTP 404. Please sign in")
+                Scenario.AUTH -> if (manga.url.substringAfterLast('/').toInt() < 3) throw java.io.IOException("HTTP 404", IllegalStateException("Please sign in"))
                 Scenario.AUTH_AGAIN -> throw java.io.IOException("HTTP 404. Войдите в аккаунт")
                 Scenario.HEALTHY, Scenario.TIMED -> Unit
             }
@@ -181,6 +188,7 @@ class LibraryWorkloadTest {
                 measureMemory()
             }
             checkRecovery(ids.take(6))
+            checkPartialRestore(ids.first())
         } finally {
             LibraryUpdateSummary.setEnabled(store, false)
             registry.value = original
@@ -253,6 +261,10 @@ class LibraryWorkloadTest {
         assertEquals(3, auth.failureReasons["authentication"])
         // KMK -->
         assertEquals(auth.failureReasons, auth.sourceTimings.single().failureReasons)
+        assertEquals(3, auth.sourceTimings.single().remoteFailureDetails["fetch.http_404_login_hint"])
+        val evidence = LibraryDiagnosticEvidence.collect(context)
+        assertEquals(3, evidence.getJSONObject("favorite_error_journal").getInt("http_404_login_hint"))
+        assertTrue(!evidence.toString().contains("Please sign in"))
         // KMK <--
         assertEquals(3, auth.authenticationReasons["http_404"])
         assertEquals(3, auth.successful)
@@ -279,7 +291,9 @@ class LibraryWorkloadTest {
         checkPeriodicUpdate(ids, auto, prefs)
         android.util.Log.i("R3-queue", "cancel/restart, duplicate admission, periodic worker and auth recovery passed")
         store.getInt(TakimiUpdateAccelerator.MANGA_TIMEOUT_SEC_KEY, 20).set(8)
-        assertEquals(1, run(Scenario.TIMEOUT, 1).failureReasons["timeout"])
+        val timeout = run(Scenario.TIMEOUT, 1)
+        assertEquals(1, timeout.failureReasons["timeout"])
+        assertEquals(1, timeout.sourceTimings.single().remoteFailureDetails["fetch.title_deadline"])
         suspend fun network(enabled: Boolean) {
             val action = if (enabled) "enable" else "disable"
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
@@ -470,19 +484,78 @@ class LibraryWorkloadTest {
         }
     }
 
-    private suspend fun restoreLibrary(): List<Long> {
-        val file = File(context.cacheDir, "queue.tachibk")
+    private fun fixtureRows(): List<BackupManga> {
         val assignment = if (full) {
             sources.flatMap { source -> List(sizes[source.index]) { ordinal -> source to ordinal } }
         } else {
             List(1805) { index -> sources[index % sources.size] to (index / sources.size) }
         }
         assertEquals(1805, assignment.size)
-        val rows = assignment.mapIndexed { index, (source, ordinal) ->
+        return assignment.mapIndexed { index, (source, ordinal) ->
             val url = "/fixture/$ordinal"
             val chapter = BackupChapter("$url/1", "Chapter 1", chapterNumber = 1F, read = true, bookmark = true)
             BackupManga(source.id, url, "Queue $index", chapters = listOf(chapter), initialized = true)
         }
+    }
+
+    private suspend fun checkPartialRestore(id: Long) {
+        val restorer = BackupRestorer(context, BackupNotifier(context), false)
+        val options = RestoreOptions(true, false, true, false, false, false)
+        fun snapshot(raw: String, rows: List<BackupManga> = emptyList()) = Backup(
+            backupManga = rows,
+            backupPreferences = listOf(BackupPreference(TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY, StringPreferenceValue(raw))),
+        )
+        val file = File(context.cacheDir, "partial.tachibk")
+        val partial = snapshot("""{"unconfirmedFrozenCount":15}""", fixtureRows())
+        GZIPOutputStream(file.outputStream()).use {
+            it.write(Injekt.get<ProtoBuf>().encodeToByteArray(Backup.serializer(), partial))
+        }
+        try {
+            val errors = restorer.restore(file.getUriCompat(context), options)
+            val counts = restorer.diagnosticCounts()
+            android.util.Log.i("R3-queue", "partial archive $counts")
+            assertEquals(0, errors)
+            assertEquals(1805, counts["favorites_restored"])
+            assertEquals(15, counts["backup_frozen_omitted"])
+        } finally {
+            file.delete()
+        }
+
+        val settings = options.copy(libraryEntries = false)
+        val owner = checkNotNull(Injekt.get<GetManga>().awaitStrict(id))
+        val shelf = Injekt.get<GetCategories>().await().single { it.name == "Scheduled fixture" }
+        Injekt.get<SetMangaCategories>().awaitStrict(id, listOf(shelf.id))
+        val frozen = snapshot(
+            """{"frozenRecords":[{"sourceId":${owner.source},"url":"${owner.url}","frozenCategoryName":"Scheduled fixture","frozenAtMillis":1234}]}""",
+        )
+        val previous = TakimiLibraryAudit.exportFrozenRecordsStrict()
+        val storage = TakimiLibraryAudit.javaClass.getDeclaredField("storageFile").apply { isAccessible = true }
+        val original = storage.get(TakimiLibraryAudit)
+        // A regular file cannot be a parent directory. Exercise the real AtomicFile failure on this emulator only.
+        val blocker = File.createTempFile("blocker", ".tmp", context.cacheDir)
+        try {
+            storage.set(TakimiLibraryAudit, File(blocker, "state.json"))
+            val failures = restorer.restore(frozen, settings, notifyCompletion = false)
+            android.util.Log.i("R3-queue", "blocked write ${restorer.diagnosticCounts()}")
+            assertEquals(1, failures)
+            assertEquals(1, restorer.diagnosticCounts()["portable_frozen_write"])
+            assertEquals(0, restorer.omittedFrozen)
+            assertEquals(previous, TakimiLibraryAudit.exportFrozenRecordsStrict())
+        } finally {
+            storage.set(TakimiLibraryAudit, original)
+            blocker.delete()
+        }
+        assertEquals(0, restorer.restore(frozen, settings, notifyCompletion = false))
+        assertTrue(TakimiLibraryAudit.exportFrozenRecordsStrict().any { it.mangaId == id && it.frozenCategoryId == shelf.id })
+        assertEquals(1, restorer.restore(snapshot("{"), settings, notifyCompletion = false))
+        assertEquals(1, restorer.diagnosticCounts()["portable_decode"])
+        assertEquals(1805, Injekt.get<GetLibraryManga>().await().distinctBy { it.manga.id }.size)
+        android.util.Log.i("R3-queue", "partial, write failure, retry and malformed metadata passed")
+    }
+
+    private suspend fun restoreLibrary(): List<Long> {
+        val file = File(context.cacheDir, "queue.tachibk")
+        val rows = fixtureRows()
         GZIPOutputStream(file.outputStream()).use { it.write(Injekt.get<ProtoBuf>().encodeToByteArray(Backup.serializer(), Backup(rows))) }
         assertTrue(BackupRestoreJob.start(context, file.getUriCompat(context), RestoreOptions(true, false, false, false, false, false)))
         waitForWork("BackupRestore")
