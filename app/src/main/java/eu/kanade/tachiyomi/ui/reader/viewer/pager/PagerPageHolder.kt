@@ -259,12 +259,13 @@ class PagerPageHolder(
             imageSource2.close()
             return imageSource
         }
-        if (ImageUtil.isAnimatedAndSupported(imageSource)) {
+        // KMK -->
+        if (ImageUtil.pageKind(imageSource) != ImageUtil.PageKind.STATIC) {
             imageSource2.close()
             page.fullPage = true
             splitDoublePages()
             return imageSource
-        } else if (ImageUtil.isAnimatedAndSupported(imageSource2)) {
+        } else if (ImageUtil.pageKind(imageSource2) != ImageUtil.PageKind.STATIC) {
             imageSource2.close()
             page.isolatedPage = true
             extraPage?.fullPage = true
@@ -272,6 +273,7 @@ class PagerPageHolder(
             return imageSource
         }
 
+        // KMK <--
         val imageBitmap = decodeImage(imageSource)
         if (imageBitmap == null) {
             imageSource2.close()
@@ -339,7 +341,9 @@ class PagerPageHolder(
 
     private fun handleWideImage(imageSource: BufferedSource): BufferedSource {
         return if (
-            !ImageUtil.isAnimatedAndSupported(imageSource) &&
+            // KMK -->
+            ImageUtil.pageKind(imageSource) == ImageUtil.PageKind.STATIC &&
+            // KMK <--
             ImageUtil.isWideImage(imageSource) &&
             viewer.config.centerMarginType and PagerConfig.CenterMarginType.WIDE_PAGE_CENTER_MARGIN > 0 &&
             !viewer.config.imageCropBorders

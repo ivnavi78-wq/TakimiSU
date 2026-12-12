@@ -77,19 +77,28 @@ object ImageUtil {
         return type?.extension ?: "jpg"
     }
 
-    fun isAnimatedAndSupported(source: BufferedSource): Boolean {
+    // KMK -->
+    enum class PageKind { STATIC, ANIMATED, UNKNOWN }
+
+    /** A failed or incomplete header read never authorizes destructive pixel transforms. */
+    fun pageKind(source: BufferedSource): PageKind {
         return try {
-            val type = getImageType(source.peek().inputStream()) ?: return false
-            // https://coil-kt.github.io/coil/getting_started/#supported-image-formats
+            val type = source.peek().inputStream().use { getImageType(it) } ?: return PageKind.UNKNOWN
             when (type.format) {
-                Format.Gif -> true
-                Format.Webp, Format.Heif -> type.isAnimated
-                else -> false
+                Format.Gif -> PageKind.ANIMATED
+                Format.Webp, Format.Heif -> if (type.isAnimated) PageKind.ANIMATED else PageKind.STATIC
+                Format.Jpeg, Format.Png, Format.Avif, Format.Jxl -> if (type.isAnimated) PageKind.UNKNOWN else PageKind.STATIC
+                else -> PageKind.UNKNOWN
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
-            false
+            PageKind.UNKNOWN
         }
     }
+
+    fun isAnimatedAndSupported(source: BufferedSource): Boolean = pageKind(source) == PageKind.ANIMATED
+    // KMK <--
 
     private fun getImageType(stream: InputStream): tachiyomi.decoder.ImageType? {
         val bytes = ByteArray(32)
@@ -135,7 +144,9 @@ object ImageUtil {
      * Extract the 'side' part from [BufferedSource] and return it as [BufferedSource].
      */
     private fun decodeForPageTransform(source: BufferedSource): Bitmap? {
-        if (isAnimatedAndSupported(source)) return null
+        // KMK -->
+        if (pageKind(source) != PageKind.STATIC) return null
+        // KMK <--
         val bounds = extractImageOptions(source)
         val width = bounds.outWidth
         val height = bounds.outHeight
@@ -286,7 +297,9 @@ object ImageUtil {
         imageFile: UniFile,
         filenamePrefix: String,
     ): UniFile = imageFile.openInputStream().source().buffer().use { imageSource ->
-        if (isAnimatedAndSupported(imageSource)) return@use imageFile
+        // KMK -->
+        if (pageKind(imageSource) != PageKind.STATIC) return@use imageFile
+        // KMK <--
         val options = extractImageOptions(imageSource)
         if (options.outWidth <= 0 || options.outHeight.toLong() <= 3L * options.outWidth) return@use imageFile
         options.inJustDecodeBounds = false

@@ -138,7 +138,7 @@ object TakimiBannerFilterStore {
 
     internal fun pageHash(stream: () -> InputStream): Long? = try {
         stream().source().buffer().use {
-            if (ImageUtil.isAnimatedAndSupported(it)) null else computeDHash(it)
+            if (ImageUtil.pageKind(it) == ImageUtil.PageKind.STATIC) computeDHash(it) else null
         }
     } catch (e: CancellationException) {
         throw e

@@ -64,12 +64,14 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.protobuf.ProtoBuf
 import okio.Buffer
+import okio.buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.decoder.ImageDecoder
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
@@ -701,7 +703,26 @@ class PlatformContractsTest {
             }
             filters.forEach { it.set(true) }
             // KMK <--
+            // KMK -->
+            val gif = android.util.Base64.decode(
+                "R0lGODlhAQABAIAAAAAAAP///yH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAQABAAACAkQBACH5BAAKAAAALAAAAAABAAEAAAICTAEAOw==",
+                android.util.Base64.DEFAULT,
+            )
+            val animation = Buffer().write(gif)
+            check(ImageUtil.pageKind(animation) == ImageUtil.PageKind.ANIMATED)
+            check(banners.pageHash { gif.inputStream() } == null)
+            check(scans.processImageForDisplay(context.resources, animation, true, prefs) === animation)
+            val drawableSource = android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(animation.readByteArray()))
+            check(android.graphics.ImageDecoder.decodeDrawable(drawableSource) is android.graphics.drawable.AnimatedImageDrawable)
+            val cancelledHeader = object : okio.ForwardingSource(Buffer()) {
+                override fun read(sink: Buffer, byteCount: Long): Long = throw kotlinx.coroutines.CancellationException("header")
+            }
+            cancelledHeader.buffer().use { stream ->
+                check(runCatching { ImageUtil.pageKind(stream) }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+            }
+            // KMK <--
             val invalid = Buffer().writeUtf8("not an image")
+            check(ImageUtil.pageKind(invalid) == ImageUtil.PageKind.UNKNOWN)
             assertTrue(scans.processImageSource(invalid, true, prefs) === invalid)
             assertEquals("not an image", invalid.readUtf8())
             val interrupted = Buffer().write(png)

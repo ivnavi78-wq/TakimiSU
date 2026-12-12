@@ -598,16 +598,7 @@ object TakimiScanEnhancer {
 
         // KMK -->
         checkActive()
-        if (!skipAnimatedCheck) {
-            val animated = try {
-                ImageUtil.isAnimatedAndSupported(imageSource)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                return null // An unclassified stream must not be flattened to its first frame.
-            }
-            if (animated) return null
-        }
+        if (!skipAnimatedCheck && ImageUtil.pageKind(imageSource) != ImageUtil.PageKind.STATIC) return null
         checkActive()
         // KMK <--
         if (!pixelPipelineLock.tryLock()) return null

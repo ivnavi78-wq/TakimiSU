@@ -261,7 +261,11 @@ class WebtoonPageHolder(
                     throw e
                 }
                 pendingDisplay = originalSource
-                val isAnimated = ImageUtil.isAnimatedAndSupported(originalSource)
+                // KMK -->
+                val kind = ImageUtil.pageKind(originalSource)
+                if (kind == ImageUtil.PageKind.UNKNOWN) return@withIOContext Pair(originalSource, false)
+                val isAnimated = kind == ImageUtil.PageKind.ANIMATED
+                // KMK <--
                 val bannerFilterOn = Injekt.get<PreferenceStore>()
                     .getBoolean(TakimiBannerFilterStore.ENABLED_PREF_KEY, true).get()
                 // KMK -->
