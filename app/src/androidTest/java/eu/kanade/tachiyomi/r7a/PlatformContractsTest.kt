@@ -39,6 +39,7 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.library.TakimiMarathonStore
 import eu.kanade.tachiyomi.ui.reader.BannerEdit
 import eu.kanade.tachiyomi.ui.reader.BannerHashEntry
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
@@ -525,6 +526,35 @@ class PlatformContractsTest {
             registry.value = original
             shell("wm user-rotation free")
         }
+    }
+
+    @Test
+    fun seedMarathonQueue() = runBlocking {
+        val store = TakimiMarathonStore
+        store.init(context)
+        check(store.exportQueueStrict().isEmpty())
+        assertEquals(3, checkNotNull(store.enqueueAll(listOf(10L, 20L, 20L, 30L))))
+        val original = store.exportQueueStrict()
+        assertTrue(store.move(30L, -1))
+        assertFalse(store.clear(original))
+        assertFalse(store.finishTitle(10L, original))
+        assertTrue(store.migrateMangaId(20L, 40L, replace = false))
+        assertFalse(store.importQueueChecked(listOf(50L, -1L)))
+        assertEquals(listOf(10L, 30L, 20L, 40L), store.exportQueueStrict())
+    }
+
+    @Test
+    fun marathonQueueAfterRestart() = runBlocking {
+        val store = TakimiMarathonStore
+        store.init(context)
+        val saved = store.exportQueueStrict()
+        assertEquals(listOf(10L, 30L, 20L, 40L), saved)
+        assertTrue(store.finishTitle(30L, saved))
+        assertTrue(store.migrateMangaId(20L, 40L, replace = true))
+        assertTrue(store.importQueueChecked(listOf(40L, 50L, 10L)))
+        assertEquals(listOf(10L, 40L, 50L), store.exportQueueStrict())
+        assertTrue(store.clear(store.exportQueueStrict()))
+        assertTrue(store.exportQueueStrict().isEmpty())
     }
 
     @Test
