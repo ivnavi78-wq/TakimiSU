@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Verify screen-off library timing, foreground requests and the full regression suite.
+# Verify sleep accounting and compact reader controls on the full feedback snapshot.
 
 on:
   push:
