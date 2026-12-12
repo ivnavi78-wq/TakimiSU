@@ -527,4 +527,10 @@
     <string name="takimi_freeze_review_moved">Полки изменились · снять старую отметку</string>
     <string name="takimi_freeze_review_selected">Проверить выбранные (%1$d)</string>
     <string name="takimi_freeze_review_apply">Применить изменения</string>
+    <!-- KMK -->
+    <string name="takimi_scroll_start">Запустить автопрокрутку</string>
+    <string name="takimi_scroll_next">Следующая скорость</string>
+    <string name="takimi_scroll_pause">Приостановить автопрокрутку</string>
+    <string name="takimi_scroll_resume">Продолжить автопрокрутку</string>
+    <!-- KMK -->
 </resources>
