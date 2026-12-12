@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.writeNewDocument
 import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
 import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
+import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import eu.kanade.tachiyomi.ui.reader.ScanGpuPreset
 import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
@@ -116,6 +117,32 @@ class TransferContractsTest {
 
     private val pages = TakimiPageBookmarkStore
     private suspend fun chapter(id: Long) = Injekt.get<GetChaptersByMangaId>().awaitStrict(id, applyFilter = false).single()
+
+    @Test
+    fun portableBookmarks() = runBlocking {
+        val restorer = MangaRestorer(false)
+        val owners = listOf(source, source + 1L).mapIndexed { i, sourceId ->
+            val ch = BackupChapter("/same", "Chapter 7", "Group$i", chapterNumber = 7f)
+            restorer.restore(BackupManga(sourceId, "/series", "Series", chapters = listOf(ch)), emptyList())
+            val id = checkNotNull(Injekt.get<GetMangaByUrlAndSourceId>().await("/series", sourceId)).id
+            check(pages.addOrUpdateChecked(id, chapter(id).id, 7.0, "Chapter 7", 2, "mark$i"))
+            id
+        }
+        val json = TakimiBackupManager.exportPortableJson()
+        check("chapterScanlator" in json)
+        val initial = owners.map { pages.getForManga(it).single() }
+        initial.forEach { check(pages.removeChecked(it.id)) }
+        val partial = TakimiBackupManager.importPortableJson(json.replace("Group0", "Changed"))
+        check(!partial.success && pages.getForManga(owners.first()).isEmpty())
+        check(pages.getForManga(owners.last()).single() == initial.last())
+        repeat(2) {
+            val restored = TakimiBackupManager.importPortableJson(json)
+            check(restored.success) { restored.message }
+            check(owners.map { pages.getForManga(it).single() } == initial)
+        }
+        check(!pages.importAllChecked(listOf(initial.first().copy(label = "conflict"))))
+        check(pages.getForManga(owners.first()).single() == initial.first())
+    }
 
     @Test
     fun mergeNotesAndBookmarks() = runBlocking {

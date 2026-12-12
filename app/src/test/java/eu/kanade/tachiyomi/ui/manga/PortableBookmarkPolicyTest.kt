@@ -7,6 +7,19 @@ class PortableBookmarkPolicyTest {
     private val bookmark = PortablePageBookmark(7, "/series", "/chapter", 10.0, "Chapter 10", 5)
     private val chapter = Chapter.create().copy(id = 20, mangaId = 10, url = "/chapter", name = "Chapter 10", chapterNumber = 10.0)
 
+    // KMK -->
+    @Test
+    fun `new snapshots verify the team without treating local edits as new releases`() {
+        val team = chapter.copy(scanlator = "Team", version = 9)
+        val index = PortableBookmarkPolicy.index(10, listOf(team))
+        check(index.resolve(bookmark) == team)
+        check(index.resolve(bookmark.copy(chapterScanlator = "Team")) == team)
+        check(index.resolve(bookmark.copy(chapterScanlator = "")) == null)
+        check(index.resolve(bookmark.copy(chapterScanlator = "Other")) == null)
+        check(PortableBookmarkPolicy.resolve(bookmark.copy(chapterScanlator = ""), 10, listOf(chapter)) == chapter)
+    }
+    // KMK <--
+
     @Test
     fun `unique exact chapter url resolves physical bookmark`() {
         check(PortableBookmarkPolicy.resolve(bookmark, 10, listOf(chapter)) == chapter)

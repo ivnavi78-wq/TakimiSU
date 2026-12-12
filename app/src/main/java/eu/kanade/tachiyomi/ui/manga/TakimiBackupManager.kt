@@ -138,6 +138,10 @@ data class PortablePageBookmark(
     val pageIndex: Int,
     val label: String = "",
     val createdAtMillis: Long = System.currentTimeMillis(),
+    // KMK -->
+    // Null only in legacy exports. Empty means a verified uncredited release.
+    val chapterScanlator: String? = null,
+    // KMK <--
 )
 
 @Serializable
@@ -680,21 +684,23 @@ object TakimiBackupManager {
 
         // Only fetch the actual bookmarked chapters. SQL checks URL uniqueness
         // against all sibling chapters; never resolve by number or name.
-        val chapterIdentity = mutableMapOf<Long, Pair<Long, String>>()
+        // KMK -->
+        val chapterIdentity = mutableMapOf<Long, Triple<Long, String, String>>()
         for (ids in allBookmarks.map { it.chapterId }.distinct().chunked(400)) {
             currentCoroutineContext().ensureActive()
             handler.awaitList { chaptersQueries.getPortableBookmarkChapterIdentities(ids) }
-                .forEach { row -> chapterIdentity[row._id] = row.manga_id to row.url }
+                .forEach { row -> chapterIdentity[row._id] = Triple(row.manga_id, row.url, row.scanlator.orEmpty().trim()) }
         }
         val portableBookmarks = allBookmarks.mapNotNull { bm ->
             currentCoroutineContext().ensureActive()
             val m = mangaById[bm.mangaId] ?: return@mapNotNull null
-            val (owner, chUrl) = chapterIdentity[bm.chapterId] ?: return@mapNotNull null
+            val (owner, chUrl, scanlator) = chapterIdentity[bm.chapterId] ?: return@mapNotNull null
             if (owner != bm.mangaId || chUrl.isBlank()) return@mapNotNull null
             PortablePageBookmark(
                 sourceId = m.source,
                 mangaUrl = m.url,
                 chapterUrl = chUrl,
+                chapterScanlator = scanlator,
                 chapterNumber = bm.chapterNumber,
                 chapterName = bm.chapterName,
                 pageIndex = bm.pageIndex,
@@ -703,6 +709,7 @@ object TakimiBackupManager {
             )
         }
 
+        // KMK <--
         val portableBridges = allBridges.mapNotNull { link ->
             val primary = mangaById[link.primaryMangaId] ?: return@mapNotNull null
             val donor = mangaById[link.bridgeMangaId]

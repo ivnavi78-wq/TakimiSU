@@ -357,12 +357,13 @@ class RestoreSqlTest(unittest.TestCase):
 
     def test_portable_bookmark_projection_rejects_duplicate_siblings_and_missing_ids(self):
         sql = query("chapters", "getPortableBookmarkChapterIdentities").replace(":chapterIds", "(?,?)")
+        self.db.execute("UPDATE chapters SET scanlator='Team' WHERE _id=1")
         self.assertCountEqual(self.db.execute(sql, (1, 2)).fetchall(),
-                              [(1, 1, '/chapter'), (2, 2, '/chapter')])
+                              [(1, 1, '/chapter', 'Team'), (2, 2, '/chapter', None)])
         self.db.execute("""INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,
                         chapter_number,source_order,date_fetch,date_upload)
                         VALUES(3,1,'/chapter','fixture',0,0,0,2,2,0,0)""")
-        self.assertEqual(self.db.execute(sql, (1, 2)).fetchall(), [(2, 2, '/chapter')])
+        self.assertEqual(self.db.execute(sql, (1, 2)).fetchall(), [(2, 2, '/chapter', None)])
         self.db.execute("UPDATE chapters SET url='' WHERE _id=2")
         self.assertEqual(self.db.execute(sql, (2, 999)).fetchall(), [])
 

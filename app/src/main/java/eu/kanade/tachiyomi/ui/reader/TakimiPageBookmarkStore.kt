@@ -239,11 +239,19 @@ object TakimiPageBookmarkStore {
         entries.forEach { entry ->
             val normalized = entry.copy(id = makeId(entry.mangaId, entry.chapterId, entry.pageIndex))
             val prev = map[normalized.id]
-            if (prev == null || normalized.createdAtMillis >= prev.createdAtMillis) {
+            // KMK -->
+            if (prev != null && prev.createdAtMillis == normalized.createdAtMillis && prev.label != normalized.label) {
+                return@synchronized false
+            }
+            if (prev == null || normalized.createdAtMillis > prev.createdAtMillis) {
                 map[normalized.id] = normalized
             }
+            // KMK <--
         }
         val next = map.values.toList()
+        // KMK -->
+        if (next == _bookmarks.value) return@synchronized true
+        // KMK <--
         if (!saveToDiskLocked(next)) return@synchronized false
         _bookmarks.value = next
         true

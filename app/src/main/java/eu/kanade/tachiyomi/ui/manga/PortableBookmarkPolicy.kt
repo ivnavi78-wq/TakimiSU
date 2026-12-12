@@ -7,8 +7,14 @@ internal object PortableBookmarkPolicy {
     class Index internal constructor(
         private val unique: Map<String, Chapter>,
     ) {
-        fun resolve(bookmark: PortablePageBookmark): Chapter? =
-            if (bookmark.chapterUrl.isBlank() || bookmark.pageIndex < 0) null else unique[bookmark.chapterUrl]
+        // KMK -->
+        fun resolve(bookmark: PortablePageBookmark): Chapter? {
+            if (bookmark.chapterUrl.isBlank() || bookmark.pageIndex < 0) return null
+            val chapter = unique[bookmark.chapterUrl] ?: return null
+            val group = bookmark.chapterScanlator ?: return chapter
+            return chapter.takeIf { it.scanlator.orEmpty().trim() == group.trim() }
+        }
+        // KMK <--
     }
 
     fun index(mangaId: Long, chapters: List<Chapter>): Index {
