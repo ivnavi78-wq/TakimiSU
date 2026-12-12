@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-12",
-  "snapshot": "Проверки до R10 и первое сравнение графики · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. APK 200 остаётся текущим тестовым обновлением. Предыдущие срезы в AUDIT_PROGRESS.md и audit/audit-70.md.",
+  "snapshot": "Обновление при выключенном экране и пульт читалки · audit/screen-off-200.md · d5d02ef83, Verify №109, Android №41. В канале обновлений остаётся №200. Состояние R10 в audit/feedback-r10.md. Физическая приёмка открыта.",
   "phases": [
     "audit",
     "implementation",

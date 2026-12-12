@@ -1,5 +1,9 @@
 # TakimiSU — передача контекста между чатами
 
+## Обновление при выключении экрана и пульт читалки · 12 декабря 2026 года
+
+[`d5d02ef83`](https://github.com/ivnavi78-wq/TakimiSU/commit/d5d02ef83153f7c1253336785164b6b4a5c9d4aa), ветка `fix/build187-feedback`. [Разбор №200 и замеры](audit/screen-off-200.md). Живой прогресс учитывает глубокий сон. Диагностика сравнивает скорость одного источника при активном и неактивном устройстве. Пульт уменьшен и центрирован, затухание сохранено. [Verify №109](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49011430887) и [Android №41](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49011430890) прошли. В канале обновлений по-прежнему №200.
+
 [`106df56a3`](https://github.com/ivnavi78-wq/TakimiSU/commit/106df56a39ca186f521f2652aa6cade9735652e1) в `fix/build187-feedback`. Полный план **70,3% → 74,9%**, основной **72,0% → 74,8%**, R10 **79,2%**. Принято **20 из 85** пакетов. Подробные критерии есть у всех 85 пакетов. Шкала и веса сохранены. [Отчёт, замеры и коммиты](audit/feedback-r10.md). Публикации и слияния нет. В канале обновлений остаётся [№200](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-200). Исправление очереди при недоступном Google Drive и текущий блок остаются в feedback до следующей сборки. Вход в Drive требует клиента OAuth.
 
 [`6033bd69f`](https://github.com/ivnavi78-wq/TakimiSU/commit/6033bd69fa7f212c845ede0c9886fade4d469b49) в `fix/build187-feedback` отделяет выбор Google Drive от готовности к обмену. Если в APK нет клиента OAuth или на устройстве нет сохранённых данных входа, приложение обновляет главы напрямую. Старое задание пропускает обмен без отметки об успехе синхронизации. Выбор сервиса и интервал сохраняются. По решению пользователя правка ждёт следующей сборки. В канале обновлений остаётся №200. [Результаты](AUDIT_PROGRESS.md#google-drive-и-обновление-глав--12-декабря-2026-года).
@@ -444,6 +448,8 @@ Acceptance: on Android 16/17 verify old notification icon replaced on actual OEM
 
 ## 4. Актуальный срез (заменять после каждого блока)
 
+[`d5d02ef83`](https://github.com/ivnavi78-wq/TakimiSU/commit/d5d02ef83153f7c1253336785164b6b4a5c9d4aa), ветка `fix/build187-feedback`. [Разбор №200 и замеры](audit/screen-off-200.md). Живой прогресс учитывает глубокий сон. Диагностика сравнивает скорость одного источника при активном и неактивном устройстве. Пульт уменьшен и центрирован, затухание сохранено. [Verify №109](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49011430887) и [Android №41](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49011430890) прошли. В канале обновлений по-прежнему №200.
+
 [`106df56a3`](https://github.com/ivnavi78-wq/TakimiSU/commit/106df56a39ca186f521f2652aa6cade9735652e1) в `fix/build187-feedback`. Полный план **70,3% → 74,9%**, основной **72,0% → 74,8%**, R10 **79,2%**. Принято **20 из 85** пакетов. Подробные критерии есть у всех 85 пакетов. Шкала и веса сохранены. [Отчёт, замеры и коммиты](audit/feedback-r10.md).
 
 [Verify №107](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49005724487) на [`106df56a3`](https://github.com/ivnavi78-wq/TakimiSU/commit/106df56a39ca186f521f2652aa6cade9735652e1) прошёл 712 JVM-тестов без ошибок и пропусков, 50 проверок SQLite и четыре теста карты истории. Lint без ошибок, предупреждений 185, подсказок 1. [Android №39](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49005724438) прошёл по 64 сценария на API 36 с 4 КиБ и API 37 с 4 и 16 КиБ.
@@ -653,6 +659,8 @@ Five production commits https://github.com/ivnavi78-wq/TakimiSU/compare/6736c24a
 Pending compile/resource generation, light/dark/device UI review (especially narrow columns, start/end badge overlap, large font, accessibility, selection and orientation). No measured performance improvement. P-051 stays partial/open; v2 26.9595% full / 27.6091% core (237 done/43 partial/184 open). Next independent UI/settings work: practical discoverability/navigation, badge placement for narrow covers, review duplicate settings and user-facing reading conveniences. No CI until major control point and Maven recovery per §3.4.1.
 
 ## 5. Точка продолжения и незакрытые ограничения
+
+R3 и R6 остаются на физической приёмке. Проверить замедление на реальном источнике при энергосбережении и возврат из долгих запросов после 20-секундного лимита. Сверить пульт на телефоне, включая автозатухание и текущий размер шрифта.
 
 Дальше по коду — проверка восстановления журнала при физическом обрыве записи, единого снимка базы, файлов и настроек при резервном копировании, нехватки места и одновременных правок. Для R10 отдельно нужны аппаратные замеры до любого включения эффекта в читалке.
 

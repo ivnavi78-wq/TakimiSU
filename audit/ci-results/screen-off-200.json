@@ -1,0 +1,236 @@
+[
+  {
+    "commit": "61049142b146eb10a14033dc11ed36dd6cf8e2c7",
+    "verifyNumber": 108,
+    "verify": 49010080304,
+    "androidNumber": 40,
+    "android": 49010080307,
+    "jvmSha256": "051742fba0f70f8afde483908e3331dd63c11419667451024e02ff6a117b4fe1",
+    "jvm": {
+      "tests": 714,
+      "skipped": 0,
+      "failures": 0,
+      "errors": 0
+    },
+    "lintSha256": "6f01c917cf2c374278439abd88c13b0e5315daae5cedc2b92b7d3eb26d55fee7",
+    "lint": {
+      "Hint": 1,
+      "Warning": 185
+    },
+    "devices": [
+      {
+        "api": 36,
+        "pageBytes": 4096,
+        "sha256": "4602852a282a283b64be3bf8428772414604382219f893204683c02d98dc1a04",
+        "passed": 64,
+        "queued": 1805,
+        "successful": 1805,
+        "concurrencySetting": 2,
+        "elapsedMs": 388109,
+        "deepSleepMs": 0,
+        "deviceIdleMs": 0,
+        "powerSaveMs": 0,
+        "transitions": 2,
+        "foregroundRequestAccepted": true,
+        "source880": {
+          "before": {
+            "success": 45,
+            "ms": 20001,
+            "perMinute": 135.0
+          },
+          "during": {
+            "success": 105,
+            "ms": 45000,
+            "perMinute": 140.0
+          },
+          "after": {
+            "success": 47,
+            "ms": 20000,
+            "perMinute": 141.0
+          }
+        }
+      },
+      {
+        "api": 37,
+        "pageBytes": 4096,
+        "sha256": "bcc37760cdeebac309ee2ced8c016701a64ab85eb5cd78aac3e1d00b99aa61e7",
+        "passed": 64,
+        "queued": 1805,
+        "successful": 1805,
+        "concurrencySetting": 2,
+        "elapsedMs": 387493,
+        "deepSleepMs": 0,
+        "deviceIdleMs": 0,
+        "powerSaveMs": 0,
+        "transitions": 2,
+        "foregroundRequestAccepted": true,
+        "source880": {
+          "before": {
+            "success": 45,
+            "ms": 20001,
+            "perMinute": 135.0
+          },
+          "during": {
+            "success": 106,
+            "ms": 45001,
+            "perMinute": 141.3
+          },
+          "after": {
+            "success": 46,
+            "ms": 20001,
+            "perMinute": 138.0
+          }
+        }
+      },
+      {
+        "api": 37,
+        "pageBytes": 16384,
+        "sha256": "2944e801ec69cab25401e1f42e2f05a95350975c879a0180fbe9c19ebefa0c67",
+        "passed": 64,
+        "queued": 1805,
+        "successful": 1805,
+        "concurrencySetting": 0,
+        "elapsedMs": 278427,
+        "deepSleepMs": 0,
+        "deviceIdleMs": 0,
+        "powerSaveMs": 0,
+        "transitions": 2,
+        "foregroundRequestAccepted": true,
+        "source880": {
+          "before": {
+            "success": 67,
+            "ms": 20001,
+            "perMinute": 201.0
+          },
+          "during": {
+            "success": 150,
+            "ms": 45000,
+            "perMinute": 200.0
+          },
+          "after": {
+            "success": 66,
+            "ms": 20000,
+            "perMinute": 198.0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "commit": "d5d02ef83153f7c1253336785164b6b4a5c9d4aa",
+    "verifyNumber": 109,
+    "verify": 49011430887,
+    "androidNumber": 41,
+    "android": 49011430890,
+    "jvmSha256": "9e615f0289c9257db46f60251b324102434097c08a9bdbb72ead7ad679f837ff",
+    "jvm": {
+      "tests": 714,
+      "skipped": 0,
+      "failures": 0,
+      "errors": 0
+    },
+    "lintSha256": "6b0f05d2fd459d1544ecfc59970c6f30127f662b40801b23272e220f15206bee",
+    "lint": {
+      "Hint": 1,
+      "Warning": 185
+    },
+    "devices": [
+      {
+        "api": 36,
+        "pageBytes": 4096,
+        "sha256": "3cfb7d196511bc3e714e16d13852a4d870641469d59bde21875fbda0fe5e2f46",
+        "passed": 65,
+        "queued": 1805,
+        "successful": 1805,
+        "concurrencySetting": 2,
+        "elapsedMs": 387587,
+        "deepSleepMs": 0,
+        "deviceIdleMs": 0,
+        "powerSaveMs": 0,
+        "transitions": 2,
+        "foregroundRequestAccepted": true,
+        "source880": {
+          "before": {
+            "success": 45,
+            "ms": 20000,
+            "perMinute": 135.0
+          },
+          "during": {
+            "success": 105,
+            "ms": 45001,
+            "perMinute": 140.0
+          },
+          "after": {
+            "success": 47,
+            "ms": 20000,
+            "perMinute": 141.0
+          }
+        }
+      },
+      {
+        "api": 37,
+        "pageBytes": 4096,
+        "sha256": "a2535e96de2bc17e3d4ba2058310f15c75d6b9d89a1435f4a5a3024cdcd943e7",
+        "passed": 65,
+        "queued": 1805,
+        "successful": 1805,
+        "concurrencySetting": 2,
+        "elapsedMs": 387611,
+        "deepSleepMs": 0,
+        "deviceIdleMs": 0,
+        "powerSaveMs": 0,
+        "transitions": 2,
+        "foregroundRequestAccepted": true,
+        "source880": {
+          "before": {
+            "success": 45,
+            "ms": 20000,
+            "perMinute": 135.0
+          },
+          "during": {
+            "success": 106,
+            "ms": 45001,
+            "perMinute": 141.3
+          },
+          "after": {
+            "success": 46,
+            "ms": 20001,
+            "perMinute": 138.0
+          }
+        }
+      },
+      {
+        "api": 37,
+        "pageBytes": 16384,
+        "sha256": "7849053a1857033fe72158ea54f1bc0357e77a1568a895f535cc8009057a7429",
+        "passed": 65,
+        "queued": 1805,
+        "successful": 1805,
+        "concurrencySetting": 0,
+        "elapsedMs": 277854,
+        "deepSleepMs": 0,
+        "deviceIdleMs": 0,
+        "powerSaveMs": 0,
+        "transitions": 2,
+        "foregroundRequestAccepted": true,
+        "source880": {
+          "before": {
+            "success": 67,
+            "ms": 20001,
+            "perMinute": 201.0
+          },
+          "during": {
+            "success": 150,
+            "ms": 45001,
+            "perMinute": 200.0
+          },
+          "after": {
+            "success": 67,
+            "ms": 20000,
+            "perMinute": 201.0
+          }
+        }
+      }
+    ]
+  }
+]
