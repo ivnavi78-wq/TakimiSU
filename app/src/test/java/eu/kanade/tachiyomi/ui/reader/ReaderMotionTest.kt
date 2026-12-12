@@ -91,5 +91,22 @@ class ReaderMotionTest {
         assertEquals(0f, caption(0xffffff, 0x695010, true))
         assertEquals(0f, caption(0xffffff, 0, false))
     }
+
+    @Test
+    fun `diagonal lines do not trigger cruise or mask dialogue between them`() {
+        fun density(caption: Boolean): Float {
+            val profile = TextDensity.profile(360, 8000) { y, row ->
+                for (x in row.indices) {
+                    val hatching = x !in 80..279 && (x + y / 2) % 7 < 2
+                    val letters = caption && x in 110..250 && y in 3996..4007 &&
+                        (x + if (y % 4 == 0) 0 else 3) % 8 < 2
+                    row[x] = if (hatching || letters) 0 else 0xffffff
+                }
+            }
+            return TextDensity.inStrip(profile, 0.48f, 0.52f)
+        }
+        assertEquals(0f, density(false))
+        assertTrue(density(true) > 0.18f)
+    }
 }
 // KMK <--

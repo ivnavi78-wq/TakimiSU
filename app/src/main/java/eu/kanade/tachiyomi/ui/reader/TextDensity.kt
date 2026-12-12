@@ -43,24 +43,46 @@ internal object TextDensity {
             }
         }
 
-        for (y in 0 until height step step) {
+        // One bit per overlapping window (at most ten). A caption needs a gap above
+        // and below it, even if the rest of the page is filled with motion lines.
+        val stride = WINDOW * 3 / 4
+        val lineHeight = maxOf(3, width / 30 / step)
+        val strokes = IntArray(1 + (height - 1) / step)
+        val paper = IntArray(strokes.size)
+        for (i in strokes.indices) {
+            val y = i * step
             sample(y, luma, true)
             sample(minOf(y + offset, height - 1), below, false)
-            val band = (y.toLong() * bands / height).toInt()
-            counts[band]++
-            var windows = 0
             var start = 0
+            var mask = 1
             while (true) {
-                if (hasStrokes(start, luma, below, saturation)) {
-                    windows++
-                    if (windows == 2) break
+                when (classify(start, luma, below, saturation)) {
+                    Window.PAPER -> paper[i] = paper[i] or mask
+                    Window.STROKES -> strokes[i] = strokes[i] or mask
+                    Window.OTHER -> Unit
                 }
                 if (start + WINDOW == columns) break
-                start = minOf(start + WINDOW * 3 / 4, columns - WINDOW)
+                start = minOf(start + stride, columns - WINDOW)
+                mask = mask shl 1
             }
-            if (windows > 0) {
+            // A row without any letter candidates separates lines across the page.
+            if (strokes[i] == 0) paper[i] = -1
+        }
+        for (i in strokes.indices) {
+            val band = (i.toLong() * step * bands / height).toInt()
+            counts[band]++
+            if (strokes[i] == 0) continue
+            var above = 0
+            var underneath = 0
+            for (j in 1..lineHeight) {
+                above = above or if (i >= j) paper[i - j] else -1
+                underneath = underneath or if (i + j < paper.size) paper[i + j] else -1
+                if ((strokes[i] and above and underneath) == strokes[i]) break
+            }
+            val visible = strokes[i] and above and underneath
+            if (visible != 0) {
                 hits[band]++
-                weights[band] += if (windows == 1) 0.65f else 1f
+                weights[band] += if (visible.countOneBits() == 1) 0.65f else 1f
             }
         }
         val raw = FloatArray(bands) { i ->
@@ -74,7 +96,9 @@ internal object TextDensity {
         }
     }
 
-    private fun hasStrokes(start: Int, row: IntArray, below: IntArray, chroma: IntArray): Boolean {
+    private enum class Window { PAPER, STROKES, OTHER }
+
+    private fun classify(start: Int, row: IntArray, below: IntArray, chroma: IntArray): Window {
         var light = 0
         var dark = 255
         var edges = 0
@@ -95,8 +119,9 @@ internal object TextDensity {
             if (direction != previousDirection) edges++
             previousDirection = direction
         }
+        if (light - dark < 60) return Window.PAPER
         // A row of parallel lines changes in one direction at its top and bottom.
-        if (edges !in 6..30 || brighter == 0 || darker == 0 || brighter + darker < 3 || light - dark < 86) return false
+        if (edges !in 6..30 || brighter == 0 || darker == 0 || brighter + darker < 3 || light - dark < 86) return Window.OTHER
 
         // JPEG spreads background colour into small letters. Compare the average chroma
         // of the strokes with that of the paper instead of requiring each pixel to be grey.
@@ -131,7 +156,7 @@ internal object TextDensity {
             darkInkChroma / darkInk <= minOf(125, brightChroma / brightPixels + 28)
         val lightOnDark = darkPixels >= WINDOW / 3 && lightInk >= 4 &&
             lightInkChroma / lightInk <= minOf(125, darkChroma / darkPixels + 28)
-        return darkOnLight || lightOnDark
+        return if (darkOnLight || lightOnDark) Window.STROKES else Window.OTHER
     }
 
     /** Sample the whole reading strip, even when a short page lies between two longer pages. */

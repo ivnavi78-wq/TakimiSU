@@ -42,12 +42,14 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.library.TakimiMarathonStore
 import eu.kanade.tachiyomi.ui.reader.BannerEdit
 import eu.kanade.tachiyomi.ui.reader.BannerHashEntry
+import eu.kanade.tachiyomi.ui.reader.CruisePage
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.ReaderTimer
 import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
 import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
 import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
 import eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl
+import eu.kanade.tachiyomi.ui.reader.TextDensity
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.L2RPagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
@@ -673,8 +675,39 @@ class PlatformContractsTest {
         }
     }
 
+    private fun checkHatchedDialogue() {
+        val bitmap = Bitmap.createBitmap(360, 900, Bitmap.Config.RGB_565)
+        try {
+            val canvas = android.graphics.Canvas(bitmap)
+            canvas.drawColor(Color.WHITE)
+            val ink = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
+                strokeWidth = 2f
+                textSize = 16f
+            }
+            for (x in -450..360 step 6) {
+                canvas.drawLine(x.toFloat(), 0f, x + 450f, 900f, ink)
+            }
+            fun centerDensity(): Float {
+                val profile = CruisePage.fromRenderedBitmap(bitmap) {}
+                assertTrue(profile.isNotEmpty())
+                return TextDensity.inStrip(profile, 0.45f, 0.55f)
+            }
+            assertTrue("motion lines slowed the reader", centerDensity() <= 0.18f)
+            ink.color = Color.WHITE
+            canvas.drawRect(68f, 390f, 292f, 510f, ink)
+            ink.color = Color.BLACK
+            canvas.drawText("Мы уже приехали?", 94f, 442f, ink)
+            canvas.drawText("Да, выходим здесь!", 94f, 465f, ink)
+            assertTrue("motion lines hid the caption", centerDensity() > 0.18f)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     @Test
     fun cruiseLocalReader() = runBlocking {
+        checkHatchedDialogue()
         val root = File(context.filesDir, "r6-library").apply { mkdirs() }
         Injekt.get<StoragePreferences>().baseStorageDirectory().set(Uri.fromFile(root).toString())
         val local = withTimeout(10_000) {
