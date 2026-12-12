@@ -31,6 +31,7 @@ internal object LibraryDiagnosticEvidence {
             restoreReasons(bytes.toString(Charsets.UTF_8))
         }
         return JSONObject()
+            .put("app_jobs_at_preview", optional { PendingJobDiagnostics.collect(context) } ?: JSONObject.NULL)
             .put("favorite_error_journal", journal?.let { JSONObject(it) } ?: JSONObject.NULL)
             .put("unconfirmed_frozen", frozen?.let { JSONObject(it) } ?: JSONObject.NULL)
             .put("cached_restore_log_not_linked_to_run", cached?.let { JSONObject(it) } ?: JSONObject.NULL)

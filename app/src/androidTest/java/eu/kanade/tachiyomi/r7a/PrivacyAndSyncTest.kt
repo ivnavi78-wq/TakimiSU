@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.r7a
 
 import android.net.Uri
+import android.os.Build
 import androidx.preference.PreferenceManager
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.ExistingWorkPolicy
@@ -15,6 +16,7 @@ import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
+import eu.kanade.tachiyomi.data.library.PendingJobDiagnostics
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.data.sync.SyncWorkPolicy
@@ -132,6 +134,25 @@ class PrivacyAndSyncTest {
         }
         File(context.filesDir, "sync-revision").writeText(sync.requestRevision())
         check(active(SyncWorkPolicy.TAG_AUTO).size == 1)
+        withTimeout(15000) {
+            while (true) {
+                val jobs = checkNotNull(PendingJobDiagnostics.collect(context))
+                if (jobs.getJSONObject("jobs_by_current_reason").optInt("scheduled_delay") > 0) {
+                    check(jobs.getInt("observed") in 1..jobs.getInt("queried"))
+                    check(jobs.getInt("queried") <= minOf(32, jobs.getInt("scheduled")))
+                    if (Build.VERSION.SDK_INT >= 37) {
+                        check(jobs.getInt("jobs_with_stats") > 0)
+                        val times = jobs.getJSONObject("accumulated_ms_by_reason")
+                        check(times.keys().asSequence().all { times.getLong(it) >= 0L })
+                    } else {
+                        check(!jobs.has("accumulated_ms_by_reason") && !jobs.has("jobs_with_stats"))
+                    }
+                    check(!jobs.toString().contains(sync.requestRevision()))
+                    break
+                }
+                delay(250)
+            }
+        }
     }
 
     private suspend fun active(name: String) = work.getWorkInfosForUniqueWork(name).await().filterNot { it.state.isFinished }
