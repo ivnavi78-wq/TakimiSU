@@ -64,7 +64,10 @@ internal object TextDensity {
             }
         }
         val raw = FloatArray(bands) { i ->
-            if (hits[i] < 2) 0f else (weights[i] / (counts[i] * 0.45f)).coerceAtMost(1f)
+            // A small caption may straddle the boundary between two profile bands.
+            val neighbour = (i > 0 && hits[i - 1] > 0) || (i < hits.lastIndex && hits[i + 1] > 0)
+            val supported = hits[i] >= 2 || (hits[i] == 1 && neighbour)
+            if (supported) (weights[i] / (counts[i] * 0.45f)).coerceAtMost(1f) else 0f
         }
         return FloatArray(bands) { i ->
             0.15f * raw[maxOf(0, i - 1)] + 0.65f * raw[i] + 0.20f * raw[minOf(i + 1, raw.lastIndex)]
@@ -75,13 +78,16 @@ internal object TextDensity {
         var light = 0
         var dark = 255
         var edges = 0
-        var vertical = 0
+        var brighter = 0
+        var darker = 0
         var previousDirection = 0
         for (x in start until start + WINDOW) {
             val value = row[x]
             light = maxOf(light, value)
             dark = minOf(dark, value)
-            if (abs(value - below[x]) >= 35) vertical++
+            val change = value - below[x]
+            if (change >= 35) brighter++
+            if (change <= -35) darker++
             if (x == start) continue
             val delta = value - row[x - 1]
             if (abs(delta) < 38) continue
@@ -89,23 +95,43 @@ internal object TextDensity {
             if (direction != previousDirection) edges++
             previousDirection = direction
         }
-        if (edges !in 6..30 || vertical < 3 || light - dark < 86) return false
+        // A row of parallel lines changes in one direction at its top and bottom.
+        if (edges !in 6..30 || brighter == 0 || darker == 0 || brighter + darker < 3 || light - dark < 86) return false
 
-        // Require a consistent background and neutral ink in either polarity.
-        // A saturated background is fine. Saturated lettering alone is usually artwork.
+        // JPEG spreads background colour into small letters. Compare the average chroma
+        // of the strokes with that of the paper instead of requiring each pixel to be grey.
         var brightPixels = 0
         var darkPixels = 0
+        var brightChroma = 0
+        var darkChroma = 0
         var darkInk = 0
         var lightInk = 0
+        var darkInkChroma = 0
+        var lightInkChroma = 0
         for (x in start until start + WINDOW) {
-            if (row[x] >= light - 22) brightPixels++
-            if (row[x] <= dark + 22) darkPixels++
-            if (chroma[x] <= 55) {
-                if (row[x] < light - 64) darkInk++
-                if (row[x] > dark + 64) lightInk++
+            val value = row[x]
+            if (value >= light - 22) {
+                brightPixels++
+                brightChroma += chroma[x]
+            }
+            if (value <= dark + 22) {
+                darkPixels++
+                darkChroma += chroma[x]
+            }
+            if (value < light - 64) {
+                darkInk++
+                darkInkChroma += chroma[x]
+            }
+            if (value > dark + 64) {
+                lightInk++
+                lightInkChroma += chroma[x]
             }
         }
-        return (brightPixels >= WINDOW / 3 && darkInk >= 4) || (darkPixels >= WINDOW / 3 && lightInk >= 4)
+        val darkOnLight = brightPixels >= WINDOW / 3 && darkInk >= 4 &&
+            darkInkChroma / darkInk <= minOf(125, brightChroma / brightPixels + 28)
+        val lightOnDark = darkPixels >= WINDOW / 3 && lightInk >= 4 &&
+            lightInkChroma / lightInk <= minOf(125, darkChroma / darkPixels + 28)
+        return darkOnLight || lightOnDark
     }
 
     /** Sample the whole reading strip, even when a short page lies between two longer pages. */

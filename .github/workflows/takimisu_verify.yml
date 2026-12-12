@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# R6 archive identity, disk cache, native spread decoding and reader chapter ownership.
+# R6 final chapter transitions, compressed dialogue and optional synthetic backup measurement.
 
 on:
   push:

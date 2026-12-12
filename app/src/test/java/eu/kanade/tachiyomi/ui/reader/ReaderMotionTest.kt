@@ -66,5 +66,30 @@ class ReaderMotionTest {
         assertEquals(0f, detect(0xff0000, 0xffffff).max())
         assertEquals(0f, detect(0xffffff, 0xffffff).max())
     }
+
+    @Test
+    fun `ink tinted by the paper survives a band boundary but isolated coloured marks do not`() {
+        fun caption(background: Int, ink: Int, shift: Boolean): Float {
+            val profile = TextDensity.profile(360, 8000) { y, row ->
+                row.fill(background)
+                if (y in 3996..4003) {
+                    val offset = if (y % 4 == 0) {
+                        0
+                    } else if (shift) {
+                        3
+                    } else {
+                        return@profile
+                    }
+                    for (x in 72 until 288) {
+                        if ((x + offset) % 8 < 2) row[x] = ink
+                    }
+                }
+            }
+            return TextDensity.inStrip(profile, 0.49f, 0.51f)
+        }
+        assertTrue(caption(0xffdf90, 0x695010, true) > 0.18f)
+        assertEquals(0f, caption(0xffffff, 0x695010, true))
+        assertEquals(0f, caption(0xffffff, 0, false))
+    }
 }
 // KMK <--
