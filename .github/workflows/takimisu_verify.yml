@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# R6 patterned pages and comparable opt-in native backup measurements.
+# R1 database recovery, history and sync on the feedback branch.
 
 on:
   push:
