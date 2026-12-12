@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,7 +69,6 @@ import eu.kanade.presentation.reader.DisplayRefreshHost
 import eu.kanade.presentation.reader.OrientationSelectDialog
 import eu.kanade.presentation.reader.ReaderContentOverlay
 import eu.kanade.presentation.reader.ReaderPageActionsDialog
-import eu.kanade.presentation.reader.ReaderPageIndicator
 import eu.kanade.presentation.reader.ReadingModeSelectDialog
 import eu.kanade.presentation.reader.appbars.NavBarType
 import eu.kanade.presentation.reader.appbars.ReaderAppBars
@@ -110,8 +108,6 @@ import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import exh.source.isEhBasedSource
-import exh.util.defaultReaderType
-import exh.util.mangaType
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
@@ -316,6 +312,29 @@ class ReaderActivity : BaseActivity() {
             .onEach { updateViewer() }
             .launchIn(lifecycleScope)
 
+        // KMK --> Re-evaluate an inherited mode immediately without replacing per-title flags.
+        readerPreferences.useAutoWebtoon().changes()
+            .distinctUntilChanged()
+            .drop(1)
+            .onEach {
+                val current = viewModel.state.value
+                val viewer = current.viewer ?: return@onEach
+                val choice = viewModel.resolveReadingMode()
+                if (choice == current.modeChoice) return@onEach
+                if (choice.mode == current.modeChoice.mode) {
+                    viewModel.onViewerLoaded(viewer, choice)
+                    return@onEach
+                }
+                val chapters = current.viewerChapters
+                if (chapters != null && current.currentPage > 0) {
+                    chapters.currChapter.requestedPage = current.currentPage - 1
+                }
+                updateViewer()
+                chapters?.let(::setChapters)
+            }
+            .launchIn(lifecycleScope)
+        // KMK <--
+
         viewModel.state
             .map { it.viewerChapters }
             .distinctUntilChanged()
@@ -381,7 +400,6 @@ class ReaderActivity : BaseActivity() {
             // KMK <--
             val state by viewModel.state.collectAsState()
             val showPageNumber by readerPreferences.showPageNumber().collectAsState()
-            val autoScrolling by TakimiReaderSession.autoScrollActive.collectAsState()
             val settingsScope = rememberCoroutineScope()
             val settingsScreenModel = remember(settingsScope) {
                 ReaderSettingsScreenModel(
@@ -393,22 +411,6 @@ class ReaderActivity : BaseActivity() {
             }
 
             Box(modifier = Modifier.fillMaxSize()) {
-                // KMK --> The running controls render the original page label, including spreads.
-                if (!state.menuVisible && showPageNumber && !autoScrolling) {
-                    // KMK <--
-                    ReaderPageIndicator(
-                        // SY -->
-                        currentPage = state.currentPageText,
-                        // SY <--
-                        totalPages = state.totalPages,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            // KMK -->
-                            .navigationBarsPadding(),
-                        // KMK <--
-                    )
-                }
-
                 // KMK --> Keep filter and brightness controls independent of the page counter.
                 ContentOverlay(brightness = state.brightnessOverlayValue)
                 // KMK <--
@@ -876,7 +878,9 @@ class ReaderActivity : BaseActivity() {
         val cropBorderPaged by readerPreferences.cropBorders().collectAsState()
         val cropBorderWebtoon by readerPreferences.cropBordersWebtoon().collectAsState()
         // SY -->
-        val readingMode = viewModel.getMangaReadingMode()
+        // KMK -->
+        val readingMode = state.modeChoice.mode.flagValue
+        // KMK <--
         val isPagerType = ReadingMode.isPagerType(readingMode)
         val isWebtoon = ReadingMode.WEBTOON.flagValue == readingMode
         val cropBorderContinuousVertical by readerPreferences.cropBordersContinuousVertical().collectAsState()
@@ -936,7 +940,7 @@ class ReaderActivity : BaseActivity() {
             },
 
             readingMode = ReadingMode.fromPreference(
-                viewModel.getMangaReadingMode(resolveDefault = false),
+                state.manga?.readingMode?.toInt(),
             ),
             onClickReadingMode = viewModel::openReadingModeSelectDialog,
             orientation = ReaderOrientation.fromPreference(
@@ -945,9 +949,17 @@ class ReaderActivity : BaseActivity() {
             onClickOrientation = viewModel::openOrientationModeSelectDialog,
             cropEnabled = cropEnabled,
             onClickCropBorder = {
+                // KMK -->
                 val enabled = viewModel.toggleCropBorders()
                 menuToggleToast?.cancel()
-                menuToggleToast = toast(if (enabled) MR.strings.on else MR.strings.off)
+                menuToggleToast = toast(
+                    when {
+                        !enabled -> KMR.strings.takimi_crop_off
+                        isWebtoon -> KMR.strings.takimi_strip_crop_on
+                        else -> KMR.strings.takimi_crop_on
+                    },
+                )
+                // KMK <--
             },
             onClickSettings = viewModel::openSettingsDialog,
             // SY -->
@@ -966,9 +978,9 @@ class ReaderActivity : BaseActivity() {
             currentPageText = state.currentPageText,
             navBarType = navBarType,
             enabledButtons = readerBottomButtons,
-            currentReadingMode = ReadingMode.fromPreference(
-                viewModel.getMangaReadingMode(resolveDefault = true),
-            ),
+            // KMK -->
+            currentReadingMode = state.modeChoice.mode,
+            // KMK <--
             dualPageSplitEnabled = dualPageSplitPaged,
             doublePages = state.doublePages,
             onClickChapterList = viewModel::openChapterListDialog,
@@ -1181,8 +1193,11 @@ class ReaderActivity : BaseActivity() {
      */
     private fun updateViewer() {
         val prevViewer = viewModel.state.value.viewer
+        // KMK -->
+        val choice = viewModel.resolveReadingMode()
         val newViewer = ReadingMode.toViewer(
-            viewModel.getMangaReadingMode(),
+            choice.mode.flagValue,
+            // KMK <--
             this,
             // KMK -->
             seedColor = seedColorStatic()?.toArgb(),
@@ -1203,7 +1218,9 @@ class ReaderActivity : BaseActivity() {
             prevViewer.destroy()
             binding.viewerContainer.removeAllViews()
         }
-        viewModel.onViewerLoaded(newViewer)
+        // KMK -->
+        viewModel.onViewerLoaded(newViewer, choice)
+        // KMK <--
         updateViewerInset(readerPreferences.fullscreen().get(), readerPreferences.drawUnderCutout().get())
         binding.viewerContainer.addView(newViewer.getView())
 
@@ -1215,22 +1232,17 @@ class ReaderActivity : BaseActivity() {
             viewModel.state.value.lastShiftDoubleState?.let { newViewer.config.shiftDoublePage = it }
         }
 
-        val manga = viewModel.state.value.manga
-        val defaultReaderType = manga?.defaultReaderType(
-            manga.mangaType(sourceName = sourceManager.get(manga.source)?.name),
-        )
-        if (
-            readerPreferences.useAutoWebtoon().get() &&
-            (manga?.readingMode?.toInt() ?: ReadingMode.DEFAULT.flagValue) == ReadingMode.DEFAULT.flagValue &&
-            defaultReaderType != null &&
-            defaultReaderType == ReadingMode.WEBTOON.flagValue
-        ) {
-            readingModeToast?.cancel()
-            readingModeToast = toast(SYMR.strings.eh_auto_webtoon_snack)
-        } else if (readerPreferences.showReadingMode().get()) {
-            // SY <--
-            showReadingModeToast(viewModel.getMangaReadingMode())
+        // SY <--
+        // KMK -->
+        if (readerPreferences.showReadingMode().get()) {
+            if (choice.automatic) {
+                readingModeToast?.cancel()
+                readingModeToast = toast(KMR.strings.takimi_auto_strip_active)
+            } else {
+                showReadingModeToast(choice.mode.flagValue)
+            }
         }
+        // KMK <--
 
         loadingIndicator = ReaderProgressIndicator(
             context = this,

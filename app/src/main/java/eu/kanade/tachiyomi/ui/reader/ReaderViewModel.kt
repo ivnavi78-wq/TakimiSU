@@ -38,9 +38,11 @@ import eu.kanade.tachiyomi.ui.reader.model.InsertPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderModeChoice
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
+import eu.kanade.tachiyomi.ui.reader.setting.resolveReaderMode
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.R2LPagerViewer
@@ -55,7 +57,6 @@ import exh.metadata.metadata.RaisedSearchMetadata
 import exh.source.MERGED_SOURCE_ID
 import exh.source.getMainSource
 import exh.source.isEhBasedManga
-import exh.util.defaultReaderType
 import exh.util.mangaType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -735,11 +736,11 @@ class ReaderViewModel @JvmOverloads constructor(
     }
     // KMK <--
 
-    fun onViewerLoaded(viewer: Viewer?) {
-        mutableState.update {
-            it.copy(viewer = viewer)
-        }
+    // KMK -->
+    fun onViewerLoaded(viewer: Viewer, choice: ReaderModeChoice) {
+        mutableState.update { it.copy(viewer = viewer, modeChoice = choice) }
     }
+    // KMK <--
 
     /**
      * Called every time a page changes on the reader. Used to mark the flag of chapters being
@@ -1149,32 +1150,18 @@ class ReaderViewModel @JvmOverloads constructor(
     /**
      * Returns the viewer position used by this manga or the default one.
      */
-    fun getMangaReadingMode(resolveDefault: Boolean = true): Int {
-        val default = readerPreferences.defaultReadingMode().get()
-        val manga = manga ?: return default
-        val readingMode = ReadingMode.fromPreference(manga.readingMode.toInt())
-        // SY -->
-        return when {
-            resolveDefault && readingMode == ReadingMode.DEFAULT && readerPreferences.useAutoWebtoon().get() -> {
-                val hasWebtoonGenre = manga.genre.orEmpty().any { g ->
-                    val low = g.lowercase()
-                    "вебтун" in low || "webtoon" in low ||
-                        "манхва" in low || "manhwa" in low ||
-                        "маньхуа" in low || "manhua" in low ||
-                        "long strip" in low
-                }
-                if (hasWebtoonGenre) {
-                    ReadingMode.WEBTOON.flagValue
-                } else {
-                    manga.defaultReaderType(manga.mangaType(sourceName = sourceManager.get(manga.source)?.name))
-                        ?: default
-                }
-            }
-            resolveDefault && readingMode == ReadingMode.DEFAULT -> default
-            else -> manga.readingMode.toInt()
+    // KMK -->
+    internal fun resolveReadingMode(): ReaderModeChoice {
+        val title = manga
+        return resolveReaderMode(
+            stored = ReadingMode.fromPreference(title?.readingMode?.toInt()),
+            default = ReadingMode.fromPreference(readerPreferences.defaultReadingMode().get()),
+            autoWebtoon = title != null && readerPreferences.useAutoWebtoon().get(),
+        ) {
+            checkNotNull(title).mangaType(sourceName = sourceManager.get(title.source)?.name)
         }
-        // SY <--
     }
+    // KMK <--
 
     /**
      * Updates the viewer position for the open manga.
@@ -1239,7 +1226,9 @@ class ReaderViewModel @JvmOverloads constructor(
 
     // SY -->
     fun toggleCropBorders(): Boolean {
-        val readingMode = getMangaReadingMode()
+        // KMK -->
+        val readingMode = state.value.modeChoice.mode.flagValue
+        // KMK <--
         val isPagerType = ReadingMode.isPagerType(readingMode)
         val isWebtoon = ReadingMode.WEBTOON.flagValue == readingMode
         return if (isPagerType) {
@@ -1653,6 +1642,9 @@ class ReaderViewModel @JvmOverloads constructor(
          * Viewer used to display the pages (pager, webtoon, ...).
          */
         val viewer: Viewer? = null,
+        // KMK -->
+        val modeChoice: ReaderModeChoice = ReaderModeChoice(ReadingMode.DEFAULT),
+        // KMK <--
         val dialog: Dialog? = null,
         val menuVisible: Boolean = false,
         @field:IntRange(from = -100, to = 100) val brightnessOverlayValue: Int = 0,

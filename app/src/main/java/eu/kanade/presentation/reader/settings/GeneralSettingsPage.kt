@@ -45,7 +45,6 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
 import eu.kanade.tachiyomi.util.system.hasDisplayCutout
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
-import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.CheckboxItem
 import tachiyomi.presentation.core.components.SettingsChipRow
 import tachiyomi.presentation.core.components.SliderItem
@@ -148,13 +147,6 @@ internal fun GeneralPage(screenModel: ReaderSettingsScreenModel) {
             label = stringResource(MR.strings.pref_page_transitions),
             pref = screenModel.preferences.pageTransitions(),
         ) SY <-- */
-
-            // SY -->
-            CheckboxItem(
-                label = stringResource(SYMR.strings.auto_webtoon_mode),
-                pref = screenModel.preferences.useAutoWebtoon(),
-            )
-            // SY <--
         }
         ExpandableReaderSection("E-Ink") {
             val flashPageState by screenModel.preferences.flashOnPageChange().collectAsState()

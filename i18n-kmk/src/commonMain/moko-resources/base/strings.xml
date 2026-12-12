@@ -653,4 +653,28 @@
     <string name="takimi_jobs_active">Выполняются</string>
     <string name="takimi_jobs_waiting">В очереди и в ожидании других задач</string>
     <string name="takimi_jobs_finished">Завершены</string>
+    <!-- KMK reader -->
+    <string name="takimi_strip_crop">Обрезать поля с учётом стыков</string>
+    <string name="takimi_strip_crop_hint">Если рисунок доходит до верхнего или нижнего края, лента сохраняет ширину. На остальных страницах убираются пустые поля.</string>
+    <string name="takimi_gapped_crop_hint">Убирать поля на каждой странице отдельно. Масштаб соседних страниц может отличаться.</string>
+    <string name="takimi_strip_crop_on">Обрезка включена. На стыках рисунка ширина сохраняется.</string>
+    <string name="takimi_crop_on">Обрезка полей включена</string>
+    <string name="takimi_crop_off">Обрезка полей выключена</string>
+    <string name="takimi_page_processing">Обработка страниц</string>
+    <string name="takimi_strip_processing_hint">Полосы и швы меняют высоту ленты. Боковые поля настраиваются в режиме чтения.</string>
+    <string name="takimi_page_processing_hint">Чтобы обновить открытые страницы, примените изменения к главе.</string>
+    <string name="takimi_strip_gaps">Сократить длинные пустые полосы</string>
+    <string name="takimi_strip_seams">Убрать тонкие швы на стыках</string>
+    <string name="takimi_strip_gaps_hint">Сокращает пустое место по вертикали в длинных страницах.</string>
+    <string name="takimi_strip_seams_hint">Удаляет тонкие линии сверху и снизу. Ширина рисунка сохраняется.</string>
+    <string name="takimi_strip_eta_hint">Показывает время до конца главы независимо от номера страницы. Нажатие запускает автопрокрутку.</string>
+    <string name="takimi_strip_eta">Время до конца главы</string>
+    <string name="takimi_eta_short">&lt;1 мин</string>
+    <string name="takimi_eta_minutes">~%1$d мин</string>
+    <string name="takimi_reader_page_status">Страница %1$s из %2$d</string>
+    <string name="takimi_auto_strip">Длинные страницы для манхвы и вебтунов</string>
+    <string name="takimi_auto_strip_hint">Общая настройка. Для манхвы, маньхуа и вебтунов с режимом «По умолчанию» откроется лента без зазоров.</string>
+    <string name="takimi_auto_strip_manual">Общая настройка. Для этого тайтла выбран ручной режим. Чтобы включить автоопределение, выбери «По умолчанию».</string>
+    <string name="takimi_auto_strip_active">Авто · Длинные страницы</string>
+    <string name="takimi_inherited_mode">По умолчанию · %1$s</string>
 </resources>

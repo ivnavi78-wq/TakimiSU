@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import eu.kanade.domain.manga.model.readerOrientation
 import eu.kanade.domain.manga.model.readingMode
 import eu.kanade.presentation.more.settings.widget.ListPreferenceWidget
+import eu.kanade.presentation.more.settings.widget.SwitchPreferenceWidget
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
@@ -30,6 +31,10 @@ import java.text.NumberFormat
 internal fun ReadingModePage(screenModel: ReaderSettingsScreenModel) {
     val manga by screenModel.mangaFlow.collectAsState()
 
+    // KMK -->
+    val active by screenModel.modeFlow.collectAsState()
+    val automatic by screenModel.preferences.useAutoWebtoon().collectAsState()
+    // KMK <--
     val readingMode = remember(manga) { ReadingMode.fromPreference(manga?.readingMode?.toInt()) }
     ReaderControlSection(
         stringResource(MR.strings.pref_category_for_this_series),
@@ -37,7 +42,13 @@ internal fun ReadingModePage(screenModel: ReaderSettingsScreenModel) {
     ) {
         ListPreferenceWidget(
             title = stringResource(MR.strings.pref_category_reading_mode),
-            subtitle = stringResource(readingMode.stringRes),
+            // KMK -->
+            subtitle = when {
+                readingMode != ReadingMode.DEFAULT -> stringResource(readingMode.stringRes)
+                active.automatic -> stringResource(KMR.strings.takimi_auto_strip_active)
+                else -> stringResource(KMR.strings.takimi_inherited_mode, stringResource(active.mode.stringRes))
+            },
+            // KMK <--
             value = readingMode,
             entries = ReadingMode.entries.associateWith { stringResource(it.stringRes) },
             icon = null,
@@ -54,18 +65,24 @@ internal fun ReadingModePage(screenModel: ReaderSettingsScreenModel) {
         )
     }
 
+    // KMK -->
+    SwitchPreferenceWidget(
+        title = stringResource(KMR.strings.takimi_auto_strip),
+        subtitle = stringResource(
+            if (readingMode == ReadingMode.DEFAULT) KMR.strings.takimi_auto_strip_hint else KMR.strings.takimi_auto_strip_manual,
+        ),
+        checked = automatic,
+        onCheckedChanged = screenModel.preferences.useAutoWebtoon()::set,
+    )
+    // KMK <--
+
     val viewer by screenModel.viewerFlow.collectAsState()
-    if (viewer is WebtoonViewer) {
-        WebtoonViewerSettings(
-            screenModel,
-            // KMK -->
-            readingMode,
-            // KMK <--
-        )
-        // SY -->
-        WebtoonWithGapsViewerSettings(screenModel)
-        // SY <--
+    // KMK --> A series may inherit its mode or switch to webtoon automatically.
+    val strip = viewer as? WebtoonViewer
+    if (strip != null) {
+        WebtoonViewerSettings(screenModel, continuous = strip.isContinuous)
     } else {
+        // KMK <--
         PagerViewerSettings(screenModel)
     }
 }
@@ -217,12 +234,22 @@ private fun PagerViewerSettings(screenModel: ReaderSettingsScreenModel) {
 private fun WebtoonViewerSettings(
     screenModel: ReaderSettingsScreenModel,
     // KMK -->
-    readingMode: ReadingMode,
+    continuous: Boolean,
     // KMK <--
 ) {
     val numberFormat = remember { NumberFormat.getPercentInstance() }
 
-    HeadingItem(MR.strings.webtoon_viewer)
+    // KMK -->
+    HeadingItem(if (continuous) MR.strings.webtoon_viewer else MR.strings.vertical_plus_viewer)
+    val crop = if (continuous) screenModel.preferences.cropBordersWebtoon() else screenModel.preferences.cropBordersContinuousVertical()
+    val enabled by crop.collectAsState()
+    SwitchPreferenceWidget(
+        title = stringResource(if (continuous) KMR.strings.takimi_strip_crop else MR.strings.pref_crop_borders),
+        subtitle = stringResource(if (continuous) KMR.strings.takimi_strip_crop_hint else KMR.strings.takimi_gapped_crop_hint),
+        checked = enabled,
+        onCheckedChanged = crop::set,
+    )
+    // KMK <--
 
     ReaderControlSection("Зоны нажатия", "Управление вертикальной лентой") {
         val navigationModeWebtoon by screenModel.preferences.navigationModeWebtoon().collectAsState()
@@ -239,7 +266,7 @@ private fun WebtoonViewerSettings(
     val webtoonScaleTypePref = screenModel.preferences.webtoonScaleType()
     val webtoonScaleType by webtoonScaleTypePref.collectAsState()
     val webtoonSmartScaleLongStripGap by screenModel.preferences.longStripGapSmartScale().collectAsState()
-    if (readingMode != ReadingMode.CONTINUOUS_VERTICAL || webtoonSmartScaleLongStripGap) {
+    if (continuous || webtoonSmartScaleLongStripGap) {
         SettingsChipRow(KMR.strings.pref_webtoon_scale_type) {
             ReaderPreferences.WebtoonScaleType.entries.forEach { scaleType ->
                 FilterChip(
@@ -270,11 +297,6 @@ private fun WebtoonViewerSettings(
         pref = screenModel.preferences.smallerTapZone(),
     )
     // KMK <--
-
-    CheckboxItem(
-        label = stringResource(MR.strings.pref_crop_borders),
-        pref = screenModel.preferences.cropBordersWebtoon(),
-    )
 
     // SY -->
     CheckboxItem(
@@ -329,18 +351,6 @@ private fun WebtoonViewerSettings(
         pref = screenModel.preferences.webtoonDisableZoomOut(),
     )
 }
-
-// SY -->
-@Composable
-private fun WebtoonWithGapsViewerSettings(screenModel: ReaderSettingsScreenModel) {
-    HeadingItem(MR.strings.vertical_plus_viewer)
-
-    CheckboxItem(
-        label = stringResource(MR.strings.pref_crop_borders),
-        pref = screenModel.preferences.cropBordersContinuousVertical(),
-    )
-}
-// SY <--
 
 @Composable
 private fun TapZonesItems(

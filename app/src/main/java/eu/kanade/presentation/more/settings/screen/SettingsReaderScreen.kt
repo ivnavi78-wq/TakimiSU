@@ -53,6 +53,13 @@ object SettingsReaderScreen : SearchableSettings {
                             .toImmutableMap(),
                         title = stringResource(MR.strings.pref_viewer_type),
                     ),
+                    // KMK -->
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = readerPref.useAutoWebtoon(),
+                        title = stringResource(KMR.strings.takimi_auto_strip),
+                        subtitle = stringResource(KMR.strings.takimi_auto_strip_hint),
+                    ),
+                    // KMK <--
                     Preference.PreferenceItem.SwitchPreference(
                         preference = readerPref.showReadingMode(),
                         title = stringResource(MR.strings.pref_show_reading_mode),
@@ -453,8 +460,11 @@ object SettingsReaderScreen : SearchableSettings {
                     title = stringResource(MR.strings.pref_hide_threshold),
                 ),
                 Preference.PreferenceItem.SwitchPreference(
+                    // KMK -->
                     preference = readerPreferences.cropBordersWebtoon(),
-                    title = stringResource(MR.strings.pref_crop_borders),
+                    title = stringResource(KMR.strings.takimi_strip_crop),
+                    subtitle = stringResource(KMR.strings.takimi_strip_crop_hint),
+                    // KMK <--
                 ),
                 Preference.PreferenceItem.SwitchPreference(
                     preference = dualPageSplitPref,
@@ -519,8 +529,11 @@ object SettingsReaderScreen : SearchableSettings {
                     subtitle = stringResource(SYMR.strings.tap_scroll_page_summary),
                 ),
                 Preference.PreferenceItem.SwitchPreference(
+                    // KMK -->
                     preference = readerPreferences.cropBordersContinuousVertical(),
                     title = stringResource(MR.strings.pref_crop_borders),
+                    subtitle = stringResource(KMR.strings.takimi_gapped_crop_hint),
+                    // KMK <--
                 ),
             ),
         )
@@ -639,11 +652,6 @@ object SettingsReaderScreen : SearchableSettings {
                 Preference.PreferenceItem.SwitchPreference(
                     preference = readerPreferences.preserveReadingPosition(),
                     title = stringResource(SYMR.strings.preserve_reading_position),
-                ),
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = readerPreferences.useAutoWebtoon(),
-                    title = stringResource(SYMR.strings.auto_webtoon_mode),
-                    subtitle = stringResource(SYMR.strings.auto_webtoon_mode_summary),
                 ),
                 Preference.PreferenceItem.MultiSelectListPreference(
                     preference = readerPreferences.readerBottomButtons(),

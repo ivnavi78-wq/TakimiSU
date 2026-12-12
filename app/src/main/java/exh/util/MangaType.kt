@@ -1,7 +1,6 @@
 package exh.util
 
 import android.content.Context
-import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
@@ -26,69 +25,41 @@ fun Manga.mangaType(context: Context): String {
  * The type of comic the manga is (ie. manga, manhwa, manhua)
  */
 fun Manga.mangaType(sourceName: String? = Injekt.get<SourceManager>().get(source)?.name): MangaType {
-    val currentTags = genre.orEmpty()
+    // KMK -->
+    return detectMangaType(genre.orEmpty(), description, sourceName)
+}
+
+// Only read labelled metadata lines. A title or synopsis mentioning another manhwa is not a format.
+private val typeField = Regex("""(?m)^\h*(?:тип(?:\h+произведения)?|формат|type|format)\h*[:：]\h*([^\r\n]{1,80})""", RegexOption.IGNORE_CASE)
+private val stripTag = Regex("""(?<![\p{L}\p{N}])(?:web[ _-]?toons?|веб[ -]?туны?|long[ _-]?strip|длинные страницы|вертикальная лента)(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
+private val manhwaTag = Regex("""(?<![\p{L}\p{N}])(?:manhwa|manwha|манхва|만화)(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
+private val manhuaTag = Regex("""(?<![\p{L}\p{N}])(?:manhua|мань?хуа)(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
+
+internal fun detectMangaType(tags: List<String>, description: String?, sourceName: String?): MangaType {
+    fun explicit(tag: String): MangaType? = when {
+        stripTag.containsMatchIn(tag) -> MangaType.TYPE_WEBTOON
+        manhwaTag.containsMatchIn(tag) -> MangaType.TYPE_MANHWA
+        manhuaTag.containsMatchIn(tag) -> MangaType.TYPE_MANHUA
+        else -> null
+    }
+    tags.firstNotNullOfOrNull(::explicit)?.let { return it }
+    if (!description.isNullOrBlank()) {
+        typeField.find(description.take(1024))?.groupValues?.get(1)?.let { value ->
+            explicit(value)?.let { return it }
+        }
+    }
     return when {
-        currentTags.any { tag -> isMangaTag(tag) } -> {
-            MangaType.TYPE_MANGA
-        }
-        currentTags.any { tag -> isWebtoonTag(tag) } || sourceName?.let { isWebtoonSource(it) } == true -> {
-            MangaType.TYPE_WEBTOON
-        }
-        currentTags.any { tag -> isComicTag(tag) } || sourceName?.let { isComicSource(it) } == true -> {
-            MangaType.TYPE_COMIC
-        }
-        currentTags.any { tag -> isManhuaTag(tag) } || sourceName?.let { isManhuaSource(it) } == true -> {
-            MangaType.TYPE_MANHUA
-        }
-        currentTags.any { tag -> isManhwaTag(tag) } || sourceName?.let { isManhwaSource(it) } == true -> {
-            MangaType.TYPE_MANHWA
-        }
-        else -> {
-            MangaType.TYPE_MANGA
-        }
+        tags.any { it.contains("manga", true) || it.contains("манга", true) } -> MangaType.TYPE_MANGA
+        tags.any { it.contains("comic", true) || it.contains("комикс", true) } -> MangaType.TYPE_COMIC
+        sourceName == null -> MangaType.TYPE_MANGA
+        isWebtoonSource(sourceName) || stripTag.containsMatchIn(sourceName) -> MangaType.TYPE_WEBTOON
+        isComicSource(sourceName) -> MangaType.TYPE_COMIC
+        isManhuaSource(sourceName) || manhuaTag.containsMatchIn(sourceName) -> MangaType.TYPE_MANHUA
+        isManhwaSource(sourceName) || manhwaTag.containsMatchIn(sourceName) -> MangaType.TYPE_MANHWA
+        else -> MangaType.TYPE_MANGA
     }
 }
-
-/**
- * The type the reader should use. Different from manga type as certain manga has different
- * read types
- */
-fun Manga.defaultReaderType(type: MangaType = mangaType()): Int? {
-    return if (type in setOf(MangaType.TYPE_MANHUA, MangaType.TYPE_MANHWA, MangaType.TYPE_WEBTOON)) {
-        ReadingMode.WEBTOON.flagValue
-    } else {
-        null
-    }
-}
-
-private fun isMangaTag(tag: String): Boolean {
-    return tag.contains("manga", true) ||
-        tag.contains("манга", true)
-}
-
-private fun isManhuaTag(tag: String): Boolean {
-    return tag.contains("manhua", true) ||
-        tag.contains("маньхуа", true)
-}
-
-private fun isManhwaTag(tag: String): Boolean {
-    return tag.contains("manhwa", true) ||
-        tag.contains("манхва", true)
-}
-
-private fun isComicTag(tag: String): Boolean {
-    return tag.contains("comic", true) ||
-        tag.contains("комикс", true)
-}
-
-private fun isWebtoonTag(tag: String): Boolean {
-    return tag.contains("long strip", true) ||
-        tag.contains("webtoon", true)
-}
-
-/*private fun isMangaSource(sourceName: String): Boolean {
-    return
-}*/
+// KMK <--
 
 private fun isManhwaSource(sourceName: String): Boolean {
     return sourceName.contains("hiperdex", true) ||

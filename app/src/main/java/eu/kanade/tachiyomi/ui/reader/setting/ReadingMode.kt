@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.pager.L2RPagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.R2LPagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.VerticalPagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
+import exh.util.MangaType
 import tachiyomi.i18n.MR
 
 enum class ReadingMode(
@@ -121,3 +122,24 @@ enum class ReadingMode(
         data object Webtoon : ViewerType
     }
 }
+
+// KMK --> One decision for the actual viewer, toolbar, mode selector and optional notification.
+data class ReaderModeChoice(val mode: ReadingMode, val automatic: Boolean = false)
+
+internal inline fun resolveReaderMode(
+    stored: ReadingMode,
+    default: ReadingMode,
+    autoWebtoon: Boolean,
+    detect: () -> MangaType,
+): ReaderModeChoice {
+    if (stored != ReadingMode.DEFAULT) return ReaderModeChoice(stored)
+    if (autoWebtoon) {
+        when (detect()) {
+            MangaType.TYPE_MANHWA, MangaType.TYPE_MANHUA, MangaType.TYPE_WEBTOON ->
+                return ReaderModeChoice(ReadingMode.WEBTOON, automatic = true)
+            else -> Unit
+        }
+    }
+    return ReaderModeChoice(if (default == ReadingMode.DEFAULT) ReadingMode.RIGHT_TO_LEFT else default)
+}
+// KMK <--

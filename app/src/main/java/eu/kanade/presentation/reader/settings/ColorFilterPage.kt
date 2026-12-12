@@ -37,6 +37,7 @@ import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
 import eu.kanade.tachiyomi.ui.reader.TakimiSheetSwitchRow
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences.Companion.ColorFilterMode
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
+import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.i18n.MR
@@ -182,21 +183,32 @@ internal fun ColorFilterPage(screenModel: ReaderSettingsScreenModel) {
         }
     }
 
-    ReaderControlSection("Обработка страниц", "Изменения применяются к текущей главе отдельной кнопкой") {
+    // KMK -->
+    val viewer by screenModel.viewerFlow.collectAsState()
+    val strip = viewer is WebtoonViewer
+    ReaderControlSection(
+        stringResource(KMR.strings.takimi_page_processing),
+        stringResource(if (strip) KMR.strings.takimi_strip_processing_hint else KMR.strings.takimi_page_processing_hint),
+    ) {
+        // KMK <--
         Column(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            TakimiSheetSwitchRow(
-                title = "Сжатие длинных пустых полос",
-                checked = gapTrim,
-                onCheckedChange = { gapTrimPref.set(it) },
-            )
-            TakimiSheetSwitchRow(
-                title = "Срез артефактных швов (1–3 px)",
-                checked = seamTrim,
-                onCheckedChange = { seamTrimPref.set(it) },
-            )
+            // KMK -->
+            if (strip) {
+                TakimiSheetSwitchRow(
+                    title = stringResource(KMR.strings.takimi_strip_gaps),
+                    checked = gapTrim,
+                    onCheckedChange = { gapTrimPref.set(it) },
+                )
+                TakimiSheetSwitchRow(
+                    title = stringResource(KMR.strings.takimi_strip_seams),
+                    checked = seamTrim,
+                    onCheckedChange = { seamTrimPref.set(it) },
+                )
+            }
+            // KMK <--
             TakimiSheetSwitchRow(
                 title = "Умный AMOLED Ч/Б (только для Ч/Б)",
                 checked = smartAmoled,
@@ -206,11 +218,6 @@ internal fun ColorFilterPage(screenModel: ReaderSettingsScreenModel) {
                 title = "Лёгкая резкость сканов",
                 checked = sharpen,
                 onCheckedChange = { sharpenPref.set(it) },
-            )
-            Text(
-                text = "Для применения обработки к уже открытой главе используйте кнопку ниже.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             FilledTonalButton(
                 onClick = { TakimiScanEnhancer.requestChapterReload() },

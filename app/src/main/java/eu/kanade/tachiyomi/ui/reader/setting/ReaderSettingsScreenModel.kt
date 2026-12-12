@@ -34,6 +34,13 @@ class ReaderSettingsScreenModel(
     }
     // KMK <--
 
+    // KMK -->
+    val modeFlow = readerState
+        .map { it.modeChoice }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Lazily, readerState.value.modeChoice)
+    // KMK <--
+
     val viewerFlow = readerState
         .map { it.viewer }
         .distinctUntilChanged()

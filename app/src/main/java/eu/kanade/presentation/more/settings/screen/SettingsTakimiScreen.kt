@@ -1273,10 +1273,16 @@ object SettingsTakimiReaderScreen : Screen() {
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiScanEnhancer.GAP_TRIM_PREF_KEY, false),
                             title = TakimiSetting.READER_GAP_TRIM.title,
+                            // KMK -->
+                            subtitle = stringResource(KMR.strings.takimi_strip_gaps_hint),
+                            // KMK <--
                         ),
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiScanEnhancer.SEAM_TRIM_PREF_KEY, false),
                             title = TakimiSetting.READER_SEAM_TRIM.title,
+                            // KMK -->
+                            subtitle = stringResource(KMR.strings.takimi_strip_seams_hint),
+                            // KMK <--
                         ),
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiScanEnhancer.SMART_AMOLED_BW_PREF_KEY, false),
@@ -1304,6 +1310,9 @@ object SettingsTakimiReaderScreen : Screen() {
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiReaderSession.SHOW_ETA_PREF_KEY, true),
                             title = TakimiSetting.READER_ETA.title,
+                            // KMK -->
+                            subtitle = stringResource(KMR.strings.takimi_strip_eta_hint),
+                            // KMK <--
                         ),
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiScanEnhancer.CHAPTER_PROGRESS_BAR_PREF_KEY, false),

@@ -9,22 +9,25 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -70,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import eu.kanade.presentation.reader.ReaderIdleStatus
 import eu.kanade.presentation.reader.settings.ReaderControlSection
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
@@ -734,15 +738,17 @@ fun BoxScope.TakimiReaderOverlay(
     }
     // KMK <--
 
+    // KMK -->
+    val readingInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
     if (chapterBarEnabled && !menuVisible && totalPages > 1) {
         val progress = (parsedPage.toFloat() / totalPages.toFloat()).coerceIn(0f, 1f)
         val barColor = MaterialTheme.colorScheme.primary
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(2.dp)
                 .align(Alignment.BottomStart)
-                .navigationBarsPadding()
+                .windowInsetsPadding(readingInsets)
+                .height(2.dp)
                 .drawBehind {
                     drawRect(color = Color.Black.copy(alpha = 0.28f))
                     drawRect(
@@ -754,61 +760,38 @@ fun BoxScope.TakimiReaderOverlay(
         )
     }
 
-    val etaLabel = remember(showEta, parsedPage, totalPages, avgSecPerPage) {
-        if (!showEta || totalPages <= 1) return@remember null
-        val remPages = (totalPages - parsedPage).coerceAtLeast(0)
-        if (remPages == 0) return@remember null
-        val etaSec = (remPages * avgSecPerPage).toInt()
-        if (etaSec < 50) "<1 мин" else "~${ceil(etaSec / 60.0).toInt()} мин"
+    val etaLabel = if (showEta && parsedPage in 1 until totalPages) {
+        val seconds = (totalPages - parsedPage) * avgSecPerPage
+        if (seconds < 60) {
+            stringResource(KMR.strings.takimi_eta_short)
+        } else {
+            stringResource(KMR.strings.takimi_eta_minutes, ceil(seconds / 60.0).toInt())
+        }
+    } else {
+        null
     }
-
     val timerLabel = TakimiReaderSession.formatCompactLabel(timer)
 
-    // KMK -->
-    if (!menuVisible && !autoScrollActive && (timerLabel != null || showEta)) {
-        val pillText = buildList {
-            if (showPageNumber && etaLabel != null) {
-                add(etaLabel)
-            } else if (timerLabel == null) {
-                add("▶")
-            }
-            if (timerLabel != null) add("⏱ $timerLabel")
-        }.joinToString(" • ")
-
-        if (pillText.isNotEmpty()) {
-            val launcher = Modifier.combinedClickable(
-                role = Role.Button,
-                onClickLabel = stringResource(KMR.strings.takimi_scroll_start),
-                onLongClickLabel = stringResource(KMR.strings.takimi_scroll_next),
-                onClick = {
-                    val effectiveId = TakimiChapterBridgeStore.resolvePrimaryMangaId(mangaId)
-                    TakimiReaderSession.startAutoScroll(effectiveId, prefStore)
-                },
-                onLongClick = {
-                    TakimiReaderSession.cycleSpeedSlot(prefStore)
-                    val spd = TakimiReaderSession.autoScrollSpeed.value
-                    overlayContext.toast("Скорость автоскролла: %.1fx".format(spd))
-                },
-            ).sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .navigationBarsPadding()
-                    .padding(end = 12.dp, bottom = 8.dp)
-                    .then(launcher),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = pillText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.Black.copy(alpha = 0.72f))
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                )
-            }
-        }
+    if (!menuVisible && !autoScrollActive) {
+        ReaderIdleStatus(
+            page = if (showPageNumber) currentPageText else "",
+            total = totalPages,
+            showLauncher = showEta || timerLabel != null,
+            eta = etaLabel,
+            timer = timerLabel,
+            start = {
+                val effectiveId = TakimiChapterBridgeStore.resolvePrimaryMangaId(mangaId)
+                TakimiReaderSession.startAutoScroll(effectiveId, prefStore)
+            },
+            cycle = {
+                TakimiReaderSession.cycleSpeedSlot(prefStore)
+                val spd = TakimiReaderSession.autoScrollSpeed.value
+                overlayContext.toast("Скорость автоскролла: %.1fx".format(spd))
+            },
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .windowInsetsPadding(readingInsets)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+        )
     }
     // KMK <--
 
@@ -828,7 +811,7 @@ fun BoxScope.TakimiReaderOverlay(
         )
         val status = buildList {
             if (showPageNumber && currentPageText.isNotBlank() && totalPages > 0) add("$currentPageText / $totalPages")
-            if (showPageNumber && etaLabel != null) add(etaLabel)
+            if (etaLabel != null) add(etaLabel)
             if (timerLabel != null) add("⏱ $timerLabel")
         }.joinToString("  ·  ")
         ReaderAutoScrollControls(
@@ -1060,7 +1043,7 @@ fun TakimiControlsPage(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             TakimiSheetSwitchRow(
-                title = "Оставшееся время чтения (ETA)",
+                title = stringResource(KMR.strings.takimi_strip_eta),
                 checked = showEta,
                 onCheckedChange = { showEtaPref.set(it) },
             )

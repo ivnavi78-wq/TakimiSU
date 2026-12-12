@@ -24,6 +24,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import kotlinx.collections.immutable.ImmutableSet
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -149,7 +150,11 @@ fun ReaderBottomBar(
                     painter = painterResource(
                         if (cropEnabled) R.drawable.ic_crop_24dp else R.drawable.ic_crop_off_24dp,
                     ),
-                    contentDescription = stringResource(MR.strings.pref_crop_borders),
+                    // KMK -->
+                    contentDescription = stringResource(
+                        if (currentReadingMode == ReadingMode.WEBTOON) KMR.strings.takimi_strip_crop else MR.strings.pref_crop_borders,
+                    ),
+                    // KMK <--
                     tint = if (cropEnabled) MaterialTheme.colorScheme.primary else iconColor,
                 )
             }
