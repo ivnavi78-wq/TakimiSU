@@ -37,6 +37,7 @@ import com.github.chrisbanes.photoview.PhotoView
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.tachiyomi.data.coil.cropBorders
 import eu.kanade.tachiyomi.data.coil.customDecoder
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences.LandscapeZoomScaleType
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonSubsamplingImageView
 import eu.kanade.tachiyomi.util.system.animatorDurationScale
@@ -70,6 +71,23 @@ open class ReaderPageImageView @JvmOverloads constructor(
     private var pendingImageRequest: coil3.request.Disposable? = null
     private var imageGeneration = 0L
     // KMK -->
+    // Compute margins from this reader pane, including split screen and live window resizing.
+    internal var webtoonSidePadding: Int = 0
+        set(value) {
+            val bounded = value.coerceIn(ReaderPreferences.WEBTOON_PADDING_MIN, ReaderPreferences.WEBTOON_PADDING_MAX)
+            if (field == bounded) return
+            field = bounded
+            requestLayout()
+        }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (isWebtoon && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+            val side = MeasureSpec.getSize(widthMeasureSpec) * webtoonSidePadding / 100
+            if (paddingLeft != side || paddingRight != side) setPadding(side, paddingTop, side, paddingBottom)
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
     private var pendingLandscapeZoom: Runnable? = null
 
     private fun cancelLandscapeZoom() {

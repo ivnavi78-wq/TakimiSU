@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webtoon
 
-import android.content.res.Resources
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -10,6 +9,7 @@ import androidx.annotation.ColorInt
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updateMargins
+import androidx.recyclerview.widget.RecyclerView
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.databinding.ReaderErrorBinding
@@ -133,25 +133,19 @@ class WebtoonPageHolder(
         refreshLayoutParams()
     }
 
-    private fun refreshLayoutParams() {
-        val targetBottom = if (!viewer.isContinuous) 15.dpToPx else 0
-        val targetSide = (Resources.getSystem().displayMetrics.widthPixels * (viewer.config.sidePadding / 100f)).toInt()
-        val existing = frame.layoutParams as? FrameLayout.LayoutParams
-        if (existing != null &&
-            existing.width == MATCH_PARENT &&
-            existing.height == WRAP_CONTENT &&
-            existing.bottomMargin == targetBottom &&
-            existing.marginStart == targetSide &&
-            existing.marginEnd == targetSide
-        ) {
-            return
-        }
-        frame.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-            bottomMargin = targetBottom
-            marginEnd = targetSide
-            marginStart = targetSide
+    // KMK --> Update the existing RecyclerView params without dropping its holder reference.
+    private fun refreshLayoutParams(hidden: Boolean = false) {
+        val height = if (hidden) 1 else WRAP_CONTENT
+        val bottom = if (hidden || viewer.isContinuous) 0 else 15.dpToPx
+        frame.webtoonSidePadding = viewer.config.sidePadding
+        val existing = frame.layoutParams as? RecyclerView.LayoutParams
+        if (existing != null && existing.height == height && existing.bottomMargin == bottom) return
+        frame.layoutParams = (existing ?: RecyclerView.LayoutParams(MATCH_PARENT, height)).also {
+            it.height = height
+            it.bottomMargin = bottom
         }
     }
+    // KMK <--
 
     /**
      * Called when the view is recycled and added to the view pool.
@@ -243,6 +237,9 @@ class WebtoonPageHolder(
         try {
             // KMK -->
             clearCruisePage()
+            val continuous = viewer.isContinuous
+            val requested = if (continuous) viewer.config.imageCropBorders else viewer.config.continuousCropBorders
+            var cropBorders = requested && !continuous
             var renderedProfile: FloatArray? = null
             // KMK <--
             val (displayData, isAnimated) = withIOContext {
@@ -315,6 +312,11 @@ class WebtoonPageHolder(
                     }
                 }
                 // KMK <--
+                // KMK --> Guard both SSIV and Coil before either decoder can crop the strip.
+                if (requested && continuous && !isAnimated && data is BufferedSource && rawSource === originalSource) {
+                    cropBorders = WebtoonBorderCrop.canCrop(data) { processingContext.ensureActive() }
+                }
+                // KMK <--
                 Pair(data, isAnimated)
             }
             if (page !== curPage || displayData === Unit) return
@@ -323,7 +325,9 @@ class WebtoonPageHolder(
                     progressContainer.isVisible = false
                     removeErrorLayout()
                     frame.recycle()
-                    frame.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, 1)
+                    // KMK -->
+                    refreshLayoutParams(hidden = true)
+                    // KMK <--
                 }
                 return
             }
@@ -335,9 +339,9 @@ class WebtoonPageHolder(
                 val imgConfig = ReaderPageImageView.Config(
                     zoomDuration = viewer.config.doubleTapAnimDuration,
                     minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH,
-                    cropBorders =
-                    (viewer.config.imageCropBorders && viewer.isContinuous) ||
-                        (viewer.config.continuousCropBorders && !viewer.isContinuous),
+                    // KMK -->
+                    cropBorders = cropBorders,
+                    // KMK <--
                 )
                 if (page !== curPage) return@withUIContext
                 // KMK -->

@@ -29,8 +29,6 @@ import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.time.Duration
 
 /**
@@ -487,16 +485,10 @@ class WebtoonViewer(
      * Used when an image configuration is changed.
      */
     private fun refreshAdapter() {
-        val position = layoutManager.findLastEndVisibleItemPosition()
+        // KMK --> Invalidate cached pages too. RecyclerView only rebinds pages as needed.
         adapter.refresh()
-        if (adapter.itemCount == 0) return
-        if (position !in 0 until adapter.itemCount) {
-            adapter.notifyDataSetChanged()
-            return
-        }
-        val start = max(0, position - 3)
-        val end = min(position + 3, adapter.itemCount - 1)
-        adapter.notifyItemRangeChanged(start, end - start + 1)
+        if (adapter.itemCount != 0) adapter.notifyItemRangeChanged(0, adapter.itemCount)
+        // KMK <--
     }
 
     fun forceReloadPages() {
