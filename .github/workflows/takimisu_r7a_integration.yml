@@ -99,10 +99,10 @@ jobs:
           package=app.takimisu.dev
           test_class=eu.kanade.tachiyomi.r7a.PlatformContractsTest
           failed=0
-          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats archiveModesAndEpub readerDiskCache nativeSpread selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader seedMarathonQueue marathonQueueAfterRestart readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore; do
+          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats archiveModesAndEpub readerDiskCache readerChapterOwnership nativeSpread selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader seedMarathonQueue marathonQueueAfterRestart readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore; do
             adb shell am force-stop "$package"
             case "$method" in
-              archiveModesAndEpub|readerDiskCache|nativeSpread) suite=eu.kanade.tachiyomi.r7a.ReaderArchiveTest ;;
+              archiveModesAndEpub|readerDiskCache|readerChapterOwnership|nativeSpread) suite=eu.kanade.tachiyomi.r7a.ReaderArchiveTest ;;
               *) suite="$test_class" ;;
             esac
             if timeout 180 adb shell am instrument -w -r -e class "$suite#$method" "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "evidence/$method.txt" &&

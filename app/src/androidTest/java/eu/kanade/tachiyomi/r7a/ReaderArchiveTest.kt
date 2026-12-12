@@ -7,6 +7,8 @@ import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.loader.ArchivePageLoader
 import eu.kanade.tachiyomi.ui.reader.loader.EpubPageLoader
+import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
+import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -186,6 +188,64 @@ class ReaderArchiveTest {
         val replacement = assets.open("r7a/page.webp").use { it.readBytes() }
         assertTrue(cache.putImageToCache(url, response(replacement)))
         assertArrayEquals(replacement, cache.getImageFile(url).readBytes())
+    }
+
+    @Test
+    fun readerChapterOwnership() = runBlocking {
+        val file = File.createTempFile("reader-owner", ".cbz", context.cacheDir)
+        val chapters = (1L..5L).map { ReaderChapter(Chapter.create().copy(id = it, url = "chapter-$it")) }
+        val loaders = mutableListOf<ArchivePageLoader>()
+        var viewer: ViewerChapters? = null
+
+        suspend fun load(chapter: ReaderChapter) {
+            val attempt = chapter.beginLoad() ?: return
+            val loader = ArchivePageLoader(open(file))
+            loaders.add(loader)
+            check(chapter.attachLoader(attempt, loader))
+            val pages = loader.getPages().onEach { it.chapter = chapter }
+            check(chapter.finishLoad(attempt, loader, pages, null))
+        }
+
+        try {
+            val original = assets.open("r7a/page.jpg").use { it.readBytes() }
+            file.writeBytes(archive("1.jpg" to original))
+            val abandoned = chapters.last()
+            val cancelled = runCatching {
+                abandoned.withLoadReference {
+                    load(abandoned)
+                    throw CancellationException("viewer closed before publication")
+                }
+            }
+            assertTrue(cancelled.exceptionOrNull() is CancellationException)
+            assertTrue(loaders.single().isRecycled)
+            assertTrue(abandoned.beginLoad() == null)
+
+            for (index in listOf(0, 1, 2, 1, 2, 3, 4, 0, 4, 3, 2, 1, 0)) {
+                val chapter = chapters[index]
+                chapter.withLoadReference {
+                    load(chapter)
+                    val next = ViewerChapters(chapter, chapters.getOrNull(index - 1), chapters.getOrNull(index + 1))
+                    next.ref()
+                    viewer?.unref()
+                    viewer = next
+                }
+                for ((i, candidate) in chapters.withIndex()) {
+                    if (i in (index - 1)..(index + 1)) {
+                        load(candidate)
+                        val page = checkNotNull(candidate.pages).single()
+                        assertArrayEquals(original, checkNotNull(page.stream).invoke().use { it.readBytes() })
+                    } else {
+                        assertEquals(ReaderChapter.State.Wait, candidate.state)
+                        assertTrue(candidate.beginLoad() == null)
+                    }
+                }
+                assertEquals(if (index == 0 || index == 4) 2 else 3, loaders.count { !it.isRecycled })
+            }
+        } finally {
+            viewer?.unref()
+            file.delete()
+        }
+        assertTrue(loaders.all { it.isRecycled })
     }
 
     @Test
