@@ -1,5 +1,7 @@
 # TakimiSU — передача контекста между чатами
 
+[`106df56a3`](https://github.com/ivnavi78-wq/TakimiSU/commit/106df56a39ca186f521f2652aa6cade9735652e1) в `fix/build187-feedback`. Полный план **70,3% → 74,9%**, основной **72,0% → 74,8%**, R10 **79,2%**. Принято **20 из 85** пакетов. Подробные критерии есть у всех 85 пакетов. Шкала и веса сохранены. [Отчёт, замеры и коммиты](audit/feedback-r10.md). Публикации и слияния нет. В канале обновлений остаётся [№200](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-200). Исправление очереди при недоступном Google Drive и текущий блок остаются в feedback до следующей сборки. Вход в Drive требует клиента OAuth.
+
 [`6033bd69f`](https://github.com/ivnavi78-wq/TakimiSU/commit/6033bd69fa7f212c845ede0c9886fade4d469b49) в `fix/build187-feedback` отделяет выбор Google Drive от готовности к обмену. Если в APK нет клиента OAuth или на устройстве нет сохранённых данных входа, приложение обновляет главы напрямую. Старое задание пропускает обмен без отметки об успехе синхронизации. Выбор сервиса и интервал сохраняются. По решению пользователя правка ждёт следующей сборки. В канале обновлений остаётся №200. [Результаты](AUDIT_PROGRESS.md#google-drive-и-обновление-глав--12-декабря-2026-года).
 
 ## Аудит Android 16 и 17 · 12 декабря 2026 года
@@ -442,15 +444,17 @@ Acceptance: on Android 16/17 verify old notification icon replaced on actual OEM
 
 ## 4. Актуальный срез (заменять после каждого блока)
 
-[`6033bd69f`](https://github.com/ivnavi78-wq/TakimiSU/commit/6033bd69fa7f212c845ede0c9886fade4d469b49) в `fix/build187-feedback` отделяет выбор Google Drive от готовности к обмену. Если в APK нет клиента OAuth или на устройстве нет сохранённых данных входа, приложение обновляет главы напрямую. Старое задание пропускает обмен без отметки об успехе синхронизации. Выбор сервиса и интервал сохраняются. По решению пользователя правка ждёт следующей сборки. В канале обновлений остаётся №200.
+[`106df56a3`](https://github.com/ivnavi78-wq/TakimiSU/commit/106df56a39ca186f521f2652aa6cade9735652e1) в `fix/build187-feedback`. Полный план **70,3% → 74,9%**, основной **72,0% → 74,8%**, R10 **79,2%**. Принято **20 из 85** пакетов. Подробные критерии есть у всех 85 пакетов. Шкала и веса сохранены. [Отчёт, замеры и коммиты](audit/feedback-r10.md).
 
-[Verify №102](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48993582490) прошёл 704 теста JVM без пропусков и 50 проверок SQLite. Lint без ошибок, 193 предупреждения. [Android №34](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48993582524) прошёл 55 сценариев на каждой конфигурации Android 16 (4 КБ) и Android 17 (4 и 16 КБ). В каждом прогоне с неподключённым Drive ручное обновление обработало 80 из 80 тестовых тайтлов. Проверены ранее поставленная задача, сохранность интервала, тестовых данных входа и времени последней синхронизации. Вход и реальный обмен с Google остаются открытыми.
+[Verify №107](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49005724487) на [`106df56a3`](https://github.com/ivnavi78-wq/TakimiSU/commit/106df56a39ca186f521f2652aa6cade9735652e1) прошёл 712 JVM-тестов без ошибок и пропусков, 50 проверок SQLite и четыре теста карты истории. Lint без ошибок, предупреждений 185, подсказок 1. [Android №39](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49005724438) прошёл по 64 сценария на API 36 с 4 КиБ и API 37 с 4 и 16 КиБ.
+
+**Решение по R10** — сохранить текущий путь чтения. При 2× RenderEffect после масштабирования меняет результат фильтрации на 96 920 из 196 992 пикселей сверх допуска. AGSL по исходным координатам без полей даёт 2448 таких пикселей у швов. Один соседний пиксель с каждой стороны устраняет отклонения сверх допуска на трёх конфигурациях. Для дальнейших опытов годится вариант с перекрытием. Стабильного преимущества по времени кадра на SwiftShader не обнаружено. Решение о внедрении отложено до замеров на физическом GPU с реальным масштабированием, расходом энергии и температурой. Ни один из двух пакетов R10 полностью не принят.
 
 [Тестовое обновление 200](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-200) опубликовано из ветки `fix/build187-feedback`. [Сборка №118](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48989785378) на [ca347c5b3](https://github.com/ivnavi78-wq/TakimiSU/commit/ca347c5b34b34b5bed05a4113ff6396b652d3679) прошла 702 теста JVM и 50 проверок SQLite. [Публикация](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48991198270) сохранила исходные пять APK. Проверены пакет `app.takimisu.dev`, код 200, сертификат сборок 197 и 199, размеры и SHA-256 всех файлов. SHA-256 ARM64 — `2a7d3dfdf49e4c941df5f6dffacd9eae545c4df3bbed9a245bcc4deaec61d307`.
 
 На списке выпусков GitHub код ручной проверки для 194, 197, 198 и 199 выбрал 200 и ссылку ARM64. Сама 200 повторно не предлагается. Установка на телефоне и сохранность данных после обновления пока не подтверждены. В этой сборке нет конфигурации клиента Google Drive. Статусы приёмки и прогресс аудита не менялись.
 
-[Полный аудит](audit/audit-70.md) — 70,3%, основной — 72,0%. Принято 18 из 85 пакетов. [Verify №101](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48986185885) и [Android №33](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48986185854) проверили код приложения на c078e2486. Проверки правки Drive приведены выше.
+Предыдущий срез [полного аудита](audit/audit-70.md) — 70,3%, основной — 72,0%. Принято 18 из 85 пакетов. [Verify №101](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48986185885) и [Android №33](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48986185854) проверили код приложения на c078e2486. Проверки правки Drive приведены выше.
 
 Предыдущие проверки. [Отчёт R6](audit/r6-reader.md) · [Сводка проверок](audit/ci-results/r6-reader.json) · [Verify № 95](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48970733324) · [Android № 27](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48970733311)
 
@@ -649,6 +653,8 @@ Five production commits https://github.com/ivnavi78-wq/TakimiSU/compare/6736c24a
 Pending compile/resource generation, light/dark/device UI review (especially narrow columns, start/end badge overlap, large font, accessibility, selection and orientation). No measured performance improvement. P-051 stays partial/open; v2 26.9595% full / 27.6091% core (237 done/43 partial/184 open). Next independent UI/settings work: practical discoverability/navigation, badge placement for narrow covers, review duplicate settings and user-facing reading conveniences. No CI until major control point and Maven recovery per §3.4.1.
 
 ## 5. Точка продолжения и незакрытые ограничения
+
+Дальше по коду — проверка восстановления журнала при физическом обрыве записи, единого снимка базы, файлов и настроек при резервном копировании, нехватки места и одновременных правок. Для R10 отдельно нужны аппаратные замеры до любого включения эффекта в читалке.
 
 PRIV-01 и SYNC-04. При следующей сборке с настроенным OAuth-клиентом проверить возврат из браузера, возобновление расписания, обновление токена и обмен с тестовым аккаунтом. Проверить также установку поверх №200. До следующей сборки не менять канал обновлений.
 

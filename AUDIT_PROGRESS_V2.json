@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-12",
-  "snapshot": "R1, R2, R4, R5 · c078e2486, Verify #101, Android #33 · audit/audit-70.md. R6 · читалка dda96d97c, audit/r6-reader.md. Девять пакетов разобраны, проверены отдельные сценарии на API 36 и 37. Приёмка открыта. P-010 и P-013 · интеграция после 199, audit/feedback-197-after-199.md. R3 и R8 · feedback 199, audit/r3-r8-feedback-199.md. R3 и R8 · feedback, проверка 198. audit/r3-r8-library.md. R7A 197: 12 инструментальных сценариев на каждой из трёх конфигураций; подписанное обновление 190 → 197 подтверждено на Android 16/17 (4 КБ и 16 КБ). V=8/8, C=4/8. Открыты P-043/044/046/049; облачный SAF с учётной записью, различимость AMOLED, плавность и батарея на телефоне. audit/r7a-android-16-17.md. R7 проверен Verification Only 48768990555, job 149928127028, SHA 46217d23d69f50254ef81e9bf3a0a792aa56fe93: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48768990555. Приёмка Android открыта. R7: точная база Komikku, граф Gradle, пять сравнений, адаптация кэша, каталога и рекомендаций. audit/r7-architecture.md. Приёмка Android открыта. UP-003 overdue release handling and bounded estimator tested in isolation; grouped Android Gradle open. UP-002 stored metadata export/atomic restore: 0b9eaac, 40 SQLite checks passed. Joint verification run 48718010518 blocked on Maven HTTP 429. UP-001 compressed batches at 1caa661: local 14 JVM checks and synthetic 64 MiB roundtrip passed. Full CI blocked before compilation by Maven HTTP 429, Android heap and SAF acceptance open. Merged donor refresh/cancellation and release planning verified by Verify #46 at 4a40fc5; device acceptance open. Release calendar/queue preflight implementation and local SQL evidence: AUDIT_PROGRESS.md#release-date-batches. Branch previously reconciled through 1ea468b. Verify #42 covers bc3a5c5. Those subsequent application commits are included in Verify #46. See AUDIT_PROGRESS.md#checkpoint-1ea468b.",
+  "snapshot": "Проверки до R10 и первое сравнение графики · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. APK 200 остаётся текущим тестовым обновлением. Предыдущие срезы в AUDIT_PROGRESS.md и audit/audit-70.md.",
   "phases": [
     "audit",
     "implementation",
@@ -128,46 +128,58 @@
       },
       "coverage": {
         "A": 1,
-        "I": 0,
-        "V": 0,
+        "I": 1,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-002, v1 A=1; [TODO:82](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L82)"
+            "task": "Сопоставить 61 изменение от базы Komikku до 2.6.3 с кодом и критериями",
+            "state": "done",
+            "evidence": "audit/legacy-map.md · d38342ac6 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
+          },
+          {
+            "task": "Сверить отсутствующие в истории исходные требования и выгрузку Gemini",
+            "state": "open"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
+            "task": "Записать матрицу изменений, отдельно отметить снятый в 2.0 OCR",
+            "state": "done",
+            "evidence": "audit/legacy-map.md · d38342ac6 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
+          },
+          {
+            "task": "Разрешить расхождения с полным исходным перечнем функций",
             "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Проверять пропуски, повтор диапазонов, отсутствующие файлы и неверные идентификаторы",
+            "state": "done",
+            "evidence": "audit/legacy-map.md · d38342ac6 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Сверить матрицу с полной историей Git в Verify",
+            "state": "done",
+            "evidence": "audit/legacy-map.md · d38342ac6 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Версии и экспорт сверены полностью; функциональная матрица с источниками",
-            "state": "open"
+            "task": "Подтвердить сохранение поведения по всем историческим функциям и связать с регрессиями",
+            "state": "partial",
+            "evidence": "audit/legacy-map.md · d38342ac6 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Версии и экспорт сверены полностью; функциональная матрица с источниками",
+            "task": "Принять карту версий и выгрузки Gemini целиком",
             "state": "open"
           }
         ]
@@ -255,7 +267,7 @@
           {
             "task": "Execute applicable integration/device/failure scenarios: large valid and oversized synthetic files",
             "state": "partial",
-            "evidence": "audit/audit-70.md#bk-01 · c078e2486, Verify #101, Android #33"
+            "evidence": "audit/audit-70.md#bk-01 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Обратное чтение через SAF и ошибки провайдера. Таймаут зависшего чтения требует отдельной проверки."
           }
         ],
         "acceptance": [
@@ -1528,7 +1540,7 @@
           {
             "task": "Execute applicable integration/device/failure scenarios: Round trip на изолированной копии, все выбранные секции, portable IDs и ошибки",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-003 · c078e2486, Verify #101, Android #33"
+            "evidence": "audit/audit-70.md#p-003 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Подтверждены импорт с новыми ID и отказ при подмене группы перевода. Полная матрица независимого выбора секций остаётся открытой."
           }
         ],
         "acceptance": [
@@ -1679,7 +1691,7 @@
           {
             "task": "Проверить все хранилища после прерывания процесса, отказа записи и повторной загрузки",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-005 · c078e2486, Verify #101, Android #33"
+            "evidence": "audit/audit-70.md#p-005 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Новый пустой документ, отказ открытия, неполное содержимое и отзыв доступа. Это не проверка всех внутренних JSON-хранилищ."
           }
         ],
         "acceptance": [
@@ -1763,7 +1775,7 @@
           {
             "task": "Synthetic large-library memory measurements and format compatibility across versions",
             "state": "partial",
-            "evidence": "Opt-in NativeBackupMemoryBenchmarkTest authored (not compiled/run); full serialization/compatibility/device evidence open. https://github.com/ivnavi78-wq/TakimiSU/commit/08f178ffc679eceeada7b4793a4c36dd0252d730 · audit/audit-70.md#p-006 · c078e2486, Verify #101, Android #33"
+            "evidence": "Opt-in NativeBackupMemoryBenchmarkTest authored (not compiled/run); full serialization/compatibility/device evidence open. https://github.com/ivnavi78-wq/TakimiSU/commit/08f178ffc679eceeada7b4793a4c36dd0252d730 · audit/audit-70.md#p-006 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Измерена серия проб кучи во время экспорта и повторного декодирования с SAF."
           },
           {
             "task": "Author portable owner and bookmark duplicate/missing identity SQL cases and reusable index JVM fixture",
@@ -1802,7 +1814,7 @@
           {
             "task": "Execute applicable integration/device/failure scenarios: Измерить память 1813+ synthetic titles, согласованность DB/files/settings, отмену",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-006 · c078e2486, Verify #101, Android #33"
+            "evidence": "audit/audit-70.md#p-006 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. 1813 записей через SAF, выборочные замеры кучи Android и отдельный синтетический JVM-тест 2000 × 32. Сквозной снимок всех хранилищ открыт."
           }
         ],
         "acceptance": [
@@ -2199,7 +2211,7 @@
           {
             "task": "Проверить начальное состояние, очистку, запоздалую запись, экспорт и UI диагностики",
             "state": "done",
-            "evidence": "AUDIT_PROGRESS.md: PRIV-02; [FIX_QUEUE:25](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L25); Consent tests passed CI #70; device verification pending · audit/audit-70.md#priv-02 · c078e2486, Verify #101, Android #33"
+            "evidence": "AUDIT_PROGRESS.md: PRIV-02; [FIX_QUEUE:25](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L25); Consent tests passed CI #70; device verification pending · audit/audit-70.md#priv-02 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Реальный отчёт с историей и локальным идентификатором источника, форсированный перезапуск, отмена во время записи."
           }
         ],
         "ci": [
@@ -2213,7 +2225,7 @@
           {
             "task": "Сопоставить локальную сводку с прочитанным архивом и набором предпочтений sync, проверить отзыв согласия",
             "state": "partial",
-            "evidence": "audit/audit-70.md#priv-02 · c078e2486, Verify #101, Android #33"
+            "evidence": "audit/audit-70.md#priv-02 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Актуальный отчёт и история проверены на исключение из обоих видов архивов и sync, очистку после отзыва и перезапуск. Изначальное ограничение одной записью и история сравнения требуют согласования."
           }
         ],
         "acceptance": [
@@ -3685,7 +3697,7 @@
           {
             "task": "Crash injection at each checkpoint and AtomicFile/provider failures; actual DB and graph concurrency",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-020 · c078e2486, Verify #101, Android #33"
+            "evidence": "audit/audit-70.md#p-020 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Каждая стадия сохранена до принудительного завершения процесса. Не заменяет прерывание самой записи."
           }
         ],
         "ci": [
@@ -3704,7 +3716,7 @@
           {
             "task": "Execute applicable integration/device/failure scenarios: Fault injection каждого checkpoint и AtomicFile, повреждённый журнал, восстановление без replay; device/fault-injection pending",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-020 · c078e2486, Verify #101, Android #33"
+            "evidence": "audit/audit-70.md#p-020 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Пять стадий журнала с реальным перезапуском и двумя проходами восстановления, отказ финального SQL при слиянии. Реальный обрыв каждой записи AtomicFile остаётся открытым."
           }
         ],
         "acceptance": [
@@ -3731,7 +3743,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -3766,14 +3778,15 @@
         "integration": [
           {
             "task": "Проверить перенос страниц и меток между двумя источниками через полный импорт Android",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-021 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "audit/audit-70.md#p-021 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. portableBookmarks и mergeNotesAndBookmarks, одинаковые ссылки у двух источников, новые ID, смена группы, повтор, совпадение времени и подписей. Логическое и физическое соответствие дополнительно проверяет ChapterMigrationPlanTest."
           }
         ],
         "acceptance": [
           {
             "task": "Сверить все критерии и принять пакет. Whole/split, mismatch source/URL/translation, bookmark labels, реальный restore",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. portableBookmarks и mergeNotesAndBookmarks, одинаковые ссылки у двух источников, новые ID, смена группы, повтор, совпадение времени и подписей. Логическое и физическое соответствие дополнительно проверяет ChapterMigrationPlanTest."
           }
         ]
       }
@@ -3806,7 +3819,8 @@
           },
           {
             "task": "Complete duplicate merge and external store concurrency review",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Слияние с откатом финальной операции, повтором и сохранением двух заметок. Полная конкурентная проверка внешних хранилищ и смены владельца в пределах одной секунды остаётся открытой."
           }
         ],
         "implementation": [
@@ -3822,7 +3836,8 @@
           },
           {
             "task": "Complete duplicate merge, cross-store recovery, same-second ABA and durable revision policy",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Слияние с откатом финальной операции, повтором и сохранением двух заметок. Полная конкурентная проверка внешних хранилищ и смены владельца в пределах одной секунды остаётся открытой."
           },
           {
             "task": "Separate source refresh preparation and guarded host apply without releasing the mutation gate",
@@ -3882,7 +3897,8 @@
           },
           {
             "task": "Actual concurrent mutation, rollback, external metadata and duplicate merge fixtures",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Слияние с откатом финальной операции, повтором и сохранением двух заметок. Полная конкурентная проверка внешних хранилищ и смены владельца в пределах одной секунды остаётся открытой."
           },
           {
             "task": "Author refresh preparation no-write, stale target/chapters/source and failed metadata write tests",
@@ -3970,7 +3986,8 @@
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: Конкурентные изменения и rollback, внешние сторы, tracker conflict, recovery; device/fault-injection pending",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Слияние с откатом финальной операции, повтором и сохранением двух заметок. Полная конкурентная проверка внешних хранилищ и смены владельца в пределах одной секунды остаётся открытой."
           }
         ],
         "acceptance": [
@@ -4887,7 +4904,8 @@
           },
           {
             "task": "Смоделировать отказ диска при одновременных clear и commit",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Параллельная очистка, обрезанная временная запись и ответ старого поколения проверены отдельно. Совмещённый отказ при исчерпании диска открыт."
           }
         ],
         "ci": [
@@ -4905,7 +4923,8 @@
           },
           {
             "task": "Свести параллельно очистку, запись на диск и чтение реальным декодером при нехватке места",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. DiskLruCache и реальный декодер, раздельные ошибки записи и очистка. Физическое заполнение диска не воспроизводили."
           }
         ],
         "acceptance": [
@@ -5385,7 +5404,8 @@
           },
           {
             "task": "Замерить пик памяти и время на длинных страницах, проверить анимацию и сохранение в галерею",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. JPEG 384 × 4097, отмена и повтор, Display P3 и двухкадровый GIF. Замер пика памяти на длинном скане открыт."
           }
         ],
         "acceptance": [
@@ -5599,8 +5619,8 @@
       "coverage": {
         "A": 1,
         "I": 1,
-        "V": 0,
-        "C": 0
+        "V": 1,
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -5621,8 +5641,8 @@
         "tests": [
           {
             "task": "Проверить существующие сценарии и правила совместимости пакета",
-            "state": "partial",
-            "evidence": "audit/r7-architecture.md — статическая сверка, 43 SQLite, ktlint"
+            "state": "done",
+            "evidence": "audit/r7-architecture.md — статическая сверка, 43 SQLite, ktlint · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Сравнение пяти проектов в audit/r7-architecture.md. recommendationRefresh проверяет отсутствующий тайтл, повтор, ранги, смену данных, сброс заголовка и устаревшую страницу."
           }
         ],
         "ci": [
@@ -5635,13 +5655,15 @@
         "integration": [
           {
             "task": "Проверить обновление рекомендаций и отсутствующие тайтлы в интерфейсе",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Сравнение пяти проектов в audit/r7-architecture.md. recommendationRefresh проверяет отсутствующий тайтл, повтор, ранги, смену данных, сброс заголовка и устаревшую страницу."
           }
         ],
         "acceptance": [
           {
             "task": "Сопоставить результаты с критериями закрытия",
-            "state": "open"
+            "state": "done",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Сравнение пяти проектов в audit/r7-architecture.md. recommendationRefresh проверяет отсутствующий тайтл, повтор, ранги, смену данных, сброс заголовка и устаревшую страницу."
           }
         ]
       }
@@ -5954,7 +5976,7 @@
           {
             "task": "Проверить полноэкранный режим, поворот, жест Назад и низкую яркость",
             "state": "partial",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48876973649 · Отрисовка локальной главы, обе ориентации, insets, два окна и системный жест проверены. Осталась различимость на физическом AMOLED при низкой яркости."
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48876973649 · Отрисовка локальной главы, обе ориентации, insets, два окна и системный жест проверены. Осталась различимость на физическом AMOLED при низкой яркости. · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Текущая ширина окна Compose и настройки развёрнутых групп. Проверка всех размеров и ночной яркости открыта."
           }
         ],
         "acceptance": [
@@ -6379,7 +6401,7 @@
           {
             "task": "Android 16/17 screen matrix, accessibility, dark/light, library and navigation",
             "state": "partial",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48894628847 · audit/r3-r8-library.md"
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48894628847 · audit/r3-r8-library.md · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Проверены поиск через четыре действия, повтор рекомендаций и управление группами. Полный обход экранов и TalkBack открыт."
           },
           {
             "task": "Проверены ориентация, повтор с исходной страницей, переход в журнал и действия с группами по дереву доступности.",
@@ -6555,46 +6577,55 @@
         "C": 0
       },
       "coverage": {
-        "A": 0,
-        "I": 0,
-        "V": 0,
+        "A": 1,
+        "I": 1,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "open"
+            "task": "Сопоставить исторические функции и текущие пакеты с проверками и коммитами, включая историю после 2.6.3",
+            "state": "partial",
+            "evidence": "audit/legacy-map.md · d38342ac6 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
+            "task": "Выводить все пакеты без приёмки по приоритетам независимо от успеха CI",
+            "state": "done",
+            "evidence": "audit/legacy-map.md · d38342ac6 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
+          },
+          {
+            "task": "Записать окончательные решения по открытым P0 и P1 и требованиям Gemini",
             "state": "open"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Проверить разделение V и C, приоритетов и условного R10 в перечне остатка",
+            "state": "done",
+            "evidence": "audit/legacy-map.md · d38342ac6 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Запускать сверку источников и перечень оставшихся пунктов в Verify",
+            "state": "done",
+            "evidence": "audit/legacy-map.md · d38342ac6 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Все требования связаны с приёмкой; известные риски явно согласованы",
-            "state": "open"
+            "task": "Сверить открытые позиции с фактами тестирования, историями ошибок и решениями владельца",
+            "state": "partial",
+            "evidence": "audit/legacy-map.md · d38342ac6 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Все требования связаны с приёмкой; известные риски явно согласованы",
+            "task": "Согласовать оставшиеся риски по всем требованиям перед итоговой приёмкой",
             "state": "open"
           }
         ]
@@ -6652,7 +6683,7 @@
           {
             "task": "Проверить итоговый подписанный APK, откат без потери данных, крупную библиотеку и перенос между устройствами",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-053 · c078e2486, Verify #101, Android #33"
+            "evidence": "audit/audit-70.md#p-053 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Новые сценарии отработали на трёх чистых образах. Финальный подписанный APK, переход со старой версии и откат остаются открытыми."
           }
         ],
         "acceptance": [
@@ -6676,46 +6707,54 @@
         "C": 0
       },
       "coverage": {
-        "A": 0,
+        "A": 1,
         "I": 0,
         "V": 0,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "open"
+            "task": "Сопоставить обязательные проверки релизного кандидата с доступными отчётами и текущим SHA",
+            "state": "partial",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
-            "state": "open"
+            "task": "Подготовить единый перечень свидетельств сборки, приёмки, приватности и подписи с явным решением владельца",
+            "state": "partial",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
+            "task": "Проверить отказ строгой проверки реестра при неполной приёмке",
+            "state": "done",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
+          },
+          {
+            "task": "Проверить комплект подписанных артефактов финальной ревизии и возможность отката",
             "state": "open"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Выполнить SQLite, JVM, lint, компиляцию, Android, оптимизированную сборку и проверку подписи на одной итоговой ревизии",
+            "state": "partial",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Не публиковать и не merge master без явного решения; полный acceptance",
+            "task": "Сверить обновление, обратный переход и приватный отчёт на принятом APK",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Не публиковать и не merge master без явного решения; полный acceptance",
+            "task": "Принять релизного кандидата отдельно от решения о публикации и слиянии",
             "state": "open"
           }
         ]
@@ -6734,47 +6773,57 @@
         "C": 0
       },
       "coverage": {
-        "A": 0,
-        "I": 0,
-        "V": 0,
+        "A": 1,
+        "I": 1,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "open"
+            "task": "Разделить разовый CPU-фильтр, стоимость повторной отрисовки и обработку на графическом пути",
+            "state": "done",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
-            "state": "open"
+            "task": "Вынести сравнение OFF, CPU, AGSL и RenderEffect в изолированное тестовое окно и сохранять исходные замеры",
+            "state": "done",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Сопоставить эталон пикселей и границы полос с настоящим CPU-фильтром, проверить захват и статистику по каждому режиму",
+            "state": "done",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Собрать повторные FrameMetrics, PixelCopy, задержки, PSS и тепловые состояния на API 36 и 37 с 4 и 16 КБ",
+            "state": "done",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Frame-time, memory, energy, visual quality and documented decision before prototype",
+            "task": "Измерить кадры, сроки и ошибки на одинаковом рисунке при 1× и проверить качество при 2×",
+            "state": "done",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
+          },
+          {
+            "task": "Измерить реальную частоту показа, задержки, пик памяти, расход энергии и нагрев в продолжительном чтении на аппаратном GPU",
             "state": "open"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Frame-time, memory, energy, visual quality and documented decision before prototype",
-            "state": "open"
+            "task": "Зафиксировать решение по замерам и подтвердить применимость на целевом устройстве до изменения читалки",
+            "state": "partial",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ]
       }
@@ -6792,46 +6841,51 @@
         "C": 0
       },
       "coverage": {
-        "A": 0,
-        "I": 0,
-        "V": 0,
+        "A": 1,
+        "I": 1,
+        "V": 1,
         "C": 0
       },
-      "detail": "legacy_seed",
+      "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
-            "task": "Complete source and requirement review",
-            "state": "open"
+            "task": "Проверить условия перехода к прототипу, отличия фильтрации до и после масштаба и границы соседних фрагментов",
+            "state": "done",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "implementation": [
           {
-            "task": "Implement or document no-change decision",
-            "state": "open"
+            "task": "Зафиксировать отказ от включения графического фильтра по текущим данным, оставить штатный CPU и исходное изображение",
+            "state": "done",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "tests": [
           {
-            "task": "Add required targeted regression scenarios or justify not applicable",
-            "state": "open"
+            "task": "Сопоставить масштабирование, соседние пиксели на границах, анимацию, альфа-канал и широкую цветовую гамму в изолированных проверках",
+            "state": "done",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "ci": [
           {
-            "task": "Verify targeted checks in CI",
-            "state": "open"
+            "task": "Сверить ошибки рендеринга и штатный обход несовместимых страниц на трёх образах",
+            "state": "done",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "integration": [
           {
-            "task": "Execute applicable integration/device/failure scenarios: Prototype only if GPU-01 evidence justifies; demonstrate correctness/compatibility/fallback, otherwise documented no-go; no full engine rewrite",
-            "state": "open"
+            "task": "Решить вопрос о прототипе по GPU-01 с учётом аппаратного GPU, реальных плиток читалки, цветовых пространств и цены запасного пути",
+            "state": "partial",
+            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
           }
         ],
         "acceptance": [
           {
-            "task": "Reconcile all criteria and close package: Prototype only if GPU-01 evidence justifies; demonstrate correctness/compatibility/fallback, otherwise documented no-go; no full engine rewrite",
+            "task": "Принять окончательный отказ либо подтвердить совместимость и измеримое преимущество на целевом устройстве",
             "state": "open"
           }
         ]

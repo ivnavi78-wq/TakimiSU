@@ -1,0 +1,1044 @@
+{
+  "start": "de22aa1bc91ca7ba0ce2395b12c3317d5a8f351c",
+  "tested": "106df56a39ca186f521f2652aa6cade9735652e1",
+  "verify": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49005724487",
+  "android": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49005724438",
+  "verifyNumber": 107,
+  "androidNumber": 39,
+  "fixture": "debug x86_64 SwiftShader",
+  "inventoryGroups": 29,
+  "jvmZipSha256": "1caf38d72a020ba42e6828b731f372c7980219a38e59ee8583844400a459570d",
+  "lintZipSha256": "51f334728eeef7400b9c87bad42626dc2b9fe952cd33ac70215dc1b27fd61c32",
+  "jvm": {
+    "tests": 712,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "testSuites": 130,
+  "jvmArchive": [
+    {
+      "mode": "batch",
+      "titles": "2000",
+      "chapters_per_title": "32",
+      "max_heap_bytes": "536870912"
+    },
+    {
+      "stage": "encode",
+      "elapsed_ms": "239",
+      "heap_start_bytes": "31517112",
+      "heap_peak_sampled_bytes": "80800184"
+    },
+    {
+      "payload_bytes": "2670806",
+      "sha256": "4afef90584d9f9df0551da43c541358276e2b7018c9fba255816997f5a138c7d"
+    },
+    {
+      "stage": "decode",
+      "elapsed_ms": "272",
+      "heap_start_bytes": "34779912",
+      "heap_peak_sampled_bytes": "81965832"
+    }
+  ],
+  "lint": {
+    "Hint": 1,
+    "Warning": 185
+  },
+  "lintById": {
+    "AndroidGradlePluginVersion": 2,
+    "AppLinkWarning": 4,
+    "ButtonStyle": 2,
+    "ClickableViewAccessibility": 4,
+    "ContentDescription": 4,
+    "DataExtractionRules": 1,
+    "GradleDependency": 16,
+    "IconMissingDensityFolder": 1,
+    "InvalidColorHexValue": 8,
+    "LogNotTimber": 48,
+    "ModifierParameter": 4,
+    "NewerVersionAvailable": 41,
+    "NotifyDataSetChanged": 2,
+    "SelectedPhotoAccess": 1,
+    "SetTextI18n": 3,
+    "TrimLambda": 1,
+    "TrustAllX509TrustManager": 2,
+    "UnusedResources": 25,
+    "UseKtx": 13,
+    "VectorPath": 2,
+    "VectorRaster": 1,
+    "ViewConstructor": 1
+  },
+  "devices": [
+    {
+      "api": 36,
+      "pageBytes": 4096,
+      "zipSha256": "e867c2b87e481dd0bc965d01d92e02e032772903ea8b5d7312a941c8adcbabf0",
+      "passed": 64,
+      "privateLogs": [
+        "consentAndPrivateBackup",
+        "rotationAndQueuedSync",
+        "stopOnlyImmediateSync",
+        "sendFirstSnapshot",
+        "removeFromSecondProfile",
+        "replayAndReAdd",
+        "confirmAndCancelPeriodic"
+      ],
+      "queue": {
+        "mode": 2,
+        "ms": 387564,
+        "ok": 1805,
+        "queued": 1805,
+        "tailTitles": 541,
+        "tailMs": 189386
+      },
+      "driveWithoutClient": {
+        "selected": {
+          "successful": 80,
+          "queued": 80,
+          "deferred": 0,
+          "failed": 0
+        },
+        "off": {
+          "successful": 80,
+          "queued": 80,
+          "deferred": 0,
+          "failed": 0
+        }
+      },
+      "readerFrames": [
+        {
+          "pages": "2..7",
+          "timed": "169",
+          "missed": "144",
+          "dropped": "0",
+          "total": "121217",
+          "deadline": "116666",
+          "input": "1",
+          "layout": "444",
+          "draw": "2288",
+          "sync": "1559",
+          "issue": "17929",
+          "gpu": "52793",
+          "swap": "45888",
+          "unknown": "42361",
+          "p95Unit": "microseconds"
+        },
+        {
+          "pages": "6 downTo 1 step 1",
+          "timed": "175",
+          "missed": "146",
+          "dropped": "0",
+          "total": "110931",
+          "deadline": "99999",
+          "input": "1",
+          "layout": "396",
+          "draw": "1943",
+          "sync": "2390",
+          "issue": "15150",
+          "gpu": "48964",
+          "swap": "43488",
+          "unknown": "37480",
+          "p95Unit": "microseconds"
+        }
+      ],
+      "saf": {
+        "ms": 725,
+        "titles": 1813,
+        "chapters": 1812,
+        "pssKiB": 184585,
+        "heapStartKiB": 7232,
+        "heapSampledHighKiB": 9240,
+        "heapEndKiB": 8852,
+        "samples": 43
+      },
+      "scan": {
+        "cpuKernelUs": [
+          1597,
+          103995,
+          103995
+        ],
+        "pixels": 196992,
+        "modes": {
+          "OFF": {
+            "frames": 105,
+            "lost": 0,
+            "late": 74,
+            "totalUs": [
+              27382,
+              38144,
+              50626
+            ],
+            "gpuUs": [
+              18845,
+              33812,
+              41995
+            ],
+            "firstUs": [
+              700582,
+              12732,
+              20051
+            ],
+            "commitsPerSecond": [
+              33.71,
+              34.18,
+              35.09
+            ],
+            "pssMaxKiB": 211262,
+            "graphicsMaxKiB": 0,
+            "thermal": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "maxError": 0,
+            "pixelsAboveOne": 0
+          },
+          "CPU": {
+            "frames": 104,
+            "lost": 0,
+            "late": 72,
+            "totalUs": [
+              33487,
+              52490,
+              59082
+            ],
+            "gpuUs": [
+              20000,
+              46875,
+              49991
+            ],
+            "firstUs": [
+              15246,
+              8414,
+              25588
+            ],
+            "commitsPerSecond": [
+              33.48,
+              33.0,
+              33.84
+            ],
+            "pssMaxKiB": 212022,
+            "graphicsMaxKiB": 0,
+            "thermal": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "maxError": 0,
+            "pixelsAboveOne": 0
+          },
+          "AGSL": {
+            "frames": 104,
+            "lost": 0,
+            "late": 84,
+            "totalUs": [
+              33535,
+              36544,
+              50223
+            ],
+            "gpuUs": [
+              26493,
+              32765,
+              38791
+            ],
+            "firstUs": [
+              192632,
+              22260,
+              25784
+            ],
+            "commitsPerSecond": [
+              30.97,
+              31.07,
+              31.13
+            ],
+            "pssMaxKiB": 212930,
+            "graphicsMaxKiB": 0,
+            "thermal": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "maxError": 1,
+            "pixelsAboveOne": 0
+          },
+          "EFFECT": {
+            "frames": 105,
+            "lost": 0,
+            "late": 105,
+            "totalUs": [
+              50147,
+              50806,
+              53782
+            ],
+            "gpuUs": [
+              40088,
+              47715,
+              48931
+            ],
+            "firstUs": [
+              1025608,
+              41105,
+              37539
+            ],
+            "commitsPerSecond": [
+              20.0,
+              20.25,
+              20.09
+            ],
+            "pssMaxKiB": 213762,
+            "graphicsMaxKiB": 0,
+            "thermal": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "maxError": 1,
+            "pixelsAboveOne": 0
+          }
+        },
+        "zoom2x": {
+          "control": {
+            "maxError": 0,
+            "pixelsAboveOne": 0
+          },
+          "unfiltered": {
+            "maxError": 97,
+            "pixelsAboveOne": 100634
+          },
+          "shader": {
+            "maxError": 1,
+            "pixelsAboveOne": 0
+          },
+          "effect": {
+            "maxError": 97,
+            "pixelsAboveOne": 96920
+          },
+          "tiles": {
+            "maxError": 87,
+            "pixelsAboveOne": 2448
+          },
+          "overlap": {
+            "maxError": 1,
+            "pixelsAboveOne": 0
+          }
+        },
+        "rawFile": "scan-api-36-page-4096.json",
+        "rawSha256": "83fe8504dd5f0531c0882a6fc19f6299013444a39768640023dafb3e8bf11ae5"
+      }
+    },
+    {
+      "api": 37,
+      "pageBytes": 4096,
+      "zipSha256": "f1018b530c91f1f1ee5e8866b5ccd6e6022b260f0730de1b1d4fb535c793cbb9",
+      "passed": 64,
+      "privateLogs": [
+        "consentAndPrivateBackup",
+        "rotationAndQueuedSync",
+        "stopOnlyImmediateSync",
+        "sendFirstSnapshot",
+        "removeFromSecondProfile",
+        "replayAndReAdd",
+        "confirmAndCancelPeriodic"
+      ],
+      "queue": {
+        "mode": 2,
+        "ms": 388442,
+        "ok": 1805,
+        "queued": 1805,
+        "tailTitles": 541,
+        "tailMs": 189907
+      },
+      "driveWithoutClient": {
+        "selected": {
+          "successful": 80,
+          "queued": 80,
+          "deferred": 0,
+          "failed": 0
+        },
+        "off": {
+          "successful": 80,
+          "queued": 80,
+          "deferred": 0,
+          "failed": 0
+        }
+      },
+      "readerFrames": [
+        {
+          "pages": "2..7",
+          "timed": "159",
+          "missed": "140",
+          "dropped": "0",
+          "total": "117701",
+          "deadline": "100003",
+          "input": "2",
+          "layout": "892",
+          "draw": "3441",
+          "sync": "2573",
+          "issue": "14726",
+          "gpu": "50434",
+          "swap": "42935",
+          "unknown": "44097",
+          "p95Unit": "microseconds"
+        },
+        {
+          "pages": "6 downTo 1 step 1",
+          "timed": "161",
+          "missed": "135",
+          "dropped": "0",
+          "total": "106287",
+          "deadline": "99999",
+          "input": "3",
+          "layout": "1991",
+          "draw": "2986",
+          "sync": "1836",
+          "issue": "11120",
+          "gpu": "50548",
+          "swap": "45206",
+          "unknown": "43060",
+          "p95Unit": "microseconds"
+        }
+      ],
+      "saf": {
+        "ms": 1035,
+        "titles": 1813,
+        "chapters": 1812,
+        "pssKiB": 187833,
+        "heapStartKiB": 7740,
+        "heapSampledHighKiB": 9844,
+        "heapEndKiB": 9264,
+        "samples": 58
+      },
+      "scan": {
+        "cpuKernelUs": [
+          1580,
+          81886,
+          81886
+        ],
+        "pixels": 196992,
+        "modes": {
+          "OFF": {
+            "frames": 105,
+            "lost": 0,
+            "late": 73,
+            "totalUs": [
+              31484,
+              41647,
+              50321
+            ],
+            "gpuUs": [
+              18038,
+              32521,
+              39152
+            ],
+            "firstUs": [
+              185771,
+              12267,
+              10970
+            ],
+            "commitsPerSecond": [
+              31.32,
+              32.9,
+              32.57
+            ],
+            "pssMaxKiB": 214172,
+            "graphicsMaxKiB": 0,
+            "thermal": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "maxError": 0,
+            "pixelsAboveOne": 0
+          },
+          "CPU": {
+            "frames": 104,
+            "lost": 0,
+            "late": 76,
+            "totalUs": [
+              33493,
+              41519,
+              52333
+            ],
+            "gpuUs": [
+              19849,
+              34993,
+              38200
+            ],
+            "firstUs": [
+              28277,
+              11701,
+              12473
+            ],
+            "commitsPerSecond": [
+              32.08,
+              33.03,
+              32.29
+            ],
+            "pssMaxKiB": 214876,
+            "graphicsMaxKiB": 0,
+            "thermal": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "maxError": 0,
+            "pixelsAboveOne": 0
+          },
+          "AGSL": {
+            "frames": 105,
+            "lost": 0,
+            "late": 85,
+            "totalUs": [
+              33633,
+              50162,
+              52964
+            ],
+            "gpuUs": [
+              27262,
+              34176,
+              39487
+            ],
+            "firstUs": [
+              167468,
+              22823,
+              20820
+            ],
+            "commitsPerSecond": [
+              28.24,
+              28.71,
+              27.41
+            ],
+            "pssMaxKiB": 215805,
+            "graphicsMaxKiB": 0,
+            "thermal": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "maxError": 1,
+            "pixelsAboveOne": 0
+          },
+          "EFFECT": {
+            "frames": 105,
+            "lost": 0,
+            "late": 104,
+            "totalUs": [
+              50167,
+              51585,
+              56275
+            ],
+            "gpuUs": [
+              39651,
+              45741,
+              50912
+            ],
+            "firstUs": [
+              555265,
+              35959,
+              32113
+            ],
+            "commitsPerSecond": [
+              20.53,
+              20.53,
+              20.8
+            ],
+            "pssMaxKiB": 216705,
+            "graphicsMaxKiB": 0,
+            "thermal": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "maxError": 1,
+            "pixelsAboveOne": 0
+          }
+        },
+        "zoom2x": {
+          "control": {
+            "maxError": 0,
+            "pixelsAboveOne": 0
+          },
+          "unfiltered": {
+            "maxError": 97,
+            "pixelsAboveOne": 100634
+          },
+          "shader": {
+            "maxError": 1,
+            "pixelsAboveOne": 0
+          },
+          "effect": {
+            "maxError": 97,
+            "pixelsAboveOne": 96920
+          },
+          "tiles": {
+            "maxError": 87,
+            "pixelsAboveOne": 2448
+          },
+          "overlap": {
+            "maxError": 1,
+            "pixelsAboveOne": 0
+          }
+        },
+        "rawFile": "scan-api-37-page-4096.json",
+        "rawSha256": "c4d205af2a70e0931ae2bb4d851a354faee1e50bbd92127bc8127c3b56994ac1"
+      }
+    },
+    {
+      "api": 37,
+      "pageBytes": 16384,
+      "zipSha256": "2214d8a3a37b1c737f24e2a9bb294fab5b6e692a519158440a9905a130a07e85",
+      "passed": 64,
+      "privateLogs": [
+        "consentAndPrivateBackup",
+        "rotationAndQueuedSync",
+        "stopOnlyImmediateSync",
+        "sendFirstSnapshot",
+        "removeFromSecondProfile",
+        "replayAndReAdd",
+        "confirmAndCancelPeriodic"
+      ],
+      "queue": {
+        "mode": 0,
+        "ms": 277811,
+        "ok": 1805,
+        "queued": 1805,
+        "tailTitles": 541,
+        "tailMs": 115412
+      },
+      "driveWithoutClient": {
+        "selected": {
+          "successful": 80,
+          "queued": 80,
+          "deferred": 0,
+          "failed": 0
+        },
+        "off": {
+          "successful": 80,
+          "queued": 80,
+          "deferred": 0,
+          "failed": 0
+        }
+      },
+      "readerFrames": [
+        {
+          "pages": "2..7",
+          "timed": "250",
+          "missed": "162",
+          "dropped": "0",
+          "total": "90066",
+          "deadline": "99999",
+          "input": "1",
+          "layout": "300",
+          "draw": "643",
+          "sync": "1168",
+          "issue": "9776",
+          "gpu": "43978",
+          "swap": "35315",
+          "unknown": "33548",
+          "p95Unit": "microseconds"
+        },
+        {
+          "pages": "6 downTo 1 step 1",
+          "timed": "244",
+          "missed": "152",
+          "dropped": "1",
+          "total": "87835",
+          "deadline": "83344",
+          "input": "0",
+          "layout": "309",
+          "draw": "195",
+          "sync": "857",
+          "issue": "9322",
+          "gpu": "42258",
+          "swap": "33679",
+          "unknown": "30272",
+          "p95Unit": "microseconds"
+        }
+      ],
+      "saf": {
+        "ms": 629,
+        "titles": 1813,
+        "chapters": 1812,
+        "pssKiB": 193459,
+        "heapStartKiB": 7432,
+        "heapSampledHighKiB": 9272,
+        "heapEndKiB": 7896,
+        "samples": 39
+      },
+      "scan": {
+        "cpuKernelUs": [
+          1241,
+          56688,
+          56688
+        ],
+        "pixels": 196992,
+        "modes": {
+          "OFF": {
+            "frames": 104,
+            "lost": 0,
+            "late": 54,
+            "totalUs": [
+              21257,
+              37979,
+              42929
+            ],
+            "gpuUs": [
+              17269,
+              31973,
+              35994
+            ],
+            "firstUs": [
+              122910,
+              8880,
+              15781
+            ],
+            "commitsPerSecond": [
+              39.86,
+              38.62,
+              37.47
+            ],
+            "pssMaxKiB": 215085,
+            "graphicsMaxKiB": 0,
+            "thermal": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "maxError": 0,
+            "pixelsAboveOne": 0
+          },
+          "CPU": {
+            "frames": 105,
+            "lost": 0,
+            "late": 56,
+            "totalUs": [
+              19764,
+              35558,
+              39171
+            ],
+            "gpuUs": [
+              16270,
+              30918,
+              32855
+            ],
+            "firstUs": [
+              7561,
+              15377,
+              13893
+            ],
+            "commitsPerSecond": [
+              37.98,
+              37.4,
+              38.47
+            ],
+            "pssMaxKiB": 218802,
+            "graphicsMaxKiB": 0,
+            "thermal": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "maxError": 0,
+            "pixelsAboveOne": 0
+          },
+          "AGSL": {
+            "frames": 104,
+            "lost": 0,
+            "late": 75,
+            "totalUs": [
+              31173,
+              34135,
+              37195
+            ],
+            "gpuUs": [
+              22509,
+              32713,
+              32945
+            ],
+            "firstUs": [
+              128222,
+              26687,
+              10761
+            ],
+            "commitsPerSecond": [
+              34.23,
+              33.51,
+              32.24
+            ],
+            "pssMaxKiB": 224847,
+            "graphicsMaxKiB": 0,
+            "thermal": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "maxError": 1,
+            "pixelsAboveOne": 0
+          },
+          "EFFECT": {
+            "frames": 103,
+            "lost": 0,
+            "late": 98,
+            "totalUs": [
+              33891,
+              50127,
+              50207
+            ],
+            "gpuUs": [
+              27970,
+              36594,
+              41286
+            ],
+            "firstUs": [
+              420762,
+              44751,
+              21730
+            ],
+            "commitsPerSecond": [
+              27.13,
+              28.01,
+              23.86
+            ],
+            "pssMaxKiB": 217990,
+            "graphicsMaxKiB": 0,
+            "thermal": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "maxError": 1,
+            "pixelsAboveOne": 0
+          }
+        },
+        "zoom2x": {
+          "control": {
+            "maxError": 0,
+            "pixelsAboveOne": 0
+          },
+          "unfiltered": {
+            "maxError": 97,
+            "pixelsAboveOne": 100634
+          },
+          "shader": {
+            "maxError": 1,
+            "pixelsAboveOne": 0
+          },
+          "effect": {
+            "maxError": 97,
+            "pixelsAboveOne": 96920
+          },
+          "tiles": {
+            "maxError": 87,
+            "pixelsAboveOne": 2448
+          },
+          "overlap": {
+            "maxError": 1,
+            "pixelsAboveOne": 0
+          }
+        },
+        "rawFile": "scan-api-37-page-16384.json",
+        "rawSha256": "ed8b3954eceb11d295188f78ba118f6d7f355d683fd3a6761a5aa2ea34219627"
+      }
+    }
+  ],
+  "cases": [
+    "seedQueue",
+    "verifyQueueInNewProcess",
+    "searchEntryPoints",
+    "decodeReaderFormats",
+    "archiveModesAndEpub",
+    "readerDiskCache",
+    "readerChapterOwnership",
+    "nativeSpread",
+    "selectedPageDecodeFailure",
+    "galleryReplacementSurvivesSourceFailure",
+    "rotateLocalReader",
+    "seedMarathonQueue",
+    "marathonQueueAfterRestart",
+    "readerImageRules",
+    "cruiseLocalReader",
+    "readerCooldownSurvivesRotation",
+    "webViewRecoversAfterRendererExit",
+    "rotatedExtensionLoadsAcrossGenerations",
+    "tlsToLocalSource",
+    "loseAndRegainDownloadNetwork",
+    "cancelForegroundRestore",
+    "revokedDocumentGrantAfterAdmission",
+    "systemTimeoutForegroundRestore",
+    "seedNativeRotation",
+    "verifyNativeRotation",
+    "restoreEditAndExchange",
+    "interruptAndReenter",
+    "legacyDuplicates",
+    "mergeOwnershipAndHistory",
+    "concurrentFavoriteEvents",
+    "historyReplayAndReset",
+    "seedDurableEdits",
+    "recoverDurableEdits",
+    "upgradeBothDrivers",
+    "aliasAndBridge",
+    "retireBridgeAndSeedRules",
+    "restoredRulesAndPrediction",
+    "journalAndRadarEvidence",
+    "verifyJournalAndStorageFailures",
+    "expireRadarWhileOpen",
+    "competingShelfChanges",
+    "consentAndPrivateBackup",
+    "rotationAndQueuedSync",
+    "stopOnlyImmediateSync",
+    "failedMigrationConfirmation",
+    "recommendationRefresh",
+    "demandAndInvalidation",
+    "switchStorageRoots",
+    "reopenStorageRoot",
+    "sendFirstSnapshot",
+    "removeFromSecondProfile",
+    "replayAndReAdd",
+    "confirmAndCancelPeriodic",
+    "verifyDocuments",
+    "documentProviderFailures",
+    "portableBookmarks",
+    "mergeNotesAndBookmarks",
+    "seedMigrationCheckpoints",
+    "recoverMigrationCheckpoints",
+    "compareScanRendering",
+    "library-workload",
+    "full-library",
+    "settings-night-no",
+    "settings-night-yes"
+  ],
+  "changes": "60 files changed, 1945 insertions(+), 263 deletions(-)",
+  "commits": [
+    "7fa4fa1a045f0e3374f6f5883e1416aad5c32ccc",
+    "c57bfa5abf41599efc00708d201b1f0f65ef4c24",
+    "4dffe8636a321f75a07541f19c3db193c5522b24",
+    "ce5b3b4bc4e297d27397263fad65c574bc4d5a2c",
+    "6554fac1b3e6fd270b460fd250984ee0e89c0425",
+    "30493d5f526501b753606c6f9fb443df6c6cc715",
+    "9e11d3aa838c4101eadb3cf22a209afde61a21f3",
+    "f707ee27b843d080d2a6be50198239ccb91b621b",
+    "7a064e3f43a357e010ec2d79a410f1e689a06f75",
+    "46b0ead3c583f5bfe21998b85bea9ace3ca11cab",
+    "d38342ac6918b32ea4e419cbf86f18cd98dce020",
+    "a7b186fbb2348af53b4dc917abe68552afaaf07c",
+    "c78de488554a20522ba735bc20e74d47ae494a25",
+    "9c26da0183474d50060b3924440c43965c4e9ce9",
+    "5d852338ec0df7a588784bd4327af5b9f87bbff2",
+    "7566a8eb854123d06eea90a49c79b09aaee590d6",
+    "8798c1da6e54ccaf8648a00e691af633415de8bf",
+    "8a5cffad940ced661803f230761bf4306abe0d71",
+    "275b100f355ab28bf9f76953b799d64be6ab2ee2",
+    "9ac41a3f3b356276ed308f0cf614363f35b23473",
+    "20d02d499062b81d3dc35899aeb7d6b41012f71d",
+    "a8e8362021e17df02ed106309218d616b7feaefe",
+    "106df56a39ca186f521f2652aa6cade9735652e1"
+  ]
+}
