@@ -93,6 +93,35 @@ class SourceFailureSignalTest {
 
     // KMK -->
     @Test
+    fun `the persisted journal keeps wrapped login failures out of URL repairs without exposing the cause`() {
+        for (cause in listOf("Please sign in at https://private.invalid/session", "HTTP 401")) {
+            val error = IllegalStateException("HTTP 404", java.io.IOException(cause))
+            val signal = SourceFailureSignal.from(error)
+            assertTrue(signal.authentication)
+            val message = checkNotNull(signal.journalMessage(error.message) { "Требуется вход на сайт источника" })
+            assertFalse(message.contains("private.invalid"))
+            assertEquals(
+                eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy.Kind.AUTH_REQUIRED,
+                eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy.classify(message),
+            )
+        }
+        val limited = SourceFailureSignal.from(IllegalStateException("HTTP 404", java.io.IOException("HTTP 429")))
+        assertTrue(limited.rateLimited)
+        assertFalse(limited.authentication)
+        val plain = SourceFailureSignal.from(IllegalStateException("HTTP 404"))
+        assertEquals("HTTP 404", plain.journalMessage("HTTP 404") { error("not a login") })
+    }
+
+    @Test
+    fun `explicit extension URL failures have a stable diagnostic code`() {
+        val error = IllegalStateException("extension", Exception("Серия сохранена со старого API/URL"))
+        assertEquals("url_changed", SourceFailureSignal.failureKind(error))
+        assertEquals("other", SourceFailureSignal.failureKind(Exception("Failed to parse item 404")))
+        assertEquals("other", SourceFailureSignal.failureKind(Exception("https://example.invalid/manga-not-found")))
+        assertEquals("timeout", SourceFailureSignal.failureKind(IllegalStateException("Title not found", java.net.SocketTimeoutException())))
+    }
+
+    @Test
     fun `repeated title auth failures do not pause unrelated titles for any priority`() {
         val source = -928711L
         for (priority in SourceRequestPriority.entries) {

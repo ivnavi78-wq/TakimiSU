@@ -272,6 +272,8 @@
     <string name="takimi_freeze_link">Подтвердить тайтл</string>
     <string name="takimi_freeze_no_candidates">Подходящих тайтлов для подтверждения нет.</string>
     <string name="takimi_freeze_review_failed">Не удалось проверить запись. Закройте окно и откройте его снова.</string>
+    <string name="takimi_failure_login">Требуется вход на сайт источника</string>
+    <string name="takimi_failure_url_changed">Источник не нашёл тайтл или сообщил о смене адреса</string>
     <string name="takimi_failure_dns">Не найден адрес сервера</string>
     <string name="takimi_failure_tls">Ошибка защищённого соединения</string>
     <string name="takimi_failure_connection">Соединение прервано</string>

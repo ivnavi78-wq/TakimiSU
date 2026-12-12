@@ -38,10 +38,9 @@ internal object RadarErrorPolicy {
                 "unable to resolve host" in msg || "failed to connect" in msg ||
                 "connection reset" in msg || "connection refused" in msg ||
                 "connection closed" in msg || "предохранителем" in msg -> Kind.TEMPORARY_NETWORK
-            code == 404 || code == 410 ||
-                "url серии изменился" in msg || "старого api" in msg ||
-                "перенесите/мигрируйте" in msg || "manga not found" in msg ||
-                "series not found" in msg || "title not found" in msg -> Kind.URL_CHANGED
+            // KMK -->
+            code == 404 || code == 410 || eu.kanade.tachiyomi.network.SourceFailureSignal.indicatesObsoleteUrl(msg) -> Kind.URL_CHANGED
+            // KMK <--
             else -> Kind.UNKNOWN
         }
     }

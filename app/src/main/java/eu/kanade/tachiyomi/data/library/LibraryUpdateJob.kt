@@ -114,6 +114,7 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.InsertTrack
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.time.Instant
@@ -1014,10 +1015,17 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                         val isRateOrCf = signal.rateLimited || signal.challenge
                                                         val isCbTrippable = TakimiUpdateAccelerator.isCircuitBreakerTrippableError(e, errorMessage)
                                                         if (observeHealth && (isRateOrCf || isCbTrippable || signal.deferred)) healthyStreak.value = 0
+                                                        val failureKind = when {
+                                                            e is NoChaptersException -> "empty_chapters"
+                                                            e is SourceNotInstalledException -> "missing_source"
+                                                            signal.authentication -> "authentication"
+                                                            signal.httpCode != null -> "http_${signal.httpCode}"
+                                                            else -> SourceFailureSignal.failureKind(e)
+                                                        }
                                                         // KMK <--
                                                         // KMK --> Check connectivity only on transport errors. LAN sources can work without internet validation.
                                                         if (signal.httpCode == null && !isRateOrCf && !signal.deferred &&
-                                                            SourceFailureSignal.failureKind(e) in setOf("dns", "connection", "timeout") &&
+                                                            failureKind in setOf("dns", "connection", "timeout") &&
                                                             !context.activeNetworkState().isConnected
                                                         ) {
                                                             recordDeferred(manga, "offline")
@@ -1045,20 +1053,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             signal.authenticationReason?.let { reason ->
                                                                 authenticationReasons.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
                                                             }
-                                                            recordFailure(
-                                                                manga,
-                                                                when {
-                                                                    e is NoChaptersException -> "empty_chapters"
-                                                                    e is SourceNotInstalledException -> "missing_source"
-                                                                    signal.authentication -> "authentication"
-                                                                    signal.httpCode != null -> "http_${signal.httpCode}"
-                                                                    // KMK -->
-                                                                    else -> SourceFailureSignal.failureKind(e)
-                                                                    // KMK <--
-                                                                },
-                                                                httpCode = signal.httpCode,
-                                                            )
-                                                            saveFailure(manga, errorMessage)
+                                                            // KMK -->
+                                                            recordFailure(manga, failureKind, httpCode = signal.httpCode)
+                                                            val message = signal.journalMessage(errorMessage) {
+                                                                context.stringResource(KMR.strings.takimi_failure_login)
+                                                            }
+                                                            saveFailure(manga, message)
+                                                            // KMK <--
                                                         }
                                                         recoveredSuccesses.set(0)
                                                         // The limiter already enforces explicit server cooldowns.

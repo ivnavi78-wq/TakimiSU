@@ -34,6 +34,14 @@ internal data class SourceFailureSignal(
             }
         }
 
+    // KMK --> The journal stores a single message. Never copy private text from nested causes.
+    fun journalMessage(outer: String?, loginLabel: () -> String): String? {
+        if (!authentication || requestsLogin(outer.orEmpty())) return outer
+        val label = loginLabel()
+        return if (httpCode == null) label else "HTTP $httpCode · $label"
+    }
+    // KMK <--
+
     val sourceWideAccessDenied: Boolean
         get() = challenge
 
@@ -47,6 +55,12 @@ internal data class SourceFailureSignal(
         private val explicitRateLimit = Regex("""\b(?:too many requests|rate limit(?:ed| exceeded| reached)|rate-limit(?:ed| exceeded| reached))\b""")
 
         // KMK --> Export only stable categories, never exception messages or extension identifiers.
+        fun indicatesObsoleteUrl(message: String): Boolean {
+            val text = urlText.replace(message.lowercase(), "")
+            return "url серии изменился" in text || "старого api" in text || "перенесите/мигрируйте" in text ||
+                "manga not found" in text || "series not found" in text || "title not found" in text
+        }
+
         fun failureKind(error: Exception): String {
             val causes = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
             return when {
@@ -59,6 +73,7 @@ internal data class SourceFailureSignal(
                         it is java.text.ParseException || it is NumberFormatException
                 } -> "parse"
                 causes.any { it is NoSuchElementException || it is IndexOutOfBoundsException } -> "missing_element"
+                causes.any { indicatesObsoleteUrl(it.message.orEmpty()) } -> "url_changed"
                 causes.any { it is java.io.IOException } -> "io"
                 causes.any { it is IllegalArgumentException } -> "invalid_argument"
                 causes.any { it is IllegalStateException } -> "invalid_state"
@@ -78,12 +93,16 @@ internal data class SourceFailureSignal(
         fun from(error: Throwable): SourceFailureSignal {
             val causes = generateSequence(error) { it.cause?.takeUnless { cause -> cause === it } }.take(8).toList()
             val messages = causes.map { urlText.replace(it.message.orEmpty().trim().lowercase(), "") }
+            // KMK --> A wrapper may advertise a missing page even when the cause explicitly requires login.
+            val codes = messages.mapNotNull { msg ->
+                (explicitStatus.find(msg)?.groupValues?.get(1) ?: bareStatus.matchEntire(msg)?.value)?.toIntOrNull()
+            }
             val code = causes.filterIsInstance<HostCooldownException>().firstOrNull()?.httpCode
-                ?: messages.firstNotNullOfOrNull { msg ->
-                    (explicitStatus.find(msg)?.groupValues?.get(1) ?: bareStatus.matchEntire(msg)?.value)
-                        ?.toIntOrNull()
+                ?: when {
+                    429 in codes -> 429
+                    codes.firstOrNull() == 404 && 401 in codes -> 401
+                    else -> codes.firstOrNull()
                 }
-            // KMK -->
             val auth = code == 401 || ((code == null || code == 403 || code == 404) && messages.any(::matchesLoginPrompt))
             // KMK <--
             val challenge = causes.any { it.javaClass.simpleName == "CloudflareBypassException" } ||

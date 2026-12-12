@@ -635,6 +635,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 }
                                 // KMK -->
                                 val failureLabels = mapOf(
+                                    "url_changed" to stringResource(KMR.strings.takimi_failure_url_changed),
                                     "dns" to stringResource(KMR.strings.takimi_failure_dns),
                                     "tls" to stringResource(KMR.strings.takimi_failure_tls),
                                     "connection" to stringResource(KMR.strings.takimi_failure_connection),
