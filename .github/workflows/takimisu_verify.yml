@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# R2 private transfer boundaries and WorkManager connection selection.
+# Verify the repeated removal clock, shelf write retry and Radar snapshot changes with the backup benchmark.
 
 on:
   push:
