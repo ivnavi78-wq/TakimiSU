@@ -52,7 +52,14 @@ When creating a fork, remember to:
     - If you want to use ACRA crash reporting, replace the `ACRA_URI` endpoint in [`build.gradle.kts`](https://github.com/komikku-app/komikku/blob/master/app/build.gradle.kts) with your own
 
 
+### Google Drive in TakimiSU feedback builds
+
+The [feedback workflow](.github/workflows/takimisu_build.yml) reads the repository secret `GOOGLE_CLIENT_SECRETS_JSON` before assembling `devRelease`. It expects the installed application's JSON with nonempty `installed.client_id`, `installed.client_secret`, `installed.auth_uri` and `installed.token_uri`. The workflow writes those fields into `app/src/devRelease/assets/client_secrets.json`. The resulting APK includes this file. Use only a client intended for distribution with the application. Never include personal tokens, service account keys or web client credentials.
+
+With the secret unset, the standard feedback build skips Drive and keeps the saved service choice. Chapter updates still run. Check the package contents without printing the configuration using `unzip -Z1 app-arm64-v8a-devRelease.apk | grep -Fx assets/client_secrets.json`. A packaged file alone does not prove that sign-in works. Test browser return, token refresh and sync using a dedicated test account.
+
 ### Supporting Cloud Sync - Google Drive Implementation
+
 1. Go to [Google Cloud Console](https://console.cloud.google.com)
 2. Create a new project
 3. Go to API & Services -> Library -> Google Drive API and click enable

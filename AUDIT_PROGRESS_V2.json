@@ -2150,7 +2150,7 @@
           {
             "task": "Account switch, refresh rotation, revoke, storage failure",
             "state": "partial",
-            "evidence": "audit/audit-70.md#priv-01 · c078e2486, Verify #101, Android #33"
+            "evidence": "audit/audit-70.md#priv-01 · c078e2486, Verify #101, Android #33 · 6033bd69f, Verify №102 и Android №34, AUDIT_PROGRESS.md. Очередь обновления с неподключённым Drive, сохранение выбора и интервала. Обмен с Google остаётся открытым."
           }
         ],
         "acceptance": [
@@ -2644,7 +2644,7 @@
           {
             "task": "Execute applicable integration/device/failure scenarios: cancel/restart race",
             "state": "partial",
-            "evidence": "audit/audit-70.md#sync-04 · c078e2486, Verify #101, Android #33"
+            "evidence": "audit/audit-70.md#sync-04 · c078e2486, Verify #101, Android #33 · 6033bd69f, Verify №102 и Android №34, AUDIT_PROGRESS.md. Очередь обновления с неподключённым Drive, сохранение выбора и интервала. Обмен с Google остаётся открытым."
           }
         ],
         "acceptance": [
