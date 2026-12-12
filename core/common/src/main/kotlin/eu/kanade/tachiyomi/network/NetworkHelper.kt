@@ -60,6 +60,9 @@ import kotlin.random.Random
         val builder = OkHttpClient.Builder()
             .dispatcher(sharedDispatcher)
             .connectionPool(sharedConnectionPool)
+            // KMK -->
+            .eventListenerFactory(LibraryCallCancellation)
+            // KMK <--
             .cookieJar(cookieJar)
             // KMK -->
             .connectTimeout(connectTimeout, TimeUnit.SECONDS)

@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.data.library.LibraryFetchDeadline
 import eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimings
 import eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimings.Phase
 import eu.kanade.tachiyomi.data.library.measurePhase
+import eu.kanade.tachiyomi.network.LibraryCallCancellation
 import eu.kanade.tachiyomi.source.CatalogueUpdatePlan
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
@@ -202,8 +203,12 @@ class UpdateMangaFromRemote(
                 }
                 phaseTimings.measurePhase(Phase.REMOTE_FETCH) {
                     if (remoteTimeoutMillis > 0L) {
-                        withTimeoutOrNull(remoteTimeoutMillis) { plannedFetch() }
+                        // KMK --> Bind only this title's requests, including blocking calls made before Rx subscription.
+                        withTimeoutOrNull(remoteTimeoutMillis) { LibraryCallCancellation.duringFetch { plannedFetch() } }
                             ?: throw LibraryFetchDeadline()
+                    } else if (libraryRefresh) {
+                        LibraryCallCancellation.duringFetch { plannedFetch() }
+                        // KMK <--
                     } else {
                         plannedFetch()
                     }

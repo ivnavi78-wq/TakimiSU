@@ -28,6 +28,7 @@ import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
 import eu.kanade.tachiyomi.data.library.liveLibraryUpdate
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.r7a.FixtureUi.tap
 import eu.kanade.tachiyomi.r7a.FixtureUi.visible
 import eu.kanade.tachiyomi.source.Source
@@ -91,7 +92,7 @@ class LibraryWorkloadTest {
     }
     private val sources = sizes.indices.map { DelayedSource(it) }
 
-    private enum class Scenario { TIMED, HOLD, HEALTHY, AUTH, AUTH_AGAIN, TIMEOUT, OFFLINE, REMOVED, REPLACED_ERROR, FULL }
+    private enum class Scenario { TIMED, HOLD, HEALTHY, AUTH, AUTH_AGAIN, TIMEOUT, BLOCKING_TIMEOUT, OFFLINE, REMOVED, REPLACED_ERROR, FULL }
 
     private class DelayedSource(val index: Int) : HttpSource() {
         override val name = "Queue fixture $index"
@@ -101,6 +102,9 @@ class LibraryWorkloadTest {
 
         @Volatile
         var scenario = Scenario.TIMED
+
+        @Volatile
+        var blockedCallCancelled = false
         val resume = kotlinx.coroutines.CompletableDeferred<Unit>()
         val finishRetry = kotlinx.coroutines.CompletableDeferred<Unit>()
         val seen = ConcurrentHashMap.newKeySet<String>()
@@ -130,6 +134,18 @@ class LibraryWorkloadTest {
                 Scenario.HOLD -> kotlinx.coroutines.awaitCancellation()
                 Scenario.OFFLINE -> throw java.net.UnknownHostException()
                 Scenario.TIMEOUT -> delay(60_000)
+                Scenario.BLOCKING_TIMEOUT -> {
+                    // This interceptor terminates the chain before DNS. Simulate an extension calling execute() directly.
+                    val client = Injekt.get<NetworkHelper>().client.newBuilder()
+                        .addInterceptor { chain ->
+                            val end = SystemClock.elapsedRealtime() + 20_000
+                            while (!chain.call().isCanceled() && SystemClock.elapsedRealtime() < end) Thread.sleep(20)
+                            blockedCallCancelled = chain.call().isCanceled()
+                            throw java.io.IOException("fixture")
+                        }
+                        .build()
+                    client.newCall(okhttp3.Request.Builder().url(baseUrl).build()).execute().close()
+                }
                 Scenario.AUTH -> if (manga.url.substringAfterLast('/').toInt() < 3) throw java.io.IOException("HTTP 404", IllegalStateException("Please sign in"))
                 Scenario.AUTH_AGAIN -> throw java.io.IOException("HTTP 404. Войдите в аккаунт")
                 Scenario.HEALTHY, Scenario.TIMED -> Unit
@@ -294,6 +310,11 @@ class LibraryWorkloadTest {
         val timeout = run(Scenario.TIMEOUT, 1)
         assertEquals(1, timeout.failureReasons["timeout"])
         assertEquals(1, timeout.sourceTimings.single().remoteFailureDetails["fetch.title_deadline"])
+        val blocked = run(Scenario.BLOCKING_TIMEOUT, 1)
+        assertTrue(source.blockedCallCancelled)
+        assertEquals(1, blocked.failureReasons["timeout"])
+        assertEquals(1, blocked.sourceTimings.single().remoteFailureDetails["fetch.title_deadline"])
+        android.util.Log.i("R3-queue", "blocking call cancelled in ${blocked.elapsedMillis} ms")
         suspend fun network(enabled: Boolean) {
             val action = if (enabled) "enable" else "disable"
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
