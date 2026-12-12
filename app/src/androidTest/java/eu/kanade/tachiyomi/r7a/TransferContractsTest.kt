@@ -55,7 +55,7 @@ class TransferContractsTest {
     private val notes = MangaNotesStore
 
     @Test
-    fun verifyDocuments() = runBlocking {
+    fun verifyDocuments() = runBlocking<Unit> {
         val resolver = context.contentResolver
         val bytes = ByteArray(49161) { (it % 239).toByte() }
         for (scenario in listOf("cancel", "revoke", "complete")) {
@@ -107,7 +107,7 @@ class TransferContractsTest {
     }
 
     @Test
-    fun documentProviderFailures() = runBlocking {
+    fun documentProviderFailures() = runBlocking<Unit> {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val provider = instrumentation.context.packageName
         fun document(id: String) = android.provider.DocumentsContract.buildDocumentUri("$provider.r7a.documents", id)
@@ -197,7 +197,7 @@ class TransferContractsTest {
     private suspend fun chapter(id: Long) = Injekt.get<GetChaptersByMangaId>().awaitStrict(id, applyFilter = false).single()
 
     @Test
-    fun portableBookmarks() = runBlocking {
+    fun portableBookmarks() = runBlocking<Unit> {
         val restorer = MangaRestorer(false)
         suspend fun restoreRows() = listOf(source, source + 1L).mapIndexed { i, sourceId ->
             val ch = BackupChapter("/same", "Chapter 7", "Group$i", chapterNumber = 7f)
@@ -235,7 +235,7 @@ class TransferContractsTest {
     }
 
     @Test
-    fun mergeNotesAndBookmarks() = runBlocking {
+    fun mergeNotesAndBookmarks() = runBlocking<Unit> {
         val restorer = MangaRestorer(false)
         for ((path, note) in listOf("/keep" to "chapter 120", "/drop" to "chapter 12")) {
             val ch = BackupChapter("/shared", "Chapter 1", "Team", bookmark = path == "/drop", chapterNumber = 1f)
@@ -272,7 +272,7 @@ class TransferContractsTest {
     }
 
     @Test
-    fun seedMigrationCheckpoints() = runBlocking {
+    fun seedMigrationCheckpoints() = runBlocking<Unit> {
         check(journal.pending().isEmpty())
         for (step in Stage.entries) {
             val key = "/migration/${step.name}"
@@ -309,7 +309,7 @@ class TransferContractsTest {
     }
 
     @Test
-    fun recoverMigrationCheckpoints() = runBlocking {
+    fun recoverMigrationCheckpoints() = runBlocking<Unit> {
         val useCase = Injekt.get<MigrateMangaUseCase>()
         repeat(2) {
             useCase.recoverInterruptedMigrations()
