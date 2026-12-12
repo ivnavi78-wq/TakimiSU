@@ -92,8 +92,10 @@ class ScanRenderingTest {
     private inner class ScanView(activity: ScanBenchmarkActivity) : View(activity) {
         private val brush = Paint(0)
         private var page: Bitmap? = null
+        private var geometry: ((Canvas) -> Unit)? = null
 
         fun show(mode: Mode, bitmap: Bitmap) {
+            geometry = null
             page = bitmap
             brush.shader = null
             setRenderEffect(null)
@@ -111,8 +113,56 @@ class ScanRenderingTest {
             }
         }
 
+        fun showViewport(mode: Mode, bitmap: Bitmap, gutter: Int? = null) {
+            show(mode, bitmap)
+            fun input(b: Bitmap) = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                filterMode = BitmapShader.FILTER_MODE_NEAREST
+            }
+            // Use identical nearest-neighbour sampling to isolate filtering before vs after zoom.
+            if (mode != Mode.AGSL) brush.shader = input(bitmap)
+            val draws = mutableListOf<(Canvas) -> Unit>()
+            if (gutter == null) {
+                draws.add { canvas -> canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), brush) }
+            } else {
+                check(mode == Mode.AGSL)
+                for (y in listOf(0, height / 2)) {
+                    for (x in listOf(0, width / 2)) {
+                        val right = if (x == 0) width / 2 else width
+                        val bottom = if (y == 0) height / 2 else height
+                        val left = maxOf(x - gutter, 0)
+                        val top = maxOf(y - gutter, 0)
+                        val w = minOf(width, right + gutter) - left
+                        val h = minOf(height, bottom + gutter) - top
+                        val tile = Bitmap.createBitmap(bitmap, left, top, w, h)
+                        val kernel = RuntimeShader(program).apply {
+                            setFloatUniform("extent", w.toFloat(), h.toFloat())
+                            setInputShader("image", input(tile))
+                        }
+                        val paint = Paint(0).apply { shader = kernel }
+                        draws.add { canvas ->
+                            val saved = canvas.save()
+                            canvas.clipRect(x, y, right, bottom)
+                            canvas.translate(left.toFloat(), top.toFloat())
+                            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+                            canvas.restoreToCount(saved)
+                        }
+                    }
+                }
+            }
+            geometry = { canvas ->
+                val saved = canvas.save()
+                canvas.scale(2f, 2f)
+                canvas.translate(-99f, -126f)
+                draws.forEach { it(canvas) }
+                canvas.restoreToCount(saved)
+            }
+        }
+
         override fun onDraw(canvas: Canvas) {
-            if (brush.shader == null) {
+            val draw = geometry
+            if (draw != null) {
+                draw(canvas)
+            } else if (brush.shader == null) {
                 page?.let { canvas.drawBitmap(it, 0f, 0f, brush) }
             } else {
                 canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), brush)
@@ -218,6 +268,25 @@ class ScanRenderingTest {
             .put("memoryKiB", memory).put("thermal", JSONArray().put(thermal).put(power.currentThermalStatus))
     }
 
+    // Run after all timing rounds. The crop crosses both tile seams and is off centre.
+    private fun viewport(activity: ScanBenchmarkActivity, view: ScanView, raw: Bitmap, cpu: Bitmap): JSONObject {
+        fun capture(mode: Mode, source: Bitmap, gutter: Int? = null): IntArray {
+            frame(view) { view.showViewport(mode, source, gutter) }
+            repeat(2) { frame(view) }
+            return copy(activity.window, view)
+        }
+        val target = capture(Mode.CPU, cpu)
+        val expected = pixels(cpu)
+        val exact = IntArray(size) { i -> expected[(126 + i / width / 2) * width + 99 + i % width / 2] }
+        val result = JSONObject().put("control", quality(exact, target))
+        result.put("unfiltered", quality(target, capture(Mode.OFF, raw)))
+        result.put("shader", quality(target, capture(Mode.AGSL, raw)))
+        result.put("effect", quality(target, capture(Mode.EFFECT, raw)))
+        result.put("tiles", quality(target, capture(Mode.AGSL, raw, 0)))
+        result.put("overlap", quality(target, capture(Mode.AGSL, raw, 1)))
+        return result
+    }
+
     @Test
     fun compareScanRendering() {
         val raw = chart()
@@ -254,6 +323,7 @@ class ScanRenderingTest {
             }
             val report = JSONObject().put("width", width).put("height", height)
                 .put("cpuKernelUs", kernel).put("runs", rows)
+                .put("zoom2x", viewport(activity, view, original, cpu))
             File(context.filesDir, "scan-rendering.json").writeText(report.toString())
         } finally {
             instrumentation.runOnMainSync { activity.finish() }

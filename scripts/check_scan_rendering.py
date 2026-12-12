@@ -21,7 +21,7 @@ def summarize(report):
         rows = [row for row in samples if row["mode"] == mode]
         assert len(rows) == 3
         frames = [frame for r in rows for frame in r["framesNs"]]
-        assert all(r["framesNs"] and r["lost"] >= 0 and r["firstUs"] > 0 for r in rows)
+        assert all(r["framesNs"] and r["lost"] >= 0 and r["firstUs"] > 0 and r["elapsedUs"] > 0 for r in rows)
         assert all(total > 0 and deadline > 0 for total, deadline, gpu in frames)
         memory = [pair for r in rows for pair in r["memoryKiB"]]
         assert len(memory) == 6 and all(pss > 0 for pss, _ in memory)
@@ -38,12 +38,20 @@ def summarize(report):
             "totalUs": quantiles(total // 1000 for total, _, _ in frames),
             "gpuUs": quantiles(gpu // 1000 for _, _, gpu in frames if gpu >= 0),
             "firstUs": [r["firstUs"] for r in rows],
+            "commitsPerSecond": [round(36_000_000 / r["elapsedUs"], 2) for r in rows],
             "pssMaxKiB": max(m[0] for m in memory),
             "graphicsMaxKiB": max(m[1] for m in memory),
             "thermal": [r["thermal"] for r in rows],
             "maxError": max(e["max"] for e in errors),
             "pixelsAboveOne": max(e["aboveOne"] for e in errors),
         }
+    viewport = report["zoom2x"]
+    assert set(viewport) == {"control", "unfiltered", "shader", "effect", "tiles", "overlap"}
+    for error in viewport.values():
+        assert 0 <= error["aboveOne"] <= error["changed"] <= width * height
+        assert 0 <= error["max"] <= 255
+    assert viewport["control"]["max"] <= 1 and viewport["unfiltered"]["aboveOne"] > 0, viewport
+    result["zoom2x"] = {k: {"maxError": v["max"], "pixelsAboveOne": v["aboveOne"]} for k, v in viewport.items()}
     return result
 
 
