@@ -10,7 +10,9 @@ import kotlinx.coroutines.flow.asStateFlow
  * That result is process-local and replaced at the next run; no diagnostic consent is needed.
  */
 internal class LibraryUpdateLiveProgress(
-    private val clockMillis: () -> Long = { System.nanoTime() / 1_000_000L },
+    // KMK --> Keep live, per-source and last-30% times on the same clock as the persisted run.
+    private val clockMillis: () -> Long,
+    // KMK <--
 ) {
     enum class Phase { CHAPTERS, FINALIZING }
 
@@ -279,4 +281,6 @@ private val knownDeferralReasons = setOf(
     "access_denied",
 )
 
-internal val liveLibraryUpdate = LibraryUpdateLiveProgress()
+// KMK -->
+internal val liveLibraryUpdate = LibraryUpdateLiveProgress { android.os.SystemClock.elapsedRealtime() }
+// KMK <--

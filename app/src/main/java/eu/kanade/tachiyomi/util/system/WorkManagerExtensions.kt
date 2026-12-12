@@ -35,15 +35,17 @@ internal suspend fun WorkManager.enqueueIfIdle(name: String, request: OneTimeWor
  * Moving to foreground service context requires the worker to run a bit longer,
  * allowing Service.startForeground() to be called and avoiding system crash.
  */
-suspend fun CoroutineWorker.setForegroundSafely() {
+// KMK --> Reports the WorkManager request result, not the lifetime of the service.
+suspend fun CoroutineWorker.setForegroundSafely(): Boolean {
     try {
         setForeground(getForegroundInfo())
         delay(500)
-        // KMK -->
+        return true
     } catch (e: CancellationException) {
         throw e
-        // KMK <--
     } catch (e: IllegalStateException) {
         logcat(LogPriority.ERROR, e) { "Not allowed to set foreground job" }
+        return false
     }
 }
+// KMK <--

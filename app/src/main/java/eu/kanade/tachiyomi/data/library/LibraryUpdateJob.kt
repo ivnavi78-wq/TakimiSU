@@ -250,20 +250,16 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         // library banner stays pinned at "Updating library… 0%" for the whole process lifetime and
         // the progress notification is never cancelled.
         return try {
-            deleteLibraryUpdateErrors.cleanUnrelevantMangaErrors()
-
-            // Keep the shared setForegroundSafely() strict for every other worker, but make the
-            // library update resilient even if promotion to foreground fails with a non-
-            // IllegalStateException (e.g. TransactionTooLargeException from the notification
-            // parcel on API 26): the update is more useful running in the background than
-            // aborting before the first manga is processed.
-            try {
+            // Request foreground execution before journal maintenance can outlast the visible activity.
+            val foregroundRequestAccepted = try {
                 setForegroundSafely()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e) { "Library update could not switch to foreground; continuing in background" }
+                false
             }
+            deleteLibraryUpdateErrors.cleanUnrelevantMangaErrors()
 
             val target = inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS
             val targetMangaIds = try {
@@ -299,7 +295,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             withIOContext {
                 try {
                     when (target) {
-                        Target.CHAPTERS -> updateChapterList(diagnosticConsent, selectionStart - planningStart, selectionMillis)
+                        // KMK -->
+                        Target.CHAPTERS -> updateChapterList(diagnosticConsent, selectionStart - planningStart, selectionMillis, foregroundRequestAccepted)
+                        // KMK <--
                         // SY -->
                         Target.SYNC_FOLLOWS -> syncFollows()
                         Target.PUSH_FAVORITES -> pushFavorites()
@@ -619,7 +617,14 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
      *
      * @return an observable delivering the progress of each update.
      */
-    private suspend fun updateChapterList(diagnosticConsent: String?, predictionMillis: Long, selectionMillis: Long) {
+    // KMK -->
+    private suspend fun updateChapterList(
+        diagnosticConsent: String?,
+        predictionMillis: Long,
+        selectionMillis: Long,
+        foregroundRequestAccepted: Boolean,
+    ) {
+        // KMK <--
         val automatic = WORK_NAME_AUTO in tags
         val fetchDetails = !inputData.getBoolean(KEY_CHAPTERS_ONLY, false) && libraryPreferences.autoUpdateMetadata().get()
         val startedElapsed = SystemClock.elapsedRealtime()
@@ -703,8 +708,12 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 .computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
         }
         val skippedCount = AtomicInteger(0)
+        // KMK -->
+        val queue = mangaToUpdate.groupingBy { it.manga.source }.eachCount()
+        val startedUptime = SystemClock.uptimeMillis()
         liveLibraryUpdate.begin(
-            queue = mangaToUpdate.groupingBy { it.manga.source }.eachCount(),
+            queue = queue,
+            // KMK <--
             automatic = automatic,
             librarySize = librarySize,
             selectedScopeSize = selectedScopeSize,
@@ -717,6 +726,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
         val fetchWindow = fetchInterval.getWindow(ZonedDateTime.now())
 
+        // KMK --> Observe only a consented chapter queue, including cancellation and source failures.
+        val powerObserver = if (diagnosticConsent != null) LibraryUpdatePower.start(context, startedUptime) else null
+        // KMK <--
         try {
             // Upgrade corroborated old frozen identities once per run rather
             // than rewriting the entire state file for each updated title.
@@ -1170,6 +1182,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             summaryStatus = "cancelled"
             throw e
         } finally {
+            // KMK --> Freeze before sorting/saving the journal. An observer failure cannot fail the update.
+            val power = runCatching { powerObserver?.stop() }.getOrNull()
+            val powerReport = power?.report(SystemClock.uptimeMillis())
+            // KMK <--
             // Store only aggregate measurements, never title IDs, URLs or raw errors.
             runCatching {
                 if (diagnosticConsent != null) {
@@ -1184,6 +1200,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             predictionMillis = predictionMillis,
                             selectionMillis = selectionMillis,
                             fetchDetails = fetchDetails,
+                            // KMK -->
+                            foregroundRequestAccepted = foregroundRequestAccepted,
+                            power = powerReport,
+                            // KMK <--
                             tail = liveLibraryUpdate.tailSnapshot(),
                             attempted = attemptedCount?.get(),
                             queued = mangaToUpdate.size,
@@ -1200,7 +1220,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             newChapters = newUpdates.sumOf { it.second.size.toLong() },
                             status = summaryStatus,
                             automatic = automatic,
-                            sourceCount = mangaToUpdate.mapTo(HashSet()) { it.manga.source }.size,
+                            // KMK -->
+                            sourceCount = queue.size,
+                            // KMK <--
                             concurrentSources = maxConcurrentSources,
                             perSourceConcurrency = perSourceConcurrency,
                             adaptiveSourceConcurrency = adaptiveConcurrency,
@@ -1211,8 +1233,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             versionCode = eu.kanade.tachiyomi.BuildConfig.VERSION_CODE,
                             circuitBreakerEnabled = cbEnabled,
                             circuitBreakerThreshold = cbThreshold,
-                            sourceTimings = orderedTimings.map { it.value },
-                            sourceDeferrals = mangaToUpdate.groupingBy { it.manga.source }.eachCount()
+                            // KMK -->
+                            sourceTimings = orderedTimings.map { (id, timing) -> timing.copy(power = power?.source(id)) },
+                            sourceDeferrals = queue
+                                // KMK <--
                                 .mapNotNull { (sourceId, queued) ->
                                     sourceDeferrals[sourceId]?.let { reasons ->
                                         LibraryUpdateSummary.SourceDeferral(queued, reasons.mapValues { it.value.get() })

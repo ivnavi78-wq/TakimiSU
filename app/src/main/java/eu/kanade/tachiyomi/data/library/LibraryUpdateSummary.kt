@@ -44,6 +44,8 @@ internal data class LibraryUpdateSummary(
     val tail: Tail? = null,
     // Titles that entered refresh after eligibility and identity checks, including cancelled attempts.
     val attempted: Int? = null,
+    val foregroundRequestAccepted: Boolean? = null,
+    val power: LibraryPowerReport? = null,
     // KMK <--
 ) {
     // KMK --> The end time is absent if the update stopped before the final outcome.
@@ -85,6 +87,7 @@ internal data class LibraryUpdateSummary(
         val remoteLatency: Latency? = null,
         val failureReasons: Map<String, Int> = emptyMap(),
         val remoteFailureDetails: Map<String, Int> = emptyMap(),
+        val power: LibraryPowerSplit? = null,
         // KMK <--
     )
 
