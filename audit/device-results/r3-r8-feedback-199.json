@@ -1,0 +1,563 @@
+{
+  "branch": "fix/build187-feedback",
+  "build_sha": "8d90d1d68a533b6bc986cfcfa2c2a39939067c22",
+  "build_run": 48910401074,
+  "verification_sha": "b83a6fb5d87c302f3c98b7cc40d6d0b0dcd294bd",
+  "verification_run": 48910126746,
+  "jvm": {
+    "passed": 646,
+    "skipped": 0
+  },
+  "sqlite_passed": 44,
+  "apk_arm64": {
+    "package": "app.takimisu.dev",
+    "versionCode": 199,
+    "versionName": "1.14.2-12869",
+    "libraries_16k": 8,
+    "bytes": 49822741,
+    "sha256": "b6b60b03551f677f2debe89f3aedc1cfd3eaca2f385554ea023847fa473125b0"
+  },
+  "signed_upgrade_run": 48911625175,
+  "signed_upgrade_x86_64": {
+    "36/4096": {
+      "verified_upgrade": true,
+      "builds": {
+        "198": {
+          "samples": [
+            {
+              "cold_activity_ms": 7456,
+              "pss_kib": 74264,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 8450,
+              "pss_kib": 75296,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7628,
+              "pss_kib": 74176,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 8714,
+              "pss_kib": 68283,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7735,
+              "pss_kib": 69475,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            }
+          ],
+          "median_cold_activity_ms": 7735,
+          "median_pss_kib": 74176
+        },
+        "199": {
+          "samples": [
+            {
+              "cold_activity_ms": 4788,
+              "pss_kib": 69945,
+              "rendered_frames": 5,
+              "janky_frames": 5
+            },
+            {
+              "cold_activity_ms": 7920,
+              "pss_kib": 68730,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7895,
+              "pss_kib": 68245,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7892,
+              "pss_kib": 68726,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7119,
+              "pss_kib": 68170,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            }
+          ],
+          "median_cold_activity_ms": 7892,
+          "median_pss_kib": 68726
+        }
+      }
+    },
+    "37/16384": {
+      "verified_upgrade": true,
+      "builds": {
+        "198": {
+          "samples": [
+            {
+              "cold_activity_ms": 6921,
+              "pss_kib": 76133,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 8675,
+              "pss_kib": 73795,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 8110,
+              "pss_kib": 73116,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6769,
+              "pss_kib": 73380,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 8047,
+              "pss_kib": 74516,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            }
+          ],
+          "median_cold_activity_ms": 8047,
+          "median_pss_kib": 73795
+        },
+        "199": {
+          "samples": [
+            {
+              "cold_activity_ms": 7036,
+              "pss_kib": 91636,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7006,
+              "pss_kib": 75092,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6973,
+              "pss_kib": 75404,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6941,
+              "pss_kib": 75127,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6781,
+              "pss_kib": 75803,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            }
+          ],
+          "median_cold_activity_ms": 6973,
+          "median_pss_kib": 75404
+        }
+      }
+    },
+    "37/4096": {
+      "verified_upgrade": true,
+      "builds": {
+        "198": {
+          "samples": [
+            {
+              "cold_activity_ms": 9022,
+              "pss_kib": 82356,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7837,
+              "pss_kib": 81245,
+              "rendered_frames": 0,
+              "janky_frames": 0
+            },
+            {
+              "cold_activity_ms": 8316,
+              "pss_kib": 81056,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 8052,
+              "pss_kib": 81386,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7307,
+              "pss_kib": 80921,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            }
+          ],
+          "median_cold_activity_ms": 8052,
+          "median_pss_kib": 81245
+        },
+        "199": {
+          "samples": [
+            {
+              "cold_activity_ms": 6432,
+              "pss_kib": 98090,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6515,
+              "pss_kib": 81279,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6936,
+              "pss_kib": 81492,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7038,
+              "pss_kib": 81566,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6474,
+              "pss_kib": 82336,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            }
+          ],
+          "median_cold_activity_ms": 6515,
+          "median_pss_kib": 81566
+        }
+      }
+    }
+  },
+  "swipe_fixture_history": [
+    {
+      "run": 48908428836,
+      "result": "rotation swipe test failed on the first gesture",
+      "results": {
+        "36/4096": {
+          "contracts_passed": 11,
+          "contracts_failed": 1,
+          "swipes": [],
+          "queue": {
+            "mode": 2,
+            "ms": 387514,
+            "ok": 1805,
+            "queued": 1805,
+            "reachedAtMillis": 198167,
+            "remaining": 541,
+            "sources": 2,
+            "largestQueue": 441,
+            "durationMillis": 189337,
+            "main_concurrency": 2
+          },
+          "library_workload": true,
+          "light_and_dark": true,
+          "full_library": true
+        },
+        "37/16384": {
+          "contracts_passed": 11,
+          "contracts_failed": 1,
+          "swipes": [],
+          "queue": {
+            "mode": 0,
+            "ms": 278145,
+            "ok": 1805,
+            "queued": 1805,
+            "reachedAtMillis": 162521,
+            "remaining": 541,
+            "sources": 2,
+            "largestQueue": 387,
+            "durationMillis": 115603,
+            "main_concurrency": 3
+          },
+          "library_workload": true,
+          "light_and_dark": true,
+          "full_library": true
+        },
+        "37/4096": {
+          "contracts_passed": 11,
+          "contracts_failed": 1,
+          "swipes": [],
+          "queue": {
+            "mode": 2,
+            "ms": 388049,
+            "ok": 1805,
+            "queued": 1805,
+            "reachedAtMillis": 198196,
+            "remaining": 541,
+            "sources": 2,
+            "largestQueue": 442,
+            "durationMillis": 189783,
+            "main_concurrency": 2
+          },
+          "library_workload": true,
+          "light_and_dark": true,
+          "full_library": true
+        }
+      }
+    },
+    {
+      "run": 48910126739,
+      "result": "rotation swipe test failed at different gestures with a fixed delay",
+      "results": {
+        "36/4096": {
+          "contracts_passed": 13,
+          "contracts_failed": 1,
+          "swipes": [],
+          "queue": {
+            "mode": 2,
+            "ms": 387516,
+            "ok": 1805,
+            "queued": 1805,
+            "reachedAtMillis": 198137,
+            "remaining": 541,
+            "sources": 2,
+            "largestQueue": 442,
+            "durationMillis": 189368,
+            "main_concurrency": 2
+          },
+          "library_workload": true,
+          "light_and_dark": true,
+          "full_library": true
+        },
+        "37/16384": {
+          "contracts_passed": 13,
+          "contracts_failed": 1,
+          "swipes": [],
+          "queue": {
+            "mode": 0,
+            "ms": 278302,
+            "ok": 1805,
+            "queued": 1805,
+            "reachedAtMillis": 162524,
+            "remaining": 541,
+            "sources": 2,
+            "largestQueue": 387,
+            "durationMillis": 115763,
+            "main_concurrency": 3
+          },
+          "library_workload": true,
+          "light_and_dark": true,
+          "full_library": true
+        },
+        "37/4096": {
+          "contracts_passed": 13,
+          "contracts_failed": 1,
+          "swipes": [],
+          "queue": {
+            "mode": 2,
+            "ms": 387311,
+            "ok": 1805,
+            "queued": 1805,
+            "reachedAtMillis": 197980,
+            "remaining": 541,
+            "sources": 2,
+            "largestQueue": 442,
+            "durationMillis": 189324,
+            "main_concurrency": 2
+          },
+          "library_workload": true,
+          "light_and_dark": true,
+          "full_library": true
+        }
+      }
+    }
+  ],
+  "integration_sha": "7d8fb84bf9822f02b0709aca304ffb8481710df2",
+  "integration_run": 48912008372,
+  "results": {
+    "36/4096": {
+      "contracts_passed": 14,
+      "contracts_failed": 0,
+      "swipes": [
+        {
+          "pages": "2..7",
+          "timed": 163,
+          "missed": 127,
+          "dropped": 0,
+          "total": 102631,
+          "deadline": 99999,
+          "input": 0,
+          "layout": 344,
+          "draw": 483,
+          "sync": 4025,
+          "issue": 13085,
+          "gpu": 45748,
+          "swap": 39938,
+          "unknown": 32980
+        },
+        {
+          "pages": "6 downTo 1 step 1",
+          "timed": 192,
+          "missed": 142,
+          "dropped": 0,
+          "total": 116759,
+          "deadline": 99999,
+          "input": 0,
+          "layout": 396,
+          "draw": 723,
+          "sync": 3534,
+          "issue": 12383,
+          "gpu": 50284,
+          "swap": 40300,
+          "unknown": 45367
+        }
+      ],
+      "gfx_frames": 164,
+      "gfx_janky": 127,
+      "queue": {
+        "mode": 2,
+        "ms": 387608,
+        "ok": 1805,
+        "queued": 1805,
+        "reachedAtMillis": 198052,
+        "remaining": 541,
+        "sources": 2,
+        "largestQueue": 442,
+        "durationMillis": 189546,
+        "main_concurrency": 2
+      },
+      "library_workload": true,
+      "light_and_dark": true,
+      "full_library": true
+    },
+    "37/16384": {
+      "contracts_passed": 14,
+      "contracts_failed": 0,
+      "swipes": [
+        {
+          "pages": "2..7",
+          "timed": 139,
+          "missed": 129,
+          "dropped": 1,
+          "total": 223782,
+          "deadline": 150011,
+          "input": 1,
+          "layout": 2923,
+          "draw": 13459,
+          "sync": 7343,
+          "issue": 36109,
+          "gpu": 73090,
+          "swap": 73151,
+          "unknown": 92467
+        },
+        {
+          "pages": "6 downTo 1 step 1",
+          "timed": 136,
+          "missed": 117,
+          "dropped": 0,
+          "total": 150293,
+          "deadline": 116666,
+          "input": 1,
+          "layout": 5083,
+          "draw": 4862,
+          "sync": 7576,
+          "issue": 22932,
+          "gpu": 53692,
+          "swap": 51440,
+          "unknown": 58523
+        }
+      ],
+      "gfx_frames": 142,
+      "gfx_janky": 131,
+      "queue": {
+        "mode": 0,
+        "ms": 278529,
+        "ok": 1805,
+        "queued": 1805,
+        "reachedAtMillis": 162652,
+        "remaining": 541,
+        "sources": 2,
+        "largestQueue": 387,
+        "durationMillis": 115859,
+        "main_concurrency": 3
+      },
+      "library_workload": true,
+      "light_and_dark": true,
+      "full_library": true
+    },
+    "37/4096": {
+      "contracts_passed": 14,
+      "contracts_failed": 0,
+      "swipes": [
+        {
+          "pages": "2..7",
+          "timed": 176,
+          "missed": 141,
+          "dropped": 0,
+          "total": 108620,
+          "deadline": 99999,
+          "input": 1,
+          "layout": 683,
+          "draw": 1526,
+          "sync": 1614,
+          "issue": 11934,
+          "gpu": 50644,
+          "swap": 42832,
+          "unknown": 40058
+        },
+        {
+          "pages": "6 downTo 1 step 1",
+          "timed": 210,
+          "missed": 160,
+          "dropped": 2,
+          "total": 105066,
+          "deadline": 99999,
+          "input": 1,
+          "layout": 336,
+          "draw": 295,
+          "sync": 1330,
+          "issue": 9715,
+          "gpu": 48863,
+          "swap": 38182,
+          "unknown": 34043
+        }
+      ],
+      "gfx_frames": 177,
+      "gfx_janky": 137,
+      "queue": {
+        "mode": 2,
+        "ms": 387632,
+        "ok": 1805,
+        "queued": 1805,
+        "reachedAtMillis": 198094,
+        "remaining": 541,
+        "sources": 2,
+        "largestQueue": 442,
+        "durationMillis": 189502,
+        "main_concurrency": 2
+      },
+      "library_workload": true,
+      "light_and_dark": true,
+      "full_library": true
+    }
+  },
+  "units": {
+    "queue": "ms, counts",
+    "swipes": "counts and p95 microseconds for timed frames, -1 unavailable",
+    "mode": "0 adaptive, 2 fixed",
+    "window": "reader only, excluding first-draw frames, six turns per direction"
+  }
+}

@@ -1,10 +1,12 @@
 # TakimiSU — передача контекста между чатами
 
-## R3 и R8 · проверка 198, 12 декабря 2026 года
+## R3 и R8 · проверка 199, 12 декабря 2026 года
 
-Активная ветка `fix/build187-feedback`. APK из `2fb7f72571ab40e301ae145e6d49cce7bc03c076`, установлен поверх 197 на Android 16 и 17 (4 и 16 КБ). Тестовый канал остался на 197. Исходное наблюдение на 192 — за последние 13 мин 02 с работал один из 21 источников. Точная отметка 70% появилась только в новом отчёте. В итоговом сравнении на одинаковой выборке из 80 тайтлов медиана по трём эмуляторам для двух потоков 27,79 → 25,47 с (-8,3%), в адаптивном режиме 24,11 → 19,79 с (-17,9%). Оба режима выполнили по 80 проверок на каждом эмуляторе. Это синтетические данные.
+Ветка `fix/build187-feedback`. Сборка 199 из `8d90d1d68a533b6bc986cfcfa2c2a39939067c22`. Канал обновлений остаётся на 197. Проверка установки поверх 198 выполнена с подписанными x86_64 APK. У arm64-v8a сверены пакет, версия, сертификат и выравнивание 16 КБ.
 
-Закрыты NET-01, NET-02, P-011, P-012, PERF-01. Открыты R3 — P-010 и P-013. R8 — P-050, P-051 и UI-01. Следующая проверка на том же телефоне при прежних параметрах и сети. Сначала два потока и метаданные, затем по желанию адаптивный режим. Сохранить первый отчёт до повторного запуска. Настройки не менять автоматически. [R3 и R8 · измерения и ограничения](audit/r3-r8-library.md).
+Дальше остаётся физическая приёмка P-010, P-013, P-050, P-051 и UI-01. Сначала сохранить прежние настройки, включая два потока и метаданные. Сопоставить отчёты 192 и 199. На 192 точное время последних 30% неизвестно.
+
+[Отчёт и замеры](audit/r3-r8-feedback-199.md) · [Verify](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48910126746) · [Android](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48912008372) · [Сборка](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48910401074) · [Установка](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48911625175)
 
 ## R7A · приёмка тестовой сборки 197
 
@@ -412,7 +414,11 @@ Acceptance: on Android 16/17 verify old notification icon replaced on actual OEM
 
 ## 4. Актуальный срез (заменять после каждого блока)
 
-Последний подтверждённый контрольный билд: **170 / CI #88**.
+Ветка `fix/build187-feedback`. Сборка 199 из `8d90d1d68a533b6bc986cfcfa2c2a39939067c22`. Канал обновлений остаётся на 197. Проверка установки поверх 198 выполнена с подписанными x86_64 APK. У arm64-v8a сверены пакет, версия, сертификат и выравнивание 16 КБ.
+
+[Отчёт и замеры](audit/r3-r8-feedback-199.md) · [Verify](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48910126746) · [Android](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48912008372) · [Сборка](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48910401074) · [Установка](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48911625175)
+
+### История контрольной сборки 170 и последующих работ
 - [CI88](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086), job 148304035974, checkout `494c146e13c19d99124005642dcd05cebade003e`. SQLite 23/23, 436 JVM PASSED, 12 новых методов 12/12, benchmark, DevRelease APK, подпись и артефакты успешно; APK 16285344576, отчёт 16285515739. Публикация пропущена. Android Keystore, установка и реальные провайдеры ещё не подтверждены.
 - Post-170: [4341a2f](https://github.com/ivnavi78-wq/TakimiSU/commit/4341a2f6509c7ff186c0aa3f61a948cd554ef4ad) batch dependent preflight; [5 subsequent commits](https://github.com/ivnavi78-wq/TakimiSU/compare/e0c14702da2bf6d97d50d9f76a94b8e6d40c2a8b...79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e), 16 файлов, +578/-97, текущий код `79f3e23e2b1687d6d9caa5ae26ed74f092ba9b2e`: bounded identity/filter/history, sequential exact DB checks, conservative no-op history/track, periodic/immediate WorkManager names, common tags, stale callbacks, reader write ordering. 6 новых JVM-методов, 5 SQL fixtures с CI88, новые benchmarks. Изолированные copied SQL/minimal schema 9/9 и Kotlin work policy 9/9 прошли; полный SQLDelight/Gradle, WorkManager Android, память/время и Spotless ожидают проверки. Не менять формат/данные ради ускорения.
 - Codex: перед проходом HEAD e0c1470, дерево 3248 entries, truncated=false; новых доступных коммитов относительно записанного HEAD не обнаружено. Следующий раз сверять Git и дерево по актуальному SHA.
@@ -605,6 +611,8 @@ Five production commits https://github.com/ivnavi78-wq/TakimiSU/compare/6736c24a
 Pending compile/resource generation, light/dark/device UI review (especially narrow columns, start/end badge overlap, large font, accessibility, selection and orientation). No measured performance improvement. P-051 stays partial/open; v2 26.9595% full / 27.6091% core (237 done/43 partial/184 open). Next independent UI/settings work: practical discoverability/navigation, badge placement for narrow covers, review duplicate settings and user-facing reading conveniences. No CI until major control point and Maven recovery per §3.4.1.
 
 ## 5. Точка продолжения и незакрытые ограничения
+
+По R3 и R8 использовать [очередь после проверки 199](AUDIT_TODO.md) и [результаты](audit/r3-r8-feedback-199.md). По реестру v2 R3 — 95,8%, R8 — 85,8%, общий индекс — 45,0%. Изменились оценки интеграции за добавленные сценарии. Число закрытых пакетов осталось 9 из 85.
 
 **Актуальный приоритет:** code-first §3.4.1 и главная продуктовая цель §3. P-051 значки библиотеки/выбор/ориентация/поиск записаны; продолжить удобство настроек и навигации, читабельность узких обложек. Новых CI/Maven не запускать до крупной контрольной точки и восстановления доступа. UI/device, компиляция и native heap benchmark пока не подтверждены. Последний подтверждённый APK 170.
 
