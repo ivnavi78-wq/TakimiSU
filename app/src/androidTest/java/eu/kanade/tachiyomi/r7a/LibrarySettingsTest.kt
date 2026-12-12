@@ -53,11 +53,13 @@ internal object FixtureUi {
         error("Missing accessible control: $label. Fixture labels: ${observed.take(16)}")
     }
 
+    fun clickable(label: String): AccessibilityNodeInfo = generateSequence(visible(label)) { it.parent }.first {
+        it.isClickable || it.actionList.any { action -> action.id == AccessibilityNodeInfo.ACTION_CLICK }
+    }
+
     fun tap(label: String) {
-        val node = generateSequence(visible(label)) { it.parent }.first {
-            it.isEnabled && it.actionList.any { action -> action.id == AccessibilityNodeInfo.ACTION_CLICK }
-        }
-        assertTrue(label, node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        val node = clickable(label)
+        assertTrue(label, node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         instrumentation.waitForIdleSync()
     }
 }

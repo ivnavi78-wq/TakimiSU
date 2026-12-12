@@ -51,7 +51,9 @@ import tachiyomi.domain.category.interactor.CreateCategoryWithName
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.library.service.LibraryPreferences
+import tachiyomi.domain.libraryUpdateError.interactor.DeleteLibraryUpdateErrors
 import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrorWithRelations
+import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrors
 import tachiyomi.domain.manga.interactor.FetchInterval
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.interactor.GetManga
@@ -78,7 +80,7 @@ class LibraryWorkloadTest {
     }
     private val sources = sizes.indices.map { DelayedSource(it) }
 
-    private enum class Scenario { TIMED, HOLD, HEALTHY, AUTH, TIMEOUT, OFFLINE, REMOVED, FULL }
+    private enum class Scenario { TIMED, HOLD, HEALTHY, AUTH, AUTH_AGAIN, TIMEOUT, OFFLINE, REMOVED, FULL }
 
     private class DelayedSource(val index: Int) : HttpSource() {
         override val name = "Queue fixture $index"
@@ -115,7 +117,8 @@ class LibraryWorkloadTest {
                 Scenario.HOLD -> kotlinx.coroutines.awaitCancellation()
                 Scenario.OFFLINE -> throw java.net.UnknownHostException()
                 Scenario.TIMEOUT -> delay(60_000)
-                Scenario.AUTH -> if (seen.size <= 3) throw java.io.IOException("HTTP 404 login required")
+                Scenario.AUTH -> if (manga.url.substringAfterLast('/').toInt() < 3) throw java.io.IOException("HTTP 404. Please sign in")
+                Scenario.AUTH_AGAIN -> throw java.io.IOException("HTTP 404. Войдите в аккаунт")
                 Scenario.HEALTHY, Scenario.TIMED -> Unit
             }
             val number = manga.url.substringAfterLast('/').toInt()
@@ -284,6 +287,7 @@ class LibraryWorkloadTest {
             network(true)
         }
         assertEquals(ids.size, run(Scenario.HEALTHY).successful)
+        context.notificationManager.cancel(Notifications.ID_LIBRARY_ERROR)
         assertEquals(3, run(Scenario.AUTH).failed)
         checkErrorNotification(source, manual)
         assertTrue(errors.subscribeAll().first().none { it.mangaId in ids })
@@ -339,13 +343,25 @@ class LibraryWorkloadTest {
                 assertEquals(3, source.seen.size)
                 val summary = checkNotNull(LibraryUpdateSummary.decode(LibraryUpdateSummary.preference(store).get()))
                 assertEquals(3, summary.queued)
-                assertEquals(if (scenario == Scenario.AUTH) 3 else 0, summary.failed)
-                assertEquals(if (scenario == Scenario.AUTH) 0 else 3, summary.successful)
+                assertEquals(if (scenario == Scenario.HEALTHY) 0 else 3, summary.failed)
+                assertEquals(if (scenario == Scenario.HEALTHY) 3 else 0, summary.successful)
             }
-            retry(Scenario.AUTH)
+            val errors = Injekt.get<GetLibraryUpdateErrors>()
+            val reviewed = errors.await()
+            assertEquals(3, reviewed.size)
+            assertTrue(reviewed.all { errors.isCurrent(it) })
+            retry(Scenario.AUTH_AGAIN)
+            assertTrue(reviewed.none { errors.isCurrent(it) })
+            assertTrue(Injekt.get<DeleteLibraryUpdateErrors>().deleteUnchanged(reviewed).isEmpty())
+            assertEquals(3, errors.await().size)
             tap(context.stringResource(MR.strings.action_menu_overflow_description))
             tap("Группировать по ошибке")
-            visible("HTTP 404 login required")
+            visible("HTTP 404. Войдите в аккаунт")
+            visible("Открыть сайт")
+            tap("Открыть Радар")
+            visible("К проверке: 0")
+            assertTrue(!FixtureUi.clickable("Найти решения").isEnabled)
+            tap("Закрыть")
             assertTrue(!prefs.groupUpdateErrorsBySource().get())
             retry(Scenario.HEALTHY)
             android.util.Log.i("R3-queue", "posted error intent, site, source retry and message retry passed")

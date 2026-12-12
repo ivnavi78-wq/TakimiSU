@@ -29,6 +29,10 @@ import eu.kanade.tachiyomi.extension.util.ExtensionLoader
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
+import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
+import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
@@ -36,6 +40,8 @@ import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -45,12 +51,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.decoder.ImageDecoder
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.domain.storage.service.StoragePreferences
+import tachiyomi.i18n.MR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
@@ -239,6 +247,31 @@ class PlatformContractsTest {
     }
 
     @Test
+    fun selectedPageDecodeFailure() {
+        val failures = java.util.concurrent.atomic.AtomicInteger()
+        val delivered = java.util.concurrent.CountDownLatch(1)
+        lateinit var image: ReaderPageImageView
+        instrumentation.runOnMainSync {
+            image = ReaderPageImageView(context)
+            image.onImageLoadError = {
+                failures.incrementAndGet()
+                delivered.countDown()
+            }
+            val corrupt = okio.Buffer().writeUtf8("invalid page data".repeat(256))
+            image.setImage(corrupt, false, ReaderPageImageView.Config(0))
+            image.onPageSelected(true)
+        }
+        try {
+            assertTrue("selected page error was lost", delivered.await(15, java.util.concurrent.TimeUnit.SECONDS))
+            instrumentation.waitForIdleSync()
+            assertEquals(1, failures.get())
+            assertFalse(image.diagnosticImageReady)
+        } finally {
+            instrumentation.runOnMainSync { image.recycle() }
+        }
+    }
+
+    @Test
     fun galleryReplacementSurvivesSourceFailure() {
         val saver = ImageSaver(context)
         val name = UUID.randomUUID().toString()
@@ -415,6 +448,71 @@ class PlatformContractsTest {
     }
 
     @Test
+    fun readerCooldownSurvivesRotation() = runBlocking {
+        check(android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.MODEL.contains("sdk"))
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val source = object : HttpSource() {
+            override val name = "R7A paused reader"
+            override val lang = "en"
+            override val supportsLatest = false
+            override val baseUrl = "https://fixture.invalid"
+            override suspend fun getPageList(chapter: SChapter): List<Page> {
+                if (calls.incrementAndGet() == 1) {
+                    throw HostCooldownException("fixture.invalid", 503, SystemClock.elapsedRealtime() + 15_000)
+                }
+                throw IOException("Fixture retry reached")
+            }
+        }
+        val manager = Injekt.get<SourceManager>()
+        withTimeout(30_000) { manager.isInitialized.first { it } }
+        val field = manager.javaClass.getDeclaredField("sourcesMapFlow").apply { isAccessible = true }
+
+        @Suppress("UNCHECKED_CAST")
+        val registry = field.get(manager) as MutableStateFlow<Map<Long, Source>>
+        val original = registry.value
+        fun resumed() = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+            .filterIsInstance<ReaderActivity>().singleOrNull()
+        try {
+            registry.value = original + (source.id to source)
+            restore(source.id, "R7A paused")
+            val manga = checkNotNull(Injekt.get<GetMangaByUrlAndSourceId>().await("R7A paused", source.id))
+            val chapter = Injekt.get<GetChaptersByMangaId>().awaitStrict(manga.id).single()
+            val prefs = Injekt.get<eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences>()
+            prefs.defaultOrientationType().set(eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation.FREE.flagValue)
+            shell("wm user-rotation lock 0")
+            val intent = ReaderActivity.newIntent(context, manga.id, chapter.id, 4).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val first = instrumentation.startActivitySync(intent) as ReaderActivity
+            val retry = context.stringResource(MR.strings.action_retry)
+            FixtureUi.visible("Повторить загрузку можно через")
+            assertFalse(FixtureUi.clickable(retry).isEnabled)
+            shell("wm user-rotation lock 1")
+            withTimeout(12_000) {
+                var rotated = false
+                while (!rotated) {
+                    instrumentation.runOnMainSync {
+                        val reader = resumed()
+                        rotated = reader != null && reader !== first && reader.window.decorView.width > reader.window.decorView.height
+                    }
+                    if (!rotated) delay(100)
+                }
+            }
+            FixtureUi.visible("Источник временно ограничен")
+            FixtureUi.visible("Пауза завершена")
+            assertEquals(1, calls.get())
+            FixtureUi.tap(retry)
+            FixtureUi.visible("Fixture retry reached")
+            assertEquals(2, calls.get())
+            instrumentation.runOnMainSync {
+                assertEquals(4, checkNotNull(resumed()).intent.getIntExtra("page", -1))
+            }
+        } finally {
+            instrumentation.runOnMainSync { resumed()?.finish() }
+            registry.value = original
+            shell("wm user-rotation free")
+        }
+    }
+
+    @Test
     fun rotateLocalReader() = runBlocking {
         val root = File(context.filesDir, "r7a-library").apply { mkdirs() }
         Injekt.get<StoragePreferences>().baseStorageDirectory().set(Uri.fromFile(root).toString())
@@ -426,6 +524,10 @@ class PlatformContractsTest {
         val pages = checkNotNull(checkNotNull(local.createDirectory("R7A reader")).createDirectory("Chapter"))
         val prefs = Injekt.get<eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences>()
         prefs.defaultReadingMode().set(eu.kanade.tachiyomi.ui.reader.setting.ReadingMode.LEFT_TO_RIGHT.flagValue)
+        // The 64x48 codec fixture is a spread. Auto-zoom would turn the first swipe into a pan.
+        prefs.landscapeZoom().set(false)
+        prefs.pageLayout().set(eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerConfig.PageLayout.SINGLE_PAGE)
+        prefs.showNavigationOverlayNewUser().set(false)
         for (index in 1..8) {
             assets.open("r7a/page.jpg").use { source ->
                 checkNotNull(pages.createFile("00$index.jpg")).openOutputStream().use { source.copyTo(it) }
@@ -474,7 +576,10 @@ class PlatformContractsTest {
             // Settle the final configuration before measuring. Require each real swipe to change position.
             instrumentation.waitForIdleSync()
             instrumentation.uiAutomation.waitForIdle(500L, 10_000L)
-            assertEquals(1, activity.viewModel.state.value.currentPage)
+            val initialState = activity.viewModel.state.value
+            assertEquals(1, initialState.currentPage)
+            assertEquals(8, initialState.viewerChapters?.currChapter?.pages?.size)
+            assertTrue("viewer=${initialState.viewer?.javaClass?.simpleName}", initialState.viewer is eu.kanade.tachiyomi.ui.reader.viewer.pager.L2RPagerViewer)
             shell("dumpsys gfxinfo ${context.packageName} reset")
             measureSwipes(activity, 2..7)
             val frameStats = shell("dumpsys gfxinfo ${context.packageName} framestats")
@@ -543,7 +648,7 @@ class PlatformContractsTest {
 
     private suspend fun measureSwipes(activity: ReaderActivity, pages: IntProgression) {
         val viewport = activity.window.decorView
-        val from = viewport.width * (if (pages.step > 0) 3 else 1) / 4
+        val from = viewport.width * (if (pages.step > 0) 7 else 1) / 8
         val to = viewport.width - from
         val y = viewport.height / 2
         val frames = mutableListOf<FrameMetrics>()
@@ -560,7 +665,7 @@ class PlatformContractsTest {
                 shell("input swipe $from $y $to $y 220")
                 delay(350)
                 val state = activity.viewModel.state.value
-                assertEquals("swipe to $page", page, state.currentPage)
+                assertEquals("swipe to $page, menu=${state.menuVisible}, viewport=${viewport.width}x${viewport.height}", page, state.currentPage)
                 assertEquals(page.toString(), state.currentPageText)
                 assertEquals(page - 1, state.viewerChapters?.currChapter?.requestedPage)
             }

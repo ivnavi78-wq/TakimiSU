@@ -69,12 +69,23 @@ open class ReaderPageImageView @JvmOverloads constructor(
     private var pageView: View? = null
     private var pendingImageRequest: coil3.request.Disposable? = null
     private var imageGeneration = 0L
+    // KMK -->
+    private var pendingLandscapeZoom: Runnable? = null
+
+    private fun cancelLandscapeZoom() {
+        pendingLandscapeZoom?.let { handler?.removeCallbacks(it) }
+        pendingLandscapeZoom = null
+    }
+    // KMK <--
     internal var diagnosticImageReady = false
         private set
 
     private fun invalidateImageRequest() {
         diagnosticImageReady = false
         imageGeneration++
+        // KMK -->
+        cancelLandscapeZoom()
+        // KMK <--
         pendingImageRequest?.dispose()
         pendingImageRequest = null
     }
@@ -120,32 +131,45 @@ open class ReaderPageImageView @JvmOverloads constructor(
             if (isReady) {
                 landscapeZoom(forward)
             } else {
+                // KMK -->
+                val generation = imageGeneration
                 setOnImageEventListener(
                     object : SubsamplingScaleImageView.DefaultOnImageEventListener() {
                         override fun onReady() {
+                            if (generation != imageGeneration) return
                             setupZoom(config)
                             landscapeZoom(forward)
                             this@ReaderPageImageView.onImageLoaded()
                         }
 
                         override fun onImageLoadError(e: Exception) {
-                            onImageLoadError(e)
+                            if (generation == imageGeneration) this@ReaderPageImageView.onImageLoadError(e)
                         }
                     },
                 )
+                // KMK <--
             }
         }
     }
 
     private fun SubsamplingScaleImageView.landscapeZoom(forward: Boolean) {
         val config = config
+        // KMK -->
+        cancelLandscapeZoom()
+        // KMK <--
         if (config != null &&
             config.landscapeZoom &&
             config.minimumScaleType == SCALE_TYPE_CENTER_INSIDE &&
             sWidth > sHeight &&
             scale == minScale
         ) {
-            handler?.postDelayed(500) {
+            // KMK --> Never zoom a recycled page, a hidden neighbour or a page already zoomed by hand.
+            val generation = imageGeneration
+            pendingLandscapeZoom = handler?.postDelayed(500) {
+                if (generation != imageGeneration) return@postDelayed
+                pendingLandscapeZoom = null
+                if (!isReady || scale != minScale || !isVisibleOnScreen()) return@postDelayed
+                // KMK <--
                 val point = when (config.zoomStartPosition) {
                     ZoomStartPosition.LEFT -> if (forward) PointF(0F, 0F) else PointF(sWidth.toFloat(), 0F)
                     ZoomStartPosition.RIGHT -> if (forward) PointF(sWidth.toFloat(), 0F) else PointF(0F, 0F)

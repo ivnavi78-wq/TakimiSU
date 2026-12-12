@@ -99,7 +99,7 @@ jobs:
           package=app.takimisu.dev
           test_class=eu.kanade.tachiyomi.r7a.PlatformContractsTest
           failed=0
-          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats galleryReplacementSurvivesSourceFailure rotateLocalReader webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore; do
+          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore; do
             adb shell am force-stop "$package"
             if timeout 180 adb shell am instrument -w -r -e class "$test_class#$method" "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "evidence/$method.txt" &&
               grep -Eq '^OK \(1 test\)' "evidence/$method.txt"; then
@@ -109,8 +109,10 @@ jobs:
               adb logcat -d -t 350 > "evidence/$method-logcat.txt"
               failed=1
             fi
+            if [[ "$method" == rotateLocalReader ]]; then
+              adb logcat -d -s R7A-frames:I > evidence/reader-frames.txt
+            fi
           done
-          adb logcat -d -s R7A-frames:I > evidence/reader-frames.txt
           adb shell pm clear "$package"
           adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
           if timeout 540 adb shell am instrument -w -r -e class eu.kanade.tachiyomi.r7a.LibraryWorkloadTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee evidence/library-workload.txt &&

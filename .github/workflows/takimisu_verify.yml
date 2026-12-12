@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: R3 periodic reconciliation and R8 reader position consistency
+# Control checkpoint: R3 reviewed error snapshots and R8 lifecycle-safe reader retries
 
 on:
   push:
@@ -98,6 +98,8 @@ jobs:
           bash scripts/r7a_debug_metadata.sh
           echo "METADATA_INIT=-I $RUNNER_TEMP/r7a-metadata.init.gradle" >> "$GITHUB_ENV"
       - name: JVM and Android platform checks (no APK)
+        env:
+          TAKIMISU_BACKUP_BENCHMARK: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[backup-benchmark]') && '1' || '0' }}
         if: (success() || failure()) && steps.sdk.outcome == 'success' && steps.formatting.outputs.rate_limited != 'true'
         run: ./gradlew $METADATA_INIT :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:mergeDevReleaseNativeLibs :app:processDevReleaseResources :macrobenchmark:compileBenchmarkKotlin --continue --no-daemon $GRADLE_NETWORK_ARG
       - name: Inspect release native libraries
