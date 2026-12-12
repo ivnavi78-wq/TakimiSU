@@ -1137,6 +1137,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                 phases = phaseTimings?.snapshot().orEmpty(),
                                                 completed = sourceCompleted,
                                                 remoteLatency = phaseTimings?.remoteLatency(),
+                                                remoteFailureDetails = phaseTimings?.failureDetails().orEmpty(),
                                                 failureReasons = failuresBySource?.get(sourceId).orEmpty().mapValues { it.value.get() },
                                             )
                                         }

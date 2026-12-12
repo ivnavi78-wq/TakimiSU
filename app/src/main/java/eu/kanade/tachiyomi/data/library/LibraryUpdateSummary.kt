@@ -83,6 +83,7 @@ internal data class LibraryUpdateSummary(
         val completed: Boolean? = null,
         val remoteLatency: Latency? = null,
         val failureReasons: Map<String, Int> = emptyMap(),
+        val remoteFailureDetails: Map<String, Int> = emptyMap(),
         // KMK <--
     )
 

@@ -5,6 +5,10 @@ import eu.kanade.tachiyomi.source.CatalogueUpdatePlan
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.atomic.AtomicLongArray
 
+// KMK --> Retain the existing timeout handling, distinguish an expired app budget from transport timeouts.
+internal class LibraryFetchDeadline : java.net.SocketTimeoutException("Таймаут запроса источника")
+// KMK <--
+
 /** Run-local anonymous worker-time sums. Concurrent phases can overlap in wall time. */
 internal class LibrarySourcePhaseTimings(
     private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
@@ -32,6 +36,16 @@ internal class LibrarySourcePhaseTimings(
     private val counts = AtomicLongArray(Phase.entries.size)
 
     // KMK --> Cap per-source memory and sort only once after the workers have stopped.
+    private val remoteFailures = mutableMapOf<String, Int>()
+
+    fun recordFailure(stage: String, error: Exception) {
+        val reason = if (error is LibraryFetchDeadline) "title_deadline" else SourceFailureSignal.remoteReason(error)
+        val key = "$stage.$reason"
+        synchronized(remoteFailures) { remoteFailures[key] = (remoteFailures[key] ?: 0) + 1 }
+    }
+
+    fun failureDetails(): Map<String, Int> = synchronized(remoteFailures) { remoteFailures.toMap() }
+
     private val recentRemote = ArrayDeque<Long>()
 
     fun remoteLatency(): LibraryUpdateSummary.Latency? =
@@ -51,6 +65,7 @@ internal class LibrarySourcePhaseTimings(
         if (failure is CancellationException) {
             record(if (details) Phase.METADATA_CANCELLED else Phase.CHAPTERS_CANCELLED, elapsed)
         } else if (failure != null) {
+            recordFailure(if (details) "metadata" else "chapters", failure)
             record(if (details) Phase.METADATA_FAILED else Phase.CHAPTERS_FAILED, elapsed)
             if (SourceFailureSignal.from(failure).httpCode == 404) record(if (details) Phase.METADATA_404 else Phase.CHAPTERS_404, elapsed)
         }
@@ -92,7 +107,12 @@ internal suspend fun <T> LibrarySourcePhaseTimings?.measurePhase(
         throw e
     } catch (e: Exception) {
         when (phase) {
-            LibrarySourcePhaseTimings.Phase.REMOTE_FETCH -> finish(LibrarySourcePhaseTimings.Phase.REMOTE_FAILED, started)
+            // KMK --> Parts and whole fetches overlap. Neither adds to the title failure count.
+            LibrarySourcePhaseTimings.Phase.REMOTE_FETCH -> {
+                recordFailure("fetch", e)
+                finish(LibrarySourcePhaseTimings.Phase.REMOTE_FAILED, started)
+            }
+            // KMK <--
             LibrarySourcePhaseTimings.Phase.CHAPTER_SNAPSHOT -> finish(LibrarySourcePhaseTimings.Phase.SNAPSHOT_FAILED, started)
             LibrarySourcePhaseTimings.Phase.LOCAL_APPLY -> finish(LibrarySourcePhaseTimings.Phase.APPLY_FAILED, started)
             else -> Unit

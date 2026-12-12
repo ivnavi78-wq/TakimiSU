@@ -55,6 +55,15 @@ internal data class FrozenReviewEntry(
     val repair: FrozenMangaRecord?
         get() = record.recoverIdentity(source, url, favorite, shelves)
 
+    val reviewReason: String
+        get() = when {
+            repair != null -> "linkable"
+            !canDiscard -> "identity_mismatch"
+            !favorite -> "not_favorite"
+            record.frozenCategoryId !in shelves -> "moved"
+            else -> "extra_shelves"
+        }
+
     val canDiscard: Boolean
         get() = record.needsIdentityRepair && (!favorite || shelves != setOf(record.frozenCategoryId)) &&
             FrozenIdentityPolicy.matchesKnownFields(record.sourceId, record.mangaUrl, source, url)

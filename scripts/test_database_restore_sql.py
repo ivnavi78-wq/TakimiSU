@@ -205,6 +205,18 @@ class RestoreSqlTest(unittest.TestCase):
         self.assertEqual(set(selected), set(snapshot))
         self.assertEqual(len(selected), len(set(snapshot.values())))
 
+    def test_diagnostics_count_only_current_favorites_and_keep_missing_messages(self):
+        self.db.executescript(schema("libraryUpdateError", "getAllErrors"))
+        self.db.executescript(schema("libraryUpdateErrorMessage", "getAllErrorMessages"))
+        self.db.execute("INSERT INTO libraryUpdateErrorMessage VALUES (1, 'old')")
+        self.db.executemany(query("libraryUpdateError", "upsert"),
+                            [{"mangaId": m, "messageId": 1} for m in (1, 2, 999)])
+        read = query("libraryUpdateError", "diagnosticErrorCounts")
+        self.assertEqual([("old", 2)], self.db.execute(read).fetchall())
+        self.db.execute("UPDATE mangas SET favorite=0 WHERE _id=1")
+        self.db.execute("DELETE FROM libraryUpdateErrorMessage")
+        self.assertEqual([(None, 1)], self.db.execute(read).fetchall())
+
     def test_radar_reads_only_current_favorite_error(self):
         self.db.executescript(schema("libraryUpdateError", "getAllErrors"))
         self.db.executescript(schema("libraryUpdateErrorMessage", "getAllErrorMessages"))

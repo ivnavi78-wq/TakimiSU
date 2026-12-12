@@ -329,24 +329,11 @@ object TakimiV21Coordinator {
     private suspend fun repairLegacyFrozenIdentities() {
         val legacy = TakimiLibraryAudit.frozenByMangaId.value.values.filter { it.needsIdentityRepair }
         if (legacy.isEmpty()) return
-        val handler = Injekt.get<DatabaseHandler>()
-        val repairs = mutableListOf<Pair<FrozenMangaRecord, FrozenMangaRecord>>()
-        for (batch in legacy.chunked(400)) {
-            currentCoroutineContext().ensureActive()
-            val ids = batch.map { it.mangaId }
-            val (mangas, categories) = handler.await(inTransaction = true) {
-                val mangas = mangasQueries.getPortableMangasByIds(ids, MangaMapper::mapManga).executeAsList().associateBy { it.id }
-                val categories = categoriesQueries.getSyncCategoryIdsByMangaIds(ids).executeAsList()
-                    .groupBy { it.manga_id }
-                mangas to categories
-            }
-            for (record in batch) {
-                val live = mangas[record.mangaId] ?: continue
-                val shelves = categories[live.id].orEmpty().map { it.category_id }.filter { it > 0L }.toSet()
-                val repaired = record.recoverIdentity(live.source, live.url, live.favorite, shelves) ?: continue
-                repairs += record to repaired
-            }
+        // KMK --> Use the same unique-owner and shelf snapshot for repair, review and diagnostic counts.
+        val repairs = Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+            reviewEntries(legacy).mapNotNull { entry -> entry.repair?.let { entry.record to it } }
         }
+        // KMK <--
         if (repairs.isNotEmpty()) TakimiLibraryAudit.repairFrozenIdentities(repairs)
     }
 
@@ -361,7 +348,7 @@ object TakimiV21Coordinator {
                 val owner = owners[record.mangaId] ?: continue
                 val shelves = categories[owner.id].orEmpty().map { it.category_id }.filter { it > 0L }.toSet()
                 val entry = FrozenReviewEntry(record, owner.title, owner.source, owner.url, owner.favorite, shelves)
-                if (entry.canDiscard || entry.repair != null) add(entry)
+                add(entry)
             }
         }
     }
@@ -369,6 +356,16 @@ object TakimiV21Coordinator {
     internal suspend fun frozenCandidates(): List<FrozenReviewEntry> = withIOContext {
         val pending = TakimiLibraryAudit.exportFrozenRecordsStrict().filter { it.needsIdentityRepair }
         Injekt.get<DatabaseHandler>().await(inTransaction = true) { reviewEntries(pending) }
+            .filter { it.canDiscard || it.repair != null }
+    }
+
+    internal suspend fun frozenReviewCounts(): Map<String, Int> {
+        val pending = TakimiLibraryAudit.exportFrozenRecordsStrict().filter { it.needsIdentityRepair }
+        if (pending.isEmpty()) return emptyMap()
+        val owners = Injekt.get<DatabaseHandler>().await(inTransaction = true) { reviewEntries(pending) }
+        return owners.groupingBy { it.reviewReason }.eachCount().toMutableMap().apply {
+            if (owners.size < pending.size) put("owner_missing_or_ambiguous", pending.size - owners.size)
+        }
     }
 
     internal suspend fun confirmFrozenReview(selected: List<FrozenReviewEntry>): Boolean = withIOContext {

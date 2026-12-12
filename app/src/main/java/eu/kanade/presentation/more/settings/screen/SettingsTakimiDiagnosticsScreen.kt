@@ -43,6 +43,7 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.library.components.updateSourceName
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.BuildConfig
+import eu.kanade.tachiyomi.data.library.LibraryDiagnosticEvidence
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
 import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics
 import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics.LibraryProbe
@@ -164,9 +165,11 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         libraryProbe: LibraryProbe?,
         memoryProbe: MemoryProbe?,
         observations: Map<String, String>,
+        evidence: JSONObject,
     ): String {
         val json = JSONObject()
             .put("schema", 4)
+            .put("current_evidence", evidence)
             .put("app_version", BuildConfig.VERSION_NAME)
             .put("version_code", BuildConfig.VERSION_CODE)
             .put("android_api", Build.VERSION.SDK_INT)
@@ -239,6 +242,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 .put("completed", source.completed ?: JSONObject.NULL)
                                 .put("remote_latency", source.remoteLatency?.json() ?: JSONObject.NULL)
                                 .put("failure_reasons", JSONObject(source.failureReasons))
+                                .put("remote_failure_details", JSONObject(source.remoteFailureDetails))
                                 // KMK <--
                                 .put(
                                     "phases",
@@ -541,6 +545,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                                     localManual.libraryProbe,
                                                     localManual.memoryProbe,
                                                     localManual.observations,
+                                                    LibraryDiagnosticEvidence.collect(context),
                                                 )
                                             }
                                             if (consentPreference.get() == consent && sessionConsent == consent) preview = consent to payload
@@ -764,7 +769,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                         val label = when (reason) {
                                             "http_401" -> "HTTP 401: требуется вход"
                                             "http_403" -> "HTTP 403 с требованием входа"
-                                            "http_404" -> "HTTP 404 с требованием входа"
+                                            "http_404" -> stringResource(KMR.strings.takimi_login_hint_404)
                                             else -> "Сообщение расширения о входе"
                                         }
                                         Text("$label: $count")

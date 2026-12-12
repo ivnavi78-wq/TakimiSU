@@ -26,6 +26,14 @@ deleteAfterRefresh:
 DELETE FROM libraryUpdateError
 WHERE _id = :id AND manga_id = :mangaId AND message_id = :messageId AND last_update = :lastUpdate;
 
+diagnosticErrorCounts:
+SELECT msg.message, COUNT(*) AS total
+FROM libraryUpdateError AS err
+JOIN mangas AS m ON m._id = err.manga_id
+LEFT JOIN libraryUpdateErrorMessage AS msg ON msg._id = err.message_id
+WHERE m.favorite = 1
+GROUP BY err.message_id, msg.message;
+
 getFavoriteErrorMessage:
 SELECT msg.message
 FROM libraryUpdateError AS err

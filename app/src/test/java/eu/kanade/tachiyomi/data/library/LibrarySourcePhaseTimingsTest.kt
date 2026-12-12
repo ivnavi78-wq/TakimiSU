@@ -9,6 +9,38 @@ import org.junit.jupiter.api.Test
 class LibrarySourcePhaseTimingsTest {
     // KMK -->
     @Test
+    fun `deadlines transport and wrapped login appear at their own stage without counting cancelled siblings`() = runBlocking {
+        val timings = LibrarySourcePhaseTimings()
+        val part = eu.kanade.tachiyomi.source.CatalogueUpdatePlan.Part.DETAILS
+        timings.recordRemotePart(part, 0, Exception("Серия с старого API/URL"))
+        timings.recordRemotePart(part, 0, CancellationException("private"))
+        for (error in listOf(LibraryFetchDeadline(), java.net.SocketTimeoutException("timeout"), Exception("HTTP 404", Exception("Please sign in")))) {
+            val actual = runCatching {
+                timings.measurePhase(LibrarySourcePhaseTimings.Phase.REMOTE_FETCH) { throw error }
+            }.exceptionOrNull()
+            assertTrue(actual === error)
+        }
+        assertEquals(
+            mapOf("fetch.title_deadline" to 1, "fetch.socket_timeout" to 1, "fetch.http_404_login_hint" to 1, "metadata.legacy_api" to 1),
+            timings.failureDetails(),
+        )
+        assertEquals(3L, timings.snapshot()["remote_fetch_failed"]?.count)
+    }
+
+    @Test
+    fun `saved reasons never echo journal or log text`() {
+        val signal = eu.kanade.tachiyomi.network.SourceFailureSignal
+        assertEquals("legacy_api", signal.journalReason("Серия со старого API/URL. Перенесите/мигрируйте"))
+        assertEquals("http_404_login_hint", signal.journalReason("HTTP error 404. Для просмотра необходима авторизация"))
+        assertEquals("http_401", signal.journalReason("HTTP 401"))
+        assertEquals("licensed_empty", signal.journalReason("Лицензировано - Нет глав"))
+        assertEquals("unclassified", signal.journalReason("https://private.invalid/войдите/401 secret"))
+        assertEquals("missing_message", signal.journalReason(null))
+        val log = "[date] Portable metadata: state\n[date] Library entry: secret\n[time] secret\nsecret"
+        assertEquals(mapOf("portable_state" to 1, "library_entry" to 1, "unclassified" to 1), LibraryDiagnosticEvidence.restoreReasons(log))
+    }
+
+    @Test
     fun `wrapped DNS failures retain both the transport reason and the chapter stage`() {
         val error = IllegalStateException("extension", java.net.UnknownHostException())
         assertEquals("dns", eu.kanade.tachiyomi.network.SourceFailureSignal.failureKind(error))

@@ -6,6 +6,7 @@ import eu.kanade.domain.manga.model.hasCustomCover
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
+import eu.kanade.tachiyomi.data.library.LibraryFetchDeadline
 import eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimings
 import eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimings.Phase
 import eu.kanade.tachiyomi.data.library.measurePhase
@@ -202,7 +203,7 @@ class UpdateMangaFromRemote(
                 phaseTimings.measurePhase(Phase.REMOTE_FETCH) {
                     if (remoteTimeoutMillis > 0L) {
                         withTimeoutOrNull(remoteTimeoutMillis) { plannedFetch() }
-                            ?: throw java.net.SocketTimeoutException("Таймаут запроса источника")
+                            ?: throw LibraryFetchDeadline()
                     } else {
                         plannedFetch()
                     }

@@ -419,6 +419,9 @@
     <string name="takimi_update_confirm_stop">Остановить обновление?</string>
     <string name="takimi_update_stop_hint">Полученные главы сохранятся. При следующем запуске приложение заново сформирует очередь.</string>
     <string name="takimi_update_stop">Остановить обновление</string>
+    <string name="takimi_login_hint_404">HTTP 404 с подсказкой о входе</string>
+    <string name="takimi_update_retry_login">Повторить после входа (%1$d)</string>
+    <string name="takimi_update_retry_changed">Ошибки изменились. Проверь список и повтори.</string>
     <string name="takimi_update_retry_group">Повторить для %1$d</string>
     <string name="takimi_update_repair_group">Найти замену для %1$d</string>
     <string name="takimi_update_retry_started">В очереди на повторную проверку %1$d тайтлов</string>
@@ -470,7 +473,7 @@
     <string name="takimi_diagnostics_disable">Выключить и очистить</string>
     <string name="takimi_diagnostics_enable">Включить диагностику</string>
     <string name="takimi_diagnostics_export">Экспорт отчёта</string>
-    <string name="takimi_diagnostics_export_hint">Перед сохранением можно проверить JSON. В него входят обезличенные счётчики и замеры.</string>
+    <string name="takimi_diagnostics_export_hint">При подготовке JSON приложение сверит журнал ошибок, отметки заморозки и доступный лог восстановления. Их счётчики показаны отдельно от замеров. Лог может относиться к более ранней попытке. Проверь отчёт перед сохранением.</string>
     <string name="takimi_diagnostics_generating">Подготовка отчёта…</string>
     <string name="takimi_diagnostics_preview">Просмотреть отчёт JSON</string>
     <string name="takimi_update_duration">%1$d мин %2$d с · новых непрочитанных глав — %3$d, тайтлов — %4$d</string>

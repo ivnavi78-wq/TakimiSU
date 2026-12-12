@@ -92,7 +92,50 @@ internal data class SourceFailureSignal(
 
         fun from(error: Throwable): SourceFailureSignal {
             val causes = generateSequence(error) { it.cause?.takeUnless { cause -> cause === it } }.take(8).toList()
-            val messages = causes.map { urlText.replace(it.message.orEmpty().trim().lowercase(), "") }
+            return classify(causes.map { clean(it.message) }, causes)
+        }
+
+        // KMK --> Reuse live detection when only the saved, single-line journal message survives.
+        private fun clean(raw: String?) = urlText.replace(raw.orEmpty().trim().lowercase(), "").trim()
+
+        fun journalReason(raw: String?): String {
+            if (raw == null) return "missing_message"
+            val message = clean(raw)
+            return classify(listOf(message), emptyList()).detail(listOf(message)) ?: "unclassified"
+        }
+
+        fun remoteReason(error: Exception): String {
+            val causes = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
+            if (causes.any { it is java.net.SocketTimeoutException }) return "socket_timeout"
+            val messages = causes.map { clean(it.message) }
+            return classify(messages, causes).detail(messages) ?: when (val kind = failureKind(error)) {
+                "other" -> when (error.javaClass) {
+                    Exception::class.java -> "plain_exception"
+                    RuntimeException::class.java -> "runtime_exception"
+                    else -> "unclassified"
+                }
+                else -> kind
+            }
+        }
+
+        private fun SourceFailureSignal.detail(messages: List<String>): String? = when {
+            deferred -> "deferred"
+            rateLimited -> "rate_limit"
+            authentication && httpCode == 404 -> "http_404_login_hint"
+            authentication -> authenticationReason
+            challenge -> "challenge"
+            httpCode in 400..599 -> "http_$httpCode"
+            messages.any { "старого api" in it || "old api/url" in it } -> "legacy_api"
+            messages.any { "лицензировано" in it && "нет глав" in it } -> "licensed_empty"
+            messages.any { it == "нет глав" || it == "no chapters found" } -> "empty_chapters"
+            messages.any { it == "источник не найден" || it == "source not found" } -> "missing_source"
+            messages.any(::indicatesObsoleteUrl) -> "url_changed"
+            messages.any { "таймаут запроса источника" in it || "timed out" in it || it == "timeout" } -> "timeout"
+            else -> null
+        }
+
+        private fun classify(messages: List<String>, causes: List<Throwable>): SourceFailureSignal {
+            // KMK <--
             // KMK --> A wrapper may advertise a missing page even when the cause explicitly requires login.
             val codes = messages.mapNotNull { msg ->
                 (explicitStatus.find(msg)?.groupValues?.get(1) ?: bareStatus.matchEntire(msg)?.value)?.toIntOrNull()
