@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Control checkpoint: frozen record review, partial restore accounting and automatic source pacing
+# Verify the feedback 197 fixes for overlapping queues, wrapped login failures and partial backup recovery.
 
 on:
   push:
