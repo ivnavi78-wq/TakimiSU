@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.category.biometric
 import android.content.Context
 import android.text.format.DateFormat
 import java.util.Date
+import java.util.Locale
 import java.util.SimpleTimeZone
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
@@ -14,7 +15,9 @@ data class TimeRange(private val startTime: Duration, private val endTime: Durat
         val startMinute = (startTime - startHour.hours).inWholeMinutes
         val endHour = endTime.inWholeHours
         val endMinute = (endTime - endHour.hours).inWholeMinutes
-        return String.format("%02d:%02d - %02d:%02d", startHour, startMinute, endHour, endMinute)
+        // KMK -->
+        return String.format(Locale.ROOT, "%02d:%02d - %02d:%02d", startHour, startMinute, endHour, endMinute)
+        // KMK <--
     }
 
     fun getFormattedString(context: Context): String {
@@ -30,25 +33,27 @@ data class TimeRange(private val startTime: Duration, private val endTime: Durat
         return "${startTime.inWholeMinutes},${endTime.inWholeMinutes}"
     }
 
-    fun conflictsWith(other: TimeRange): Boolean {
-        return startTime in other.startTime..other.endTime || endTime in other.startTime..other.endTime
-    }
+    // KMK -->
+    // The picker stores minutes of the local day. Keep inclusive boundaries, including a one-minute range.
+    fun conflictsWith(other: TimeRange): Boolean = startTime in other || other.startTime in this
 
-    operator fun contains(other: Duration): Boolean {
-        return other in startTime..endTime
-    }
+    operator fun contains(other: Duration): Boolean =
+        if (startTime <= endTime) other in startTime..endTime else other >= startTime || other <= endTime
+    // KMK <--
 
     companion object {
         fun fromPreferenceString(timeRange: String): TimeRange? {
+            // KMK -->
             val index = timeRange.indexOf(',')
-            return if (index != -1) {
-                TimeRange(
-                    timeRange.substring(0, index).toDoubleOrNull()?.minutes ?: return null,
-                    timeRange.substring(index + 1).toDoubleOrNull()?.minutes ?: return null,
-                )
-            } else {
-                return null
-            }
+            if (index <= 0) return null
+            fun parse(value: String): Duration? = value.toDoubleOrNull()
+                ?.takeIf { it >= 0 && it < 1440 && it % 1.0 == 0.0 }
+                ?.minutes
+            return TimeRange(
+                parse(timeRange.substring(0, index)) ?: return null,
+                parse(timeRange.substring(index + 1)) ?: return null,
+            )
+            // KMK <--
         }
     }
 }

@@ -9,6 +9,7 @@ import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import com.google.android.material.timepicker.MaterialTimePicker
+import com.google.android.material.timepicker.TimeFormat
 import eu.kanade.presentation.category.BiometricTimesScreen
 import eu.kanade.presentation.category.components.CategoryDeleteDialog
 import eu.kanade.presentation.util.Screen
@@ -57,6 +58,9 @@ class BiometricTimesScreen : Screen() {
                         SYMR.strings.biometric_lock_end_time.getString(context)
                     },
                 )
+                // KMK -->
+                .setTimeFormat(if (android.text.format.DateFormat.is24HourFormat(context)) TimeFormat.CLOCK_24H else TimeFormat.CLOCK_12H)
+                // KMK <--
                 .setInputMode(MaterialTimePicker.INPUT_MODE_CLOCK)
                 .build()
             picker.addOnPositiveButtonClickListener {

@@ -19,7 +19,8 @@ import kotlinx.coroutines.flow.onEach
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
-import java.util.Calendar
+import java.time.DayOfWeek
+import java.time.LocalDateTime
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
@@ -61,11 +62,12 @@ interface SecureActivityDelegate {
 
         // SY -->
         private fun canLockNow(preferences: SecurityPreferences): Boolean {
-            val today: Calendar = Calendar.getInstance()
+            // KMK -->
+            val today = LocalDateTime.now()
             val timeRanges = preferences.authenticatorTimeRanges().get()
                 .mapNotNull { TimeRange.fromPreferenceString(it) }
             val canLockNow = if (timeRanges.isNotEmpty()) {
-                val now = today.get(Calendar.HOUR_OF_DAY).hours + today.get(Calendar.MINUTE).minutes
+                val now = today.hour.hours + today.minute.minutes
                 timeRanges.any { now in it }
             } else {
                 true
@@ -73,18 +75,18 @@ interface SecureActivityDelegate {
 
             val lockedDays = preferences.authenticatorDays().get()
             val canLockToday = lockedDays == LOCK_ALL_DAYS ||
-                when (today.get(Calendar.DAY_OF_WEEK)) {
-                    Calendar.SUNDAY -> (lockedDays and LOCK_SUNDAY) == LOCK_SUNDAY
-                    Calendar.MONDAY -> (lockedDays and LOCK_MONDAY) == LOCK_MONDAY
-                    Calendar.TUESDAY -> (lockedDays and LOCK_TUESDAY) == LOCK_TUESDAY
-                    Calendar.WEDNESDAY -> (lockedDays and LOCK_WEDNESDAY) == LOCK_WEDNESDAY
-                    Calendar.THURSDAY -> (lockedDays and LOCK_THURSDAY) == LOCK_THURSDAY
-                    Calendar.FRIDAY -> (lockedDays and LOCK_FRIDAY) == LOCK_FRIDAY
-                    Calendar.SATURDAY -> (lockedDays and LOCK_SATURDAY) == LOCK_SATURDAY
-                    else -> false
+                when (today.dayOfWeek) {
+                    DayOfWeek.SUNDAY -> (lockedDays and LOCK_SUNDAY) == LOCK_SUNDAY
+                    DayOfWeek.MONDAY -> (lockedDays and LOCK_MONDAY) == LOCK_MONDAY
+                    DayOfWeek.TUESDAY -> (lockedDays and LOCK_TUESDAY) == LOCK_TUESDAY
+                    DayOfWeek.WEDNESDAY -> (lockedDays and LOCK_WEDNESDAY) == LOCK_WEDNESDAY
+                    DayOfWeek.THURSDAY -> (lockedDays and LOCK_THURSDAY) == LOCK_THURSDAY
+                    DayOfWeek.FRIDAY -> (lockedDays and LOCK_FRIDAY) == LOCK_FRIDAY
+                    DayOfWeek.SATURDAY -> (lockedDays and LOCK_SATURDAY) == LOCK_SATURDAY
                 }
 
             return canLockNow && canLockToday
+            // KMK <--
         }
         // SY <--
 
