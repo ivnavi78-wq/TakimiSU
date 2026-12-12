@@ -10,12 +10,17 @@ MARKER = "synthetic-sync-credential"
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     def log_message(self, *args):
         pass
 
     def reply(self, status, body=b"", etag=None):
         self.send_response(status)
-        self.send_header("Content-Length", str(len(body)))
+        # One connection per exchange. OkHttp must not reuse the event socket for a GET.
+        self.send_header("Connection", "close")
+        if status != 204:
+            self.send_header("Content-Length", str(len(body)))
         if etag:
             self.send_header("ETag", etag)
         self.end_headers()
@@ -26,6 +31,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("X-API-Token") == MARKER
 
     def do_POST(self):
+        size = int(self.headers.get("Content-Length", -1))
+        if not 0 < size <= 4096 or len(self.rfile.read(size)) != size:
+            return self.reply(400)
         self.reply(204 if self.authorized() and self.path.endswith("/api/sync/event") else 403)
 
     def do_GET(self):
@@ -34,6 +42,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized() or not self.path.endswith("/api/sync/content"):
             return self.reply(403)
         if self.path.startswith("/hold/"):
+            self.close_connection = True
             WAITING.set()
             self.connection.settimeout(20)
             try:
@@ -67,6 +76,7 @@ class Handler(BaseHTTPRequestHandler):
             SNAPSHOT = data
             VERSION += 1
             if self.path.startswith("/lost/"):
+                self.close_connection = True
                 return
             self.reply(204)
 

@@ -109,6 +109,7 @@ jobs:
           python3 scripts/r7a_sync_fixture.py &
           server=$!
           trap 'kill "$server" || true' EXIT
+          curl --silent --show-error --fail --retry 3 --retry-connrefused http://127.0.0.1:18673/waiting | grep -qx no
           adb reverse tcp:18673 tcp:18673
           for method in seedQueue verifyQueueInNewProcess decodeReaderFormats archiveModesAndEpub readerDiskCache readerChapterOwnership nativeSpread selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader seedMarathonQueue marathonQueueAfterRestart readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore seedNativeRotation verifyNativeRotation restoreEditAndExchange interruptAndReenter legacyDuplicates mergeOwnershipAndHistory concurrentFavoriteEvents historyReplayAndReset seedDurableEdits recoverDurableEdits upgradeBothDrivers aliasAndBridge retireBridgeAndSeedRules restoredRulesAndPrediction journalAndRadarEvidence verifyJournalAndStorageFailures expireRadarWhileOpen competingShelfChanges consentAndPrivateBackup rotationAndQueuedSync stopOnlyImmediateSync failedMigrationConfirmation demandAndInvalidation sendFirstSnapshot removeFromSecondProfile replayAndReAdd confirmAndCancelPeriodic; do
             adb shell am force-stop "$package"
