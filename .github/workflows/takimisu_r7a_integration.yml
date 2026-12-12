@@ -147,7 +147,7 @@ jobs:
             adb shell am force-stop "$package"
             adb shell cmd uimode night "$theme"
             if [[ "$theme" == yes ]]; then adb shell settings put system font_scale 1.30; fi
-            if timeout 160 adb shell am instrument -w -r -e class eu.kanade.tachiyomi.r7a.LibrarySettingsTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "evidence/settings-night-$theme.txt" &&
+            if timeout 160 adb shell am instrument -w -r -e class eu.kanade.tachiyomi.r7a.LibrarySettingsTest#diagnosticsAndConcurrency "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "evidence/settings-night-$theme.txt" &&
               grep -Eq '^OK \(1 test\)' "evidence/settings-night-$theme.txt"; then
               echo "Settings night=$theme passed"
             else

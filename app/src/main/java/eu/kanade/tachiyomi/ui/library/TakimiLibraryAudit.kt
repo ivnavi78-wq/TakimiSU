@@ -269,7 +269,7 @@ object TakimiLibraryAudit {
         skipPinned: Boolean = true,
         nowMillis: Long = System.currentTimeMillis(),
     ): List<FreezeActionPlan> {
-        if (!loaded || frozenCategoryId <= 0L) return emptyList()
+        if (frozenCategoryId <= 0L) return emptyList()
         val thresholdMs = TimeUnit.DAYS.toMillis(staleDays.coerceIn(14, 730).toLong())
         val alreadyFrozen = _frozenByMangaId.value
         val exempt = _exemptIds.value
