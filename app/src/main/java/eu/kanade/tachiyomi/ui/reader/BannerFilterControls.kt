@@ -66,6 +66,7 @@ internal fun BannerFilterControls(
         result = null
         scope.launch {
             try {
+                withIOContext { store.init(context) }
                 val outcome = action()
                 result = outcome
                 if (outcome == BannerEdit.SAVED) {
@@ -123,7 +124,7 @@ internal fun BannerFilterControls(
                 },
             )
             if (page != null) {
-                if (group.isNotBlank() && group.length <= 60 && isBannerEdge(page.index, total)) {
+                if (group.isNotBlank() && isBannerEdge(page.index, total)) {
                     FilledTonalButton(onClick = { add(true) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(KMR.strings.takimi_banner_group, group))
                     }

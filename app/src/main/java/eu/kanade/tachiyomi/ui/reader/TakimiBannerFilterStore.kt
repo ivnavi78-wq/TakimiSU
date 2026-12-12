@@ -16,6 +16,7 @@ import kotlinx.serialization.json.Json
 import okio.BufferedSource
 import okio.buffer
 import okio.source
+import tachiyomi.core.common.util.system.ImageUtil
 import java.io.File
 import java.io.InputStream
 
@@ -136,7 +137,9 @@ object TakimiBannerFilterStore {
     }
 
     internal fun pageHash(stream: () -> InputStream): Long? = try {
-        stream().source().buffer().use { computeDHash(it) }
+        stream().source().buffer().use {
+            if (ImageUtil.isAnimatedAndSupported(it)) null else computeDHash(it)
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -148,7 +151,7 @@ object TakimiBannerFilterStore {
 
     internal fun addRule(rule: BannerHashEntry): BannerEdit = synchronized(lock) {
         if (!loaded) return BannerEdit.FAILED
-        val clean = rule.copy(label = rule.label.trim().take(60), scanlator = rule.scanlator.trim().take(60))
+        val clean = rule.copy(label = rule.label.trim().take(60), scanlator = rule.scanlator.trim())
         if (entries.value.any { it.covers(clean) }) return BannerEdit.ALREADY_COVERED
         edit(entries.value + clean)
     }
@@ -175,7 +178,7 @@ object TakimiBannerFilterStore {
             val existing = _entries.value.toMutableList()
             var changed = false
             for (entry in entries) {
-                val cleanScan = entry.scanlator.trim().take(60)
+                val cleanScan = entry.scanlator.trim()
                 val idx = existing.indexOfFirst {
                     it.hash == entry.hash &&
                         it.scanlator.trim().equals(cleanScan, ignoreCase = true) &&
