@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-12",
-  "snapshot": "Обновление при выключенном экране и пульт читалки · audit/screen-off-200.md · d5d02ef83, Verify №109, Android №41. В канале обновлений остаётся №200. Состояние R10 в audit/feedback-r10.md. Физическая приёмка открыта.",
+  "snapshot": "Тестовая сборка №201 опубликована · audit/diagnostics-201.md · 36996f088, Verify №111, Android №43. Состояние R10 в audit/feedback-r10.md. Физическая приёмка открыта.",
   "phases": [
     "audit",
     "implementation",

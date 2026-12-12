@@ -1,8 +1,12 @@
 # TakimiSU — единый реестр прогресса аудита
 
+## Тестовое обновление №201 и диагностика · 12 декабря 2026 года
+
+[Тестовая сборка №201](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-201) доступна через обновление приложения. Ветка `fix/build187-feedback`. [Сборка №119](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49023305816) на [`4472c8af7`](https://github.com/ivnavi78-wq/TakimiSU/commit/4472c8af7c8c63f9f1d53cd18b80dc66271c2b48). [Verify №111](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49020343312) и [Android №43](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49020343317) проверили [`36996f088`](https://github.com/ivnavi78-wq/TakimiSU/commit/36996f088f6716e581503def60f99299f6a73b5c). После них изменился только файл запуска сборки. [Диагностика и проверка №201](audit/diagnostics-201.md). Полный план 74,9%, основной 74,8%, R10 79,2%. Физическая приёмка открыта.
+
 ## Обновление при выключении экрана и пульт читалки · 12 декабря 2026 года
 
-[`d5d02ef83`](https://github.com/ivnavi78-wq/TakimiSU/commit/d5d02ef83153f7c1253336785164b6b4a5c9d4aa), ветка `fix/build187-feedback`. [Разбор №200 и замеры](audit/screen-off-200.md). Живой прогресс учитывает глубокий сон. Диагностика сравнивает скорость одного источника при активном и неактивном устройстве. Пульт уменьшен и центрирован, затухание сохранено. [Verify №109](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49011430887) и [Android №41](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49011430890) прошли. В канале обновлений по-прежнему №200. Полный план 74,9%, основной 74,8%, R10 79,2%. Приёмка на телефоне не засчитана.
+[`d5d02ef83`](https://github.com/ivnavi78-wq/TakimiSU/commit/d5d02ef83153f7c1253336785164b6b4a5c9d4aa), ветка `fix/build187-feedback`. [Разбор №200 и замеры](audit/screen-off-200.md). Живой прогресс учитывает глубокий сон. Диагностика сравнивает скорость одного источника при активном и неактивном устройстве. Пульт уменьшен и центрирован, затухание сохранено. [Verify №109](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49011430887) и [Android №41](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49011430890) прошли. На момент этой проверки в канале была №200. Полный план 74,9%, основной 74,8%, R10 79,2%. Приёмка на телефоне не засчитана.
 
 ## Проверки без телефона и первые замеры R10 · 12 декабря 2026 года
 

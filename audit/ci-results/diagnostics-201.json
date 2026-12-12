@@ -1,0 +1,158 @@
+{
+  "release": "takimi-dev-201",
+  "branch": "fix/build187-feedback",
+  "releaseCommit": "4472c8af7c8c63f9f1d53cd18b80dc66271c2b48",
+  "buildRunId": 49023305816,
+  "buildRunNumber": 119,
+  "published": true,
+  "assets": {
+    "TakimiSU-dev-arm64-v8a.apk": {
+      "bytes": 50053877,
+      "digest": "sha256:f1549b928b56d1cb632dbed87ee8011a6c630babdb5cfec9cb4e897da50cc389",
+      "driveConfigPresent": false
+    },
+    "TakimiSU-dev-armeabi-v7a.apk": {
+      "bytes": 46071545,
+      "digest": "sha256:f2736fc4a38e2c8cd48bdff166d4ada066693304f1fe73150d8387458fd92cdb",
+      "driveConfigPresent": false
+    },
+    "TakimiSU-dev-universal.apk": {
+      "bytes": 93820118,
+      "digest": "sha256:21fdcdbd81bca0dcd2be8f247285f095052df295fbba8696f85234a0e45f0b74",
+      "driveConfigPresent": false
+    },
+    "TakimiSU-dev-x86.apk": {
+      "bytes": 51687065,
+      "digest": "sha256:9345c12951f9bcf1e267690b798d3ca5364eeea19fdc091b72e804c4ed387eea",
+      "driveConfigPresent": false
+    },
+    "TakimiSU-dev-x86_64.apk": {
+      "bytes": 52759989,
+      "digest": "sha256:a92dbc9c70765bb7ef5c22a5f3851e3a175980dbabd0603043d04b57a8a6d674",
+      "driveConfigPresent": false
+    }
+  },
+  "signerMatches200": true,
+  "packagingTests": {
+    "passed": 717,
+    "skipped": 1,
+    "benchmarkVerifiedSeparately": true,
+    "sha256": "052864bcaa2c1c0211d5bb9fc7ab0f7b17c6a252251f45271ad4a0d8df8d14fc"
+  },
+  "checks": {
+    "commit": "36996f088f6716e581503def60f99299f6a73b5c",
+    "verifyNumber": 111,
+    "verify": 49020343312,
+    "androidNumber": 43,
+    "android": 49020343317,
+    "jvmSha256": "09820447cfd97972b0b34385301a8db3ac1e158c31774fbc00a3a82b830e6cf4",
+    "jvm": {
+      "tests": 718,
+      "skipped": 0,
+      "failures": 0,
+      "errors": 0
+    },
+    "lintSha256": "cae565694da75187ff05efe260fc4e1915bab18e3a108ff5b10bf1b99c2eee6e",
+    "lint": {
+      "Warning": 185
+    },
+    "devices": [
+      {
+        "api": 36,
+        "pageBytes": 4096,
+        "sha256": "247329c055c43a44ea1b1fe19af6fa64ca808766406890cf348c741faa9e28ef",
+        "passed": 66,
+        "queued": 1805,
+        "successful": 1805,
+        "concurrencySetting": 2,
+        "elapsedMs": 387564,
+        "deepSleepMs": 0,
+        "deviceIdleMs": 0,
+        "powerSaveMs": 0,
+        "transitions": 2,
+        "foregroundRequestAccepted": true,
+        "source880": {
+          "before": {
+            "success": 45,
+            "ms": 20001,
+            "perMinute": 135.0
+          },
+          "during": {
+            "success": 106,
+            "ms": 45001,
+            "perMinute": 141.3
+          },
+          "after": {
+            "success": 46,
+            "ms": 20000,
+            "perMinute": 138.0
+          }
+        }
+      },
+      {
+        "api": 37,
+        "pageBytes": 4096,
+        "sha256": "9fd579817cd446034b5fad40f4fa176fa3e6741fa2b12cb544c7f30f35756ab7",
+        "passed": 66,
+        "queued": 1805,
+        "successful": 1805,
+        "concurrencySetting": 2,
+        "elapsedMs": 388432,
+        "deepSleepMs": 0,
+        "deviceIdleMs": 0,
+        "powerSaveMs": 0,
+        "transitions": 2,
+        "foregroundRequestAccepted": true,
+        "source880": {
+          "before": {
+            "success": 45,
+            "ms": 20001,
+            "perMinute": 135.0
+          },
+          "during": {
+            "success": 105,
+            "ms": 45001,
+            "perMinute": 140.0
+          },
+          "after": {
+            "success": 46,
+            "ms": 20000,
+            "perMinute": 138.0
+          }
+        }
+      },
+      {
+        "api": 37,
+        "pageBytes": 16384,
+        "sha256": "5d19c21b750cbe494b9d722b7cee70bcc6ef96b5f07466ce0c54caff23ae53de",
+        "passed": 66,
+        "queued": 1805,
+        "successful": 1805,
+        "concurrencySetting": 0,
+        "elapsedMs": 278221,
+        "deepSleepMs": 0,
+        "deviceIdleMs": 0,
+        "powerSaveMs": 0,
+        "transitions": 2,
+        "foregroundRequestAccepted": true,
+        "source880": {
+          "before": {
+            "success": 67,
+            "ms": 20001,
+            "perMinute": 201.0
+          },
+          "during": {
+            "success": 150,
+            "ms": 45000,
+            "perMinute": 200.0
+          },
+          "after": {
+            "success": 66,
+            "ms": 20000,
+            "perMinute": 198.0
+          }
+        }
+      }
+    ]
+  }
+}
