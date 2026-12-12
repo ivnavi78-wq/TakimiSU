@@ -61,6 +61,8 @@ class TransferContractsTest {
                 ),
             )
             try {
+                // MediaStore may insert only a pending row. CreateDocument hands us an actual empty file.
+                checkNotNull(resolver.openFileDescriptor(uri, "rw")).use { check(it.statSize == 0L) }
                 if (cancel) {
                     var checks = 0
                     val e = runCatching {
@@ -68,8 +70,8 @@ class TransferContractsTest {
                             if (++checks == 5) throw CancellationException("revoked")
                         }
                     }.exceptionOrNull()
-                    check(e is CancellationException)
-                    check(checkNotNull(resolver.openInputStream(uri)).use { it.readBytes() }.size < bytes.size)
+                    if (e !is CancellationException) throw AssertionError("Cancellation expected after $checks checks", e)
+                    check(checkNotNull(resolver.openInputStream(uri)).use { it.readBytes() }.size in 1 until bytes.size)
                 } else {
                     writeNewDocument(resolver, uri, bytes)
                     val again = runCatching { writeNewDocument(resolver, uri, byteArrayOf(42)) }
