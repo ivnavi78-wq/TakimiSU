@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Check migration conflicts, ordered source discovery, duplicate review and reader page-list recovery.
+# Check anonymous progress-conflict counts, ordered migration search, duplicate review and reader page-list recovery.
 
 on:
   push:

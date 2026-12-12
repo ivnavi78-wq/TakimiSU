@@ -138,6 +138,29 @@ object ChapterMigrationPlan {
         }.map { it.id }.toSet()
     }
 
+    // KMK -->
+    /** One anonymous bucket per blocked row. Only called for a refused move with diagnostics enabled. */
+    fun conflictCounts(source: List<Chapter>, destination: List<Chapter>, uncovered: Set<Long>): Map<String, Int> {
+        if (uncovered.isEmpty()) return emptyMap()
+        val byNumber = destination.map { ChapterIdentity.identify(it.name, it.chapterNumber) }.groupBy { it.number }
+        return source.asSequence().filter { it.id in uncovered }.groupingBy { chapter ->
+            if (!chapter.read && chapter.lastPageRead > 0L) return@groupingBy "unfinished_page"
+            val key = ChapterIdentity.identify(chapter.name, chapter.chapterNumber)
+            val matches = byNumber[key.number].orEmpty()
+            when {
+                key.number == null || key.kind == ChapterIdentity.Kind.UNKNOWN -> "unknown_identity"
+                matches.isEmpty() -> "missing_number"
+                matches.any { it.kind == ChapterIdentity.Kind.UNKNOWN } -> "unknown_identity"
+                matches.none { it.season == key.season } -> "season_mismatch"
+                matches.none { it.season == key.season && it.volume == key.volume } -> "volume_mismatch"
+                key.kind == ChapterIdentity.Kind.PART || matches.any { it.kind == ChapterIdentity.Kind.PART } -> "split_chapter"
+                key.kind == ChapterIdentity.Kind.EXTRA -> "extra_chapter"
+                else -> "other_chapter"
+            }
+        }.eachCount()
+    }
+    // KMK <--
+
     /** Check actual destination state, without projecting writes that may not have happened. */
     // KMK -->
     fun uncoveredPersistedProgress(

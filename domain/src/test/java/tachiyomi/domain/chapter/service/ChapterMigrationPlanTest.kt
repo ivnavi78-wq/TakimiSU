@@ -206,4 +206,31 @@ class ChapterMigrationPlanTest {
         check(missing(old.map { if (it.id == 3L) it.copy(read = false, lastPageRead = 8) else it }, target) == setOf(3L))
     }
     // KMK <--
+
+    // KMK -->
+    // KMK -->
+    @Test
+    fun reportOneAnonymousCategoryPerBlockedChapter() {
+        val source = (1..8).map { chapter(it.toLong(), "Глава $it", it.toDouble(), true) }.toMutableList()
+        source[0] = source[0].copy(read = false, lastPageRead = 5)
+        source[5] = source[5].copy(name = "Бонус 6")
+        source[6] = source[6].copy(name = "Глава 9")
+        val target = listOf(
+            chapter(11, "Глава 1", 1.0),
+            chapter(13, "Сезон 2 Глава 3", 3.0),
+            chapter(14, "Том 2 Глава 4", 4.0),
+            chapter(15, "Глава 5 Часть 1 из 2", 5.0),
+            chapter(16, "Глава 6", 6.0),
+            chapter(17, "Глава 7", 7.0),
+            chapter(18, "Глава 8", 8.0),
+        )
+        val missing = ChapterMigrationPlan.uncoveredProgress(source, target, sameSource = false, alignDefaultVolume = true)
+        check(missing == (1L..7L).toSet())
+        val reasons = ChapterMigrationPlan.conflictCounts(source, target, missing)
+        check(reasons.values.sum() == missing.size)
+        check(reasons.keys == setOf("unfinished_page", "missing_number", "season_mismatch", "volume_mismatch", "split_chapter", "extra_chapter", "unknown_identity"))
+        check(ChapterMigrationPlan.conflictCounts(source, target, emptySet()).isEmpty())
+    }
+    // KMK <--
+    // KMK <--
 }

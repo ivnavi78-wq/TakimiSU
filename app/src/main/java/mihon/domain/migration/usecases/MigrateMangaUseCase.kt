@@ -16,8 +16,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
+import logcat.LogPriority
 import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.source.interactor.UpdateMangaFromRemote
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.manga.MangaMapper
 import tachiyomi.domain.category.interactor.GetCategories
@@ -39,8 +41,10 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.time.Instant
 
-internal class ChapterProgressConflict(val chapters: Int, val partial: Int) :
+// KMK -->
+internal class ChapterProgressConflict(val chapters: Int, val partial: Int, val reasonCounts: Map<String, Int>?) :
     IllegalStateException("Не удалось безопасно перенести прогресс: $chapters глав, из них с незавершённой позицией — $partial. Можно скопировать тайтл, сохранив оригинал.")
+// KMK <--
 
 class MigrateMangaUseCase(
     private val sourcePreferences: SourcePreferences,
@@ -184,7 +188,9 @@ class MigrateMangaUseCase(
                     donor == null || donor.source != originalBridge.bridgeSourceId || donor.url != originalBridge.bridgeUrl ||
                     !TakimiChapterBridgeStore.restoreInterruptedMigration(originalBridge, destination.id, verifiedRetirement)
                 ) {
-                    android.util.Log.w("MigrateMangaUseCase", "Bridge recovery blocked")
+                    // KMK -->
+                    logcat(LogPriority.WARN) { "Bridge recovery blocked" }
+                    // KMK <--
                     continue
                 }
             }
@@ -225,7 +231,9 @@ class MigrateMangaUseCase(
         val metric = if (replace) eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.MIGRATION_MOVE else eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.MIGRATION_COPY
         val timing = eu.kanade.tachiyomi.data.library.TakimiTimings.begin(metric)
         try {
-            migrateMeasured(current, target, replace, presetFlags, throttleFunc, requireUniqueIdentity)
+            // KMK -->
+            migrateMeasured(current, target, replace, presetFlags, throttleFunc, requireUniqueIdentity, collectReasons = timing != null)
+            // KMK <--
             eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing)
         } catch (e: ChapterProgressConflict) {
             // KMK -->
@@ -233,7 +241,7 @@ class MigrateMangaUseCase(
                 timing,
                 "chapter_progress_conflict",
                 units = e.chapters,
-                reasonCounts = mapOf("unfinished_page" to e.partial, "other_chapter" to e.chapters - e.partial),
+                reasonCounts = e.reasonCounts,
             )
             // KMK <--
             throw e
@@ -253,6 +261,9 @@ class MigrateMangaUseCase(
         presetFlags: Set<MigrationFlag>?,
         throttleFunc: suspend () -> Unit,
         requireUniqueIdentity: Boolean,
+        // KMK -->
+        collectReasons: Boolean,
+        // KMK <--
     ) {
         require(current.id != target.id) { "Cannot migrate a manga into itself" }
         val getManga = Injekt.get<GetManga>()
@@ -304,7 +315,9 @@ class MigrateMangaUseCase(
                     "Migration target changed during fetch"
                 }
             }
-            migrateLocked(original, destination, replace, presetFlags, throttleFunc, requireUniqueIdentity, prepared)
+            // KMK -->
+            migrateLocked(original, destination, replace, presetFlags, throttleFunc, requireUniqueIdentity, prepared, collectReasons)
+            // KMK <--
         }
     }
 
@@ -316,6 +329,9 @@ class MigrateMangaUseCase(
         throttleFunc: suspend () -> Unit,
         requireUniqueIdentity: Boolean,
         preparedRefresh: UpdateMangaFromRemote.PreparedMigrationRefresh?,
+        // KMK -->
+        collectReasons: Boolean,
+        // KMK <--
     ) {
         val targetSource = sourceManager.get(target.source) ?: error("Migration target source is unavailable")
         val currentSource = sourceManager.get(current.source)
@@ -353,7 +369,9 @@ class MigrateMangaUseCase(
             destinationDateAddedAfter = stagedDateAdded,
         )
         if (!TakimiMigrationJournal.begin(checkpoint)) {
-            android.util.Log.e("MigrateMangaUseCase", "Migration journal unavailable or overlapping unfinished migration")
+            // KMK -->
+            logcat(LogPriority.ERROR) { "Migration journal unavailable or overlapping unfinished migration" }
+            // KMK <--
             error("Migration journal unavailable or overlapping unfinished migration")
         }
         fun advance(stage: TakimiMigrationJournal.Stage) {
@@ -430,12 +448,19 @@ class MigrateMangaUseCase(
                         // No progress, ownership or bridge changes have started. A clean refusal
                         // must not block the next copy, sync or backup as an interrupted move.
                         if (!TakimiMigrationJournal.finish(checkpoint)) {
-                            android.util.Log.w("MigrateMangaUseCase", "Preflight journal cleanup deferred")
+                            logcat(LogPriority.WARN) { "Preflight journal cleanup deferred" }
                         }
                         // KMK <--
                         throw ChapterProgressConflict(
                             uncovered.size,
                             prevMangaChapters.count { it.id in uncovered && !it.read && it.lastPageRead > 0L },
+                            // KMK -->
+                            if (collectReasons) {
+                                ChapterMigrationPlan.conflictCounts(prevMangaChapters, mangaChapters, uncovered)
+                            } else {
+                                null
+                            },
+                            // KMK <--
                         )
                     }
                 }
@@ -871,12 +896,16 @@ class MigrateMangaUseCase(
             ) {
                 try {
                     if (!downloadManager.cleanupMigratedDownloads(removedLibraryState.first, removedLibraryState.second, currentSource)) {
-                        android.util.Log.w("MigrateMangaUseCase", "Migration download cleanup skipped or incomplete")
+                        // KMK -->
+                        logcat(LogPriority.WARN) { "Migration download cleanup skipped or incomplete" }
+                        // KMK <--
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    android.util.Log.w("MigrateMangaUseCase", "Migration download cleanup failed")
+                    // KMK -->
+                    logcat(LogPriority.WARN) { "Migration download cleanup failed" }
+                    // KMK <--
                 }
             }
             // KMK <--
@@ -887,13 +916,17 @@ class MigrateMangaUseCase(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                android.util.Log.w("MigrateMangaUseCase", "Post-migration bridge reconciliation deferred")
+                // KMK -->
+                logcat(LogPriority.WARN) { "Post-migration bridge reconciliation deferred" }
+                // KMK <--
             }
             // TakimiSU <--
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            android.util.Log.e("MigrateMangaUseCase", "Migration failed")
+            // KMK -->
+            logcat(LogPriority.ERROR) { "Migration failed" }
+            // KMK <--
             throw e
         }
     }
