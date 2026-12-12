@@ -21,6 +21,7 @@ import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
+import eu.kanade.tachiyomi.ui.reader.viewer.readPageBuffer
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.system.dpToPx
 import kotlinx.coroutines.CancellationException
@@ -33,7 +34,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import logcat.LogPriority
-import okio.Buffer
 import okio.BufferedSource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.PreferenceStore
@@ -248,7 +248,7 @@ class WebtoonPageHolder(
             val (displayData, isAnimated) = withIOContext {
                 val processingContext = currentCoroutineContext()
                 val originalSource = try {
-                    streamFn().use { Buffer().readFrom(it) }
+                    streamFn().readPageBuffer { processingContext.ensureActive() }
                 } catch (e: java.io.FileNotFoundException) {
                     val failedUrl = curPage.imageUrl
                     val loader = curPage.chapter.pageLoader as? HttpPageLoader

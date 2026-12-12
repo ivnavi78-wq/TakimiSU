@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.ui.reader.model.InsertPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
+import eu.kanade.tachiyomi.ui.reader.viewer.readPageBuffer
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.widget.ViewPagerAdapter
 import kotlinx.coroutines.CancellationException
@@ -22,10 +23,12 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import logcat.LogPriority
-import okio.Buffer
 import okio.BufferedSource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
@@ -74,32 +77,21 @@ class PagerPageHolder(
      */
     private var loadJob: Job? = null
 
-    /**
-     * Job for loading the page.
-     */
-    private var extraLoadJob: Job? = null
-
+    // KMK -->
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (loadJob?.isActive != true) {
-            loadJob = scope.launch { loadPageAndProcessStatus(1) }
-        }
-        if (extraPage != null && extraLoadJob?.isActive != true) {
-            extraLoadJob = scope.launch { loadPageAndProcessStatus(2) }
+            loadJob = scope.launch { loadPages() }
         }
     }
 
-    /**
-     * Called when this view is detached from the window. Unsubscribes any active subscription.
-     */
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         loadJob?.cancel()
         loadJob = null
-        extraLoadJob?.cancel()
-        extraLoadJob = null
         recycle()
     }
+    // KMK <--
 
     private fun initProgressIndicator() {
         if (progressIndicator == null) {
@@ -113,66 +105,42 @@ class PagerPageHolder(
         }
     }
 
-    /**
-     * Loads the page and processes changes to the page's status.
-     *
-     * Returns immediately if the page has no PageLoader.
-     * Otherwise, this function does not return. It will continue to process status changes until
-     * the Job is cancelled.
-     */
-    private suspend fun loadPageAndProcessStatus(pageIndex: Int) {
-        // SY -->
-        val page = if (pageIndex == 1) page else extraPage
-        page ?: return
-        // SY <--
-        val loader = page.chapter.pageLoader ?: return
-        supervisorScope {
-            launchIO {
-                loader.loadPage(page)
+    // KMK -->
+    /** Both requests run concurrently, but only one collector may publish a spread. */
+    private suspend fun loadPages() = supervisorScope {
+        val firstLoader = page.chapter.pageLoader ?: return@supervisorScope
+        val second = extraPage?.takeUnless { viewer.config.dualPageSplit }
+        launchIO { firstLoader.loadPage(page) }
+        val display = if (second == null) {
+            page.statusFlow.map { page to it }
+        } else {
+            launchIO { second.chapter.pageLoader?.loadPage(second) }
+            combine(page.statusFlow, second.statusFlow) { firstState, secondState ->
+                when {
+                    extraPage !== second || firstState is Page.State.Error -> page to firstState
+                    secondState is Page.State.Error -> second to secondState
+                    firstState != Page.State.Ready -> page to firstState
+                    secondState != Page.State.Ready -> second to secondState
+                    else -> page to Page.State.Ready
+                }
             }
-            page.statusFlow.collectLatest { state ->
-                when (state) {
-                    Page.State.Queue -> setQueued()
-                    Page.State.LoadPage -> setLoading()
-                    Page.State.DownloadImage -> {
-                        setDownloading()
-                        page.progressFlow.collectLatest { value ->
-                            progressIndicator?.setProgress(value)
-                        }
+        }
+        display.distinctUntilChanged().collectLatest { (owner, state) ->
+            when (state) {
+                Page.State.Ready -> setImage()
+                is Page.State.Error -> setError(state.error, owner)
+                else -> {
+                    initProgressIndicator()
+                    progressIndicator?.show()
+                    removeErrorLayout()
+                    if (state == Page.State.DownloadImage) {
+                        owner.progressFlow.collect { progressIndicator?.setProgress(it) }
                     }
-                    Page.State.Ready -> setImage()
-                    is Page.State.Error -> setError(state.error)
                 }
             }
         }
     }
-
-    /**
-     * Called when the page is queued.
-     */
-    private fun setQueued() {
-        initProgressIndicator()
-        progressIndicator?.show()
-        removeErrorLayout()
-    }
-
-    /**
-     * Called when the page is loading.
-     */
-    private fun setLoading() {
-        initProgressIndicator()
-        progressIndicator?.show()
-        removeErrorLayout()
-    }
-
-    /**
-     * Called when the page is downloading.
-     */
-    private fun setDownloading() {
-        initProgressIndicator()
-        progressIndicator?.show()
-        removeErrorLayout()
-    }
+    // KMK <--
 
     /**
      * Called when the page is ready.
@@ -191,36 +159,29 @@ class PagerPageHolder(
         try {
             val (source, isAnimated, background) = withIOContext {
                 val processingContext = currentCoroutineContext()
-                streamFn().buffered(16).use { source ->
-                    // SY -->
-                    if (extraPage != null) {
-                        streamFn2?.invoke()
-                            ?.buffered(16)
-                    } else {
-                        null
-                    }.use { source2 ->
-                        val rawItemSource = if (viewer.config.dualPageSplit) {
-                            process(item.first, Buffer().readFrom(source))
-                        } else {
-                            mergePages(Buffer().readFrom(source), source2?.let { Buffer().readFrom(it) })
-                        }
-                        pendingSource = rawItemSource
-                        val itemSource = eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.processImageSource(
-                            imageSource = rawItemSource,
-                            isWebtoon = false,
-                            checkActive = { processingContext.ensureActive() },
-                        )
-                        // SY <--
-                        pendingSource = itemSource
-                        val isAnimated = ImageUtil.isAnimatedAndSupported(itemSource)
-                        val background = if (!isAnimated && viewer.config.automaticBackground) {
-                            ImageUtil.chooseBackground(context, itemSource.peek())
-                        } else {
-                            null
-                        }
-                        Triple(itemSource, isAnimated, background)
-                    }
+                // KMK -->
+                val first = streamFn().readPageBuffer { processingContext.ensureActive() }
+                val rawItemSource = if (viewer.config.dualPageSplit) {
+                    process(item.first, first)
+                } else {
+                    val second = streamFn2?.invoke()?.readPageBuffer { processingContext.ensureActive() }
+                    mergePages(first, second)
                 }
+                pendingSource = rawItemSource
+                val itemSource = eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer.processImageSource(
+                    imageSource = rawItemSource,
+                    isWebtoon = false,
+                    checkActive = { processingContext.ensureActive() },
+                )
+                pendingSource = itemSource
+                val isAnimated = ImageUtil.isAnimatedAndSupported(itemSource)
+                val background = if (!isAnimated && viewer.config.automaticBackground) {
+                    ImageUtil.chooseBackground(context, itemSource.peek())
+                } else {
+                    null
+                }
+                Triple(itemSource, isAnimated, background)
+                // KMK <--
             }
             withUIContext {
                 pendingSource = null // Image view now owns the stream.
@@ -458,9 +419,9 @@ class PagerPageHolder(
     /**
      * Called when the page has an error.
      */
-    private fun setError(error: Throwable?) {
+    private fun setError(error: Throwable?, failed: ReaderPage = page) {
         progressIndicator?.hide()
-        showErrorLayout(error)
+        showErrorLayout(error, failed)
     }
 
     internal fun reportDiagnosticReady() {
@@ -490,28 +451,29 @@ class PagerPageHolder(
         viewer.activity.hideMenu()
     }
 
-    private fun showErrorLayout(error: Throwable?): ReaderErrorBinding {
+    // KMK -->
+    private fun showErrorLayout(error: Throwable?, failed: ReaderPage): ReaderErrorBinding {
         if (errorLayout == null) {
             errorLayout = ReaderErrorBinding.inflate(LayoutInflater.from(context), this, true)
             errorLayout?.actionRetry?.viewer = viewer
-            errorLayout?.actionRetry?.setOnClickListener {
-                page.chapter.pageLoader?.retryPage(page)
-            }
         }
-
-        val imageUrl = page.imageUrl
-        errorLayout?.actionOpenInWebView?.isVisible = imageUrl != null
-        if (imageUrl != null) {
-            if (imageUrl.startsWith("http", true)) {
-                errorLayout?.actionOpenInWebView?.viewer = viewer
-                errorLayout?.actionOpenInWebView?.setOnClickListener {
-                    val sourceId = viewer.activity.viewModel.manga?.source
-
-                    val intent = WebViewActivity.newIntent(context, imageUrl, sourceId)
-                    context.startActivity(intent)
+        errorLayout?.actionRetry?.setOnClickListener {
+            failed.chapter.pageLoader?.retryPage(failed)
+        }
+        val url = failed.imageUrl?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+        errorLayout?.actionOpenInWebView?.apply {
+            isVisible = url != null
+            if (url != null) {
+                viewer = this@PagerPageHolder.viewer
+                setOnClickListener {
+                    val sourceId = this@PagerPageHolder.viewer.activity.viewModel.manga?.source
+                    context.startActivity(WebViewActivity.newIntent(context, url, sourceId))
                 }
+            } else {
+                setOnClickListener(null)
             }
         }
+        // KMK <--
 
         errorLayout?.errorMessage?.text = with(context) { error?.formattedMessage }
             ?: context.stringResource(MR.strings.decode_image_error)
@@ -524,7 +486,7 @@ class PagerPageHolder(
      * Removes the decode error layout from the holder, if found.
      */
     private fun removeErrorLayout() {
-        errorLayout?.root?.isVisible = false
+        errorLayout?.let { removeView(it.root) }
         errorLayout = null
     }
 }
