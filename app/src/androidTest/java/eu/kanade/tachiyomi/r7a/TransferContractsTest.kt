@@ -3,16 +3,20 @@ package eu.kanade.tachiyomi.r7a
 import android.content.ContentValues
 import android.provider.MediaStore
 import androidx.test.platform.app.InstrumentationRegistry
+import app.cash.sqldelight.db.SqlDriver
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
+import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.writeNewDocument
+import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
 import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import eu.kanade.tachiyomi.ui.reader.ScanGpuPreset
+import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
 import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -21,6 +25,8 @@ import mihon.domain.migration.usecases.MigrationMetadata
 import mihon.domain.migration.usecases.TakimiMigrationJournal
 import mihon.domain.migration.usecases.TakimiMigrationJournal.Stage
 import org.junit.Test
+import tachiyomi.data.DatabaseHandler
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
 import tachiyomi.domain.manga.model.MangaUpdate
 import uy.kohesive.injekt.Injekt
@@ -107,6 +113,46 @@ class TransferContractsTest {
     }
 
     private suspend fun manga(url: String) = checkNotNull(Injekt.get<GetMangaByUrlAndSourceId>().await(url, source))
+
+    private val pages = TakimiPageBookmarkStore
+    private suspend fun chapter(id: Long) = Injekt.get<GetChaptersByMangaId>().awaitStrict(id, applyFilter = false).single()
+
+    @Test
+    fun mergeNotesAndBookmarks() = runBlocking {
+        val restorer = MangaRestorer(false)
+        for ((path, note) in listOf("/keep" to "chapter 120", "/drop" to "chapter 12")) {
+            val ch = BackupChapter("/shared", "Chapter 1", "Team", bookmark = path == "/drop", chapterNumber = 1f)
+            restorer.restore(BackupManga(source, path, path, dateAdded = 123, chapters = listOf(ch), notes = note), emptyList())
+            notes.setNote(manga(path).id, note)
+        }
+        val keep = manga("/keep").id
+        val drop = manga("/drop").id
+        check(pages.addOrUpdateChecked(drop, chapter(drop).id, 1.0, "Chapter 1", 3, "label"))
+        val db = Injekt.get<DatabaseHandler>()
+        val driver = Injekt.get<SqlDriver>()
+        suspend fun sql(statement: String) = db.await(true) { driver.execute(null, statement, 0).value }
+        sql(
+            "CREATE TRIGGER fail_drop BEFORE UPDATE OF favorite ON mangas " +
+                "WHEN old._id = $drop AND new.favorite = 0 BEGIN SELECT RAISE(ABORT, 'fixture'); END",
+        )
+        try {
+            check(!TakimiV21Coordinator.mergeDuplicatePair(keep, drop))
+            check(manga("/drop").favorite && manga("/keep").favorite)
+            check(journal.pending().single().stage == Stage.BRIDGE_SAVED)
+        } finally {
+            sql("DROP TRIGGER fail_drop")
+        }
+        val combined = "chapter 120\n\nchapter 12"
+        check(manga("/keep").notes == combined)
+        check(notes.notesMap.value[keep] == combined)
+        notes.setNote(keep, "$combined\n\nmanual")
+        check(TakimiV21Coordinator.mergeDuplicatePair(keep, drop))
+        check(manga("/keep").favorite && !manga("/drop").favorite && journal.pending().isEmpty())
+        check(manga("/keep").notes == combined && notes.notesMap.value[keep] == "$combined\n\nmanual")
+        val kept = chapter(keep)
+        val mark = pages.getForManga(keep).single()
+        check(kept.bookmark && mark.chapterId == kept.id && mark.pageIndex == 3 && mark.label == "label")
+    }
 
     @Test
     fun seedMigrationCheckpoints() = runBlocking {

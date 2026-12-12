@@ -32,6 +32,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import mihon.domain.migration.usecases.MigrationMetadata
+import mihon.domain.migration.usecases.migrationLibraryStamp
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import okio.buffer
 import okio.source
@@ -1063,12 +1065,10 @@ object TakimiV21Coordinator {
         // Обновляем заметки/дату добавления у keepManga и снимаем dropManga с библиотеки
         val keepNotes = keepManga.notes.orEmpty().trim()
         val dropNotes = dropManga.notes.orEmpty().trim()
-        val mergedNotes = when {
-            dropNotes.isBlank() -> null
-            keepNotes.isBlank() -> dropNotes
-            keepNotes.contains(dropNotes) -> null
-            else -> "$keepNotes\n$dropNotes"
-        }
+        // KMK -->
+        val mergedNotes = eu.kanade.tachiyomi.ui.manga.mergeMigrationNotes(keepNotes, dropNotes)
+            .takeIf { it != keepNotes }
+        // KMK <--
 
         val mangaUpdates = buildList {
             if (mergedNotes != null || mergedDateAdded != null) {
@@ -1081,24 +1081,25 @@ object TakimiV21Coordinator {
                 )
             }
         }
-        val metadataSaved = runBridgeCatching {
+        // KMK -->
+        val savedKeep = runBridgeCatching {
             Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                 val liveKeep = checkNotNull(getManga.awaitStrict(keepMangaId))
                 val liveDrop = checkNotNull(getManga.awaitStrict(dropMangaId))
                 check(
-                    liveKeep.favorite && liveDrop.favorite &&
-                        liveKeep.source == keepManga.source && liveKeep.url == keepManga.url &&
-                        liveDrop.source == dropManga.source && liveDrop.url == dropManga.url &&
-                        liveKeep.notes == keepManga.notes && liveDrop.notes == dropManga.notes &&
-                        liveKeep.dateAdded == keepManga.dateAdded && liveDrop.dateAdded == dropManga.dateAdded,
+                    liveKeep.migrationLibraryStamp() == keepManga.migrationLibraryStamp() &&
+                        liveDrop.migrationLibraryStamp() == dropManga.migrationLibraryStamp() &&
+                        liveKeep.notes == keepManga.notes && liveDrop.notes == dropManga.notes,
                 )
                 if (mangaUpdates.isNotEmpty()) check(mangaRepository.updateAll(mangaUpdates))
                 val saved = checkNotNull(getManga.awaitStrict(keepMangaId))
                 check(mergedNotes == null || saved.notes == mergedNotes)
                 check(mergedDateAdded == null || saved.dateAdded == mergedDateAdded)
+                saved.migrationLibraryStamp()
             }
-        }
-        if (metadataSaved.isFailure) return@withIOContext false
+        }.getOrElse { return@withIOContext false }
+        val dropMetadata = MigrationMetadata.load(dropMangaId)
+        // KMK <--
 
         if (!advance(mihon.domain.migration.usecases.TakimiMigrationJournal.Stage.DESTINATION_SAVED)) return@withIOContext false
         // Переносим все сторы TakimiSU и актуализируем Мост
@@ -1134,20 +1135,21 @@ object TakimiV21Coordinator {
         }.getOrElse { return@withIOContext false }
 
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        // KMK -->
+        val keepMetadata = MigrationMetadata.current(keepMangaId)
+        fun metadataUnchanged() = dropMetadata == MigrationMetadata.current(dropMangaId) &&
+            keepMetadata == MigrationMetadata.current(keepMangaId)
         val removed = runBridgeCatching {
             Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                 val finalDrop = checkNotNull(getManga.awaitStrict(dropMangaId))
                 val finalKeep = checkNotNull(getManga.awaitStrict(keepMangaId))
                 check(
-                    finalDrop.favorite && finalKeep.favorite &&
-                        finalDrop.source == dropManga.source && finalDrop.url == dropManga.url &&
-                        finalKeep.source == keepManga.source && finalKeep.url == keepManga.url,
+                    finalDrop.migrationLibraryStamp() == dropManga.migrationLibraryStamp() &&
+                        finalKeep.migrationLibraryStamp() == savedKeep && finalKeep.favorite &&
+                        finalDrop.notes == dropManga.notes &&
+                        finalKeep.notes == (mergedNotes ?: keepManga.notes),
                 )
-                check(
-                    finalDrop.notes == dropManga.notes && finalDrop.dateAdded == dropManga.dateAdded &&
-                        finalKeep.notes == (mergedNotes ?: keepManga.notes) &&
-                        finalKeep.dateAdded == (mergedDateAdded ?: keepManga.dateAdded),
-                )
+                // KMK <--
                 check(
                     getCategories.await(dropMangaId).map { it.id }.filter { it > 0L }.toSet() == sourceCategorySnapshot &&
                         getCategories.await(keepMangaId).map { it.id }.toSet().containsAll(sourceCategorySnapshot),
@@ -1174,8 +1176,12 @@ object TakimiV21Coordinator {
                     ).isEmpty(),
                 )
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                // KMK -->
+                check(metadataUnchanged())
                 check(mangaRepository.updateAll(listOf(MangaUpdate(id = dropMangaId, favorite = false, dateAdded = 0))))
-                check(getManga.awaitStrict(dropMangaId)?.favorite == false && getManga.awaitStrict(keepMangaId)?.favorite == true)
+                check(getManga.awaitStrict(dropMangaId)?.favorite == false && getManga.awaitStrict(keepMangaId)?.migrationLibraryStamp() == savedKeep)
+                check(metadataUnchanged())
+                // KMK <--
             }
         }
         if (removed.isFailure) return@withIOContext false
