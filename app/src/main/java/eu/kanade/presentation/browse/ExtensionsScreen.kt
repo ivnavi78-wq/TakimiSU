@@ -199,7 +199,9 @@ private fun ExtensionContent(
     val navigator = LocalNavigator.current
     // KMK <--
 
-    var collapsed by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    // KMK -->
+    var collapsed by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    // KMK <--
     FastScrollLazyColumn(
         contentPadding = PaddingValues(horizontal = 12.dp) + topSmallPaddingValues,
     ) {
@@ -231,7 +233,9 @@ private fun ExtensionContent(
                 ) {
                     Row(
                         modifier = Modifier.clickable(enabled = items.isNotEmpty()) {
-                            collapsed = ArrayList(if (groupKey in collapsed) collapsed - groupKey else collapsed + groupKey)
+                            // KMK -->
+                            collapsed = if (groupKey in collapsed) collapsed - groupKey else collapsed + groupKey
+                            // KMK <--
                         }.heightIn(min = 48.dp).padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

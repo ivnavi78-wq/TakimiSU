@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,7 +82,9 @@ fun TakimiMarathonDialog(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Очередь, 1 = На вечер
     var eveningSlotMinutes by rememberSaveable { mutableIntStateOf(30) }
     var metaCache by remember { mutableStateOf(emptyMap<Long, MarathonQueueRow>()) }
-    var avgMinPerCh by remember { mutableStateOf(3.5) }
+    // KMK -->
+    var avgMinPerCh by remember { mutableDoubleStateOf(3.5) }
+    // KMK <--
     var eveningSuggestions by remember { mutableStateOf<List<TakimiV21Coordinator.EveningMarathonSuggestion>>(emptyList()) }
     var isOpening by remember { mutableStateOf(false) }
     var isLoadingMeta by remember { mutableStateOf(false) }

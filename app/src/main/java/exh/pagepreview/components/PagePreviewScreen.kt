@@ -20,6 +20,7 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -128,7 +129,9 @@ fun PagePreviewPageDialog(
     onPageSelected: (Int) -> Unit,
 ) {
     var page by remember(currentPage) {
-        mutableStateOf(currentPage.toFloat())
+        // KMK -->
+        mutableFloatStateOf(currentPage.toFloat())
+        // KMK <--
     }
     val scope = rememberCoroutineScope()
     AlertDialog(

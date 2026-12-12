@@ -1689,7 +1689,9 @@ private fun SourceRadarSection(
         val sortedAlts = remember(match) {
             SourceRadar.sortAlternativesByPriority(match.alternatives)
         }
-        var selectedAltIndex by remember(match) { mutableStateOf(0) }
+        // KMK -->
+        var selectedAltIndex by remember(match) { mutableIntStateOf(0) }
+        // KMK <--
         val activeMatch = if (sortedAlts.isNotEmpty()) {
             val alt = sortedAlts.getOrElse(selectedAltIndex) { sortedAlts.first() }
             match.copy(

@@ -3,6 +3,7 @@ package eu.kanade.presentation.more
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -12,7 +13,9 @@ import kotlinx.coroutines.delay
 /** Refresh only on a visible health screen and only while a local pause is active. */
 @Composable
 internal fun rememberRadarHealthNow(entries: Map<Long, SourceHealthEntry>): Long {
-    var now by remember(entries) { mutableStateOf(System.currentTimeMillis()) }
+    // KMK -->
+    var now by remember(entries) { mutableLongStateOf(System.currentTimeMillis()) }
+    // KMK <--
     LaunchedEffect(entries) {
         while (true) {
             now = System.currentTimeMillis()

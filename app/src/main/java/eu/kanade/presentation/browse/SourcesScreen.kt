@@ -120,7 +120,9 @@ fun SourcesScreen(
                     val stackActions = maxWidth.value < 340f * density.fontScale
                     var searchBoxHeight by remember { mutableStateOf(SOURCE_SEARCH_BOX_HEIGHT) }
 
-                    var collapsed by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+                    // KMK -->
+                    var collapsed by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+                    // KMK <--
                     FastScrollLazyColumn(
                         state = lazyListState,
                         contentPadding = PaddingValues(top = searchBoxHeight),
@@ -144,7 +146,9 @@ fun SourcesScreen(
                                                 .fillMaxWidth(),
                                             folded = folded,
                                             onToggle = {
-                                                collapsed = ArrayList(if (key in collapsed) collapsed - key else collapsed + key)
+                                                // KMK -->
+                                                collapsed = if (key in collapsed) collapsed - key else collapsed + key
+                                                // KMK <--
                                             }.takeIf { state.searchQuery.isNullOrBlank() },
                                             language = model.language,
                                             // SY -->

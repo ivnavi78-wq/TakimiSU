@@ -37,13 +37,11 @@ internal fun PreferenceScaffold(
     // KMK -->
     val groups = itemsProvider()
     var expanded by rememberSaveable {
-        mutableStateOf(
-            ArrayList(
-                groups.filterIsInstance<Preference.PreferenceGroup>().filter { group ->
-                    group.collapsible && searchTarget != null &&
-                        listOf(group).findHighlightedIndex(searchTarget) >= 0
-                }.map { it.title },
-            ),
+        mutableStateOf<List<String>>(
+            groups.filterIsInstance<Preference.PreferenceGroup>().filter { group ->
+                group.collapsible && searchTarget != null &&
+                    listOf(group).findHighlightedIndex(searchTarget) >= 0
+            }.map { it.title },
         )
     }
     val items = groups.map { group ->
@@ -75,7 +73,9 @@ internal fun PreferenceScaffold(
                 state = state,
                 contentPadding = contentPadding,
                 onToggleGroup = { title ->
-                    expanded = ArrayList(if (title in expanded) expanded - title else expanded + title)
+                    // KMK -->
+                    expanded = if (title in expanded) expanded - title else expanded + title
+                    // KMK <--
                 },
             )
         },

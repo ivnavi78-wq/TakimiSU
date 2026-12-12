@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -450,7 +451,9 @@ class ReaderActivity : BaseActivity() {
                 val repairScope = rememberCoroutineScope()
                 var repairing by remember(errMangaId, errChapterId) { mutableStateOf(false) }
                 val cooldown = remember(err) { err.readerCooldown() }
-                var remainingMs by remember(err) { mutableStateOf(cooldown?.readerCooldownRemainingMillis() ?: 0L) }
+                // KMK -->
+                var remainingMs by remember(err) { mutableLongStateOf(cooldown?.readerCooldownRemainingMillis() ?: 0L) }
+                // KMK <--
                 // KMK -->
                 LaunchedEffect(cooldown) {
                     if (cooldown == null) return@LaunchedEffect

@@ -95,7 +95,9 @@ fun MigrationListScreenContent(
     val searching = rows.filter { it.second == MigratingManga.SearchResult.Searching }
     val found = rows.filter { it.second is MigratingManga.SearchResult.Success }
     val ready = migrationComplete && searching.isEmpty() && found.isNotEmpty()
-    var collapsed by rememberSaveable { mutableStateOf(arrayListOf<Int>()) }
+    // KMK -->
+    var collapsed by rememberSaveable { mutableStateOf<List<Int>>(emptyList()) }
+    // KMK <--
     Scaffold(
         topBar = { scrollBehavior ->
             AppBar(
@@ -152,7 +154,9 @@ fun MigrationListScreenContent(
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
                             .clip(MaterialTheme.shapes.medium)
-                            .clickable { collapsed = ArrayList(if (index in collapsed) collapsed - index else collapsed + index) }
+                            // KMK -->
+                            .clickable { collapsed = if (index in collapsed) collapsed - index else collapsed + index }
+                            // KMK <--
                             .heightIn(min = 48.dp).padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
