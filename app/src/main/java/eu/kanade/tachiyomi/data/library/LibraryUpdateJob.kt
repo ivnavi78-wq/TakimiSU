@@ -710,7 +710,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val skippedCount = AtomicInteger(0)
         // KMK -->
         val queue = mangaToUpdate.groupingBy { it.manga.source }.eachCount()
-        val startedUptime = SystemClock.uptimeMillis()
         liveLibraryUpdate.begin(
             queue = queue,
             // KMK <--
@@ -727,7 +726,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val fetchWindow = fetchInterval.getWindow(ZonedDateTime.now())
 
         // KMK --> Observe only a consented chapter queue, including cancellation and source failures.
-        val powerObserver = if (diagnosticConsent != null) LibraryUpdatePower.start(context, startedUptime) else null
+        val powerObserver = if (diagnosticConsent != null) LibraryUpdatePower.start(context) else null
         // KMK <--
         try {
             // Upgrade corroborated old frozen identities once per run rather
@@ -1184,7 +1183,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         } finally {
             // KMK --> Freeze before sorting/saving the journal. An observer failure cannot fail the update.
             val power = runCatching { powerObserver?.stop() }.getOrNull()
-            val powerReport = power?.report(SystemClock.uptimeMillis())
+            val powerReport = power?.report()
             // KMK <--
             // Store only aggregate measurements, never title IDs, URLs or raw errors.
             runCatching {

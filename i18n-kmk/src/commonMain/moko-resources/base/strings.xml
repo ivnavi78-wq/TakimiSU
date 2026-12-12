@@ -502,6 +502,9 @@
     <string name="takimi_queue_manual">Ручное обновление</string>
     <string name="takimi_queue_total">В библиотеке %1$d · Выбрано %2$d · В очереди %3$d</string>
     <string name="takimi_queue_processed">Обработано тайтлов</string>
+    <string name="takimi_queue_sleep">Из них в глубоком сне · %1$s</string>
+    <string name="takimi_queue_saver">Включено энергосбережение. Когда экран погаснет, Android может приостановить проверку глав.</string>
+    <string name="takimi_queue_saver_settings">Настройки энергосбережения</string>
     <string name="takimi_queue_elapsed">Прошло %1$s</string>
     <string name="takimi_queue_waiting">Ожидает очереди</string>
     <string name="takimi_queue_source_state">%1$d из %2$d · %3$s</string>

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 internal class LibraryUpdateLiveProgress(
     // KMK --> Keep live, per-source and last-30% times on the same clock as the persisted run.
+    private val uptimeMillis: (() -> Long)? = null,
     private val clockMillis: () -> Long,
     // KMK <--
 ) {
@@ -49,6 +50,9 @@ internal class LibraryUpdateLiveProgress(
         val phase: Phase,
         val elapsedMillis: Long,
         val sources: List<SourceSnapshot>,
+        // KMK --> In-memory only unless the user enabled the diagnostic report.
+        val deepSleepMillis: Long,
+        // KMK <--
     ) {
         val total: Int get() = sources.sumOf { it.total }
         val processed: Int get() = sources.sumOf { it.processed }
@@ -77,6 +81,9 @@ internal class LibraryUpdateLiveProgress(
 
     private val sources = LinkedHashMap<Long, Source>()
     private var startedAt: Long? = null
+    // KMK -->
+    private var startedUptime = 0L
+    // KMK <--
     private var automatic = false
     private var librarySize: Int? = null
     private var selectedScopeSize: Int? = null
@@ -132,6 +139,9 @@ internal class LibraryUpdateLiveProgress(
         tail = null
         // KMK <--
         startedAt = clockMillis()
+        // KMK -->
+        startedUptime = uptimeMillis?.invoke() ?: 0L
+        // KMK <--
         this.automatic = automatic
         this.librarySize = librarySize
         this.selectedScopeSize = selectedScopeSize
@@ -207,14 +217,21 @@ internal class LibraryUpdateLiveProgress(
     @Synchronized
     fun snapshot(): Snapshot? {
         val start = startedAt ?: return null
+        // KMK -->
         val now = clockMillis()
+        val elapsed = (now - start).coerceAtLeast(0L)
+        val awake = uptimeMillis?.let { (it() - startedUptime).coerceIn(0L, elapsed) } ?: elapsed
+        // KMK <--
         return Snapshot(
             automatic = automatic,
             librarySize = librarySize,
             selectedScopeSize = selectedScopeSize,
             selectionScope = selectionScope,
             phase = phase,
-            elapsedMillis = (now - start).coerceAtLeast(0L),
+            // KMK -->
+            elapsedMillis = elapsed,
+            deepSleepMillis = elapsed - awake,
+            // KMK <--
             sources = sources.map { (id, source) ->
                 SourceSnapshot(
                     id = id,
@@ -282,5 +299,8 @@ private val knownDeferralReasons = setOf(
 )
 
 // KMK -->
-internal val liveLibraryUpdate = LibraryUpdateLiveProgress { android.os.SystemClock.elapsedRealtime() }
+internal val liveLibraryUpdate = LibraryUpdateLiveProgress(
+    uptimeMillis = { android.os.SystemClock.uptimeMillis() },
+    clockMillis = { android.os.SystemClock.elapsedRealtime() },
+)
 // KMK <--

@@ -52,10 +52,7 @@ internal data class LibraryPowerReport(
 )
 
 /** Runs under the receiver lock. Only screen/power transitions and the final snapshot require work. */
-internal class LibraryPowerCounter(
-    private var state: State,
-    private val startedUptime: Long,
-) {
+internal class LibraryPowerCounter(private var state: State) {
     data class State(val interactive: Boolean, val idle: Boolean, val powerSave: Boolean)
 
     private class Counter {
@@ -73,6 +70,7 @@ internal class LibraryPowerCounter(
     private val queue = Counter()
     private val sources = mutableMapOf<Long, Counter>()
     private var elapsed = 0L
+    private var sleep = 0L
     private var idle = 0L
     private var powerSave = 0L
     private var transitions = 0
@@ -82,6 +80,7 @@ internal class LibraryPowerCounter(
         if (state.idle) idle += delta
         if (state.powerSave) powerSave += delta
         elapsed = snapshot.elapsedMillis
+        sleep = snapshot.deepSleepMillis
         queue.record(
             state.interactive,
             LibraryPowerWindow(elapsed, snapshot.successful, snapshot.failed, snapshot.sources.sumOf { it.timedOut }, snapshot.deferred, snapshot.skipped),
@@ -96,13 +95,7 @@ internal class LibraryPowerCounter(
         state = next
     }
 
-    fun report(uptime: Long) = LibraryPowerReport(
-        queue.split(),
-        (elapsed - (uptime - startedUptime)).coerceIn(0L, elapsed),
-        idle,
-        powerSave,
-        transitions,
-    )
+    fun report() = LibraryPowerReport(queue.split(), sleep, idle, powerSave, transitions)
 
     fun source(id: Long) = sources[id]?.split()
 }
@@ -117,8 +110,8 @@ internal class LibraryUpdatePower private constructor(
     private fun state() = LibraryPowerCounter.State(power.isInteractive, power.isDeviceIdleMode, power.isPowerSaveMode)
 
     @Synchronized
-    private fun register(startedUptime: Long) {
-        counter = LibraryPowerCounter(state(), startedUptime)
+    private fun register() {
+        counter = LibraryPowerCounter(state())
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -156,9 +149,9 @@ internal class LibraryUpdatePower private constructor(
     }
 
     companion object {
-        fun start(context: Context, startedUptime: Long): LibraryUpdatePower? = try {
+        fun start(context: Context): LibraryUpdatePower? = try {
             context.getSystemService(PowerManager::class.java)?.let { manager ->
-                LibraryUpdatePower(context.applicationContext, manager).also { it.register(startedUptime) }
+                LibraryUpdatePower(context.applicationContext, manager).also { it.register() }
             }
         } catch (_: RuntimeException) {
             null

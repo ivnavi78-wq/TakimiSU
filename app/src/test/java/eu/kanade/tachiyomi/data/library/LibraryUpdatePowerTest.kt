@@ -12,9 +12,10 @@ class LibraryUpdatePowerTest {
     @Test
     fun `same source rates exclude queue waits and count each outcome once across sleep and cancellation`() {
         var now = 0L
-        val live = LibraryUpdateLiveProgress { now }
+        var slept = 0L
+        val live = LibraryUpdateLiveProgress(uptimeMillis = { 100 + now - slept }) { now }
         live.begin(mapOf(1L to 2, 2L to 4), automatic = true)
-        val counter = LibraryPowerCounter(awake, 100L)
+        val counter = LibraryPowerCounter(awake)
         live.startSource(1)
         live.recordSuccess(1)
         now = 30_000L
@@ -27,6 +28,9 @@ class LibraryUpdatePowerTest {
         now = 45_000L
         counter.record(live.snapshot()!!, off.copy(idle = true, powerSave = true))
         now = 65_000L
+        slept = 20_000L
+        assertEquals(65_000L, live.snapshot()?.elapsedMillis)
+        assertEquals(20_000L, live.snapshot()?.deepSleepMillis)
         counter.record(live.snapshot()!!, off)
         now = 70_000L
         live.recordSuccess(2)
@@ -35,7 +39,8 @@ class LibraryUpdatePowerTest {
         live.recordSkipped(2)
         counter.record(live.snapshot()!!)
         live.finish(LibraryUpdateLiveProgress.Completion.CANCELLED)
-        val report = counter.report(80_100L)
+        val report = counter.report()
+        assertEquals(report.deepSleepMillis, live.lastResult()?.snapshot?.deepSleepMillis)
         assertEquals(20_000L, report.deepSleepMillis)
         assertEquals(20_000L, report.idleModeMillis)
         assertEquals(20_000L, report.powerSaveMillis)
@@ -53,10 +58,10 @@ class LibraryUpdatePowerTest {
     @Test
     fun `already asleep and multiple transitions retain idle intervals with no completions`() {
         var now = 0L
-        val live = LibraryUpdateLiveProgress { now }
+        val live = LibraryUpdateLiveProgress(uptimeMillis = { now + if (now > 0) 1L else 0L }) { now }
         live.begin(mapOf(1L to 10), automatic = false)
         live.startSource(1)
-        val counter = LibraryPowerCounter(off, 0L)
+        val counter = LibraryPowerCounter(off)
         now = 50_000L
         counter.record(live.snapshot()!!, awake)
         repeat(7) { live.recordSuccess(1) }
@@ -67,7 +72,7 @@ class LibraryUpdatePowerTest {
         repeat(3) { live.recordSuccess(1) }
         live.finishSource(1)
         counter.record(live.snapshot()!!)
-        val report = counter.report(110_001)
+        val report = counter.report()
         assertEquals(0L, report.deepSleepMillis)
         assertEquals(3, report.transitions)
         assertEquals(0.0, report.windows.nonInteractive.successesPerMinute)

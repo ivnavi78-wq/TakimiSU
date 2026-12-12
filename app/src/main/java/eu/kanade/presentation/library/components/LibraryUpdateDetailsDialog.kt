@@ -324,6 +324,16 @@ private fun UpdateOverview(
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
             )
+            if (current.deepSleepMillis >= 1000L) {
+                Text(
+                    text = stringResource(KMR.strings.takimi_queue_sleep, elapsedText(current.deepSleepMillis)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            if (canStop && !current.automatic) {
+                ManualUpdatePowerHint()
+            }
             if (lastSource != null) {
                 Text(stringResource(KMR.strings.takimi_update_single_source, lastSource), style = MaterialTheme.typography.titleSmall)
             }
@@ -382,6 +392,34 @@ private fun UpdateProgressRing(progress: Float) {
             style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+@Composable
+private fun ManualUpdatePowerHint() {
+    val context = LocalContext.current
+    var saving by remember { mutableStateOf(false) }
+    var available by remember { mutableStateOf(true) }
+    androidx.lifecycle.compose.LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        saving = context.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true
+    }
+    if (saving) {
+        Text(stringResource(KMR.strings.takimi_queue_saver), style = MaterialTheme.typography.bodySmall)
+        if (available) {
+            TextButton(
+                onClick = {
+                    try {
+                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS))
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        available = false
+                    } catch (_: SecurityException) {
+                        available = false
+                    }
+                },
+            ) {
+                Text(stringResource(KMR.strings.takimi_queue_saver_settings))
+            }
+        }
     }
 }
 
