@@ -651,6 +651,56 @@ class PlatformContractsTest {
             } finally {
                 transparent.bitmap.recycle()
             }
+            // KMK -->
+            filters.take(3).forEach { it.set(false) }
+            fun tallPage(wide: Boolean): ByteArray {
+                val space = if (wide) android.graphics.ColorSpace.Named.DISPLAY_P3 else android.graphics.ColorSpace.Named.SRGB
+                val bitmap = Bitmap.createBitmap(384, 4097, Bitmap.Config.ARGB_8888, false, android.graphics.ColorSpace.get(space))
+                try {
+                    bitmap.eraseColor(Color.LTGRAY)
+                    val canvas = android.graphics.Canvas(bitmap)
+                    val ink = android.graphics.Paint().apply { color = Color.DKGRAY }
+                    for (y in 32..4096 step 32) canvas.drawRect(0f, y - 1f, 384f, y + 1f, ink)
+                    val out = java.io.ByteArrayOutputStream()
+                    check(bitmap.compress(if (wide) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 96, out))
+                    return out.toByteArray()
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            val wide = tallPage(true)
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(wide, 0, wide.size, bounds)
+            check(bounds.outColorSpace?.isWideGamut == true)
+            val preserved = Buffer().write(wide)
+            check(scans.processImageForDisplay(context.resources, preserved, true, prefs) === preserved)
+            assertArrayEquals(wide, preserved.readByteArray())
+
+            val jpeg = tallPage(false)
+            val longPage = Buffer().write(jpeg)
+            var visits = 0
+            val cancelled = runCatching {
+                scans.processImageForDisplay(context.resources, longPage, true, prefs, checkActive = {
+                    if (++visits == 12) throw kotlinx.coroutines.CancellationException("scroll")
+                })
+            }
+            check(cancelled.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+            assertArrayEquals(jpeg, longPage.clone().readByteArray())
+            var delivered = 0
+            val resultPage = scans.processImageForDisplay(
+                context.resources,
+                longPage,
+                true,
+                prefs,
+                onFinalBitmap = { delivered++ },
+            ) as BitmapDrawable
+            try {
+                check(delivered == 1 && resultPage.bitmap.height == 4097 && resultPage.bitmap.width == 384)
+            } finally {
+                resultPage.bitmap.recycle()
+            }
+            filters.forEach { it.set(true) }
+            // KMK <--
             val invalid = Buffer().writeUtf8("not an image")
             assertTrue(scans.processImageSource(invalid, true, prefs) === invalid)
             assertEquals("not an image", invalid.readUtf8())

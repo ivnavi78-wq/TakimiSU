@@ -11,6 +11,8 @@ import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -32,6 +34,8 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -191,10 +195,37 @@ class ReaderArchiveTest {
 
         // Clear while a replacement has a dirty file and an earlier successful entry.
         checks = 0
-        val obsolete = cache.putImageToCache(url, response(ByteArray(64 * 1024))) {
-            if (++checks == 3) cache.clear()
+        val writing = CountDownLatch(1)
+        val cleared = CountDownLatch(1)
+        val obsolete = async(Dispatchers.IO) {
+            cache.putImageToCache(url, response(ByteArray(64 * 1024))) {
+                if (++checks == 3) {
+                    writing.countDown()
+                    check(cleared.await(10, TimeUnit.SECONDS))
+                }
+            }
         }
-        check(!obsolete && !cache.isImageInCache(url) && !cache.getImageFile(url).exists())
+        try {
+            check(writing.await(10, TimeUnit.SECONDS))
+            cache.clear()
+        } finally {
+            cleared.countDown()
+        }
+        check(!obsolete.await() && !cache.isImageInCache(url) && !cache.getImageFile(url).exists())
+
+        // Short write without a stream exception, after the last byte but before editor.commit().
+        val dirty = File(cache.getImageFile(url).path + ".tmp")
+        var truncated = false
+        val short = runCatching {
+            cache.putImageToCache(url, response(original)) {
+                if (dirty.length() == original.size.toLong()) {
+                    java.io.RandomAccessFile(dirty, "rw").use { it.setLength(1L) }
+                    truncated = true
+                }
+            }
+        }
+        check(truncated && short.exceptionOrNull() is java.io.IOException)
+        check(!dirty.exists() && !cache.isImageInCache(url) && !cache.getImageFile(url).exists())
         assertTrue(cache.putImageToCache(url, response(original)))
         assertArrayEquals(original, cache.getImageFile(url).readBytes())
     }

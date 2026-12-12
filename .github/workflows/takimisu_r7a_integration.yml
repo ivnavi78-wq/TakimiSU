@@ -151,6 +151,8 @@ jobs:
             if [[ "$method" == compareScanRendering ]]; then
               adb exec-out run-as "$package" cat files/scan-rendering.json > evidence/scan-rendering.json || failed=1
               python3 scripts/check_scan_rendering.py evidence/scan-rendering.json > evidence/scan-summary.json || failed=1
+            elif [[ "$method" == documentProviderFailures ]]; then
+              adb logcat -d -s R2-export:I > evidence/documents.txt
             elif [[ "$method" == rotateLocalReader ]]; then
               adb logcat -d -s R7A-frames:I > evidence/reader-frames.txt
             elif [[ "$method" == upgradeBothDrivers ]]; then

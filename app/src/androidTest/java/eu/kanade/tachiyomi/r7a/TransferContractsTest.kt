@@ -6,10 +6,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.cash.sqldelight.db.SqlDriver
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
+import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
+import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
+import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.writeNewDocument
 import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
@@ -108,6 +112,31 @@ class TransferContractsTest {
             check(held.contentEquals(byteArrayOf(77)))
             check(BackupDecoder(context).decode(document("native")).backupManga.any { it.url == "/saf" })
             check(checkNotNull(resolver.openInputStream(document("verified"))).use { it.readBytes() }.contentEquals(bytes))
+
+            // Fresh grant and file, with all records created by the production restorer.
+            grants("r7a.end")
+            grants("r7a.export")
+            val rows = List(1812) { i ->
+                val ch = BackupChapter("/chapter/$i", "Page $i", "Team", bookmark = i % 2 == 0, chapterNumber = 1f)
+                BackupManga(source, "/bulk/$i", "Volume $i", chapters = listOf(ch), initialized = true)
+            }
+            val restorer = BackupRestorer(context, BackupNotifier(context), false)
+            val options = RestoreOptions(true, false, false, false, false, false)
+            check(restorer.restore(Backup(rows), options, notifyCompletion = false) == 0)
+            val start = android.os.SystemClock.elapsedRealtime()
+            creator.backup(document("native"), BackupOptions())
+            val duration = android.os.SystemClock.elapsedRealtime() - start
+            val decoded = BackupDecoder(context).decode(document("native")).backupManga
+            val index = decoded.associateBy { it.url }
+            check(decoded.size == 1813 && index.size == 1813 && "/saf" in index)
+            rows.forEach { expected ->
+                val saved = index.getValue(expected.url)
+                check(saved.source == expected.source && saved.favorite && saved.title == expected.title)
+                val actual = saved.chapters.single()
+                val wanted = expected.chapters.single()
+                check(actual.url == wanted.url && actual.scanlator == wanted.scanlator && actual.bookmark == wanted.bookmark)
+            }
+            android.util.Log.i("R2-export", "favorites=1813 chapters=1812 verified_ms=$duration pss_kib=${android.os.Debug.getPss()}")
         } finally {
             grants("r7a.end")
         }
