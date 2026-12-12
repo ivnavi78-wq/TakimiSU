@@ -2226,16 +2226,9 @@ class MangaScreenModel(
             val current = successState ?: return
             if (!sameIdentity(current)) return
             updateSuccessState { if (sameIdentity(it)) it.copy(isRadarChecking = true, radarCheckedEmpty = false) else it }
-            val rawChapters = if (manga.source == MERGED_SOURCE_ID) {
-                getMergedChaptersByMangaId.await(manga.id, applyFilter = false)
-            } else {
-                Injekt.get<tachiyomi.domain.chapter.interactor.GetChaptersByMangaId>().awaitStrict(manga.id, applyFilter = false)
-            }
-            val match = sourceRadar.scanIfNeeded(
-                manga = manga,
-                localChapters = rawChapters,
-                force = force,
-            )
+            // KMK -->
+            val match = sourceRadar.scanIfNeeded(manga, force = force)
+            // KMK <--
             val live = getManga.awaitStrict(manga.id)
             if (live == null || live.source != manga.source || live.url != manga.url ||
                 (!force && (!live.favorite || !sourceRadar.isAutoScanEnabled() || sourceRadar.isMangaIgnored(manga.id)))

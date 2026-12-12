@@ -226,20 +226,6 @@ class SourceRadar(
         return true
     }
 
-    fun getCachedMatch(mangaId: Long, maxAgeMillis: Long = RADAR_CACHE_TTL_MILLIS): RadarMatch? {
-        val now = System.currentTimeMillis()
-        val entry = readCache()[mangaId.toString()] ?: return null
-        if (!RadarCachePolicy.isFresh(entry.checkedAtMillis, now, maxAgeMillis)) return null
-        return entry.match?.takeIf { it.mangaId == mangaId }
-    }
-
-    fun hasFreshCache(mangaId: Long): Boolean {
-        val now = System.currentTimeMillis()
-        val entry = readCache()[mangaId.toString()] ?: return false
-        return RadarCachePolicy.isFresh(entry.checkedAtMillis, now, RADAR_CACHE_TTL_MILLIS) &&
-            (entry.match == null || entry.match.mangaId == mangaId)
-    }
-
     // KMK -->
     private fun saveCache(
         manga: Manga,
@@ -264,10 +250,6 @@ class SourceRadar(
 
     suspend fun scanIfNeeded(
         manga: Manga,
-        // KMK -->
-        // The authoritative unfiltered snapshot is loaded under the scan lock.
-        localChapters: List<Chapter> = emptyList(),
-        // KMK <--
         force: Boolean = false,
         replacementMode: Boolean = false,
         automatic: Boolean = !force,
@@ -307,7 +289,7 @@ class SourceRadar(
                 digest.update(bytes)
             }
             // KMK -->
-            add("radar-identity-coverage-v3")
+            add("radar-identity-coverage-v4")
             // Installed/removed sources and pinning affect the candidate set and order.
             sourceManager.getOnlineSources().sortedBy { it.id }.forEach {
                 add(it.id)
@@ -328,6 +310,10 @@ class SourceRadar(
             add(manga.author)
             add(manga.artist)
             add(manga.description)
+            // KMK -->
+            // Original aliases still participate when the synopsis has a local override.
+            if (manga.ogDescription != manga.description) add(manga.ogDescription)
+            // KMK <--
             add(TakimiMetadataStore.getRadarQuery(manga.id))
             add(sameLangOnlyPref.get())
             add(maxSourcesPref.get())
@@ -354,6 +340,9 @@ class SourceRadar(
                 current.title != manga.title || current.ogTitle != manga.ogTitle ||
                 current.status != manga.status || current.author != manga.author ||
                 current.artist != manga.artist || current.description != manga.description ||
+                // KMK -->
+                current.ogDescription != manga.ogDescription || current.favorite != manga.favorite ||
+                // KMK <--
                 (automatic && !isAutoScanEnabled()) || (!force && isMangaIgnored(manga.id))
             ) {
                 return false
@@ -824,12 +813,14 @@ class SourceRadar(
     }
 
     private fun isLikelyWrongEdition(candidateTitle: String, expectedTitles: List<String>): Boolean {
+        // KMK -->
         val candLow = candidateTitle.lowercase()
         val expLow = expectedTitles.joinToString(" ").lowercase()
-        val legacyMarkers = listOf("(manga)", "(манга)", "fan-comic", "fan comic", "фан-комикс", "додзинси", "doujinshi", "(novel)", "(новелла)", "ранобэ")
-        if (legacyMarkers.any { marker -> candLow.contains(marker) && !expLow.contains(marker) }) {
+        val mangaLabels = listOf("(manga)", "(манга)")
+        if (mangaLabels.any { marker -> candLow.contains(marker) && !expLow.contains(marker) }) {
             return true
         }
+        // KMK <--
         val candTags = extractEditionTags(candidateTitle)
         val expTags = extractEditionTags(expectedTitles.firstOrNull().orEmpty())
         return candTags != expTags
