@@ -211,6 +211,9 @@ data class DuplicateMangaPair(
     val secondTitle: String,
     val secondSourceId: Long,
     val matchReason: String,
+    // KMK -->
+    val selectedByDefault: Boolean = false,
+    // KMK <--
 )
 
 object TakimiLibraryAudit {
@@ -456,6 +459,11 @@ object TakimiLibraryAudit {
             val mainCompact = mainNorm.replace(" ", "")
             val allRaw = buildList {
                 add(item.title)
+                // KMK -->
+                add(item.sourceTitle)
+                addAll(TakimiTitleEngine.displayAliases(item.sourceTitle))
+                addAll(TakimiTitleEngine.displayAliases(item.title))
+                // KMK <--
                 addAll(item.altTitles)
             }
             val allNorms = allRaw
@@ -485,9 +493,35 @@ object TakimiLibraryAudit {
         val pairs = mutableListOf<DuplicateMangaPair>()
         val seenKeys = HashSet<String>()
 
+        // KMK -->
+        // Only intersect real title or catalog keys. A cheap cover comparison still finds
+        // pairs with unrelated writing systems that share no text keys.
+        val titles = mutableMapOf<String, MutableList<Int>>()
+        val catalogs = mutableMapOf<TakimiTitleEngine.CatalogId, MutableList<Int>>()
+        val covers = mutableListOf<Int>()
+        indexed.forEachIndexed { index, entry ->
+            entry.allNorms.forEach { titles.getOrPut(it.replace(" ", "")) { mutableListOf() }.add(index) }
+            entry.item.catalogIds.forEach { catalogs.getOrPut(it) { mutableListOf() }.add(index) }
+            if (entry.item.coverDHash != null) covers.add(index)
+        }
+        val candidates = java.util.BitSet(indexed.size)
         for (i in indexed.indices) {
             val a = indexed[i]
-            for (j in (i + 1) until indexed.size) {
+            candidates.clear()
+            a.allNorms.forEach { name -> titles[name.replace(" ", "")]?.forEach { candidates.set(it) } }
+            a.item.catalogIds.forEach { id -> catalogs[id]?.forEach { candidates.set(it) } }
+            a.item.coverDHash?.let { hash ->
+                for (index in covers) {
+                    if (index <= i) continue
+                    val other = indexed[index].item.coverDHash ?: continue
+                    if (java.lang.Long.bitCount(hash xor other) <= 12) candidates.set(index)
+                }
+            }
+            var next = candidates.nextSetBit(i + 1)
+            while (next >= 0) {
+                val j = next
+                next = candidates.nextSetBit(j + 1)
+                // KMK <--
                 val b = indexed[j]
                 if (a.item.mangaId == b.item.mangaId) continue
                 if (a.editionTags != b.editionTags) continue
@@ -522,6 +556,13 @@ object TakimiLibraryAudit {
                 val compactMainMatch = a.mainCompact.length >= 6 && a.mainCompact == b.mainCompact
                 if (creatorConflict && !exactMainMatch && !compactMainMatch && !catalogEvidence.agreement) continue
 
+                // KMK --> A shared series alias must not merge different numbered installments.
+                if (!catalogEvidence.agreement && !exactMainMatch &&
+                    TakimiTitleEngine.differentInstallments(a.item.sourceTitle, b.item.sourceTitle)
+                ) {
+                    continue
+                }
+                // KMK <--
                 val matchedNormAlts = a.allNorms.intersect(b.allNorms)
                 val matchedCompactAlts = a.allCompacts.keys.intersect(b.allCompacts.keys)
                     .mapNotNull { a.allCompacts[it] }
@@ -539,7 +580,12 @@ object TakimiLibraryAudit {
                             Character.UnicodeScript.KATAKANA,
                         )
                     }
-                    isMultiWord || isEastAsianTitle || allMatchedAlts.size >= 2 || coverDist <= 12 || authorsOverlap
+                    // KMK --> One common alias from two descriptions may just be boilerplate.
+                    val matchesHeading = alt == a.mainNorm || alt == b.mainNorm ||
+                        alt.replace(" ", "") == a.mainCompact || alt.replace(" ", "") == b.mainCompact
+                    (matchesHeading && (isMultiWord || isEastAsianTitle || alt.length >= 6)) ||
+                        allMatchedAlts.size >= 2 || coverDist <= 12 || authorsOverlap
+                    // KMK <--
                 }
 
                 val reason = when {
@@ -572,6 +618,10 @@ object TakimiLibraryAudit {
                         secondTitle = b.item.title,
                         secondSourceId = b.item.sourceId,
                         matchReason = reason,
+                        // KMK -->
+                        selectedByDefault = !creatorConflict && !catalogEvidence.conflict &&
+                            (catalogEvidence.agreement || (exactMainMatch && authorsOverlap)),
+                        // KMK <--
                     )
                 }
             }

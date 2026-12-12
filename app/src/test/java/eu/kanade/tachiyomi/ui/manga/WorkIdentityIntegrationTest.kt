@@ -63,5 +63,39 @@ class WorkIdentityIntegrationTest {
         check(!TakimiTitleEngine.identityEvidence(aliases, listOf(alternative), "Alpha", "Beta", null, null).confirmed)
         check(!TakimiTitleEngine.identityEvidence(listOf(title), listOf("The King of Solo Play"), null, null, null, null).confirmed)
     }
+
+    // KMK -->
+    @Test
+    fun aliasesRequireARealFieldAndStopAtMetadata() {
+        val html = "<b>Другие названия:</b><br>• Star/Light<br>• Лунный путь<br>Сюжет: общая строка"
+        check(TakimiTitleEngine.extractAltTitles(html) == listOf("Star/Light", "Лунный путь"))
+        val row = "[b]Альт. названия:[/b] Star/Light / Два, три! | 星の道 · 밤하늘"
+        check(TakimiTitleEngine.extractAltTitles(row) == listOf("Star/Light", "Два, три!", "星の道", "밤하늘"))
+        check(TakimiTitleEngine.extractAltTitles("Только у нас\n★ 4.8\nДругие названия: Север") == listOf("Север"))
+        check(TakimiTitleEngine.extractAltTitles("Синонимы добра и зла").isEmpty())
+        check(TakimiTitleEngine.extractAltTitles("Alternative titles: https://example.org/title").isEmpty())
+        check(TakimiTitleEngine.extractAltTitles("Иные истории\nДругие названия:\nАметист\nОписание\nДва мира") == listOf("Аметист"))
+    }
+
+    @Test
+    fun auditSeparatesSeriesAndOnlyPreselectsCorroboratedMatches() {
+        fun row(id: Long, name: String, vararg titles: String) =
+            AuditMangaSnapshot(id, id, name, true, false, emptyList(), 1.0, 1, 1, titles.toList())
+        fun matches(a: AuditMangaSnapshot, b: AuditMangaSnapshot) = TakimiLibraryAudit.findPotentialDuplicates(listOf(a, b))
+        val first = row(1, "Первая звезда", "Star/Light")
+        check(matches(first, row(2, "Другая история", "Star/Light")).isEmpty())
+        check(matches(first, row(2, "Star/Light")).single().selectedByDefault.not())
+        check(matches(first, row(2, "Первая звезда 2", "Star/Light")).isEmpty())
+        check(matches(first, row(2, "Первая звезда 2-й сезон", "Star/Light")).isEmpty())
+        check(matches(row(1, "Первая звезда / First Star"), row(2, "First Star")).single().selectedByDefault.not())
+        check(matches(row(1, "Star/Light"), row(2, "Light")).isEmpty())
+        val second = row(2, "Первая звезда")
+        check(matches(first.copy(author = "Alex"), second.copy(author = "Alex")).single().selectedByDefault)
+        check(!matches(first.copy(author = "Alex"), second.copy(author = "Jane")).single().selectedByDefault)
+        val ids = setOf(TakimiTitleEngine.CatalogId(1, 42))
+        check(matches(first.copy(catalogIds = ids), row(2, "Other").copy(catalogIds = ids)).single().selectedByDefault)
+        check(matches(first.copy(author = "Aster", coverDHash = 4), row(2, "Other").copy(author = "Aster", coverDHash = 5)).size == 1)
+    }
+    // KMK <--
 }
 // KMK <--

@@ -35,12 +35,14 @@ object TakimiTitleEngine {
         """(?:(?<![\p{L}\p{N}])(?:season|сезон)|시즌|シーズン)\s*[:.]?\s*(\d+)|第\s*(\d+)\s*[季期]""",
     )
 
+    private val seasonBeforeLabel = Regex("""(?<![\p{L}\p{N}])(\d+)(?:-?[йя]|st|nd|rd|th)?\s+(?:сезон|season)\b""")
+
     fun editionTags(raw: String): Set<String> {
         val text = Normalizer.normalize(raw, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
         return buildSet {
             for ((tag, marker) in editionMarkers) if (marker.containsMatchIn(text)) add(tag)
-            for (match in season.findAll(text)) {
-                val digits = match.groupValues[1].ifEmpty { match.groupValues[2] }
+            for (match in season.findAll(text) + seasonBeforeLabel.findAll(text)) {
+                val digits = match.groupValues.drop(1).first { it.isNotEmpty() }
                 add("season-" + digits.trimStart('0').ifEmpty { "0" })
             }
         }
@@ -129,6 +131,20 @@ object TakimiTitleEngine {
         val score = (0.8 * editScore + 0.2 * overlap).coerceIn(0.0, 0.85)
         return Similarity(Match.NONE, score, false)
     }
+
+    // KMK -->
+    private val installment = Regex("""(?:^|\s)(\d+)$""")
+
+    fun differentInstallments(first: String, second: String): Boolean {
+        val a = normalize(first)
+        val b = normalize(second)
+        val left = installment.find(a)
+        val right = installment.find(b)
+        if (left == null && right == null) return false
+        return a.removeSuffix(left?.value.orEmpty()) == b.removeSuffix(right?.value.orEmpty()) &&
+            left?.groupValues?.get(1) != right?.groupValues?.get(1)
+    }
+    // KMK <--
 
     private val numberRegex = Regex("\\p{N}+")
 
@@ -222,16 +238,43 @@ object TakimiTitleEngine {
     // KMK -->
     // A tabular "Alternative" field has its own list syntax. Keep commas inside ordinary titles.
     private val alternativeField = Regex("""^Alternative\s*[:：|]\s*(.+)$""", RegexOption.IGNORE_CASE)
-    private val spacedMiddleDot = Regex("""\s+·\s+""")
-    // KMK <--
     private val headerRegex = Regex(
-        """^(?:альтернативн\p{L}*\s+названи\p{L}*|други\p{L}*\s+названи\p{L}*|синоним\p{L}*|alternative\s+(?:titles?|names?)|alt\.?\s+titles?|also\s+known\s+as|associated\s+names?|other\s+(?:names?|titles?)|original\s+titles?|оригинальн\p{L}*\s+названи\p{L}*|别名|又名|其他名称|其他名稱|原名|別名|原題|別タイトル|다른\s*제목|대체\s*제목|원제)\s*[:：\-]?\s*(.*)$""",
+        """^(?:альтернативн\p{L}*\s+названи\p{L}*|альт\.?\s*названи\p{L}*|други\p{L}*\s+(?:названи|наименовани)\p{L}*|синонимы?|alternative\s+(?:titles?|names?)|alt\.?\s+(?:titles?|names?)|also\s+known\s+as|associated\s+names?|other\s+(?:names?|titles?)|original\s+titles?|оригинальн\p{L}*\s+названи\p{L}*|别名|又名|其他名称|其他名稱|原名|別名|原題|別タイトル|다른\s*제목|대체\s*제목|원제)\s*(?:[:：|–—-]\s*(.*))?$""",
         RegexOption.IGNORE_CASE,
     )
     private val metaLineRegex = Regex(
-        """^(?:original|translated|publication|updated|status|statistics|score|rating|votes|follows|reviews|comments|chapters|description|external\s+links?|uploaders?|author|artist|genres?|tags?|year|type|serialization|publisher|source|статус|автор|художник|жанры?|теги|год|перевод|издатель|описание|ссылки|глав)\s*[:：]""",
+        """^(?:original|translated|publication|updated|status|statistics|score|rating|votes|follows|reviews|comments|chapters|description|synopsis|summary|external\s+links?|uploaders?|authors?|artists?|genres?|tags?|year|type|serialization|publisher|source|статус|авторы?|художники?|жанры?|теги|год(?:\s+выпуска)?|перевод(?:чики?)?|издатель|описание|синопсис|сюжет|ссылки|главы?|тип|рейтинг|формат|возрастное\s+ограничение|примечание|команды?)(?:\s*[:：|–—-]|$)""",
         RegexOption.IGNORE_CASE,
     )
+    private val lineBreak = Regex("""(?i)<br\s*/?>|</?(?:p|div|li)\b[^>]*>""")
+    private val formatting = Regex("""(?i)</?(?:b|strong|i|em|u)>|\[/?(?:b|i|u)]""")
+    private val aliasSeparator = Regex("""\s+[/／·]\s+|[|;•；｜]""")
+    private val columnComma = Regex("""[,，]\s*""")
+    private val link = Regex("""(?i)(?:https?://|www\.)\S+""")
+
+    /** Only alternate-name fields can supply aliases. The synopsis and credits never identify a work. */
+    private fun splitAliases(raw: String): List<String> {
+        val entries = link.replace(raw, "").split(aliasSeparator)
+        return entries.flatMap { entry ->
+            val names = entry.split(columnComma)
+            val scripts = names.mapNotNull { name ->
+                name.firstOrNull { it.isLetter() }?.let { Character.UnicodeScript.of(it.code) }
+            }
+            if (names.size >= 3 && scripts.distinct().size >= 2 && names.all { it.trim().length >= 3 }) {
+                names
+            } else {
+                listOf(entry)
+            }
+        }
+    }
+
+    /** Composite display headings are only hints for the duplicate review, never migration proof. */
+    fun displayAliases(raw: String): List<String> {
+        if ('/' !in raw && '／' !in raw && '|' !in raw && '｜' !in raw) return emptyList()
+        val parts = raw.split(aliasSeparator).map { it.trim() }
+        return parts.takeIf { it.size > 1 && it.all { part -> part.length >= 3 } }.orEmpty()
+    }
+    // KMK <--
     private val bulletStartRegex = Regex("""^[•·\-–—*◦▪‣]\s*""")
     private val ALT_STOP_WORDS = setOf(
         "описание", "нет описания", "описание отсутствует", "синопсис", "сюжет",
@@ -244,89 +287,43 @@ object TakimiTitleEngine {
 
     fun extractAltTitles(description: String?): List<String> {
         if (description.isNullOrBlank()) return emptyList()
-        val lines = description.lines().map { it.trim() }
+        // KMK -->
+        val text = description.replace(lineBreak, "\n").replace(formatting, "")
+            .replace("&nbsp;", " ").replace('\u00a0', ' ').replace("&amp;", "&")
         val rawChunks = mutableListOf<String>()
-
-        val firstIdx = lines.indexOfFirst { it.isNotBlank() }
-        if (firstIdx >= 0) {
-            val firstLine = lines[firstIdx]
-            val secondLine = lines.drop(firstIdx + 1).firstOrNull { it.isNotBlank() }.orEmpty()
-            val looksLikeMetaNext = secondLine.startsWith("★") ||
-                secondLine.startsWith("☆") ||
-                secondLine.lowercase().startsWith("альтернатив") ||
-                secondLine.lowercase().startsWith("другие назван") ||
-                secondLine.lowercase().contains("голосов")
-            val looksLikeTitleLine = firstLine.length in 3..78 &&
-                '★' !in firstLine &&
-                '☆' !in firstLine &&
-                '.' !in firstLine &&
-                '!' !in firstLine &&
-                '?' !in firstLine &&
-                "http" !in firstLine.lowercase() &&
-                firstLine.count { it == ',' } <= 1 &&
-                !metaLineRegex.containsMatchIn(firstLine) &&
-                looksLikeMetaNext
-            if (looksLikeTitleLine && headerRegex.matchEntire(firstLine) == null) {
-                rawChunks.add(firstLine)
-            }
-        }
-
-        var i = 0
-        while (i < lines.size) {
-            // KMK -->
-            val field = alternativeField.matchEntire(lines[i])?.groupValues?.get(1)
+        var inBlock = false
+        var collected = 0
+        var bullets = false
+        for (raw in text.lineSequence()) {
+            val line = raw.trim()
+            val field = alternativeField.matchEntire(line) ?: headerRegex.matchEntire(line)
             if (field != null) {
-                val entries = field.split(", ")
-                // Treat comma-separated fragments as a multilingual list only with evidence of different scripts.
-                val scripts = entries.mapNotNull { name -> name.firstOrNull { it.isLetter() }?.let { Character.UnicodeScript.of(it.code) } }
-                if (entries.size >= 3 && scripts.distinct().size >= 2 && entries.all { it.length >= 3 }) {
-                    rawChunks.addAll(entries)
-                } else {
-                    rawChunks.add(field)
-                }
-                i++
+                val inline = field.groupValues[1].trim()
+                if (inline.isNotEmpty()) rawChunks.add(inline)
+                inBlock = inline.isEmpty()
+                collected = 0
+                bullets = false
                 continue
             }
-            // KMK <--
-            val m = headerRegex.matchEntire(lines[i])
-            if (m != null) {
-                val inlineRest = m.groupValues.getOrNull(1).orEmpty().trim()
-                if (inlineRest.isNotEmpty()) {
-                    rawChunks.add(inlineRest)
-                } else {
-                    var j = i + 1
-                    if (j < lines.size && lines[j].isBlank()) j++
-                    val blockStart = j
-                    var collected = 0
-                    while (j < lines.size && j < blockStart + 40) {
-                        val nextLine = lines[j]
-                        if (nextLine.isBlank()) {
-                            if (collected > 0) break
-                            j++
-                            continue
-                        }
-                        // KMK -->
-                        if (alternativeField.matches(nextLine)) break
-                        // KMK <--
-                        if (metaLineRegex.containsMatchIn(nextLine) || headerRegex.matches(nextLine)) break
-                        val isBullet = bulletStartRegex.containsMatchIn(nextLine) || nextLine.endsWith("•")
-                        if (!isBullet && collected >= 4) break
-                        if (!isBullet && nextLine.length > 140 && '/' !in nextLine && '|' !in nextLine && ';' !in nextLine) break
-                        rawChunks.add(nextLine)
-                        collected++
-                        j++
-                    }
-                    i = j - 1
-                }
+            if (!inBlock) continue
+            if (line.isBlank() && collected == 0) continue
+            val bullet = bulletStartRegex.containsMatchIn(line) || line.endsWith("•")
+            val entry = line.replace(bulletStartRegex, "").trim()
+            if (entry.isBlank() || metaLineRegex.containsMatchIn(entry) || link.containsMatchIn(entry) ||
+                '★' in entry || '☆' in entry || (bullets && !bullet) || collected >= 40 ||
+                (!bullet && (collected >= 4 || entry.endsWith('.') || (entry.length > 140 && !aliasSeparator.containsMatchIn(entry))))
+            ) {
+                inBlock = false
+                continue
             }
-            i++
+            rawChunks.add(entry)
+            bullets = bullet
+            collected++
         }
 
         return rawChunks
-            // KMK -->
-            .flatMap { if ('·' in it) it.split(spacedMiddleDot) else listOf(it) }
+            .flatMap(::splitAliases)
             // KMK <--
-            .flatMap { it.split('/', '|', ';', '•', '；', '｜') }
             .map { part ->
                 part.trim()
                     .replace(bulletStartRegex, "")
@@ -339,7 +336,10 @@ object TakimiTitleEngine {
                 part.length in 3..85 &&
                     !metaLineRegex.containsMatchIn(part) &&
                     "http" !in low &&
+                    // KMK -->
+                    '★' !in part && '☆' !in part && normalize(part).isNotEmpty() &&
                     low !in ALT_STOP_WORDS
+                // KMK <--
             }
             .distinctBy { normalize(it) }
     }

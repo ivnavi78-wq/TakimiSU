@@ -448,7 +448,9 @@ fun TakimiLibraryDuplicatesDialog(
         }
         list.forEach { item ->
             if (item.pairKey !in checkedMap) {
-                checkedMap[item.pairKey] = true
+                // KMK -->
+                checkedMap[item.pairKey] = item.pair.selectedByDefault
+                // KMK <--
             }
         }
     }
@@ -489,7 +491,7 @@ fun TakimiLibraryDuplicatesDialog(
         dismissedCount = TakimiLibraryAudit.getDismissedDuplicatesCount()
     }
 
-    val selectedItems = items.filter { checkedMap[it.pairKey] != false }
+    val selectedItems = items.filter { checkedMap[it.pairKey] == true }
 
     if (confirmBatchMerge) {
         AlertDialog(
@@ -627,7 +629,7 @@ fun TakimiLibraryDuplicatesDialog(
                     loading -> Text("Сканирование библиотеки...", style = MaterialTheme.typography.bodySmall)
                     items.isEmpty() -> Text("Скрытых дублей на разных источниках не найдено.", style = MaterialTheme.typography.bodyMedium)
                     else -> items.forEach { item ->
-                        val isChecked = checkedMap[item.pairKey] != false
+                        val isChecked = checkedMap[item.pairKey] == true
                         val keepFirst = item.recommendedKeepFirst
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
