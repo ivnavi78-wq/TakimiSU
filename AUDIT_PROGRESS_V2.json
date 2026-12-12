@@ -86,7 +86,7 @@
           {
             "task": "Verified APK/signature/upload baseline",
             "state": "done",
-            "evidence": "CI85 / Build167: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48280370844"
+            "evidence": "CI85 / Build167: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48280370844 · Сборка 200, ca347c5b3, https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48989785378 и https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48991198270. Сверены подпись, код версии и хеши пяти APK. https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-200. Установка на телефоне остаётся открытой."
           },
           {
             "task": "Inventory, SQLite and benchmark at CI86",

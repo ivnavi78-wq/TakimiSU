@@ -1,5 +1,9 @@
 # TakimiSU — открытые задачи аудита
 
+## Тестовая сборка 200 · 12 декабря 2026 года
+
+P-001 и P-053. [Тестовое обновление 200](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-200) доступно через «Больше → Информация → Проверить обновления». На телефоне остаётся подтвердить обновление поверх имеющейся версии с сохранением библиотеки, путей к главам и настроек.
+
 ## Аудит Android 16 и 17 · 12 декабря 2026 года
 
 По состоянию на [`c078e2486`](https://github.com/ivnavi78-wq/TakimiSU/commit/c078e2486f072b5fee4a2cacc1aadea8ac89cd9b) приняты [DB-01](audit/audit-70.md#db-01), [DB-02](audit/audit-70.md#db-02), [DB-04](audit/audit-70.md#db-04), [DB-07](audit/audit-70.md#db-07), [P-016](audit/audit-70.md#p-016), [P-017](audit/audit-70.md#p-017), [P-019](audit/audit-70.md#p-019), [RAD-01](audit/audit-70.md#rad-01), [P-028](audit/audit-70.md#p-028). Метки ниже относятся к предыдущим срезам.
