@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       candidate:
-        description: Signed TakimiSU dev version to install over 197
+        description: Signed TakimiSU dev version to install over 198
         type: string
-        default: '198'
+        default: '199'
 
 permissions:
   contents: read
@@ -35,8 +35,8 @@ jobs:
             image: system-images;android-37.0;google_apis_ps16k;x86_64
             page: 16384
     env:
-      R7A_BASE: '197'
-      R7A_CANDIDATE: ${{ inputs.candidate || '198' }}
+      R7A_BASE: '198'
+      R7A_CANDIDATE: ${{ inputs.candidate || '199' }}
       R7A_API: ${{ matrix.api }}
       R7A_IMAGE: ${{ matrix.image }}
       R7A_PAGE: ${{ matrix.page }}
@@ -61,6 +61,12 @@ jobs:
               echo "b8dea3eac8b3dfa1fc420cce8fa63d2846315e1eed665d31505b13b73a1c5f07  $RUNNER_TEMP/candidate.zip" | sha256sum -c -
               unzip -p "$RUNNER_TEMP/candidate.zip" app-x86_64-devRelease.apk > "$RUNNER_TEMP/$build.apk"
               digest=sha256:e34e2bcd4076dac311406a6e9b05beca060ea2de80d7ded5dc17ac4f1af93bfd
+            elif [[ "$build" == 199 ]]; then
+              # Unpublished feedback candidate. Pin the archive and selected APK independently.
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16588024310/zip" > "$RUNNER_TEMP/candidate.zip"
+              echo "fdca3fac0d9752041923421572d798bf1c41022c7b942bc62d29efd7d9550641  $RUNNER_TEMP/candidate.zip" | sha256sum -c -
+              unzip -p "$RUNNER_TEMP/candidate.zip" app-x86_64-devRelease.apk > "$RUNNER_TEMP/$build.apk"
+              digest=sha256:41cfae0066a7efb5db881f3047ba3409ac426f06a423dc0c38d518a7ab8ede1a
             else
               exit 1
             fi
