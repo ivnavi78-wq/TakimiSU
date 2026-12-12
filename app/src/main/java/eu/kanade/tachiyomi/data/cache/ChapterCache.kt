@@ -214,6 +214,7 @@ class ChapterCache(
                         checkActive()
                         val count = input.read(buffer)
                         if (count == -1) break
+                        if (count == 0) throw IOException("Image read stalled")
                         output.write(buffer, 0, count)
                         written += count
                     }
@@ -235,6 +236,9 @@ class ChapterCache(
     }
 
     fun clear(): Int {
+        // KMK --> A reader opened before Clear must not put its signed page URLs back on exit.
+        pageListSessions.invalidateAll()
+        // KMK <--
         var deletedFiles = 0
         cacheDir.listFiles()?.forEach {
             if (removeFileFromCache(it.name)) {
@@ -268,7 +272,9 @@ class ChapterCache(
     }
 
     private fun getKey(chapter: Chapter): String {
-        return "${chapter.mangaId}${chapter.url}"
+        // KMK --> Concatenation let (1, "23") and (12, "3") share one cache entry.
+        return "pages:${chapter.mangaId}:${chapter.url}"
+        // KMK <--
     }
 }
 

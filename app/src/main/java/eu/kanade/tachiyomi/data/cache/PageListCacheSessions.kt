@@ -22,6 +22,14 @@ internal class PageListCacheSessions<K : Any> {
         }
     }
 
+    // KMK -->
+    fun invalidateAll() {
+        for (stripe in stripes) {
+            synchronized(stripe) { stripe.sessions.clear() }
+        }
+    }
+    // KMK <--
+
     /** Retire even if writing fails. An older loader can never become current again. */
     fun finish(session: Session<K>, write: () -> Unit = {}): Boolean {
         val stripe = stripe(session.key)

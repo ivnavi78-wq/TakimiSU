@@ -48,4 +48,16 @@ class PageListCacheSessionsTest {
         assertFalse(sessions.finish(old))
         assertTrue(sessions.finish(sessions.begin("chapter")))
     }
+
+    // KMK -->
+    @Test
+    fun `clear retires existing page lists but allows a new reader to cache the chapter`() {
+        val sessions = PageListCacheSessions<Int>()
+        val old = (0 until 128).map(sessions::begin)
+        sessions.invalidateAll()
+        val current = sessions.begin(41)
+        old.forEach { assertFalse(sessions.finish(it) { error("Cache repopulated after clear") }) }
+        assertTrue(sessions.finish(current))
+    }
+    // KMK <--
 }
