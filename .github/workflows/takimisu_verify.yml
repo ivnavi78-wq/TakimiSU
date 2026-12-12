@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# R6 reader motion, adaptive display policy, timer and storage cleanup.
+# R6 reader banner edits, scan pipeline, cancellable page reads and double-page retries.
 
 on:
   push:

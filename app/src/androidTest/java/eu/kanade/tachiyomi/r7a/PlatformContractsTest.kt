@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.r7a
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.SystemClock
 import android.view.FrameMetrics
@@ -38,9 +39,13 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.reader.BannerEdit
+import eu.kanade.tachiyomi.ui.reader.BannerHashEntry
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.ReaderTimer
+import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
 import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
+import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
 import eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.L2RPagerViewer
@@ -55,6 +60,7 @@ import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.protobuf.ProtoBuf
+import okio.Buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -518,6 +524,122 @@ class PlatformContractsTest {
             instrumentation.runOnMainSync { resumed()?.finish() }
             registry.value = original
             shell("wm user-rotation free")
+        }
+    }
+
+    @Test
+    fun readerImageRules() {
+        fun page(alpha: Boolean): ByteArray {
+            val bmp = Bitmap.createBitmap(576, 600, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = android.graphics.Canvas(bmp)
+                val ink = android.graphics.Paint()
+                canvas.drawColor(Color.GRAY)
+                for (i in 0..8) {
+                    ink.color = if (i % 2 == 0) Color.DKGRAY else Color.LTGRAY
+                    canvas.drawRect(i * 64f, 8f, (i + 1) * 64f, 600f, ink)
+                }
+                ink.color = Color.BLACK
+                canvas.drawRect(0f, 0f, 576f, 1f, ink)
+                ink.color = Color.WHITE
+                canvas.drawRect(0f, 240f, 576f, 360f, ink)
+                if (alpha) bmp.setPixel(200, 60, Color.TRANSPARENT) else bmp.setHasAlpha(false)
+                val png = java.io.ByteArrayOutputStream()
+                check(bmp.compress(Bitmap.CompressFormat.PNG, 100, png))
+                return png.toByteArray()
+            } finally {
+                bmp.recycle()
+            }
+        }
+
+        val png = page(alpha = false)
+        val source = Buffer().write(png)
+        val banners = TakimiBannerFilterStore
+        banners.init(context)
+        val previous = banners.exportEntriesStrict()
+        val hash = checkNotNull(banners.pageHash { png.inputStream() })
+        val group = "R6-second-team-".repeat(5)
+        val scoped = BannerHashEntry(hash, scanlator = group, edgeOnly = true)
+        val global = BannerHashEntry(hash)
+        try {
+            assertEquals(BannerEdit.SAVED, banners.addRule(scoped))
+            assertTrue(banners.isBlocked(source, group, 0, 8))
+            assertFalse(banners.isBlocked(source, group, 3, 8))
+            assertFalse(banners.isBlocked(source, "other", 0, 8))
+            val reviewed = banners.exportEntriesStrict()
+            assertEquals(BannerEdit.SAVED, banners.addRule(global))
+            assertEquals(BannerEdit.STALE, banners.clearRules(reviewed))
+            assertTrue(banners.isBlocked(source, "other", 3, 8))
+            assertEquals(BannerEdit.SAVED, banners.removeRule(global))
+            assertEquals(BannerEdit.STALE, banners.removeRule(global))
+            assertEquals(reviewed, banners.exportEntriesStrict())
+            assertArrayEquals(png, source.clone().readByteArray())
+        } finally {
+            banners.removeRule(scoped)
+            banners.removeRule(global)
+        }
+        assertEquals(previous, banners.exportEntriesStrict())
+
+        val scans = TakimiScanEnhancer
+        val prefs = Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
+        val filters = listOf(
+            scans.GAP_TRIM_PREF_KEY,
+            scans.SEAM_TRIM_PREF_KEY,
+            scans.SMART_AMOLED_BW_PREF_KEY,
+            scans.SHARPEN_PREF_KEY,
+        ).map { prefs.getBoolean(it, false) }
+        val original = filters.map { if (it.isSet()) it.get() else null }
+        try {
+            filters.forEach { it.set(true) }
+            val drawable = scans.processImageForDisplay(context.resources, source, true, prefs) as BitmapDrawable
+            try {
+                assertEquals(507, drawable.bitmap.height)
+                assertFalse(drawable.bitmap.hasAlpha())
+                assertEquals(Color.BLACK, drawable.bitmap.getPixel(120, 251))
+            } finally {
+                drawable.bitmap.recycle()
+            }
+            val encoded = scans.processImageSource(Buffer().write(png), true, prefs)
+            val decoded = encoded.inputStream().use { checkNotNull(android.graphics.BitmapFactory.decodeStream(it)) }
+            try {
+                assertEquals(507, decoded.height)
+                assertEquals(Color.BLACK, decoded.getPixel(120, 251))
+            } finally {
+                decoded.recycle()
+            }
+            val transparent = scans.processImageForDisplay(
+                context.resources,
+                Buffer().write(page(alpha = true)),
+                true,
+                prefs,
+            ) as BitmapDrawable
+            try {
+                assertEquals(Color.TRANSPARENT, transparent.bitmap.getPixel(200, 59))
+                assertEquals(Color.WHITE, transparent.bitmap.getPixel(120, 251))
+            } finally {
+                transparent.bitmap.recycle()
+            }
+            val invalid = Buffer().writeUtf8("not an image")
+            assertTrue(scans.processImageSource(invalid, true, prefs) === invalid)
+            assertEquals("not an image", invalid.readUtf8())
+            val interrupted = Buffer().write(png)
+            var result: Bitmap? = null
+            try {
+                scans.processImageForDisplay(
+                    context.resources,
+                    interrupted,
+                    true,
+                    prefs,
+                    onFinalBitmap = { result = it },
+                    checkActive = { if (result != null) throw kotlinx.coroutines.CancellationException("detached") },
+                )
+                error("Cancelled page was published")
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                assertTrue(checkNotNull(result).isRecycled)
+                assertArrayEquals(png, interrupted.readByteArray())
+            }
+        } finally {
+            filters.forEachIndexed { i, pref -> original[i]?.let { pref.set(it) } ?: pref.delete() }
         }
     }
 

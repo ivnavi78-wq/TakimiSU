@@ -99,7 +99,7 @@ jobs:
           package=app.takimisu.dev
           test_class=eu.kanade.tachiyomi.r7a.PlatformContractsTest
           failed=0
-          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore; do
+          for method in seedQueue verifyQueueInNewProcess decodeReaderFormats selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore; do
             adb shell am force-stop "$package"
             if timeout 180 adb shell am instrument -w -r -e class "$test_class#$method" "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "evidence/$method.txt" &&
               grep -Eq '^OK \(1 test\)' "evidence/$method.txt"; then
