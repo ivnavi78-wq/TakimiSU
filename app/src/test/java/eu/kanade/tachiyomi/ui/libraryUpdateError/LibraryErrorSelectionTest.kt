@@ -1,12 +1,28 @@
 package eu.kanade.tachiyomi.ui.libraryUpdateError
 
+import eu.kanade.presentation.libraryUpdateError.components.LibraryUpdateErrorUiModel
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.libraryUpdateError.model.LibraryUpdateErrorWithRelations
+import tachiyomi.domain.libraryUpdateErrorMessage.model.LibraryUpdateErrorMessage
 
 // KMK -->
 class LibraryErrorSelectionTest {
+    @Test
+    fun `mixed source actions separate access errors from obsolete URLs and skip unrelated failures`() {
+        val messages = listOf("HTTP 404. Войдите в аккаунт", "HTTP 401", "Серия со старого API/URL", "HTTP 404", "HTTP 451", "timeout")
+            .mapIndexed { i, text -> LibraryUpdateErrorMessage(i.toLong(), text) }
+        val items = messages.map { (id, _) ->
+            LibraryUpdateErrorItem(LibraryUpdateErrorWithRelations(id, "Fixture", 8, true, null, 0, id, id, 0), "Fixture", false)
+        }
+        val state = LibraryUpdateErrorScreenState(items = items, messages = messages)
+        val header = state.getUiModel(emptySet()).first() as LibraryUpdateErrorUiModel.Header
+        assertEquals(items.take(2), header.login)
+        assertEquals(items.slice(2..3), header.repair)
+        assertEquals(items, header.entries)
+    }
+
     @Test
     fun `live removals and regrouping cannot redirect range selection to stale rows`() {
         val items = (1L..6L).map { id ->

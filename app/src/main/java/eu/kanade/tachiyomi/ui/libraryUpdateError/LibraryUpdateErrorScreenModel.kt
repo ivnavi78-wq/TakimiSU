@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import eu.kanade.presentation.libraryUpdateError.components.LibraryUpdateErrorUiModel
+import eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
@@ -126,11 +127,27 @@ data class LibraryUpdateErrorScreenState(
 
     fun getUiModel(collapsed: Set<Long>): List<LibraryUpdateErrorUiModel> = buildList {
         val labels = messages.associate { it.id to it.message }
+        // KMK --> Classify once per distinct message, including mixed groups in the default source view.
+        val kinds = mutableMapOf<Long, RadarErrorPolicy.Kind>()
+        fun kind(item: LibraryUpdateErrorItem) = kinds.getOrPut(item.error.messageId) {
+            RadarErrorPolicy.classify(labels[item.error.messageId].orEmpty())
+        }
+        // KMK <--
         val groups = items.groupBy { if (bySource) it.error.mangaSource else it.error.messageId }
         groups.forEach { (id, entries) ->
             val title = if (bySource) entries.first().sourceName else labels[id] ?: "Неизвестная ошибка"
             val expanded = selectionMode || id !in collapsed
-            add(LibraryUpdateErrorUiModel.Header(id, title, entries, expanded))
+            // KMK -->
+            val actionable = if (expanded && !selectionMode) entries else emptyList()
+            val repair = actionable.filter {
+                when (kind(it)) {
+                    RadarErrorPolicy.Kind.MISSING_SOURCE, RadarErrorPolicy.Kind.URL_CHANGED -> true
+                    else -> false
+                }
+            }
+            val login = actionable.filter { kind(it) == RadarErrorPolicy.Kind.AUTH_REQUIRED }
+            add(LibraryUpdateErrorUiModel.Header(id, title, entries, expanded, repair, login))
+            // KMK <--
             if (expanded) {
                 entries.forEach { item ->
                     val detail = if (bySource) labels[item.error.messageId] ?: "Неизвестная ошибка" else item.sourceName

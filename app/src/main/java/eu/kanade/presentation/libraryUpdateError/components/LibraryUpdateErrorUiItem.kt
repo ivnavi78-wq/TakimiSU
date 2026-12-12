@@ -52,12 +52,13 @@ import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorItem
-import eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy
+import eu.kanade.tachiyomi.ui.libraryUpdateError.snapshot
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrors
 import tachiyomi.domain.libraryUpdateError.model.LibraryUpdateErrorWithRelations
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
@@ -96,11 +97,12 @@ internal fun LazyListScope.libraryUpdateErrorUiItems(
                         errorMessage = uiModel.errorMessage,
                         count = uiModel.entries.size,
                         expanded = uiModel.expanded,
-                        bySource = bySource,
                         onToggle = { onToggle(uiModel.id) },
                         groupItems = uiModel.entries,
                         // KMK -->
-                        onRepair = { onRepair(uiModel.entries) },
+                        loginItems = uiModel.login,
+                        repairCount = uiModel.repair.size,
+                        onRepair = { onRepair(uiModel.repair) },
                         // KMK <--
                         selectionMode = selectionMode,
                     )
@@ -270,11 +272,12 @@ private fun TakimiErrorGroupHeader(
     modifier: Modifier,
     errorMessage: String,
     count: Int,
-    bySource: Boolean,
     expanded: Boolean,
     onToggle: () -> Unit,
     groupItems: List<LibraryUpdateErrorItem>,
     // KMK -->
+    loginItems: List<LibraryUpdateErrorItem>,
+    repairCount: Int,
     onRepair: () -> Unit,
     // KMK <--
     selectionMode: Boolean,
@@ -288,10 +291,29 @@ private fun TakimiErrorGroupHeader(
     var submitting by remember(groupMangaIds) { mutableStateOf(false) }
     // KMK <--
     // KMK -->
-    val kind = remember(bySource, errorMessage) {
-        if (bySource) null else RadarErrorPolicy.classify(errorMessage)
+    fun retry(rows: List<LibraryUpdateErrorItem>) {
+        if (submitting) return
+        submitting = true
+        scope.launch {
+            try {
+                val ids = rows.map { it.error.mangaId }.toSet()
+                val current = withIOContext { Injekt.get<GetLibraryUpdateErrors>().snapshot(ids) }
+                if (rows.any { it.error.snapshot() != current[it.error.mangaId] }) {
+                    context.toast(KMR.strings.takimi_update_retry_changed)
+                } else if (LibraryUpdateJob.startNow(context = context, mangaIds = ids.toList())) {
+                    context.toast(context.contextString(KMR.strings.takimi_update_retry_started, ids.size))
+                } else {
+                    context.toast(MR.strings.update_already_running)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                context.toast(KMR.strings.takimi_update_start_failed)
+            } finally {
+                submitting = false
+            }
+        }
     }
-    val showSmartRepair = kind == RadarErrorPolicy.Kind.URL_CHANGED || kind == RadarErrorPolicy.Kind.MISSING_SOURCE
     // KMK <--
 
     Surface(
@@ -316,32 +338,17 @@ private fun TakimiErrorGroupHeader(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilledTonalButton(
-                        enabled = !submitting,
-                        onClick = {
-                            submitting = true
-                            scope.launch {
-                                try {
-                                    if (LibraryUpdateJob.startNow(context = context, mangaIds = groupMangaIds)) {
-                                        context.toast(context.contextString(KMR.strings.takimi_update_retry_started, groupMangaIds.size))
-                                    } else {
-                                        context.toast(MR.strings.update_already_running)
-                                    }
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (_: Exception) {
-                                    context.toast(KMR.strings.takimi_update_start_failed)
-                                } finally {
-                                    submitting = false
-                                }
-                            }
-                        },
-                    ) {
+                    FilledTonalButton(enabled = !submitting, onClick = { retry(groupItems) }) {
                         Text(stringResource(KMR.strings.takimi_update_retry_group, groupMangaIds.size))
                     }
-                    if (!bySource && showSmartRepair) {
+                    if (loginItems.isNotEmpty() && loginItems.size < count) {
+                        TextButton(enabled = !submitting, onClick = { retry(loginItems) }) {
+                            Text(stringResource(KMR.strings.takimi_update_retry_login, loginItems.size))
+                        }
+                    }
+                    if (repairCount > 0) {
                         TextButton(onClick = onRepair) {
-                            Text(stringResource(KMR.strings.takimi_update_repair_group, groupMangaIds.size))
+                            Text(stringResource(KMR.strings.takimi_update_repair_group, repairCount))
                         }
                     }
                     if (singleSource != null) {
@@ -378,6 +385,10 @@ sealed class LibraryUpdateErrorUiModel {
         val errorMessage: String,
         val entries: List<LibraryUpdateErrorItem>,
         val expanded: Boolean,
+        // KMK -->
+        val repair: List<LibraryUpdateErrorItem>,
+        val login: List<LibraryUpdateErrorItem>,
+        // KMK <--
     ) : LibraryUpdateErrorUiModel()
 
     data class Item(val item: LibraryUpdateErrorItem, val detail: String) : LibraryUpdateErrorUiModel()
