@@ -2,7 +2,10 @@ package eu.kanade.tachiyomi.data.backup
 
 import android.content.Context
 import android.net.Uri
+import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.restore.portablePayload
 import eu.kanade.tachiyomi.data.track.TrackerManager
+import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
 import kotlinx.coroutines.CancellationException
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
@@ -64,11 +67,29 @@ class BackupFileValidator(
             .map { it.name }
             .sorted()
 
-        return Results(missingSources, missingTrackers)
+        // KMK --> Reuse the decoded file. A damaged optional notice cannot block native library recovery.
+        checkCancelled()
+        val omitted = previewFrozenOmissions(backup.backupPreferences)
+        checkCancelled()
+        return Results(missingSources, missingTrackers, omitted)
+        // KMK <--
     }
 
     data class Results(
         val missingSources: List<String>,
         val missingTrackers: List<String>,
+        // KMK --> Null means that the optional notice could not be read.
+        val omittedFrozen: Int? = 0,
+        // KMK <--
     )
 }
+
+// KMK -->
+internal fun previewFrozenOmissions(preferences: List<BackupPreference>): Int? = try {
+    portablePayload(preferences)?.let(TakimiBackupManager::previewOmittedFrozen) ?: 0
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
+}
+// KMK <--

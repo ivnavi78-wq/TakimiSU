@@ -382,6 +382,22 @@ object TakimiBackupManager {
         return res.matchedMangaCount
     }
 
+    // KMK --> The preview reads only the top-level notice. Full validation still runs before restore.
+    @Serializable
+    private data class ArchiveNotice(
+        val app: String = APP_SIGNATURE,
+        val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
+        val unconfirmedFrozenCount: Int = 0,
+    )
+
+    internal fun previewOmittedFrozen(raw: String): Int {
+        val notice = parseJson.decodeFromString<ArchiveNotice>(raw)
+        require(notice.app == APP_SIGNATURE && notice.schemaVersion in 2..CURRENT_SCHEMA_VERSION)
+        require(notice.unconfirmedFrozenCount >= 0)
+        return notice.unconfirmedFrozenCount
+    }
+    // KMK <--
+
     /** Decode before any restore writes; the native backup payload need not enter SharedPreferences. */
     internal fun decodePortableSnapshot(raw: String): TakimiPortableTachibkSnapshot {
         val root = parseJson.parseToJsonElement(raw) as? JsonObject ?: error("Invalid portable backup root")

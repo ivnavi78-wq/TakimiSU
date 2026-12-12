@@ -504,11 +504,14 @@
     <string name="takimi_queue_unfinished">Без итога</string>
     <string name="takimi_backup_partial_freeze">Файл записан и проверен. Не вошло старых отметок заморозки — %1$d. Они остались на устройстве. Проверь их на экране создания копии и создай новую.</string>
     <string name="takimi_restore_partial_title">Восстановлено из частичной копии</string>
+    <string name="takimi_restore_notice_unreadable">Не удалось проверить дополнительные данные TakimiSU. Библиотеку можно восстановить отдельно.</string>
     <string name="takimi_restore_omitted_freeze">В исходном файле отсутствовали старые отметки заморозки (%1$d). Проверь их на устройстве, где создана копия.</string>
     <string name="takimi_backup_partial_status">Создана частичная копия</string>
     <string name="takimi_backup_success_status">Восстановление завершено</string>
     <string name="takimi_freeze_review_backup">Старые отметки заморозки (%1$d) требуют сверки. Если полки изменились, часть отметок может не попасть в копию.</string>
     <string name="takimi_freeze_review_count">Осталось проверить — %1$d</string>
+    <string name="takimi_freeze_select_links">Выбрать все привязки (%1$d)</string>
+    <string name="takimi_freeze_select_stale">Выбрать все отметки для снятия (%1$d)</string>
     <string name="takimi_freeze_review_summary">Подтвердить привязки — %1$d. Удалить старые отметки — %2$d. Для удалённых отметок перестанет работать автовозврат на прежние полки. Тайтлы, полки и главы сохранятся.</string>
     <string name="takimi_freeze_review_unavailable">Нет однозначного совпадения для %1$d отметок. Они останутся на устройстве без изменений.</string>
     <string name="takimi_freeze_review_removed">Вне библиотеки · снять старую отметку</string>

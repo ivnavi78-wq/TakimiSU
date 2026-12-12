@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.backup.restore
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.IntPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
+import eu.kanade.tachiyomi.data.backup.previewFrozenOmissions
 import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -13,6 +14,19 @@ class PortablePayloadTest {
     private val key = TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY
 
     // KMK -->
+    @Test
+    fun `preview distinguishes fifteen omissions from old backups and damaged optional data`() {
+        fun entry(value: String) = BackupPreference(key, StringPreferenceValue(value))
+        val partial = entry("""{"prefs":{"ints":{"unconfirmedFrozenCount":2}},"unconfirmedFrozenCount":15}""")
+        assertEquals(15, previewFrozenOmissions(listOf(partial)))
+        assertEquals(0, previewFrozenOmissions(emptyList()))
+        assertEquals(0, previewFrozenOmissions(listOf(entry("""{"schemaVersion":2}"""))))
+        assertNull(previewFrozenOmissions(listOf(partial, partial)))
+        assertNull(previewFrozenOmissions(listOf(entry("{"))))
+        assertNull(previewFrozenOmissions(listOf(entry("""{"unconfirmedFrozenCount":-1}"""))))
+        assertNull(previewFrozenOmissions(listOf(entry("""{"app":"Unknown","unconfirmedFrozenCount":15}"""))))
+    }
+
     @Test
     fun `omissions in the file do not create a new error or mask a real failure`() {
         assertEquals("worker_success", restoreOutcome(0, 0))

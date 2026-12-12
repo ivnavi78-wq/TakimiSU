@@ -843,6 +843,15 @@ internal fun FrozenReviewDialog(onClose: () -> Unit) {
             failed = true
         }
     }
+    val groups = remember(entries) {
+        entries.orEmpty().groupBy { it.canDiscard }
+            .mapValues { (_, rows) -> rows.map { it.record.mangaId }.toSet() }
+    }
+    val reviewList = rememberLazyListState()
+    val confirmationList = rememberLazyListState()
+    LaunchedEffect(confirming) {
+        if (confirming) confirmationList.scrollToItem(0)
+    }
     val selected = entries.orEmpty().filter { it.record.mangaId in chosen }
     val discarded = selected.count { it.canDiscard }
     val unavailable = records.values.count { it.needsIdentityRepair } - entries.orEmpty().size
@@ -857,7 +866,10 @@ internal fun FrozenReviewDialog(onClose: () -> Unit) {
             when {
                 failed -> Text(stringResource(KMR.strings.takimi_freeze_review_failed))
                 entries == null -> androidx.compose.material3.CircularProgressIndicator()
-                else -> LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                else -> LazyColumn(
+                    modifier = Modifier.heightIn(max = 400.dp),
+                    state = if (confirming) confirmationList else reviewList,
+                ) {
                     if (confirming) {
                         item {
                             Text(stringResource(KMR.strings.takimi_freeze_review_summary, selected.size - discarded, discarded))
@@ -866,6 +878,30 @@ internal fun FrozenReviewDialog(onClose: () -> Unit) {
                         item { Text(stringResource(KMR.strings.takimi_freeze_review_unavailable, unavailable)) }
                     } else if (entries.orEmpty().isEmpty()) {
                         item { Text(stringResource(KMR.strings.takimi_freeze_no_candidates)) }
+                    }
+                    if (!confirming) {
+                        for (discard in listOf(false, true)) {
+                            val ids = groups[discard] ?: continue
+                            if (ids.size < 2) continue
+                            item(key = "select_$discard") {
+                                val checked = chosen.containsAll(ids)
+                                Row(
+                                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                        .toggleable(checked, role = Role.Checkbox) {
+                                            chosen = if (it) chosen + ids else chosen - ids
+                                        },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(end = 12.dp))
+                                    val label = if (discard) KMR.strings.takimi_freeze_select_stale else KMR.strings.takimi_freeze_select_links
+                                    Text(
+                                        stringResource(label, ids.size),
+                                        color = if (discard) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                }
+                            }
+                        }
                     }
                     val rows = if (confirming) selected else entries.orEmpty()
                     items(rows.size, key = { rows[it].record.mangaId }) { index ->

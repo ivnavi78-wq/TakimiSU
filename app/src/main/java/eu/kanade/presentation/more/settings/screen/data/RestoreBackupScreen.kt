@@ -155,6 +155,33 @@ class RestoreBackupScreen(
                         }
                     }
                 }
+                // KMK --> Show inherited omissions before the user starts writing to the library.
+                val omitted = state.omittedFrozen
+                if (state.canRestore && omitted != 0) {
+                    item(key = "archive_notice") {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                        ) {
+                            Row(
+                                Modifier.padding(16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Outlined.Warning, null)
+                                Text(
+                                    if (omitted == null) {
+                                        stringResource(KMR.strings.takimi_restore_notice_unreadable)
+                                    } else {
+                                        stringResource(KMR.strings.takimi_restore_omitted_freeze, omitted)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+                // KMK <--
                 if (state.sources.isNotEmpty()) {
                     item(key = "sources") {
                         MissingComponents(stringResource(KMR.strings.restore_sources_count, state.sources.size), state.sources)
@@ -294,7 +321,9 @@ private class RestoreBackupScreenModel(
             return
         }
         mutableState.update {
-            it.copy(validating = false, sources = results.missingSources, trackers = results.missingTrackers)
+            // KMK -->
+            it.copy(validating = false, sources = results.missingSources, trackers = results.missingTrackers, omittedFrozen = results.omittedFrozen)
+            // KMK <--
         }
     }
 
@@ -305,6 +334,9 @@ private class RestoreBackupScreenModel(
         val failure: dev.icerock.moko.resources.StringResource? = null,
         val sources: List<String> = emptyList(),
         val trackers: List<String> = emptyList(),
+        // KMK -->
+        val omittedFrozen: Int? = 0,
+        // KMK <--
         val options: RestoreOptions = RestoreOptions(),
     ) {
         val canRestore: Boolean get() = !validating && failure == null
