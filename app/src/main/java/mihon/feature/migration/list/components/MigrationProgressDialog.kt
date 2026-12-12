@@ -34,7 +34,7 @@ import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable
-fun MigrationProgressDialog(progress: Progress, onStop: () -> Unit, onDone: () -> Unit) {
+fun MigrationProgressDialog(progress: Progress, onStop: () -> Unit, onDone: () -> Unit, onRetry: () -> Unit) {
     val finished = progress.currentTitle == null
     if (progress.total == 1) {
         Dialog(
@@ -46,20 +46,20 @@ fun MigrationProgressDialog(progress: Progress, onStop: () -> Unit, onDone: () -
                     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                     color = MaterialTheme.colorScheme.surface,
                 ) {
-                    TransferContent(progress, onStop, onDone)
+                    TransferContent(progress, onStop, onDone, onRetry)
                 }
             }
         }
     } else {
         BackHandler { if (finished) onDone() }
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Box(Modifier.systemBarsPadding()) { TransferContent(progress, onStop, onDone) }
+            Box(Modifier.systemBarsPadding()) { TransferContent(progress, onStop, onDone, onRetry) }
         }
     }
 }
 
 @Composable
-private fun TransferContent(progress: Progress, onStop: () -> Unit, onDone: () -> Unit) {
+private fun TransferContent(progress: Progress, onStop: () -> Unit, onDone: () -> Unit, onRetry: () -> Unit) {
     val single = progress.total == 1
     val finished = progress.currentTitle == null
     var showFailures by rememberSaveable { mutableStateOf(false) }
@@ -144,6 +144,13 @@ private fun TransferContent(progress: Progress, onStop: () -> Unit, onDone: () -
             }
         }
         if (finished) {
+            // KMK -->
+            if (progress.failures > 0) {
+                TextButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(KMR.strings.transfer_retry_failed))
+                }
+            }
+            // KMK <--
             Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text(stringResource(KMR.strings.transfer_done)) }
         } else if (!single && completed + 1 < progress.total) {
             TextButton(onClick = onStop, enabled = !progress.stopRequested, modifier = Modifier.fillMaxWidth()) {

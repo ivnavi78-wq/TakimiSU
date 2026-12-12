@@ -330,7 +330,7 @@ class MigrationListScreenModel(
             currentTitle = first.first.manga.title,
             route = "${first.first.source} → ${first.second.source}",
         )
-        if (!mutableState.compareAndSet(initial, initial.copy(dialog = progress))) return
+        if (!mutableState.compareAndSet(initial, initial.copy(dialog = progress, completedTargetId = null))) return
         val flags = preferences.migrationFlags().get() - MigrationFlag.REMOVE_DOWNLOAD
         val confirmedFlags = if (!dialog.copy && removeDownloads) flags + MigrationFlag.REMOVE_DOWNLOAD else flags
         screenModelScope.launchIO {
@@ -345,16 +345,23 @@ class MigrationListScreenModel(
                         presetFlags = confirmedFlags,
                         throttleFunc = throttleManager::throttle,
                     )
+                    // KMK -->
                     if (dialog.matches.size == 1) {
-                        mutableState.update { it.copy(completedTargetId = match.manga.id) }
+                        val target = match.manga
+                        val current = getManga.await(target.id)
+                        val verifiedId = current?.takeIf {
+                            it.favorite && it.source == target.source && it.url == target.url
+                        }?.id
+                        mutableState.update { it.copy(completedTargetId = verifiedId) }
                     }
+                    // KMK <--
                     removeManga(item)
                     item.migrationScope.cancel()
                     true
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    logcat(LogPriority.WARN, throwable = e)
+                    logcat(LogPriority.WARN) { "Migration failed: ${e.javaClass.simpleName}" }
                     false
                 }
                 val next = dialog.matches.getOrNull(index + 1)
@@ -362,7 +369,7 @@ class MigrationListScreenModel(
                     val active = state.dialog as? Dialog.Progress ?: return@update state
                     val finished = next == null || active.stopRequested
                     val updated = active.copy(
-                        results = active.results.add(TransferResult(item.manga.title, succeeded)),
+                        results = active.results.add(TransferResult(item.manga.id, item.manga.title, succeeded)),
                         failures = active.failures + if (succeeded) 0 else 1,
                         currentTitle = if (finished) null else next?.first?.manga?.title,
                         route = if (!finished && next != null) "${next.first.source} → ${next.second.source}" else "",
@@ -384,6 +391,34 @@ class MigrationListScreenModel(
             state.copy(dialog = progress.copy(stopRequested = true))
         }
     }
+
+    // KMK -->
+    /** Reopen confirmation only for failed owners. Successful and unprocessed rows stay out. */
+    fun retryFailures() {
+        mutableState.update { current ->
+            val result = current.dialog as? Dialog.Progress ?: return@update current
+            val ids = result.retryIds()
+            if (ids.isEmpty()) return@update current
+            val retry = current.items.mapNotNull { item ->
+                if (item.manga.id !in ids) return@mapNotNull null
+                (item.searchResult.value as? SearchResult.Success)?.let { item to it }
+            }
+            current.copy(
+                dialog = if (retry.isEmpty()) {
+                    null
+                } else {
+                    Dialog.Migrate(
+                        copy = result.copying,
+                        matches = retry,
+                        skippedCount = ids.size - retry.size,
+                        removeDownloads = false,
+                    )
+                },
+                completedTargetId = null,
+            )
+        }
+    }
+    // KMK <--
 
     fun closeTransferResult() {
         val current = state.value
@@ -486,7 +521,7 @@ class MigrationListScreenModel(
         val chapterCount: Int,
     )
 
-    data class TransferResult(val title: String, val succeeded: Boolean)
+    data class TransferResult(val mangaId: Long, val title: String, val succeeded: Boolean)
 
     sealed interface Dialog {
         data class Migrate(
@@ -503,7 +538,13 @@ class MigrationListScreenModel(
             val results: PersistentList<TransferResult> = persistentListOf(),
             val failures: Int = 0,
             val stopRequested: Boolean = false,
-        ) : Dialog
+        ) : Dialog {
+            fun retryIds(): Set<Long> = if (currentTitle != null) {
+                emptySet()
+            } else {
+                results.filterNot { it.succeeded }.mapTo(mutableSetOf()) { it.mangaId }
+            }
+        }
         data object Exit : Dialog
 
         // KMK -->

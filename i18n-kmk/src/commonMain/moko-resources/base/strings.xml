@@ -380,6 +380,7 @@
     <string name="transfer_copy_ok">Скопировано</string>
     <string name="transfer_move_ok">Перенесено</string>
     <string name="transfer_unprocessed">Остановлено. Осталось %1$d</string>
+    <string name="transfer_retry_failed">Повторить неудачные переносы</string>
     <string name="transfer_done">Готово</string>
     <string name="transfer_stopping">Остановимся после текущего тайтла</string>
     <string name="transfer_stop">Остановить после тайтла</string>

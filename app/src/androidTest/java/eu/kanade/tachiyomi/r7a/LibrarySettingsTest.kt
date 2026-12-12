@@ -19,6 +19,10 @@ import eu.kanade.tachiyomi.r7a.FixtureUi.visible
 import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.view.setComposeContent
+import kotlinx.collections.immutable.persistentListOf
+import mihon.feature.migration.list.MigrationListScreenModel.Dialog.Progress
+import mihon.feature.migration.list.MigrationListScreenModel.TransferResult
+import mihon.feature.migration.list.components.MigrationProgressDialog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -67,6 +71,32 @@ internal object FixtureUi {
 class LibrarySettingsTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
+
+    @Test
+    fun failedMigrationConfirmation() {
+        val results = persistentListOf(TransferResult(4, "Same", true), TransferResult(6, "Same", false))
+        val finished = Progress(3, false, null, "", results, failures = 1, stopRequested = true)
+        check(finished.retryIds() == setOf(6L))
+        check(finished.copy(currentTitle = "running").retryIds().isEmpty())
+        val retry = java.util.concurrent.CountDownLatch(1)
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        val activity = instrumentation.startActivitySync(intent) as MainActivity
+        try {
+            instrumentation.runOnMainSync {
+                activity.setComposeContent {
+                    MigrationProgressDialog(finished, {}, {}, { retry.countDown() })
+                }
+            }
+            visible("Обработано 2 из 3")
+            visible("Перенесено 1")
+            tap("Ошибок 1")
+            visible("Все ошибки")
+            tap("Повторить неудачные переносы")
+            check(retry.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
 
     @Test
     fun diagnosticsAndConcurrency() {

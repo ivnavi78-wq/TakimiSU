@@ -105,7 +105,7 @@ class MigrationListScreen(
         }
         val progress = state.dialog as? MigrationListScreenModel.Dialog.Progress
         if (progress != null && progress.total > 1) {
-            MigrationProgressDialog(progress, screenModel::stopAfterTitle, screenModel::closeTransferResult)
+            MigrationProgressDialog(progress, screenModel::stopAfterTitle, screenModel::closeTransferResult, screenModel::retryFailures)
             return
         }
         MigrationListScreenContent(
@@ -142,6 +142,7 @@ class MigrationListScreen(
                     progress = dialog,
                     onStop = screenModel::stopAfterTitle,
                     onDone = screenModel::closeTransferResult,
+                    onRetry = screenModel::retryFailures,
                 )
             }
             MigrationListScreenModel.Dialog.Exit -> {
