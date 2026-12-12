@@ -3,15 +3,20 @@ package eu.kanade.presentation.more.settings.screen.debug
 import android.os.Build
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.profileinstaller.ProfileVerifier
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -30,6 +35,8 @@ import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import mihon.core.common.FeatureFlags
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
+import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -50,7 +57,7 @@ class DebugInfoScreen : Screen() {
                         title = "Диагностика и схемы",
                         preferenceItems = persistentListOf(
                             Preference.PreferenceItem.TextPreference(
-                                title = WorkerInfoScreen.TITLE,
+                                title = stringResource(KMR.strings.takimi_jobs_title),
                                 subtitle = "Выполняемые, запланированные и завершённые задачи",
                                 onClick = { navigator.push(WorkerInfoScreen()) },
                             ),
@@ -73,6 +80,26 @@ class DebugInfoScreen : Screen() {
 
         val installationIdPref = remember { Injekt.get<BasePreferences>().installationId() }
         val installationId by installationIdPref.collectAsState()
+        // KMK -->
+        var confirmReset by remember { mutableStateOf(false) }
+        var revealId by remember(installationId) { mutableStateOf(false) }
+        if (confirmReset) {
+            AlertDialog(
+                onDismissRequest = { confirmReset = false },
+                title = { Text(stringResource(KMR.strings.takimi_id_reset)) },
+                text = { Text(stringResource(KMR.strings.takimi_id_explain)) },
+                dismissButton = {
+                    TextButton(onClick = { confirmReset = false }) { Text(stringResource(MR.strings.action_cancel)) }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmReset = false
+                        scope.launch { installationIdPref.set(FeatureFlags.newInstallationId()) }
+                    }) { Text(stringResource(KMR.strings.takimi_debug_run)) }
+                },
+            )
+        }
+        // KMK <--
 
         return Preference.PreferenceGroup(
             title = "App info",
@@ -86,26 +113,23 @@ class DebugInfoScreen : Screen() {
                     subtitle = AboutScreen.getFormattedBuildTime(),
                 ),
                 Preference.PreferenceItem.TextPreference(
-                    title = "Installation ID",
-                    subtitle = installationId,
+                    // KMK -->
+                    title = stringResource(KMR.strings.takimi_id_title),
+                    subtitle = if (revealId) installationId else stringResource(KMR.strings.takimi_id_hint),
                     widget = {
-                        IconButton(
-                            onClick = {
-                                scope.launch {
-                                    installationIdPref.set(FeatureFlags.newInstallationId())
-                                }
-                            },
-                        ) {
+                        IconButton(onClick = { confirmReset = true }) {
                             Icon(
                                 imageVector = Icons.Outlined.Autorenew,
                                 tint = MaterialTheme.colorScheme.primary,
-                                contentDescription = null,
+                                contentDescription = stringResource(KMR.strings.takimi_id_reset),
                             )
                         }
                     },
                     onClick = {
-                        context.copyToClipboard(installationId, installationId)
+                        if (revealId) context.copyToClipboard(installationId, installationId)
+                        revealId = !revealId
                     },
+                    // KMK <--
                 ),
                 getProfileVerifierPreference(),
                 Preference.PreferenceItem.TextPreference(

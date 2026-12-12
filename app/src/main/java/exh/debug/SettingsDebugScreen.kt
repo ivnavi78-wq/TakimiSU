@@ -82,6 +82,7 @@ class SettingsDebugScreen : Screen() {
         }
 
         val filter = query.trim()
+        val states = remember(scope) { DebugToggles.entries.associateWith { it.asPref(scope) } }
         val toggles = DebugToggles.entries.filter {
             (it != DebugToggles.ENABLE_DEBUG_OVERLAY || isDebugBuildType || BuildConfig.BUILD_TYPE == "releaseTest") &&
                 (context.stringResource(it.label).contains(filter, true) || it.name.contains(filter, true))
@@ -110,7 +111,7 @@ class SettingsDebugScreen : Screen() {
                 if (toggles.isNotEmpty()) {
                     item { Heading(stringResource(KMR.strings.takimi_debug_toggles)) }
                     items(toggles, key = { it.name }) { toggle ->
-                        var checked by remember(toggle, scope) { toggle.asPref(scope) }
+                        var checked by states.getValue(toggle)
                         TextPreferenceWidget(
                             title = stringResource(toggle.label),
                             subtitle = if (checked != toggle.default) stringResource(KMR.strings.takimi_debug_changed) else null,

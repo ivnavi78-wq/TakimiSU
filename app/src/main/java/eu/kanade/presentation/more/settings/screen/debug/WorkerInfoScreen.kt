@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.plus
@@ -57,12 +58,14 @@ import java.time.ZoneId
 
 class WorkerInfoScreen : Screen() {
 
-    companion object {
-        const val TITLE = "Worker info"
-    }
-
     @Composable
     override fun Content() {
+        // KMK -->
+        val title = stringResource(KMR.strings.takimi_jobs_title)
+        val activeLabel = stringResource(KMR.strings.takimi_jobs_active)
+        val waitingLabel = stringResource(KMR.strings.takimi_jobs_waiting)
+        val finishedLabel = stringResource(KMR.strings.takimi_jobs_finished)
+        // KMK <--
         val context = LocalContext.current
         val navigator = LocalNavigator.currentOrThrow
 
@@ -74,7 +77,7 @@ class WorkerInfoScreen : Screen() {
         Scaffold(
             topBar = {
                 AppBar(
-                    title = TITLE,
+                    title = title,
                     navigateUp = navigator::pop,
                     actions = {
                         AppBarActions(
@@ -83,7 +86,7 @@ class WorkerInfoScreen : Screen() {
                                     title = stringResource(MR.strings.action_copy_to_clipboard),
                                     icon = Icons.Default.ContentCopy,
                                     onClick = {
-                                        context.copyToClipboard(TITLE, "Running:\n$running\n\nEnqueued:\n$enqueued\n\nFinished:\n$finished")
+                                        context.copyToClipboard(title, "$activeLabel:\n$running\n\n$waitingLabel:\n$enqueued\n\n$finishedLabel:\n$finished")
                                     },
                                 ),
                             ),
@@ -96,9 +99,9 @@ class WorkerInfoScreen : Screen() {
             LazyColumn(
                 contentPadding = contentPadding + PaddingValues(horizontal = 16.dp),
             ) {
-                item { WorkerSection(title = "Running", text = running) }
-                item { WorkerSection(title = "Enqueued", text = enqueued) }
-                item { WorkerSection(title = "Finished", text = finished, initiallyExpanded = false) }
+                item { WorkerSection(title = activeLabel, text = running) }
+                item { WorkerSection(title = waitingLabel, text = enqueued) }
+                item { WorkerSection(title = finishedLabel, text = finished, initiallyExpanded = false) }
             }
         }
     }
@@ -143,7 +146,7 @@ class WorkerInfoScreen : Screen() {
             .stateIn(ioCoroutineScope, SharingStarted.WhileSubscribed(), "")
 
         val enqueued = workManager
-            .getWorkInfosFlow(WorkQuery.fromStates(WorkInfo.State.ENQUEUED))
+            .getWorkInfosFlow(WorkQuery.fromStates(WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED))
             .map(::constructString)
             .stateIn(ioCoroutineScope, SharingStarted.WhileSubscribed(), "")
 
@@ -158,7 +161,12 @@ class WorkerInfoScreen : Screen() {
                         appendLine(" - $it")
                     }
                     appendLine("State: ${workInfo.state}")
-                    if (workInfo.state == WorkInfo.State.ENQUEUED) {
+                    // KMK -->
+                    if (workInfo.runAttemptCount > 0) {
+                        appendLine("Attempts: ${workInfo.runAttemptCount}")
+                        appendLine("Stop reason: ${workInfo.stopReason}")
+                    }
+                    if (workInfo.state == WorkInfo.State.ENQUEUED && workInfo.nextScheduleTimeMillis != Long.MAX_VALUE) {
                         val timestamp = LocalDateTime.ofInstant(
                             Instant.ofEpochMilli(workInfo.nextScheduleTimeMillis),
                             ZoneId.systemDefault(),
@@ -169,8 +177,8 @@ class WorkerInfoScreen : Screen() {
                                 ),
                             )
                         appendLine("Next scheduled run: $timestamp")
-                        appendLine("Attempt #${workInfo.runAttemptCount + 1}")
                     }
+                    // KMK <--
                     appendLine()
                 }
             }
