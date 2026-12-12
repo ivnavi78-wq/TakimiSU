@@ -21,6 +21,9 @@ internal object RadarErrorPolicy {
             ?: bareStatus.matchEntire(msg)?.value?.toIntOrNull()
         return when {
             code == 451 -> Kind.ACCESS_RESTRICTED
+            // KMK -->
+            eu.kanade.tachiyomi.network.SourceFailureSignal.requestsLogin(msg) -> Kind.AUTH_REQUIRED
+            // KMK <--
             "авториз" in msg || "login" in msg || "webview" in msg ||
                 "authentication" in msg || "unauthorized" in msg ||
                 code == 401 || code == 403 -> Kind.AUTH_REQUIRED

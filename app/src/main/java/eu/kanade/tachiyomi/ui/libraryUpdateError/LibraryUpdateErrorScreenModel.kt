@@ -11,6 +11,7 @@ import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.libraryUpdateError.interactor.DeleteLibraryUpdateErrors
 import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrorWithRelations
+import tachiyomi.domain.libraryUpdateError.model.LibraryUpdateError
 import tachiyomi.domain.libraryUpdateError.model.LibraryUpdateErrorWithRelations
 import tachiyomi.domain.libraryUpdateErrorMessage.interactor.GetLibraryUpdateErrorMessages
 import tachiyomi.domain.libraryUpdateErrorMessage.model.LibraryUpdateErrorMessage
@@ -85,12 +86,15 @@ class LibraryUpdateErrorScreenModel(
     private fun deleteItems(items: List<LibraryUpdateErrorItem>) {
         if (items.isEmpty()) return
         screenModelScope.launchIO {
-            deleteLibraryUpdateErrors.delete(items.map { it.error.errorId })
-            items.forEach { SourceRadar.clearBrokenError(it.error.mangaId) }
+            deleteLibraryUpdateErrors.deleteUnchanged(items.map { it.error.snapshot() }).forEach { SourceRadar.clearBrokenError(it) }
         }
     }
     // KMK <--
 }
+
+// KMK -->
+internal fun LibraryUpdateErrorWithRelations.snapshot() = LibraryUpdateError(errorId, mangaId, messageId, lastUpdate)
+// KMK <--
 
 @Immutable
 data class LibraryUpdateErrorScreenState(

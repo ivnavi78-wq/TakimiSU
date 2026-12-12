@@ -10,6 +10,11 @@ SELECT *
 FROM libraryUpdateError;
 
 -- KMK -->
+getErrorById:
+SELECT *
+FROM libraryUpdateError
+WHERE _id = :id;
+
 getFirstMangaErrorId:
 SELECT _id
 FROM libraryUpdateError

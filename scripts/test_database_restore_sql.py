@@ -141,6 +141,21 @@ class RestoreSqlTest(unittest.TestCase):
             self.db.execute(query(table, "resetIsSyncingForManga"), {"mangaId": manga_id})
 
     # KMK -->
+    def test_radar_review_detects_replaced_and_cleared_errors(self):
+        self.db.executescript(schema("libraryUpdateError", "getAllErrors"))
+        save = query("libraryUpdateError", "upsert")
+        lookup = query("libraryUpdateError", "getErrorById")
+        self.db.execute(save, {"mangaId": 9, "messageId": 1})
+        reviewed = self.db.execute(query("libraryUpdateError", "getAllErrors")).fetchone()
+        params = {"id": reviewed[0]}
+        self.assertEqual(self.db.execute(lookup, params).fetchone(), reviewed)
+        self.db.execute(save, {"mangaId": 9, "messageId": 2})
+        updated = self.db.execute(lookup, params).fetchone()
+        self.assertEqual(updated[:3], (reviewed[0], 9, 2))
+        self.assertNotEqual(updated, reviewed)
+        self.db.execute(query("libraryUpdateError", "deleteErrors").replace(":_ids", "(?)"), (reviewed[0],))
+        self.assertIsNone(self.db.execute(lookup, params).fetchone())
+
     def test_update_error_lookup_and_cleanup_are_limited_to_requested_titles(self):
         self.db.executescript(schema("libraryUpdateError", "getAllErrors"))
         for manga_id in (1, 2, 3):

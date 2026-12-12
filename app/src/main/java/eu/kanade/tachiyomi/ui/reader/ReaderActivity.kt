@@ -115,7 +115,6 @@ import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -132,7 +131,6 @@ import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
-import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.UrlUtils
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.model.MangaCover
@@ -209,7 +207,9 @@ class ReaderActivity : BaseActivity() {
         val newPage = intent.extras?.getInt("page", -1)?.takeUnless { it == -1 }
         if (newManga <= 0L || newChapter <= 0L || takimiRelaunching) return
         takimiRelaunching = true
-        takimiInitialError.value = null
+        // KMK -->
+        viewModel.clearInitialFailure()
+        // KMK <--
         if (!TakimiReaderSession.shouldPreserveSessionOnDispose()) {
             TakimiReaderSession.markRelaunchPreserveSession(resumeAutoScroll = false)
         }
@@ -285,16 +285,9 @@ class ReaderActivity : BaseActivity() {
             }
             NotificationReceiver.dismissNotification(this, manga.hashCode(), Notifications.ID_NEW_CHAPTERS)
 
-            takimiInitialPage = page
-            lifecycleScope.launchNonCancellable {
-                val initResult = viewModel.init(manga, chapter/* SY --> */, page/* SY <-- */)
-                if (!initResult.getOrDefault(false)) {
-                    val exception = initResult.exceptionOrNull() ?: IllegalStateException("Unknown err")
-                    withUIContext {
-                        setInitialChapterError(exception, manga, chapter)
-                    }
-                }
-            }
+            // KMK -->
+            viewModel.openInitialChapter(manga, chapter, page)
+            // KMK <--
         }
 
         config = ReaderConfig()
@@ -441,8 +434,14 @@ class ReaderActivity : BaseActivity() {
             }
 
             // TakimiSU v2.6a --> Broken chapter intercept right inside Reader
-            val initialErr by takimiInitialError.collectAsState()
-            initialErr?.let { (err, errMangaId, errChapterId) ->
+            // KMK -->
+            val initialErr by viewModel.initialFailure.collectAsState()
+            initialErr?.let { failure ->
+                val (err, errMangaId, errChapterId, requestedPage) = failure
+                LaunchedEffect(failure) {
+                    loadingIndicator?.let { binding.readerContainer.removeView(it) }
+                }
+                // KMK <--
                 val repairScope = rememberCoroutineScope()
                 var repairing by remember(errMangaId, errChapterId) { mutableStateOf(false) }
                 val cooldown = remember(err) { err.readerCooldown() }
@@ -493,10 +492,10 @@ class ReaderActivity : BaseActivity() {
                                                     chapterId = errChapterId,
                                                 )
                                             if (!isFinishing && !isDestroyed &&
-                                                takimiInitialError.value == Triple(err, errMangaId, errChapterId)
+                                                viewModel.initialFailure.value === failure
                                             ) {
                                                 if (ok) {
-                                                    takimiInitialError.value = null
+                                                    viewModel.clearInitialFailure()
                                                 } else {
                                                     toast("Рабочая замена на других источниках не найдена")
                                                 }
@@ -505,7 +504,7 @@ class ReaderActivity : BaseActivity() {
                                             throw e
                                         } catch (e: Exception) {
                                             if (!isFinishing && !isDestroyed &&
-                                                takimiInitialError.value == Triple(err, errMangaId, errChapterId)
+                                                viewModel.initialFailure.value === failure
                                             ) {
                                                 toast("Не удалось выполнить поиск замены")
                                             }
@@ -524,8 +523,10 @@ class ReaderActivity : BaseActivity() {
                             TextButton(
                                 enabled = !repairing && remainingMs == 0L,
                                 onClick = {
-                                    takimiInitialError.value = null
-                                    val retryIntent = newIntent(this@ReaderActivity, errMangaId, errChapterId)
+                                    viewModel.clearInitialFailure()
+                                    // KMK --> Keep a bookmark or explicit page across retries.
+                                    val retryIntent = newIntent(this@ReaderActivity, errMangaId, errChapterId, requestedPage)
+                                    // KMK <--
                                     startActivity(retryIntent)
                                 },
                             ) {
@@ -1288,39 +1289,6 @@ class ReaderActivity : BaseActivity() {
         // AM (DISCORD) -->
         updateDiscordRPC(exitingReader = false)
         // <-- AM (DISCORD)
-    }
-
-    /**
-     * Called from the presenter if the initial load couldn't load the pages of the chapter. In
-     * this case the activity is closed and a toast is shown to the user.
-     */
-    private val takimiInitialError = MutableStateFlow<Triple<Throwable, Long, Long>?>(null)
-    private var takimiInitialPage: Int? = null
-
-    private fun setInitialChapterError(
-        error: Throwable,
-        mangaId: Long = intent?.extras?.getLong("manga", -1L) ?: -1L,
-        chapterId: Long = intent?.extras?.getLong("chapter", -1L) ?: -1L,
-    ) {
-        val cooldown = error.readerCooldown()
-        if (cooldown != null) {
-            logcat(LogPriority.INFO) { "Reader request deferred by cooldown" }
-        } else {
-            logcat(LogPriority.ERROR, error)
-        }
-        if (mangaId > 0L && cooldown == null) {
-            val errMsg = error.message.orEmpty()
-            if (errMsg.isNotBlank()) {
-                eu.kanade.tachiyomi.ui.manga.SourceRadar.markBrokenError(mangaId, errMsg)
-            }
-        }
-        if (mangaId > 0L && chapterId > 0L && !isFinishing && !isDestroyed) {
-            runCatching { binding.readerContainer.removeView(loadingIndicator) }
-            takimiInitialError.value = Triple(error, mangaId, chapterId)
-        } else {
-            finish()
-            toast(if (cooldown != null) stringResource(KMR.strings.takimi_reader_wait) else error.message)
-        }
     }
 
     /**

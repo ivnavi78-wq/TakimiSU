@@ -53,8 +53,7 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorItem
 import eu.kanade.tachiyomi.ui.libraryUpdateError.TakimiErrorRepairDialog
-import eu.kanade.tachiyomi.ui.manga.RadarErrorCategory
-import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
@@ -282,11 +281,13 @@ private fun TakimiErrorGroupHeader(
     var submitting by remember(groupMangaIds) { mutableStateOf(false) }
     // KMK <--
     val lowMsg = errorMessage.lowercase()
-    val errorCat = SourceRadar.classifyErrorMessage(errorMessage)
-    val showSmartRepair = errorCat == RadarErrorCategory.URL_OR_404 ||
-        errorCat == RadarErrorCategory.DEAD_OR_MISSING_SOURCE
+    // KMK -->
+    val kind = remember(errorMessage) { RadarErrorPolicy.classify(errorMessage) }
+    val showSmartRepair = kind == RadarErrorPolicy.Kind.URL_CHANGED || kind == RadarErrorPolicy.Kind.MISSING_SOURCE
+    // KMK <--
     var showGroupRepair by remember(errorMessage) { mutableStateOf(false) }
-    val showWebView = "webview" in lowMsg ||
+    // KMK -->
+    val showWebView = kind == RadarErrorPolicy.Kind.AUTH_REQUIRED || "webview" in lowMsg ||
         "авториз" in lowMsg ||
         "войдит" in lowMsg ||
         "login" in lowMsg ||
@@ -301,6 +302,7 @@ private fun TakimiErrorGroupHeader(
         "таймаут" in lowMsg ||
         "timeout" in lowMsg ||
         "предохранител" in lowMsg
+    // KMK <--
 
     Surface(
         modifier = modifier.fillMaxWidth(),

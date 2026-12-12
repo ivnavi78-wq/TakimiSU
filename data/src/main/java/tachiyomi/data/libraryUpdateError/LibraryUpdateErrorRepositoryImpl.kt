@@ -9,6 +9,22 @@ class LibraryUpdateErrorRepositoryImpl(
     private val handler: DatabaseHandler,
 ) : LibraryUpdateErrorRepository {
 
+    // KMK --> An upsert can change the message without changing the row ID.
+    override suspend fun isCurrent(error: LibraryUpdateError): Boolean =
+        handler.awaitOneOrNull { libraryUpdateErrorQueries.getErrorById(error.id, libraryUpdateErrorMapper) } == error
+
+    override suspend fun deleteUnchanged(errors: List<LibraryUpdateError>): List<Long> {
+        if (errors.isEmpty()) return emptyList()
+        return handler.await(inTransaction = true) {
+            val current = errors.distinctBy { it.id }.filter { expected ->
+                libraryUpdateErrorQueries.getErrorById(expected.id, libraryUpdateErrorMapper).executeAsOneOrNull() == expected
+            }
+            current.map { it.id }.chunked(500).forEach { libraryUpdateErrorQueries.deleteErrors(_ids = it) }
+            current.map { it.mangaId }
+        }
+    }
+    // KMK <--
+
     override suspend fun getAll(): List<LibraryUpdateError> {
         return handler.awaitList {
             libraryUpdateErrorQueries.getAllErrors(libraryUpdateErrorMapper)

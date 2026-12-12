@@ -442,6 +442,43 @@ class ReaderViewModel @JvmOverloads constructor(
         return manga == null
     }
 
+    // KMK --> One initial request per reader session, including across Activity recreation.
+    internal data class InitialFailure(
+        val error: Throwable,
+        val mangaId: Long,
+        val chapterId: Long,
+        val requestedPage: Int?,
+    )
+
+    private var initialLoadStarted = false
+    private val mutableInitialFailure = MutableStateFlow<InitialFailure?>(null)
+    internal val initialFailure = mutableInitialFailure.asStateFlow()
+
+    internal fun clearInitialFailure() {
+        mutableInitialFailure.value = null
+    }
+
+    @androidx.annotation.MainThread
+    internal fun openInitialChapter(mangaId: Long, chapterId: Long, page: Int?) {
+        if (initialLoadStarted) return
+        initialLoadStarted = true
+        viewModelScope.launch {
+            val result = init(mangaId, chapterId, page)
+            if (result.getOrDefault(false)) return@launch
+            val error = result.exceptionOrNull() ?: IllegalStateException("Unknown err")
+            if (error.readerCooldown() != null) {
+                logcat(LogPriority.INFO) { "Reader request deferred by cooldown" }
+            } else {
+                logcat(LogPriority.ERROR, error)
+                error.message?.takeIf { it.isNotBlank() }?.let {
+                    eu.kanade.tachiyomi.ui.manga.SourceRadar.markBrokenError(mangaId, it)
+                }
+            }
+            mutableInitialFailure.value = InitialFailure(error, mangaId, chapterId, page)
+        }
+    }
+    // KMK <--
+
     /**
      * Initializes this presenter with the given [mangaId] and [initialChapterId]. This method will
      * fetch the manga from the database and initialize the initial chapter.

@@ -8,6 +8,10 @@ class GetLibraryUpdateErrors(
     private val libraryUpdateErrorRepository: LibraryUpdateErrorRepository,
 ) {
 
+    // KMK -->
+    suspend fun isCurrent(error: LibraryUpdateError): Boolean = libraryUpdateErrorRepository.isCurrent(error)
+    // KMK <--
+
     fun subscribe(): Flow<List<LibraryUpdateError>> {
         return libraryUpdateErrorRepository.getAllAsFlow()
     }

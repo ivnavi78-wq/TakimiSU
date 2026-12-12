@@ -67,6 +67,14 @@ internal data class SourceFailureSignal(
         }
         // KMK <--
 
+        // KMK --> The worker and Radar must agree on login prompts that arrive with a 404.
+        fun requestsLogin(message: String): Boolean = matchesLoginPrompt(urlText.replace(message.trim().lowercase(), ""))
+
+        private fun matchesLoginPrompt(text: String): Boolean =
+            authRequirement.containsMatchIn(text) || russianAuthRequirement.containsMatchIn(text) ||
+                text.trim() in setOf("authentication", "authorization", "login required", "авторизация")
+        // KMK <--
+
         fun from(error: Throwable): SourceFailureSignal {
             val causes = generateSequence(error) { it.cause?.takeUnless { cause -> cause === it } }.take(8).toList()
             val messages = causes.map { urlText.replace(it.message.orEmpty().trim().lowercase(), "") }
@@ -75,12 +83,9 @@ internal data class SourceFailureSignal(
                     (explicitStatus.find(msg)?.groupValues?.get(1) ?: bareStatus.matchEntire(msg)?.value)
                         ?.toIntOrNull()
                 }
-            val auth = code == 401 || (
-                (code == null || code in setOf(403, 404)) && messages.any {
-                    authRequirement.containsMatchIn(it) || russianAuthRequirement.containsMatchIn(it) ||
-                        it.trim() in setOf("authentication", "authorization", "login required", "авторизация")
-                }
-                )
+            // KMK -->
+            val auth = code == 401 || ((code == null || code == 403 || code == 404) && messages.any(::matchesLoginPrompt))
+            // KMK <--
             val challenge = causes.any { it.javaClass.simpleName == "CloudflareBypassException" } ||
                 messages.any {
                     it.trim() in setOf("cloudflare", "captcha", "ddos", "just a moment") ||

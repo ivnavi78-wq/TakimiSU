@@ -5,6 +5,12 @@ import tachiyomi.domain.libraryUpdateError.model.LibraryUpdateError
 
 interface LibraryUpdateErrorRepository {
 
+    // KMK -->
+    suspend fun isCurrent(error: LibraryUpdateError): Boolean
+
+    suspend fun deleteUnchanged(errors: List<LibraryUpdateError>): List<Long>
+    // KMK <--
+
     suspend fun getAll(): List<LibraryUpdateError>
 
     fun getAllAsFlow(): Flow<List<LibraryUpdateError>>

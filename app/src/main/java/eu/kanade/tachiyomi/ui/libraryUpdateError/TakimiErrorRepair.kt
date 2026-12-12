@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.libraryUpdateError
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,6 +53,8 @@ import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.libraryUpdateError.interactor.DeleteLibraryUpdateErrors
+import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrors
+import tachiyomi.domain.libraryUpdateError.model.LibraryUpdateError
 import tachiyomi.domain.libraryUpdateErrorMessage.model.LibraryUpdateErrorMessage
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
@@ -61,7 +64,9 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
 private data class RepairScanRow(
-    val errorId: Long,
+    // KMK -->
+    val reviewedError: LibraryUpdateError,
+    // KMK <--
     val manga: Manga,
     val oldSourceName: String,
     val category: RadarErrorCategory,
@@ -178,7 +183,9 @@ fun TakimiErrorRepairDialog(
                 }
                 val progressWarn = candidate != null && maxRead > 0.0 && candidate.remoteMaxChapter + 0.001 < maxRead
                 results += RepairScanRow(
-                    errorId = errItem.error.errorId,
+                    // KMK -->
+                    reviewedError = errItem.error.snapshot(),
+                    // KMK <--
                     manga = manga,
                     oldSourceName = errItem.sourceName,
                     category = cat,
@@ -213,7 +220,10 @@ fun TakimiErrorRepairDialog(
 
             var okCount = 0
             var failCount = 0
-            val fixedMangaIds = mutableListOf<Long>()
+            // KMK -->
+            val liveErrors = Injekt.get<GetLibraryUpdateErrors>()
+            val fixedErrors = mutableListOf<LibraryUpdateError>()
+            // KMK <--
 
             for (row in selectedRows) {
                 if (!isActive) break
@@ -244,6 +254,9 @@ fun TakimiErrorRepairDialog(
                         ) {
                             return@runCatching false
                         }
+                        // KMK --> A retry may have succeeded or replaced this error with a login prompt.
+                        if (!liveErrors.isCurrent(row.reviewedError)) return@runCatching false
+                        // KMK <--
                         migrateUseCase.migrateVerifiedRadar(
                             current = current,
                             target = target,
@@ -257,19 +270,22 @@ fun TakimiErrorRepairDialog(
                 }
                 if (migrated) {
                     okCount++
-                    fixedMangaIds += row.manga.id
+                    // KMK -->
+                    fixedErrors += row.reviewedError
+                    // KMK <--
                 } else {
                     failCount++
                 }
                 progressDone++
             }
 
-            if (fixedMangaIds.isNotEmpty()) {
+            // KMK -->
+            if (fixedErrors.isNotEmpty()) {
                 withIOContext {
-                    deleteErrors.deleteMangaError(mangaIds = fixedMangaIds)
-                    fixedMangaIds.forEach { SourceRadar.clearBrokenError(it) }
+                    deleteErrors.deleteUnchanged(fixedErrors).forEach { SourceRadar.clearBrokenError(it) }
                 }
             }
+            // KMK <--
 
             val msg = if (failCount > 0) {
                 "Починено: $okCount, ошибок: $failCount (неудачные оставлены на месте)"
@@ -315,7 +331,10 @@ fun TakimiErrorRepairDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { includeTemporary = !includeTemporary }
+                                    // KMK -->
+                                    .heightIn(min = 48.dp)
+                                    .toggleable(value = includeTemporary, role = Role.Switch) { includeTemporary = it }
+                                    // KMK <--
                                     .padding(top = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -325,7 +344,9 @@ fun TakimiErrorRepairDialog(
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 )
-                                Switch(checked = includeTemporary, onCheckedChange = { includeTemporary = it })
+                                // KMK -->
+                                Switch(checked = includeTemporary, onCheckedChange = null)
+                                // KMK <--
                             }
                         }
                         Text(
@@ -383,18 +404,22 @@ fun TakimiErrorRepairDialog(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable(enabled = cand != null) {
-                                            results[idx] = row.copy(checked = !row.checked)
+                                        // KMK -->
+                                        .heightIn(min = 48.dp)
+                                        .toggleable(value = row.checked, enabled = cand != null, role = Role.Checkbox) {
+                                            results[idx] = row.copy(checked = it)
                                         }
+                                        // KMK <--
                                         .padding(vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Checkbox(
                                         checked = row.checked,
                                         enabled = cand != null,
-                                        onCheckedChange = { checked ->
-                                            results[idx] = row.copy(checked = checked)
-                                        },
+                                        // KMK -->
+                                        onCheckedChange = null,
+                                        modifier = Modifier.padding(end = 12.dp),
+                                        // KMK <--
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(

@@ -3,11 +3,23 @@ package tachiyomi.domain.libraryUpdateError.interactor
 import logcat.LogPriority
 import tachiyomi.core.common.util.lang.withNonCancellableContext
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.libraryUpdateError.model.LibraryUpdateError
 import tachiyomi.domain.libraryUpdateError.repository.LibraryUpdateErrorRepository
 
 class DeleteLibraryUpdateErrors(
     private val libraryUpdateErrorRepository: LibraryUpdateErrorRepository,
 ) {
+
+    // KMK --> Return only the manga IDs whose reviewed error was actually removed.
+    suspend fun deleteUnchanged(errors: List<LibraryUpdateError>): List<Long> = withNonCancellableContext {
+        try {
+            libraryUpdateErrorRepository.deleteUnchanged(errors)
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e)
+            emptyList()
+        }
+    }
+    // KMK <--
 
     suspend fun deleteAll() = withNonCancellableContext {
         try {

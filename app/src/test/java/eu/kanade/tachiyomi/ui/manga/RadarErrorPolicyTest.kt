@@ -16,6 +16,17 @@ class RadarErrorPolicyTest {
         assertEquals(RadarErrorCategory.TEMPORARY_OR_AUTH, RadarErrorPolicy.repairCategory("HTTP 404: login required"))
     }
 
+    // KMK -->
+    @Test
+    fun `login prompts on missing pages stay out of automatic repair`() {
+        for (prompt in listOf("Войдите в аккаунт", "Please sign in", "You are not logged in", "Authorization required")) {
+            assertEquals(RadarErrorPolicy.Kind.AUTH_REQUIRED, RadarErrorPolicy.classify("HTTP 404. $prompt"))
+            assertEquals(RadarErrorCategory.TEMPORARY_OR_AUTH, RadarErrorPolicy.repairCategory("HTTP 404. $prompt"))
+        }
+        assertEquals(RadarErrorCategory.URL_OR_404, RadarErrorPolicy.repairCategory("HTTP 404. Series not found"))
+    }
+    // KMK <--
+
     @Test
     fun `empty chapters are ambiguous`() {
         assertEquals(RadarErrorPolicy.Kind.EMPTY_CHAPTERS, RadarErrorPolicy.classify("Нет глав"))
