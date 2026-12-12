@@ -78,14 +78,33 @@ class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
             if (updated == customMangaMap) return
             // Persist even an empty map; deleting the last edit must survive restart.
             val payload = Json.encodeToString(MangaList(updated.values.map { it.toJson() }))
+            // KMK -->
+            val bytes = payload.toByteArray(Charsets.UTF_8)
             val stream = editJson.startWrite()
             try {
-                stream.write(payload.toByteArray(Charsets.UTF_8))
-                editJson.finishWrite(stream)
+                stream.write(bytes)
+                stream.fd.sync()
             } catch (e: Exception) {
                 editJson.failWrite(stream)
                 throw e
             }
+            // AtomicFile can log a failed rename and return normally. Never publish an unverified edit.
+            storageReadable = false
+            editJson.finishWrite(stream)
+            editJson.openRead().buffered().use { input ->
+                val buffer = ByteArray(8192)
+                var offset = 0
+                while (offset < bytes.size) {
+                    val count = input.read(buffer, 0, minOf(buffer.size, bytes.size - offset))
+                    check(count > 0 && java.util.Arrays.equals(buffer, 0, count, bytes, offset, offset + count)) {
+                        "Custom metadata write could not be verified"
+                    }
+                    offset += count
+                }
+                check(input.read() == -1) { "Unexpected custom metadata length" }
+            }
+            storageReadable = true
+            // KMK <--
             customMangaMap = updated
         }
     }

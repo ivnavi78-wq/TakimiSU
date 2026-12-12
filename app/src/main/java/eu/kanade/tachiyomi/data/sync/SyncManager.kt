@@ -764,8 +764,11 @@ class SyncManager(
                         ) {
                             favorites.add(remote)
                         }
-                    } else {
+                        // KMK -->
+                    } else if ((remote.favoriteModifiedAt ?: 0L) > 0L) {
+                        // readEntries may describe history outside the library without a removal event.
                         nonFavorites.add(remote)
+                        // KMK <--
                     }
                 }
             }
@@ -797,19 +800,10 @@ class SyncManager(
             // KMK <--
             nonFavorites.forEach { remote ->
                 val local = SyncSnapshotPolicy.uniqueMatch(localMangaMap[remote.source to remote.url]) ?: return@forEach
-                if (!local.favorite || remote.favorite) return@forEach
+                // KMK -->
                 currentCoroutineContext().ensureActive()
-                SyncApplyPolicy.requireUnchanged(
-                    SyncSnapshotPolicy.uniqueMatch(expectedManga[remote.source to remote.url]),
-                    local,
-                )
-                check(canApplyRemoteRemoval(local.favoriteModifiedAt, remote.favoriteModifiedAt)) {
-                    "Remote removal conflicts with local library state"
-                }
-                mangasQueries.applySyncedFavoriteRemoval(local.id)
-                // The existing favorite trigger stamps wall time; retain the actual remote event time.
-                mangasQueries.setFavoriteModifiedAt(requireNotNull(remote.favoriteModifiedAt), local.id)
-                mangasQueries.resetIsSyncingForManga(local.id)
+                applyRemoteRemoval(SyncSnapshotPolicy.uniqueMatch(expectedManga[remote.source to remote.url]), local, remote)
+                // KMK <--
             }
         }
     }
@@ -818,3 +812,20 @@ class SyncManager(
 /** A missing or tied timestamp is insufficient evidence to remove a local favorite. */
 internal fun canApplyRemoteRemoval(localTimestamp: Long?, remoteTimestamp: Long?): Boolean =
     remoteTimestamp != null && remoteTimestamp > 0L && remoteTimestamp > (localTimestamp ?: 0L)
+
+// KMK -->
+/** Called inside the same transaction that read local, including during retry. */
+internal fun tachiyomi.data.Database.applyRemoteRemoval(expected: Manga?, local: Manga, remote: BackupManga) {
+    val time = remote.favoriteModifiedAt ?: return
+    if (time <= 0L || !local.favorite || remote.favorite) return
+    check(local.source == remote.source && local.url == remote.url) { "Mismatched removal identity" }
+    SyncApplyPolicy.requireUnchanged(expected, local)
+    check(canApplyRemoteRemoval(local.favoriteModifiedAt, time)) {
+        "Remote removal conflicts with local library state"
+    }
+    mangasQueries.applySyncedFavoriteRemoval(local.id)
+    // The favorite trigger stamps wall time. Retain the remote event time instead.
+    mangasQueries.setFavoriteModifiedAt(time, local.id)
+    mangasQueries.resetIsSyncingForManga(local.id)
+}
+// KMK <--
