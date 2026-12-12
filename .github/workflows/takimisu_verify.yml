@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Check joined webtoon frames, automatic reading modes and the idle reader overlay.
+# Check migration conflicts, ordered source discovery, duplicate review and reader page-list recovery.
 
 on:
   push:

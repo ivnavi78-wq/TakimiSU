@@ -194,6 +194,16 @@ class LibrarySettingsTest {
         val finished = Progress(3, false, null, "", results, failures = 1, stopRequested = true)
         check(finished.retryIds() == setOf(6L))
         check(finished.copy(currentTitle = "running").retryIds().isEmpty())
+        // KMK -->
+        val conflict = finished.copy(
+            results = results.add(TransferResult(8, "Conflict", false, conflicts = 12, unfinished = 1)),
+            failures = 2,
+        )
+        check(conflict.conflictIds() == setOf(8L))
+        check(conflict.copy(copying = true).conflictIds().isEmpty())
+        check(conflict.copy(currentTitle = "running").conflictIds().isEmpty())
+        val copy = java.util.concurrent.CountDownLatch(1)
+        // KMK <--
         val retry = java.util.concurrent.CountDownLatch(1)
         val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         val activity = instrumentation.startActivitySync(intent) as MainActivity
@@ -209,6 +219,22 @@ class LibrarySettingsTest {
             visible("Все ошибки")
             tap("Повторить неудачные переносы")
             check(retry.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            // KMK -->
+            instrumentation.runOnMainSync {
+                activity.setComposeContent {
+                    MigrationProgressDialog(
+                        conflict.copy(total = 1, failures = 1, results = persistentListOf(conflict.results.last())),
+                        {},
+                        {},
+                        {},
+                        { copy.countDown() },
+                    )
+                }
+            }
+            visible(context.stringResource(KMR.strings.transfer_conflict, 12, 1))
+            tap(context.stringResource(KMR.strings.transfer_copy_conflicts, 1))
+            check(copy.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            // KMK <--
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }
