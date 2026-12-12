@@ -453,6 +453,9 @@
     <string name="takimi_repair_optional">Искать также при ошибках входа, ограничениях и других неоднозначных ответах</string>
     <string name="takimi_repair_targets">К проверке: %1$d</string>
     <string name="takimi_repair_omitted">Без результата проверки — %1$d. Эти тайтлы останутся в библиотеке.</string>
+    <string name="takimi_update_foreground_failed">Не удалось запустить службу для длительного обновления. Задача продолжилась в фоне.</string>
+    <string name="takimi_update_power_time">Экран погашен · %1$d с. Глубокий сон устройства за проверку · %2$d с.</string>
+    <string name="takimi_update_power_rate">Успешных проверок в минуту · экран включён %1$.1f · погашен %2$.1f</string>
     <string name="takimi_update_log_title">Последнее обновление</string>
     <string name="takimi_tail_start">До 70%% очереди · %1$d с</string>
     <string name="takimi_tail_duration">Последние 30%% · %1$d с</string>

@@ -207,6 +207,17 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             .put("version_code", BuildConfig.VERSION_CODE)
             .put("android_api", Build.VERSION.SDK_INT)
         // KMK -->
+        fun eu.kanade.tachiyomi.data.library.LibraryPowerWindow.json() = JSONObject()
+            .put("elapsed_ms", elapsedMillis)
+            .put("successful", successful)
+            .put("failed", failed)
+            .put("timeouts", timedOut)
+            .put("deferred", deferred)
+            .put("skipped", skipped)
+            .put("successful_per_minute", successesPerMinute ?: JSONObject.NULL)
+        fun eu.kanade.tachiyomi.data.library.LibraryPowerSplit.json() = JSONObject()
+            .put("interactive", interactive.json())
+            .put("non_interactive", nonInteractive.json())
         fun LibraryUpdateSummary.Latency.json() = JSONObject()
             .put("samples", samples)
             .put("p50_ms", p50)
@@ -217,6 +228,17 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             .put("scope", "chapter_update_phase")
             .put("elapsed_ms", it.elapsedMillis)
             // KMK -->
+            .put("foreground_request_accepted", it.foregroundRequestAccepted ?: JSONObject.NULL)
+            .put(
+                "power",
+                it.power?.let { power ->
+                    power.windows.json()
+                        .put("deep_sleep_ms", power.deepSleepMillis)
+                        .put("device_idle_ms", power.idleModeMillis)
+                        .put("power_save_ms", power.powerSaveMillis)
+                        .put("interactive_transitions", power.transitions)
+                } ?: JSONObject.NULL,
+            )
             .put("fetch_details", it.fetchDetails ?: JSONObject.NULL)
             .put("attempted", it.attempted ?: JSONObject.NULL)
             .put(
@@ -272,6 +294,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 .put("throttled_titles", source.throttledTitles)
                                 .put("effective_concurrency", source.effectiveConcurrency)
                                 // KMK --> Older reports do not claim either completion state.
+                                .put("power", source.power?.json() ?: JSONObject.NULL)
                                 .put("completed", source.completed ?: JSONObject.NULL)
                                 .put("remote_latency", source.remoteLatency?.json() ?: JSONObject.NULL)
                                 .put("failure_reasons", JSONObject(source.failureReasons))
@@ -662,6 +685,21 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             } else {
                                 // KMK -->
                                 UpdateSummaryOverview(summary)
+                                if (summary.foregroundRequestAccepted == false) {
+                                    Text(stringResource(KMR.strings.takimi_update_foreground_failed), color = MaterialTheme.colorScheme.error)
+                                }
+                                summary.power?.let { power ->
+                                    if (power.windows.nonInteractive.elapsedMillis >= 1000) {
+                                        Text(
+                                            stringResource(
+                                                KMR.strings.takimi_update_power_time,
+                                                power.windows.nonInteractive.elapsedMillis / 1000,
+                                                power.deepSleepMillis / 1000,
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                }
                                 summary.fetchDetails?.let { details ->
                                     Text(stringResource(if (details) KMR.strings.takimi_update_mode_full else KMR.strings.takimi_update_mode_chapters))
                                 }
@@ -765,6 +803,18 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                             // KMK -->
+                                            source.power?.let { split ->
+                                                if (split.interactive.elapsedMillis >= 15_000 && split.nonInteractive.elapsedMillis >= 15_000) {
+                                                    Text(
+                                                        stringResource(
+                                                            KMR.strings.takimi_update_power_rate,
+                                                            split.interactive.successesPerMinute ?: 0.0,
+                                                            split.nonInteractive.successesPerMinute ?: 0.0,
+                                                        ),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                    )
+                                                }
+                                            }
                                             if (source.failureReasons.isNotEmpty()) {
                                                 Text(
                                                     it.failureReasonText(failureLabels, source.failureReasons),
