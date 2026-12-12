@@ -1,0 +1,92 @@
+{
+  "verifyNumber": 113,
+  "verify": 49031363226,
+  "androidNumber": 46,
+  "android": 49033651457,
+  "jvmSha256": "0fff39a651dcbb9b23c9ca780a66d026beb4b34ad40aad1a6077094a63679ffe",
+  "jvm": {
+    "tests": 729,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 1
+  },
+  "lintSha256": "996fdd3a050b324a20020095a8d69be2c1ed4f750e69f9792acd336041fcbc6e",
+  "lint": {
+    "Warning": 185
+  },
+  "devices": [
+    {
+      "api": 36,
+      "pageBytes": 4096,
+      "sha256": "e46cf85cbb22d2b9d13af71491c44f8336ec6eae38255314c692b564eb06dc6e",
+      "passed": 68,
+      "concurrencySetting": 2,
+      "elapsedMs": 387850,
+      "successful": 1805,
+      "queued": 1805,
+      "failedMigrationConfirmation": "passed",
+      "fullLibrary": true
+    },
+    {
+      "api": 37,
+      "pageBytes": 16384,
+      "sha256": "1a941907337c8777a842472893734fa300300a58b480869e3c498008a34c2fda",
+      "passed": 68,
+      "concurrencySetting": 0,
+      "elapsedMs": 279095,
+      "successful": 1805,
+      "queued": 1805,
+      "failedMigrationConfirmation": "passed",
+      "fullLibrary": true
+    },
+    {
+      "api": 37,
+      "pageBytes": 4096,
+      "sha256": "c13dbbb84e9b85f2560d0a089dcc7ad5308ceb17e1a40dcb025f664385fa1991",
+      "passed": 68,
+      "concurrencySetting": 2,
+      "elapsedMs": 388153,
+      "successful": 1805,
+      "queued": 1805,
+      "failedMigrationConfirmation": "passed",
+      "fullLibrary": true
+    }
+  ],
+  "initialVerifyCommit": "3db9fabf6a4250736eb6aaaf681bb127224b6717",
+  "androidCommit": "3b39aa943ac3a35f09e408ab667366bac0a1c9d9",
+  "previousAndroid": {
+    "androidNumber": 45,
+    "android": 49031363216,
+    "commit": "3db9fabf6a4250736eb6aaaf681bb127224b6717",
+    "failures": [
+      {
+        "api": 37,
+        "pageBytes": 4096,
+        "test": "debugTools",
+        "artifactSha256": "02628668fdf6dec1b1faf7e5e0615a7d81480de26d5ad539e59f785ca4d6d917"
+      },
+      {
+        "api": 37,
+        "pageBytes": 16384,
+        "test": "recommendationRefresh",
+        "artifactSha256": "ebb9f124322038533f1da4ca127b23fbce7893df781bf2730b99f049304671d5"
+      }
+    ],
+    "passed": 202,
+    "total": 204
+  },
+  "diagnosticCommit": "8de01d383be5a92aa83831aadfb2f98a2104af6b",
+  "diagnosticVerifyNumber": 114,
+  "diagnosticVerify": 49032871345,
+  "diagnosticJvmSha256": "ae8206be59c5820d5362df0efdc5378e3e7f96c0a4e2dd34152f8416bc910c26",
+  "diagnosticLintSha256": "ddd3d9747a52e6a4562f2abe2b2d1b734f702317761ff660313b71eb607de6a2",
+  "diagnosticJvm": {
+    "tests": 730,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 1
+  },
+  "diagnosticLint": {
+    "Warning": 178
+  }
+}

@@ -1,5 +1,17 @@
 # TakimiSU — полезные upstream-идеи и решения о переносе
 
+## Перенос из ошибок обновления, поиск дублей и открытие глав · 13 декабря 2026 года
+
+### UP-012 · Предпросмотр покрытия прогресса перед переносом
+
+DEFER · P-021 / P-023 · P1. В TachiyomiJ2K `b83defe42` [MangaDetailsAdapter](https://github.com/Jays2Kings/tachiyomiJ2K/blob/b83defe42b2ac9f460667bda3a42fdd9d12e767e/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaDetailsAdapter.kt) вставляет диапазон пропущенных глав между соседями и при пропуске в начале. [MissingChapters](https://github.com/Jays2Kings/tachiyomiJ2K/blob/b83defe42b2ac9f460667bda3a42fdd9d12e767e/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/MissingChapters.kt) учитывает составные номера. Перенять идею видимых диапазонов. В TakimiSU выводить до переноса число сохраняемых отметок, первые пропуски и наличие следующей главы. Взять результат [ChapterMigrationPlan](domain/src/main/java/tachiyomi/domain/chapter/service/ChapterMigrationPlan.kt) по уже загруженным данным. Простая разность номеров может скрыть сезон, дробную главу или закладку. Устаревший расчёт перепроверять на записи. Критерий — при пропуске двух прочитанных глав предварительный результат совпадает с проверкой переноса, нет новых запросов к источнику и не меняется выбор.
+
+### UP-013 · Очерёдность команд перевода для каждого тайтла
+
+DEFER · P-014 / P-021 · P2. В Tegaki `344e21ff7` [ScanlatorFilter](https://github.com/MyNameHand/Tegaki/blob/344e21ff796f9762c717970c92f0cf49e9b5e8ca/app/src/main/java/eu/kanade/domain/manga/model/ScanlatorFilter.kt) хранит приоритет и исключение, группы по умолчанию упорядочены по количеству и свежести релизов. [scanlator_filtered_chapters.sq](https://github.com/MyNameHand/Tegaki/blob/344e21ff796f9762c717970c92f0cf49e9b5e8ca/data/src/main/sqldelight/tachiyomi/data/scanlator_filtered_chapters.sq) поддерживает отфильтрованные идентификаторы при записи. Для TakimiSU сначала попробовать упорядоченные предпочтения поверх [одного закрепления](app/src/main/java/eu/kanade/tachiyomi/ui/manga/TakimiScanlatorPinStore.kt). Сохранить явный выбор, старые бэкапы, начатую версию и возможность видеть все переводы. Группировать лишь точные варианты главы. SQL-триггеры усложняют запись и отдельно требуют решения для объединений. Проверить смену доступности первой команды, совпадения номеров между сезонами, восстановление и время открытия списка.
+
+Оба проекта распространяются под Apache 2.0 ([TachiyomiJ2K](https://github.com/Jays2Kings/tachiyomiJ2K/blob/b83defe42b2ac9f460667bda3a42fdd9d12e767e/LICENSE), [Tegaki](https://github.com/MyNameHand/Tegaki/blob/344e21ff796f9762c717970c92f0cf49e9b5e8ca/LICENSE)). Сторонний код не переносился. При заимствовании сохранить лицензию, применимые уведомления и атрибуцию, обозначить правки. [Другие предложения по отчёту №201](audit/feedback-201-migration.md#идеи-для-следующего-этапа).
+
 ## Аудит Android 16 и 17 · 12 декабря 2026 года
 
 В [проверенной истории Komikku и Mihon](audit/r7-architecture.md) параметр чтения вне библиотеки связан с резервной копией. Для sync учтён отдельный выбор. Явное удаление различается с чтением вне избранного, отсутствие метки времени само по себе не даёт удалить тайтл.
