@@ -1,5 +1,5 @@
 name: TakimiSU Build
-# Feedback checkpoint for queue throughput, cancellation, diagnostic consent and reader cooldown.
+# Feedback checkpoint for periodic updates, reviewed error snapshots and reader rotation.
 
 on:
   push:
