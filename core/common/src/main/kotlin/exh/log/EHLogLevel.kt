@@ -25,8 +25,11 @@ enum class EHLogLevel(val nameRes: StringResource, val description: StringResour
             context: Context,
             isDebugBuildType: Boolean = false,
         ) {
+            // KMK --> An invalid imported level cannot enable verbose logging.
             _curLogLevel = PreferenceManager.getDefaultSharedPreferences(context)
                 .getInt(EH_LOG_LEVEL_PREF, defaultLogLevel(isDebugBuildType))
+                .takeIf { it in entries.indices } ?: MINIMAL.ordinal
+            // KMK <--
         }
 
         /**
@@ -37,7 +40,7 @@ enum class EHLogLevel(val nameRes: StringResource, val description: StringResour
         fun isExtraLogging() = shouldLog(EXTRA)
 
         /**
-         * Enable extremely detail `||EH-NETWORK-JSON` log by [maybeInjectEHLogger]
+         * Adds only protocol and TLS presence to the network status summary.
          */
         fun isExtremeLogging() = shouldLog(EXTREME)
 

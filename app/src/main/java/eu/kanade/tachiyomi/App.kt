@@ -66,7 +66,6 @@ import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.isDebugBuildType
 import eu.kanade.tachiyomi.util.system.notify
 import exh.log.EHLogLevel
-import exh.log.XLogLogcatLogger
 import exh.log.xLogD
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -157,8 +156,9 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 else -> LogPriority.INFO
             }
             LogcatLogger.install()
-            LogcatLogger.loggers += XLogLogcatLogger() // SY Redirect Logcat to XLog
+            // KMK --> XLog already has its own AndroidPrinter. Avoid copying each logcat entry there.
             LogcatLogger.loggers += AndroidLogcatLogger(minLogPriority)
+            // KMK <--
         }
 
         setupNotificationChannels()

@@ -7,7 +7,7 @@ import eu.kanade.tachiyomi.network.interceptor.HostCooldownInterceptor
 import eu.kanade.tachiyomi.network.interceptor.MangaDexUserAgentInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
-import exh.log.EHLogLevel
+import exh.log.maybeInjectEHLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -76,19 +76,9 @@ import kotlin.random.Random
             .addUserAgentInterceptors(::defaultUserAgentProvider)
         // KMK <--
 
-        // KMK -->
-        if (EHLogLevel.isExtraLogging()) {
-            // KMK <--
-            // Inherited verbose HTTP logging exposed raw URLs, cookies and other headers.
-            // Keep extra logging useful without recording request identity or payloads.
-            builder.addNetworkInterceptor { chain ->
-                val started = android.os.SystemClock.elapsedRealtime()
-                val response = chain.proceed(chain.request())
-                val elapsed = android.os.SystemClock.elapsedRealtime() - started
-                logcat { "HTTP status=${response.code} elapsedMs=$elapsed" }
-                response
-            }
-        }
+        // KMK --> One metadata-only network logger shared by the normal and extension clients.
+        builder.maybeInjectEHLogger()
+        // KMK <--
 
         when (preferences.dohProvider().get()) {
             PREF_DOH_CLOUDFLARE -> builder.dohCloudflare()

@@ -13,7 +13,6 @@ import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
-import exh.log.maybeInjectEHLogger
 import exh.pref.DelegateSourcePreferences
 import exh.source.DelegatedHttpSource
 import okhttp3.Headers
@@ -41,10 +40,9 @@ abstract class HttpSource : CatalogueSource {
         val network = Injekt.get<NetworkHelper>()
         object : NetworkHelper(Injekt.get<Application>(), Injekt.get()) {
             override val client: OkHttpClient
+                // KMK --> The shared client already has the configured network observer.
                 get() = delegate?.networkHttpClient ?: network.client
-                    .newBuilder()
-                    .maybeInjectEHLogger()
-                    .build()
+            // KMK <--
 
             @Deprecated("The regular client handles Cloudflare by default")
             override val cloudflareClient: OkHttpClient
