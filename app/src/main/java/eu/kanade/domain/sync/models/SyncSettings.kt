@@ -13,7 +13,9 @@ data class SyncSettings(
 
     // SY -->
     val customInfo: Boolean = true,
-    val readEntries: Boolean = true,
+    // KMK -->
+    val readEntries: Boolean = false,
+    // KMK <--
     val savedSearchesFeeds: Boolean = true,
     // SY <--
 )

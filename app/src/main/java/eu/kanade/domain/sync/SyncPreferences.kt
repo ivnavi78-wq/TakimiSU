@@ -158,7 +158,9 @@ class SyncPreferences(
 
         // SY -->
         preferenceStore.getBoolean("sync_customInfo", true).set(syncSettings.customInfo)
-        preferenceStore.getBoolean("sync_readEntries", true).set(syncSettings.readEntries)
+        // KMK -->
+        preferenceStore.getBoolean("sync_readEntries", false).set(syncSettings.readEntries)
+        // KMK <--
         preferenceStore.getBoolean("sync_savedSearchesFeeds", true).set(syncSettings.savedSearchesFeeds)
         // SY <--
     }

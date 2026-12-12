@@ -196,7 +196,11 @@ class RestoreContractsTest {
         sent.await()
         remove(base, 200)
         check(!title(url).favorite && title(url).favoriteModifiedAt == 200L)
-        for (time in listOf(null, 100L, 200L)) {
+        val earlier = title(url)
+        remove(earlier, 250)
+        remove(title(url), 210)
+        check(title(url).favoriteModifiedAt == 250L && title(url).version == earlier.version)
+        for (time in listOf(null, 100L, 200L, 225L, 250L)) {
             check(runCatching { import(event(time, true), true) }.isFailure)
             check(!title(url).favorite)
         }
