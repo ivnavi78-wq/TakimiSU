@@ -342,10 +342,6 @@ class WebtoonViewer(
         }
     }
 
-    fun getPageAtAdapterPosition(position: Int): ReaderPage? {
-        return adapter.items.getOrNull(position) as? ReaderPage
-    }
-
     fun isNearEndOfItems(): Boolean {
         val total = adapter.itemCount
         if (total <= 0) return true

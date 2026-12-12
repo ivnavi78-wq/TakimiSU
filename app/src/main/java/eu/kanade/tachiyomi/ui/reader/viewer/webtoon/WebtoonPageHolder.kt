@@ -14,7 +14,10 @@ import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.databinding.ReaderErrorBinding
 import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.ui.reader.CruisePage
 import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
+import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
+import eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl
 import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
@@ -22,6 +25,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.system.dpToPx
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -32,8 +36,6 @@ import kotlinx.coroutines.supervisorScope
 import logcat.LogPriority
 import okio.Buffer
 import okio.BufferedSource
-import okio.buffer
-import okio.source
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.launchIO
@@ -93,7 +95,20 @@ class WebtoonPageHolder(
      * Job for loading the page.
      */
     private var loadJob: Job? = null
-    private var bgAnalyzeJob: Job? = null
+    // KMK -->
+    private var cruisePage: CruisePage? = null
+
+    internal fun textDensity(scope: CoroutineScope, top: Float, bottom: Float): Float {
+        val stream = page?.stream ?: return 0f
+        if (!frame.diagnosticImageReady) return 0f
+        return cruisePage?.sample(scope, stream, top, bottom) ?: 0f
+    }
+
+    private fun clearCruisePage() {
+        cruisePage?.cancel()
+        cruisePage = null
+    }
+    // KMK <--
 
     init {
         refreshLayoutParams()
@@ -114,8 +129,7 @@ class WebtoonPageHolder(
         this.page = page
         enoentRetriedUrl = null
         loadJob?.cancel()
-        bgAnalyzeJob?.cancel()
-        bgAnalyzeJob = null
+        clearCruisePage()
         loadJob = scope.launch { loadPageAndProcessStatus() }
         refreshLayoutParams()
     }
@@ -146,8 +160,7 @@ class WebtoonPageHolder(
     override fun recycle() {
         loadJob?.cancel()
         loadJob = null
-        bgAnalyzeJob?.cancel()
-        bgAnalyzeJob = null
+        clearCruisePage()
         enoentRetriedUrl = null
         page = null
 
@@ -232,9 +245,10 @@ class WebtoonPageHolder(
 
         var pendingDisplay: Any? = null
         try {
-            var cruiseComputed = curChId > 0L && curPageIdx >= 0 &&
-                eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.hasProfile(curChId, curPageIdx)
-
+            // KMK -->
+            clearCruisePage()
+            var renderedProfile: FloatArray? = null
+            // KMK <--
             val (displayData, isAnimated) = withIOContext {
                 val processingContext = currentCoroutineContext()
                 val originalSource = try {
@@ -277,20 +291,17 @@ class WebtoonPageHolder(
                         isWebtoon = true,
                         skipAnimatedCheck = true,
                         checkActive = { processingContext.ensureActive() },
-                        onFinalBitmap = if (!cruiseComputed && curChId > 0L && curPageIdx >= 0 &&
-                            eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.isEnabled()
+                        // KMK -->
+                        onFinalBitmap = if (TakimiTextCruiseControl.isEnabled() &&
+                            TakimiReaderSession.autoScrollActive.value && !TakimiReaderSession.autoScrollPausedByButton.value
                         ) {
                             { bmp ->
-                                eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.analyzeAndCacheFromBitmap(
-                                    chapterId = curChId,
-                                    pageIndex = curPageIdx,
-                                    bmp = bmp,
-                                )
-                                cruiseComputed = true
+                                renderedProfile = CruisePage.fromRenderedBitmap(bmp) { processingContext.ensureActive() }
                             }
                         } else {
                             null
                         },
+                        // KMK <--
                     )
                 } else {
                     rawSource
@@ -321,32 +332,15 @@ class WebtoonPageHolder(
                         (viewer.config.continuousCropBorders && !viewer.isContinuous),
                 )
                 if (page !== curPage) return@withUIContext
+                // KMK -->
+                if (!isAnimated) cruisePage = CruisePage(renderedProfile)
+                // KMK <--
                 pendingDisplay = null // Ownership passes to the image view.
                 when (displayData) {
                     is android.graphics.drawable.BitmapDrawable -> frame.setImage(displayData, imgConfig)
                     is BufferedSource -> frame.setImage(displayData, isAnimated, imgConfig)
                 }
                 removeErrorLayout()
-            }
-
-            // Энергосберегающий дорасчёт: dHash считается по требованию (rememberPageStream),
-            // а TextCruise анализирует страницы только при активном автоскролле.
-            val needBgCruise = !isAnimated && !cruiseComputed && curChId > 0L && curPageIdx >= 0 &&
-                eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.isEnabled() &&
-                eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.autoScrollActive.value
-            if (needBgCruise) {
-                bgAnalyzeJob?.cancel()
-                bgAnalyzeJob = scope.launch(eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.backgroundDispatcher) {
-                    runCatching {
-                        streamFn().source().buffer().use { src ->
-                            eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl.analyzeAndCache(
-                                chapterId = curChId,
-                                pageIndex = curPageIdx,
-                                source = src.peek(),
-                            )
-                        }
-                    }
-                }
             }
         } catch (e: CancellationException) {
             throw e

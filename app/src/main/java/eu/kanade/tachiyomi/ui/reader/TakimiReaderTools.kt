@@ -80,8 +80,12 @@ import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerViewer
+import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonPageHolder
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -95,8 +99,6 @@ import uy.kohesive.injekt.api.get
 import java.util.Calendar
 import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.exp
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
 enum class SleepTimerMode {
@@ -561,9 +563,6 @@ fun BoxScope.TakimiReaderOverlay(
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, _ ->
             readerResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-            if (!readerResumed) {
-                TakimiTextCruiseControl.cancelPendingAnalysis()
-            }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
@@ -610,7 +609,6 @@ fun BoxScope.TakimiReaderOverlay(
         TakimiReaderSession.activeSessionToken = sessionToken
         onDispose {
             if (TakimiReaderSession.activeSessionToken == sessionToken) {
-                TakimiTextCruiseControl.cancelPendingAnalysis()
                 TakimiBannerFilterStore.clearRecentPageStreams()
                 if (!TakimiReaderSession.shouldPreserveSessionOnDispose()) {
                     TakimiReaderSession.cancel()
@@ -642,115 +640,76 @@ fun BoxScope.TakimiReaderOverlay(
     }
 
     LaunchedEffect(Unit) { TakimiTextCruiseControl.reloadFromStore(prefStore) }
-    LaunchedEffect(autoScrollActive, autoScrollPaused) {
-        if (!autoScrollActive || autoScrollPaused) TakimiTextCruiseControl.cancelPendingAnalysis()
-    }
     val textCruiseEnabled by TakimiTextCruiseControl.enabled.collectAsState()
     val liveCruiseMultiplier by TakimiTextCruiseControl.liveMultiplier.collectAsState()
 
-    // Native Choreographer autoscroll for WebtoonViewer (clean scrollBy without translationY jitter + Text Cruise v2)
+    // KMK -->
     val basePxPerSec = with(density) { 48.dp.toPx() }
-    DisposableEffect(autoScrollActive, autoScrollPaused, menuVisible, viewer, basePxPerSec, readerResumed) {
-        val webtoonViewer = viewer as? WebtoonViewer
-        if (!readerResumed || !autoScrollActive || autoScrollPaused || menuVisible || webtoonViewer == null) {
-            TakimiTextCruiseControl.resetLiveMultiplier()
+    DisposableEffect(autoScrollActive, autoScrollPaused, menuVisible, viewer, basePxPerSec, readerResumed, textCruiseEnabled) {
+        if (!readerResumed || !autoScrollActive || autoScrollPaused || menuVisible || viewer !is WebtoonViewer) {
             return@DisposableEffect onDispose { }
         }
 
         val choreographer = Choreographer.getInstance()
-        val recycler = webtoonViewer.recycler
-        var running = true
-        var lastNanos = 0L
-        var fractionalPx = 0f
-        var frameCounter = 0
-        var targetCruiseMult = 1.0f
-        var smoothedCruiseMult = 1.0f
-        var lastUiMultPublishMs = 0L
+        val recycler = viewer.recycler
+        val analysisScope = CoroutineScope(Dispatchers.Main.immediate)
+        val motion = ReaderMotion()
 
-        fun sampleDensityAtY(probeY: Float): Float {
-            for (idx in 0 until recycler.childCount) {
-                val child = recycler.getChildAt(idx) ?: continue
-                val top = child.top.toFloat()
-                val bottom = child.bottom.toFloat()
-                if (probeY in top..bottom && bottom > top) {
-                    val adapterPos = recycler.getChildAdapterPosition(child)
-                    val page = webtoonViewer.getPageAtAdapterPosition(adapterPos) ?: return 0f
-                    val chId = page.chapter.chapter.id ?: -1L
-                    if (!TakimiTextCruiseControl.hasProfile(chId, page.index)) {
-                        TakimiTextCruiseControl.ensureAnalyzedAsync(chId, page.index, page.stream)
-                    }
-                    val relY = ((probeY - top) / (bottom - top)).coerceIn(0f, 0.999f)
-                    return TakimiTextCruiseControl.sampleDensity(
-                        chapterId = chId,
-                        pageIndex = page.index,
-                        relY = relY,
-                    )
-                }
+        fun densityInView(): Float {
+            val height = viewer.getView().height
+            val scale = recycler.scaleY
+            if (height <= 0 || scale <= 0f) return 0f
+            val top = contentY(height * 0.42f, recycler.y, recycler.pivotY, scale)
+            val bottom = contentY(height * 0.58f, recycler.y, recycler.pivotY, scale)
+            var peak = 0f
+            for (i in 0 until recycler.childCount) {
+                val child = recycler.getChildAt(i) ?: continue
+                val y = child.y
+                val h = child.height
+                if (h <= 1 || y >= bottom || y + h <= top) continue
+                val holder = recycler.getChildViewHolder(child) as? WebtoonPageHolder ?: continue
+                peak = maxOf(peak, holder.textDensity(analysisScope, (top - y) / h, (bottom - y) / h))
             }
-            return 0f
+            return peak
         }
 
         val callback = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
-                if (!running || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
-                if (TakimiReaderSession.isTouchPausedNow()) {
-                    fractionalPx = 0f
-                    lastNanos = frameTimeNanos
-                    choreographer.postFrameCallback(this)
-                    return
-                }
-
-                if (lastNanos != 0L) {
-                    val dtSec = ((frameTimeNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.025f)
-                    frameCounter++
-
-                    if (TakimiTextCruiseControl.isEnabled()) {
-                        if (frameCounter % 6 == 0 && recycler.height > 0) {
-                            val d1 = sampleDensityAtY(recycler.height * 0.42f)
-                            val d2 = sampleDensityAtY(recycler.height * 0.58f)
-                            val d = maxOf(d1, d2 * 0.92f)
-                            targetCruiseMult = TakimiTextCruiseControl.densityToSpeedMultiplier(d)
-                        }
-                        val k = if (targetCruiseMult < smoothedCruiseMult) 6.5f else 3.0f
-                        val blend = (1f - exp(-k * dtSec)).coerceIn(0f, 1f)
-                        smoothedCruiseMult += (targetCruiseMult - smoothedCruiseMult) * blend
-
-                        val nowMs = frameTimeNanos / 1_000_000L
-                        if (nowMs - lastUiMultPublishMs >= 300L) {
-                            lastUiMultPublishMs = nowMs
-                            TakimiTextCruiseControl.publishLiveMultiplier(smoothedCruiseMult)
-                        }
-                    } else {
-                        targetCruiseMult = 1.0f
-                        smoothedCruiseMult = 1.0f
+                if (!analysisScope.isActive) return
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+                    !TakimiReaderSession.autoScrollActive.value || TakimiReaderSession.isTouchPausedNow() ||
+                    recycler.scrollState != androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE
+                ) {
+                    motion.pause()
+                } else {
+                    if (textCruiseEnabled && motion.needsDensity(frameTimeNanos)) {
+                        motion.setTarget(frameTimeNanos, TakimiTextCruiseControl.densityToSpeedMultiplier(densityInView()))
                     }
-
-                    val speedPxPerSec = basePxPerSec * TakimiReaderSession.autoScrollSpeed.value * smoothedCruiseMult
-                    fractionalPx += speedPxPerSec * dtSec
-                    val wholePx = floor(fractionalPx).toInt()
-                    if (wholePx >= 1) {
-                        if (webtoonViewer.isNearEndOfItems() && !recycler.canScrollVertically(1)) {
-                            fractionalPx = 0f
-                            running = false
+                    val speed = basePxPerSec * TakimiReaderSession.autoScrollSpeed.value
+                    val pixels = motion.advance(frameTimeNanos, speed)
+                    if (textCruiseEnabled && motion.publishDue(frameTimeNanos)) {
+                        TakimiTextCruiseControl.publishLiveMultiplier(motion.multiplier)
+                    }
+                    if (pixels > 0 && recycler.childCount > 0) {
+                        if (viewer.isNearEndOfItems() && !recycler.canScrollVertically(1)) {
                             TakimiReaderSession.pauseAutoScrollAtEnd()
                             return
                         }
-                        fractionalPx -= wholePx
-                        recycler.scrollBy(0, wholePx)
+                        recycler.scrollBy(0, pixels)
+                        recycler.frameContentVelocity = speed * motion.multiplier * recycler.scaleY
                     }
                 }
-                lastNanos = frameTimeNanos
                 choreographer.postFrameCallback(this)
             }
         }
         choreographer.postFrameCallback(callback)
-
         onDispose {
-            running = false
             choreographer.removeFrameCallback(callback)
+            analysisScope.cancel()
             TakimiTextCruiseControl.resetLiveMultiplier()
         }
     }
+    // KMK <--
 
     // Pager autoscroll fallback
     LaunchedEffect(autoScrollActive, autoScrollPaused, menuVisible, viewer, readerResumed) {
