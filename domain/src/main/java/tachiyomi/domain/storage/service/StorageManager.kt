@@ -15,7 +15,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import tachiyomi.core.common.i18n.stringResource
@@ -39,8 +38,7 @@ class StorageManager(
     init {
         val initial = storagePreferences.location()
         baseDir = getBaseDir(initial.uri)
-        storagePreferences.locations()
-            .dropWhile { it == initial }
+        storagePreferences.changesSince(initial)
             .onEach { location ->
                 val parent = getBaseDir(location.uri)
                 baseDir = parent
