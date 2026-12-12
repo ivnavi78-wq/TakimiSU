@@ -770,6 +770,14 @@ class PlatformContractsTest {
                 session.startChapters(1)
                 session.onChapterEntered(chapter.id)
                 assertTrue(session.autoScrollActive.value)
+                viewer.recycler.scrollBy(0, image.height * 2)
+            }
+            awaitReader("last chapter stops the timer at the true end") {
+                viewer.isBookEndVisible() && !session.autoScrollActive.value && session.timer.value == ReaderTimer.Expired
+            }
+            instrumentation.runOnMainSync {
+                session.cancelSleepTimer()
+                session.startAutoScroll(manga.id, settings)
                 session.startMinutes(1)
                 session.updateDeadline(SystemClock.elapsedRealtime() + 61_000)
             }

@@ -15,19 +15,17 @@ sealed class ChapterTransition : ReaderItem {
         override val to: ReaderChapter?,
     ) : ChapterTransition()
 
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is ChapterTransition) return false
-        if (from == other.from && to == other.to) return true
-        if (from == other.to && to == other.from) return true
-        return false
-    }
+    // KMK --> The same boundary may be seen as Next(A, B) or Prev(B, A).
+    // At either end, null is meaningful and must stay on the correct side.
+    private val before: ReaderChapter? get() = if (this is Next) from else to
+    private val after: ReaderChapter? get() = if (this is Next) to else from
+    internal val endsBook: Boolean get() = this is Next && to == null
 
-    override fun hashCode(): Int {
-        var result = from.hashCode()
-        result = 31 * result + (to?.hashCode() ?: 0)
-        return result
-    }
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is ChapterTransition && before == other.before && after == other.after)
+
+    override fun hashCode(): Int = 31 * (before?.hashCode() ?: 0) + (after?.hashCode() ?: 0)
+    // KMK <--
 
     override fun toString(): String {
         return "${javaClass.simpleName}(from=${from.chapter.url}, to=${to?.chapter?.url})"

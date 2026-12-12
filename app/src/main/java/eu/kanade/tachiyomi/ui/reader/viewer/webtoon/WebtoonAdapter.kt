@@ -177,9 +177,14 @@ class WebtoonAdapter(
         /**
          * Returns true if the contents of the items are the same.
          */
+        // KMK --> A shared boundary still needs to rebind its destination and retry action.
         override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
-            return true
+            val old = oldItems[oldItemPosition]
+            val new = newItems[newItemPosition]
+            if (old !is ChapterTransition || new !is ChapterTransition) return true
+            return old.from === new.from && old.to === new.to
         }
+        // KMK <--
 
         /**
          * Returns the size of the old list.

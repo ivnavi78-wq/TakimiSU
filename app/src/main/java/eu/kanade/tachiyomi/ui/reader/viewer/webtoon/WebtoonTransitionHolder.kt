@@ -84,6 +84,9 @@ class WebtoonTransitionHolder(
      * Binds the given [transition] with this view holder, subscribing to its state.
      */
     fun bind(transition: ChapterTransition) {
+        // KMK --> This holder may be rebound to an end marker with no destination to observe.
+        clearStatus()
+        // KMK <--
         transitionView.bind(transition, viewer.downloadManager, viewer.activity.viewModel.manga)
 
         transition.to?.let { observeStatus(it, transition) }
@@ -92,20 +95,23 @@ class WebtoonTransitionHolder(
     /**
      * Called when the view is recycled and being added to the view pool.
      */
-    override fun recycle() {
+    // KMK -->
+    override fun recycle() = clearStatus()
+
+    private fun clearStatus() {
         stateJob?.cancel()
+        stateJob = null
         radarJob?.cancel()
         radarJob = null
+        pagesContainer.removeAllViews()
     }
+    // KMK <--
 
     /**
      * Observes the status of the page list of the next/previous chapter. Whenever there's a new
      * state, the pages container is cleaned up before setting the new state.
      */
     private fun observeStatus(chapter: ReaderChapter, transition: ChapterTransition) {
-        stateJob?.cancel()
-        radarJob?.cancel()
-        radarJob = null
         stateJob = scope.launch {
             chapter.stateFlow
                 .collectLatest { state ->

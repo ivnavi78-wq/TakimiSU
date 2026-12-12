@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.WebtoonLayoutManager
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
 import eu.kanade.tachiyomi.ui.reader.model.ChapterTransition
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
@@ -127,24 +128,28 @@ class WebtoonViewer(
                     }
                     val lastItem = adapter.items.getOrNull(lastIndex)
                     // KMK -->
-                    if (lastItem is ChapterTransition.Next && lastItem.to == null) {
-                        if (dy > 0 && !recyclerView.canScrollVertically(1)) activity.onBookEnd() else activity.showMenu()
+                    if (lastItem is ChapterTransition && lastItem.endsBook) {
+                        if (dy > 0 && !recyclerView.canScrollVertically(1)) {
+                            activity.onBookEnd()
+                        } else if (!TakimiReaderSession.autoScrollActive.value) {
+                            activity.showMenu()
+                        }
                     }
                     // KMK <--
                     if (dy > 0 &&
                         (
                             recyclerView.scrollState == RecyclerView.SCROLL_STATE_SETTLING ||
-                                eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.autoScrollActive.value
+                                TakimiReaderSession.autoScrollActive.value
                             ) &&
                         lastItem is ChapterTransition.Next &&
                         lastItem.to != null &&
                         lastItem != lastSoftStoppedTransition
                     ) {
                         val prefStore = Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
-                        if (prefStore.getBoolean(eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.SOFT_CHAPTER_STOP_PREF_KEY, false).get()) {
+                        if (prefStore.getBoolean(TakimiReaderSession.SOFT_CHAPTER_STOP_PREF_KEY, false).get()) {
                             lastSoftStoppedTransition = lastItem
                             recyclerView.stopScroll()
-                            eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.pauseAutoScroll()
+                            TakimiReaderSession.pauseAutoScroll()
                         }
                     }
                 }
@@ -344,11 +349,13 @@ class WebtoonViewer(
         }
     }
 
-    fun isNearEndOfItems(): Boolean {
-        val total = adapter.itemCount
-        if (total <= 0) return true
-        return layoutManager.findLastVisibleItemPosition() >= total - 2
+    // KMK -->
+    internal fun isBookEndVisible(): Boolean {
+        val last = adapter.items.lastOrNull() as? ChapterTransition ?: return false
+        return last.endsBook && !recycler.hasPendingAdapterUpdates() &&
+            layoutManager.findLastVisibleItemPosition() == adapter.items.lastIndex
     }
+    // KMK <--
 
     fun onScrolled(pos: Int? = null) {
         val position = pos ?: layoutManager.findLastEndVisibleItemPosition()
@@ -358,7 +365,7 @@ class WebtoonViewer(
             currentPage = item
             when (item) {
                 is ReaderPage -> {
-                    if (eu.kanade.tachiyomi.ui.reader.TakimiReaderSession.autoScrollActive.value) {
+                    if (TakimiReaderSession.autoScrollActive.value) {
                         recycler.post {
                             if (currentPage === item) {
                                 onPageSelected(item, allowPreload)

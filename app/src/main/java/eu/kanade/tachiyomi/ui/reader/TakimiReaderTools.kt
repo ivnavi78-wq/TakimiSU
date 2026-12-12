@@ -608,8 +608,15 @@ fun BoxScope.TakimiReaderOverlay(
                         TakimiTextCruiseControl.publishLiveMultiplier(motion.multiplier)
                     }
                     if (pixels > 0 && recycler.childCount > 0) {
-                        if (viewer.isNearEndOfItems() && !recycler.canScrollVertically(1)) {
-                            TakimiReaderSession.pauseAutoScrollAtEnd()
+                        if (!recycler.canScrollVertically(1)) {
+                            if (viewer.isBookEndVisible()) {
+                                viewer.activity.onBookEnd()
+                            } else {
+                                // The adapter can end at a loading transition or a page awaiting layout.
+                                // Keep the user's play state without accumulating a scroll jump.
+                                motion.pause()
+                                choreographer.postFrameCallbackDelayed(this, 150L)
+                            }
                             return
                         }
                         recycler.scrollBy(0, pixels)

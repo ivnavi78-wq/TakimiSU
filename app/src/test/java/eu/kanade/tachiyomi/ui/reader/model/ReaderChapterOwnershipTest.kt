@@ -126,5 +126,28 @@ class ReaderChapterOwnershipTest {
         chapter.unref()
         assertEquals(1, loader.recycleCount)
     }
+
+    @Test
+    fun `a single chapter has distinct first and last boundaries`() {
+        val only = ReaderChapter(Chapter.create())
+        val start = ChapterTransition.Prev(only, null)
+        val end = ChapterTransition.Next(only, null)
+        assertEquals(2, setOf<ChapterTransition>(start, end).size)
+        assertFalse(start.equals(end))
+        assertFalse(start.endsBook)
+        assertTrue(end.endsBook)
+    }
+
+    @Test
+    fun `loading the next chapter is not book end and keeps the same boundary after navigation`() {
+        val a = ReaderChapter(Chapter.create().copy(id = 1L, url = "a"))
+        val b = ReaderChapter(Chapter.create().copy(id = 2L, url = "b"))
+        val outgoing = ChapterTransition.Next(a, b)
+        val incoming = ChapterTransition.Prev(b, a)
+        assertFalse(outgoing.endsBook)
+        assertTrue(outgoing.equals(incoming))
+        assertEquals(outgoing.hashCode(), incoming.hashCode())
+        assertEquals(1, setOf<ChapterTransition>(outgoing, incoming).size)
+    }
     // KMK <--
 }
