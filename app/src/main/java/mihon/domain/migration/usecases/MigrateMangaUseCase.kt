@@ -626,12 +626,9 @@ class MigrateMangaUseCase(
                 // KMK <--
                 dateAdded = stagedDateAdded,
                 notes = if (MigrationFlag.NOTES in flags) {
-                    when {
-                        current.notes.isBlank() -> target.notes
-                        target.notes.isBlank() -> current.notes
-                        target.notes.contains(current.notes) -> target.notes
-                        else -> "${target.notes}\n\n${current.notes}"
-                    }
+                    // KMK -->
+                    eu.kanade.tachiyomi.ui.manga.mergeMigrationNotes(target.notes, current.notes)
+                    // KMK <--
                 } else {
                     null
                 },
@@ -694,6 +691,9 @@ class MigrateMangaUseCase(
                 // KMK <--
             }
             advance(TakimiMigrationJournal.Stage.DESTINATION_SAVED)
+            // KMK -->
+            val sourceMetadata = if (replace) MigrationMetadata.load(current.id) else null
+            // KMK <--
             // TakimiSU -->
             runCatching {
                 check(eu.kanade.tachiyomi.ui.manga.MangaNotesStore.migrateMangaId(current.id, target.id, replace = false)) { "Unable to save MangaNotesStore migration state" }
@@ -737,6 +737,10 @@ class MigrateMangaUseCase(
             }.getOrThrow()
             currentCoroutineContext().ensureActive()
             // KMK -->
+            val stagedMetadata = if (replace) MigrationMetadata.current(target.id) else null
+            fun metadataUnchanged() = sourceMetadata == MigrationMetadata.current(current.id) &&
+                stagedMetadata == MigrationMetadata.current(target.id)
+
             val removedLibraryState = if (currentMangaUpdate != null) {
                 // KMK <--
                 // The last read and removal must share a DB transaction. Do not let
@@ -811,11 +815,19 @@ class MigrateMangaUseCase(
                         ) { "Reading progress changed; enable chapter transfer or use Copy" }
                     }
                     currentCoroutineContext().ensureActive()
+                    // KMK -->
+                    check(metadataUnchanged()) {
+                        "Local reader settings or metadata changed during migration. Original retained."
+                    }
+                    // KMK <--
                     check(updateManga.await(currentMangaUpdate)) { "Unable to remove original library entry" }
                     // KMK -->
                     val removed = checkNotNull(mangasQueries.getMangaById(current.id, MangaMapper::mapManga).executeAsOneOrNull())
                     check(!removed.favorite && removed.dateAdded == 0L && originalIdentity.matches(removed)) {
                         "Original library entry was not removed"
+                    }
+                    check(metadataUnchanged()) {
+                        "Local metadata changed while removing the original"
                     }
                     removed to destination
                     // KMK <--
