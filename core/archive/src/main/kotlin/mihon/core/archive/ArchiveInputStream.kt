@@ -20,6 +20,9 @@ class ArchiveInputStream(
     private var isClosed = false
 
     private val archive = Archive.readNew()
+    // KMK -->
+    private var nextOrdinal = 0
+    // KMK <--
 
     init {
         try {
@@ -87,6 +90,9 @@ class ArchiveInputStream(
                 // SY -->
                 isEncrypted,
                 // SY <--
+                // KMK -->
+                nextOrdinal++,
+                // KMK <--
             )
         }
     }

@@ -447,10 +447,10 @@ class LocalSource(
                         val entry = reader.useEntries { entries ->
                             entries
                                 .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
-                                .find { it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! } }
+                                .find { it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it)!! } }
                         }
 
-                        entry?.let { coverManager.update(manga, reader.getInputStream(it.name)!!, reader.encrypted) }
+                        entry?.let { coverManager.update(manga, reader.getInputStream(it)!!, reader.encrypted) }
                     }
                 }
                 is Format.Epub -> {

@@ -56,7 +56,7 @@ internal class ArchivePageLoader(private val reader: ArchiveReader) : PageLoader
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         reader.forEachEntry { entry, input ->
             caller.ensureActive()
-            if (entry.isFile && ImageUtil.isImage(entry.name) { reader.getInputStream(entry.name)!! }) {
+            if (entry.isFile && ImageUtil.isImage(entry.name) { reader.getInputStream(entry)!! }) {
                 val file = File(tmpDir, files.size.toString())
                 file.outputStream().use { output ->
                     while (true) {
@@ -92,7 +92,7 @@ internal class ArchivePageLoader(private val reader: ArchiveReader) : PageLoader
             entries
                 .filter {
                     caller.ensureActive()
-                    it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! }
+                    it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it)!! }
                 }
                 .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
                 .mapIndexed { i, entry ->
@@ -100,7 +100,7 @@ internal class ArchivePageLoader(private val reader: ArchiveReader) : PageLoader
                     // SY -->
                     val imageBytes by lazy {
                         if (archiveMode == ReaderPreferences.ArchiveReaderMode.LOAD_INTO_MEMORY) {
-                            reader.getInputStream(entry.name)!!.buffered().use { it.readBytes() }
+                            reader.getInputStream(entry)!!.buffered().use { it.readBytes() }
                         } else {
                             null
                         }
@@ -108,7 +108,7 @@ internal class ArchivePageLoader(private val reader: ArchiveReader) : PageLoader
                     // SY <--
                     ReaderPage(i).apply {
                         // SY -->
-                        stream = { imageBytes?.inputStream() ?: reader.getInputStream(entry.name)!! }
+                        stream = { imageBytes?.inputStream() ?: reader.getInputStream(entry)!! }
                         // SY <--
                         status = Page.State.Ready
                     }

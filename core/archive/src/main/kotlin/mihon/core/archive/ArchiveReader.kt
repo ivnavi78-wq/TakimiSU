@@ -21,7 +21,6 @@ class ArchiveReader(pfd: ParcelFileDescriptor) : Closeable {
         private set
     var wrongPassword: Boolean? = null
         private set
-    val archiveHashCode = pfd.hashCode()
 
     init {
         try {
@@ -77,13 +76,20 @@ class ArchiveReader(pfd: ParcelFileDescriptor) : Closeable {
     }
     // KMK <--
 
-    fun getInputStream(entryName: String): InputStream? {
+    // KMK -->
+    /** EPUB references are paths. Page loaders already have the exact directory entry. */
+    fun getInputStream(entryName: String): InputStream? = openEntry(entryName, -1)
+
+    fun getInputStream(entry: ArchiveEntry): InputStream? = openEntry(entry.name, entry.ordinal)
+
+    private fun openEntry(entryName: String, ordinal: Int): InputStream? {
         val archive = openArchive(encrypted)
         var handedOff = false
         try {
             while (true) {
                 val entry = archive.getNextEntry() ?: break
-                if (entry.name == entryName) {
+                if (ordinal >= 0 && entry.ordinal > ordinal) break
+                if ((ordinal < 0 || entry.ordinal == ordinal) && entry.name == entryName) {
                     val stream = object : FilterInputStream(archive) {
                         private var released = false
 
@@ -104,6 +110,8 @@ class ArchiveReader(pfd: ParcelFileDescriptor) : Closeable {
         }
     }
 
+    // KMK <--
+
     // SY -->
     private fun checkEncryptionStatus() {
         val archive = openArchive(false)
@@ -112,7 +120,7 @@ class ArchiveReader(pfd: ParcelFileDescriptor) : Closeable {
                 val entry = archive.getNextEntry() ?: break
                 if (entry.isEncrypted) {
                     encrypted = true
-                    isPasswordIncorrect(entry.name)
+                    isPasswordIncorrect(entry)
                     break
                 }
             }
@@ -121,9 +129,9 @@ class ArchiveReader(pfd: ParcelFileDescriptor) : Closeable {
         }
     }
 
-    private fun isPasswordIncorrect(entryName: String) {
+    private fun isPasswordIncorrect(entry: ArchiveEntry) {
         try {
-            getInputStream(entryName).use { stream ->
+            getInputStream(entry).use { stream ->
                 stream!!.read()
             }
         } catch (e: ArchiveException) {
