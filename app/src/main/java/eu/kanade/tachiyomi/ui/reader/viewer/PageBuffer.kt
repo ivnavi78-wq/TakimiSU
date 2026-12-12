@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.reader.viewer
 
 import okio.Buffer
 import okio.source
+import java.io.IOException
 import java.io.InputStream
 
 // KMK -->
@@ -11,6 +12,7 @@ internal fun InputStream.readPageBuffer(checkActive: () -> Unit): Buffer = sourc
     do {
         checkActive()
         val n = input.read(result, 8192L)
+        if (n == 0L) throw IOException("Page read stalled")
     } while (n != -1L)
     checkActive()
     result

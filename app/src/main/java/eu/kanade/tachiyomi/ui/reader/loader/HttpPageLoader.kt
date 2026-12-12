@@ -168,22 +168,25 @@ internal class HttpPageLoader(
      */
     override suspend fun loadPage(page: ReaderPage): Unit = withIOContext {
         if (!scope.isActive) return@withIOContext
+        // KMK --> A worker publishes Ready/Error before releasing its queue key. Do not reset
+        // that state unless a replacement demand was actually accepted. Keep disk I/O outside the lock.
+        val observed = page.status
         val imageUrl = page.imageUrl
-
-        // Check if the image has been deleted
-        if (page.status == Page.State.Ready && imageUrl != null && !chapterCache.isImageInCache(imageUrl)) {
-            page.status = Page.State.Queue
-        }
-
-        // Automatically retry failed pages when subscribed to this page
-        if (page.status is Page.State.Error) {
-            page.status = Page.State.Queue
-        }
-
+        val evicted = observed == Page.State.Ready && imageUrl != null && !chapterCache.isImageInCache(imageUrl)
         val queuedPages = mutableListOf<PageRequestQueue.Ticket<Int>>()
-        if (page.status == Page.State.Queue) {
-            queue.offer(page, 1)?.let { queuedPages.add(it) }
+        if (observed == Page.State.Queue || observed is Page.State.Error || evicted) {
+            queue.offer(page, 1) {
+                when {
+                    page.status == Page.State.Queue -> true
+                    page.status !== observed || page.imageUrl != imageUrl -> false
+                    else -> {
+                        page.status = Page.State.Queue
+                        true
+                    }
+                }
+            }?.let { queuedPages.add(it) }
         }
+        // KMK <--
         queuedPages += preloadNextPages(page, preloadSize)
 
         suspendCancellableCoroutine<Nothing> { continuation ->

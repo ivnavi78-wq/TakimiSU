@@ -39,6 +39,18 @@ class PageBufferTest {
     }
 
     @Test
+    fun `a stalled stream cannot spin in the reader`() {
+        val stalled = object : ByteArrayInputStream(bytes) {
+            var attempts = 0
+            override fun read(buffer: ByteArray, off: Int, len: Int): Int {
+                check(++attempts == 1)
+                return 0
+            }
+        }
+        assertThrows(IOException::class.java) { stalled.readPageBuffer {} }
+    }
+
+    @Test
     fun `read failure is not returned as an image`() {
         val broken = object : ByteArrayInputStream(bytes) {
             override fun read(buffer: ByteArray, off: Int, len: Int): Int = throw IOException()
