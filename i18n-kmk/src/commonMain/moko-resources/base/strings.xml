@@ -381,6 +381,12 @@
     <string name="transfer_copy_ok">Скопировано</string>
     <string name="transfer_move_ok">Перенесено</string>
     <string name="transfer_unprocessed">Остановлено. Осталось %1$d</string>
+    <string name="reader_pages_missing">Источник не прислал список страниц. Возможно, глава недоступна или для чтения нужен вход. Можно найти эту главу на другом источнике.</string>
+    <string name="reader_pages_invalid">Расширение не смогло прочитать данные главы. Попробуй обновить расширение или найти другую версию главы.</string>
+    <string name="transfer_missing_source">Источник недоступен</string>
+    <string name="transfer_conflict">Не удалось сопоставить прогресс глав (%1$d), из них с незавершённым чтением — %2$d. Оригинал сохранён. В копию попадёт только подтверждённый прогресс.</string>
+    <string name="transfer_copy_summary">Скопировано %1$d. Не удалось скопировать %2$d. Оригиналы сохранены.</string>
+    <string name="transfer_copy_conflicts">Скопировать с сохранением оригинала (%1$d)</string>
     <string name="transfer_retry_failed">Повторить неудачные переносы</string>
     <string name="transfer_done">Готово</string>
     <string name="transfer_stopping">Остановимся после текущего тайтла</string>

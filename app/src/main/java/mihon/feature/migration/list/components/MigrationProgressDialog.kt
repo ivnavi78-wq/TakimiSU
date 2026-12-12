@@ -34,7 +34,15 @@ import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable
-fun MigrationProgressDialog(progress: Progress, onStop: () -> Unit, onDone: () -> Unit, onRetry: () -> Unit) {
+fun MigrationProgressDialog(
+    progress: Progress,
+    onStop: () -> Unit,
+    onDone: () -> Unit,
+    onRetry: () -> Unit,
+    // KMK -->
+    onCopyConflicts: () -> Unit = {},
+    // KMK <--
+) {
     val finished = progress.currentTitle == null
     if (progress.total == 1) {
         Dialog(
@@ -46,20 +54,28 @@ fun MigrationProgressDialog(progress: Progress, onStop: () -> Unit, onDone: () -
                     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                     color = MaterialTheme.colorScheme.surface,
                 ) {
-                    TransferContent(progress, onStop, onDone, onRetry)
+                    TransferContent(progress, onStop, onDone, onRetry, onCopyConflicts)
                 }
             }
         }
     } else {
         BackHandler { if (finished) onDone() }
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Box(Modifier.systemBarsPadding()) { TransferContent(progress, onStop, onDone, onRetry) }
+            Box(Modifier.systemBarsPadding()) { TransferContent(progress, onStop, onDone, onRetry, onCopyConflicts) }
         }
     }
 }
 
 @Composable
-private fun TransferContent(progress: Progress, onStop: () -> Unit, onDone: () -> Unit, onRetry: () -> Unit) {
+private fun TransferContent(
+    progress: Progress,
+    onStop: () -> Unit,
+    onDone: () -> Unit,
+    onRetry: () -> Unit,
+    // KMK -->
+    onCopyConflicts: () -> Unit,
+    // KMK <--
+) {
     val single = progress.total == 1
     val finished = progress.currentTitle == null
     var showFailures by rememberSaveable { mutableStateOf(false) }
@@ -126,13 +142,14 @@ private fun TransferContent(progress: Progress, onStop: () -> Unit, onDone: () -
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             Text(row.title, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                stringResource(
-                                    when {
-                                        !row.succeeded -> KMR.strings.transfer_error
-                                        progress.copying -> KMR.strings.transfer_copy_ok
-                                        else -> KMR.strings.transfer_move_ok
-                                    },
-                                ),
+                                // KMK -->
+                                when {
+                                    row.conflicts > 0 -> stringResource(KMR.strings.transfer_conflict, row.conflicts, row.unfinished)
+                                    !row.succeeded -> stringResource(KMR.strings.transfer_error)
+                                    progress.copying -> stringResource(KMR.strings.transfer_copy_ok)
+                                    else -> stringResource(KMR.strings.transfer_move_ok)
+                                },
+                                // KMK <--
                                 color = if (row.succeeded) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                             )
                         }
@@ -145,6 +162,12 @@ private fun TransferContent(progress: Progress, onStop: () -> Unit, onDone: () -
         }
         if (finished) {
             // KMK -->
+            val conflicts = progress.conflictIds().size
+            if (conflicts > 0) {
+                TextButton(onClick = onCopyConflicts, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(KMR.strings.transfer_copy_conflicts, conflicts))
+                }
+            }
             if (progress.failures > 0) {
                 TextButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(KMR.strings.transfer_retry_failed))

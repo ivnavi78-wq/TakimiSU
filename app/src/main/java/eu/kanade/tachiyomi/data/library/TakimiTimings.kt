@@ -54,6 +54,11 @@ internal object TakimiTimings {
         RADAR_SCREEN_MANUAL("Радар: ручная проверка с экрана тайтла"),
         RADAR_SCREEN_AUTO("Радар: автоматическая проверка с экрана тайтла"),
         RADAR_BATCH("Радар: пакетная обработка"),
+        // KMK -->
+        MIGRATION_SEARCH("Поиск замены при переносе"),
+        REPAIR_SEARCH("Поиск замены в Радаре"),
+        DUPLICATE_SCAN("Поиск скрытых дублей"),
+        // KMK <--
         MIGRATION_MOVE("Миграция: перенос"),
         MIGRATION_COPY("Миграция: копирование"),
         LIBRARY_COVER_NETWORK("Сетевой запрос обложки библиотеки до ответа"),

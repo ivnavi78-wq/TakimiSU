@@ -1,8 +1,8 @@
 package mihon.feature.migration.list.search
 
+import eu.kanade.tachiyomi.network.SourceFailureSignal
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
-import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.CancellationException
@@ -54,16 +54,9 @@ internal suspend fun <T> migrationRequest(sourceId: Long, block: suspend () -> T
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val causes = generateSequence<Throwable>(e) { cause ->
-                cause.cause?.takeUnless { it === cause }
-            }.take(8).toList()
-            if (causes.none { it is HostCooldownException }) {
-                val code = causes.firstNotNullOfOrNull { cause ->
-                    Regex("""\b(?:401|403|429|502|503|504)\b""")
-                        .find(cause.message.orEmpty())?.value?.toIntOrNull()
-                }
-                if (code != null) SourceRateLimiter.onResponseCode(sourceId, code)
-            }
+            // KMK --> A chapter number in an extension message is not an HTTP response.
+            SourceRateLimiter.onRequestFailure(sourceId, SourceFailureSignal.from(e), SourceRequestPriority.USER_ACTION)
+            // KMK <--
             throw e
         }
     }

@@ -1,8 +1,10 @@
 package mihon.feature.migration.list
 
+import android.app.Application
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
@@ -25,14 +27,18 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import mihon.domain.migration.models.MigrationFlag
+import mihon.domain.migration.usecases.ChapterProgressConflict
 import mihon.domain.migration.usecases.MigrateMangaUseCase
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import mihon.feature.migration.list.models.MigratingManga
 import mihon.feature.migration.list.models.MigratingManga.SearchResult
 import mihon.feature.migration.list.search.SmartSourceSearchEngine
+import mihon.feature.migration.list.search.firstVerifiedInOrder
 import mihon.feature.migration.list.search.migrationRequest
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
@@ -42,6 +48,7 @@ import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.workTitles
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.i18n.kmk.KMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -90,7 +97,7 @@ class MigrationListScreenModel(
                             manga = manga,
                             chapterCount = chapterInfo.chapterCount,
                             latestChapter = chapterInfo.latestChapter,
-                            source = sourceManager.getOrStub(manga.source).getNameForMangaInfo(
+                            source = sourceManager.resolveSource(manga.source).getNameForMangaInfo(
                                 // KMK -->
                                 if (manga.source == MERGED_SOURCE_ID) {
                                     sourceManager.getMergedSources(manga.id)
@@ -98,7 +105,13 @@ class MigrationListScreenModel(
                                     null
                                 },
                                 // KMK <--
-                            ),
+                            ).let { label ->
+                                if (label == manga.source.toString()) {
+                                    Injekt.get<Application>().stringResource(KMR.strings.transfer_missing_source)
+                                } else {
+                                    label
+                                }
+                            },
                             parentContext = screenModelScope.coroutineContext,
                             // KMK -->
                         ).apply {
@@ -124,8 +137,10 @@ class MigrationListScreenModel(
         )
     }
 
-    private suspend fun Manga.toSuccessSearchResult(): SearchResult.Success {
-        val chapterInfo = getChapterInfo(id)
+    // KMK -->
+    private suspend fun Manga.toSuccessSearchResult(info: ChapterInfo? = null): SearchResult.Success {
+        val chapterInfo = info ?: getChapterInfo(id)
+        // KMK <--
         val source = sourceManager.getOrStub(source).getNameForMangaInfo()
         return SearchResult.Success(
             manga = this,
@@ -140,12 +155,8 @@ class MigrationListScreenModel(
         throttleManager.resetThrottle()
         // SY <--
         // KMK -->
-        // val prioritizeByChapters = preferences.migrationPrioritizeByChapters().get()
-        // val deepSearchMode = preferences.migrationDeepSearchMode().get()
+        val sources = preferences.migrationSources().get().distinct().mapNotNull { sourceManager.get(it) }
         // KMK <--
-
-        val sources = preferences.migrationSources().get()
-            .mapNotNull { sourceManager.get(it) }
 
         for (manga in mangas) {
             if (!currentCoroutineContext().isActive) break
@@ -153,51 +164,44 @@ class MigrationListScreenModel(
             if (manga.searchResult.value != SearchResult.Searching) continue
             if (!manga.migrationScope.isActive) continue
 
-            val result = try {
-                // KMK -->
-                manga.searchingJob = manga.migrationScope.async {
-                    // KMK <--
+            // KMK -->
+            val job = manga.migrationScope.async {
+                TakimiTimings.measure(TakimiTimings.Metric.MIGRATION_SEARCH, sources.size) {
+                    val original = manga.manga
+                    val titles = original.workTitles()
+                    val custom = eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.getRadarQuery(original.id)
+                    val queries = (titles + custom).filter { it.isNotBlank() }.distinct()
+                    val deep = deepSearchMode
                     if (prioritizeByChapters) {
                         val sourceSemaphore = Semaphore(5)
                         sources.map { source ->
-                            async innerAsync@{
+                            async {
                                 sourceSemaphore.withPermit {
-                                    val result = searchSource(manga.manga, source, deepSearchMode)
-                                    if (result == null || result.second.chapterCount == 0) return@innerAsync null
-                                    result
+                                    val hit = discover(original, source, deep, queries) ?: return@withPermit null
+                                    verify(original, source, hit, titles)
                                 }
                             }
-                        }
-                            .mapNotNull { it.await() }
-                            .maxByOrNull { it.second.latestChapter ?: 0.0 }
+                        }.awaitAll().filterNotNull().maxByOrNull { it.second.latestChapter ?: 0.0 }
                     } else {
-                        sources.forEach { source ->
-                            val result = searchSource(manga.manga, source, deepSearchMode)
-                            if (result != null) return@async result
-                        }
-                        null
+                        firstVerifiedInOrder(
+                            sources,
+                            discover = { discover(original, it, deep, queries) },
+                            verify = { source, hit -> verify(original, source, hit, titles) },
+                        )
                     }
                 }
-                // KMK -->
-                manga.searchingJob?.await()
-                // KMK <--
+            }
+            manga.searchingJob = job
+            val result = try {
+                job.await()
             } catch (_: CancellationException) {
                 currentCoroutineContext().ensureActive()
                 continue
             }
 
-            if (result != null && result.first.thumbnailUrl == null) {
-                try {
-                    migrationRequest(result.first.source) {
-                        updateMangaFromRemote(result.first, fetchDetails = true, manualFetch = true).getOrThrow().manga
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                }
-            }
-
-            manga.searchResult.value = result?.first?.toSuccessSearchResult() ?: SearchResult.NotFound
+            val display = result?.first?.toSuccessSearchResult(result.second) ?: SearchResult.NotFound
+            if (manga.searchingJob !== job || !manga.searchResult.compareAndSet(SearchResult.Searching, display)) continue
+            // KMK <--
 
             if (result == null && hideUnmatched) {
                 removeManga(manga, skipped = true)
@@ -213,24 +217,40 @@ class MigrationListScreenModel(
         }
     }
 
-    private suspend fun searchSource(
+    // KMK -->
+    private suspend fun discover(
         manga: Manga,
         source: Source,
-        deepSearchMode: Boolean,
-    ): Pair<Manga, ChapterInfo>? {
+        deep: Boolean,
+        queries: List<String>,
+    ): Manga? {
         if (SourceRateLimiter.remainingCooldownMillis(source.id) > 0L) return null
         return try {
-            val engine = tachiyomi.core.common.util.TakimiTitleEngine
-            val referenceTitles = manga.workTitles()
-            val custom = eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.getRadarQuery(manga.id)
-            val queryTitles = (referenceTitles + custom).filter { it.isNotBlank() }.distinct()
-            val searchResult = if (deepSearchMode) {
-                smartSearchEngine.deepSearch(source, manga.title, queryTitles)
-            } else {
-                smartSearchEngine.regularSearch(source, manga.title, queryTitles)
-            } ?: return null
-            if (searchResult.url == manga.url && source.id == manga.source) return null
+            withTimeoutOrNull(15_000L) {
+                val result = if (deep) {
+                    smartSearchEngine.deepSearch(source, manga.title, queries)
+                } else {
+                    smartSearchEngine.regularSearch(source, manga.title, queries)
+                }
+                result?.takeIf { it.url.isNotBlank() && (it.url != manga.url || source.id != manga.source) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
 
+    private suspend fun verify(
+        manga: Manga,
+        source: Source,
+        searchResult: Manga,
+        referenceTitles: List<String>,
+    ): Pair<Manga, ChapterInfo>? {
+        if (sourceManager.get(source.id) !== source || SourceRateLimiter.remainingCooldownMillis(source.id) > 0L) return null
+        return try {
+            val engine = tachiyomi.core.common.util.TakimiTitleEngine
+            // KMK <--
             val localManga = networkToLocalManga(searchResult)
             val updated = migrationRequest(source.id) {
                 updateMangaFromRemote(
@@ -240,6 +260,9 @@ class MigrationListScreenModel(
                     throttleFunc = throttleManager::throttle,
                 ).getOrThrow().manga
             }
+            // KMK -->
+            if (updated.source != source.id || updated.url != searchResult.url || sourceManager.get(source.id) !== source) return null
+            // KMK <--
             val evidence = engine.identityEvidence(
                 referenceTitles,
                 updated.workTitles(),
@@ -287,6 +310,10 @@ class MigrationListScreenModel(
     /** Set a manga picked from manual search to be used as migration target */
     fun useMangaForMigration(current: Long, target: Long, onMissingChapters: () -> Unit) {
         val migratingManga = items.find { it.manga.id == current } ?: return
+        // KMK -->
+        migratingManga.searchingJob?.cancel()
+        migratingManga.searchingJob = null
+        // KMK <--
         migratingManga.searchResult.value = SearchResult.Searching
         screenModelScope.launchIO {
             val result = migratingManga.migrationScope.async {
@@ -311,6 +338,9 @@ class MigrationListScreenModel(
 
             if (result == null) {
                 migratingManga.searchResult.value = SearchResult.NotFound
+                // KMK -->
+                updateMigrationProgress()
+                // KMK <--
                 withUIContext { onMissingChapters() }
                 return@launchIO
             }
@@ -337,6 +367,9 @@ class MigrationListScreenModel(
             for ((index, pair) in dialog.matches.withIndex()) {
                 ensureActive()
                 val (item, match) = pair
+                // KMK -->
+                var conflict: ChapterProgressConflict? = null
+                // KMK <--
                 val succeeded = try {
                     migrateManga(
                         current = item.manga,
@@ -360,6 +393,11 @@ class MigrationListScreenModel(
                     true
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: ChapterProgressConflict) {
+                    // KMK -->
+                    conflict = e
+                    false
+                    // KMK <--
                 } catch (e: Exception) {
                     logcat(LogPriority.WARN) { "Migration failed: ${e.javaClass.simpleName}" }
                     false
@@ -369,7 +407,11 @@ class MigrationListScreenModel(
                     val active = state.dialog as? Dialog.Progress ?: return@update state
                     val finished = next == null || active.stopRequested
                     val updated = active.copy(
-                        results = active.results.add(TransferResult(item.manga.id, item.manga.title, succeeded)),
+                        // KMK -->
+                        results = active.results.add(
+                            TransferResult(item.manga.id, item.manga.title, succeeded, conflict?.chapters ?: 0, conflict?.partial ?: 0),
+                        ),
+                        // KMK <--
                         failures = active.failures + if (succeeded) 0 else 1,
                         currentTitle = if (finished) null else next?.first?.manga?.title,
                         route = if (!finished && next != null) "${next.first.source} → ${next.second.source}" else "",
@@ -394,10 +436,14 @@ class MigrationListScreenModel(
 
     // KMK -->
     /** Reopen confirmation only for failed owners. Successful and unprocessed rows stay out. */
-    fun retryFailures() {
+    fun retryFailures() = reopenFailures(copyConflicts = false)
+
+    fun copyConflicts() = reopenFailures(copyConflicts = true)
+
+    private fun reopenFailures(copyConflicts: Boolean) {
         mutableState.update { current ->
             val result = current.dialog as? Dialog.Progress ?: return@update current
-            val ids = result.retryIds()
+            val ids = if (copyConflicts) result.conflictIds() else result.retryIds()
             if (ids.isEmpty()) return@update current
             val retry = current.items.mapNotNull { item ->
                 if (item.manga.id !in ids) return@mapNotNull null
@@ -408,7 +454,7 @@ class MigrationListScreenModel(
                     null
                 } else {
                     Dialog.Migrate(
-                        copy = result.copying,
+                        copy = copyConflicts || result.copying,
                         matches = retry,
                         skippedCount = ids.size - retry.size,
                         removeDownloads = false,
@@ -521,7 +567,15 @@ class MigrationListScreenModel(
         val chapterCount: Int,
     )
 
-    data class TransferResult(val mangaId: Long, val title: String, val succeeded: Boolean)
+    // KMK -->
+    data class TransferResult(
+        val mangaId: Long,
+        val title: String,
+        val succeeded: Boolean,
+        val conflicts: Int = 0,
+        val unfinished: Int = 0,
+    )
+    // KMK <--
 
     sealed interface Dialog {
         data class Migrate(
@@ -539,6 +593,14 @@ class MigrationListScreenModel(
             val failures: Int = 0,
             val stopRequested: Boolean = false,
         ) : Dialog {
+            // KMK -->
+            fun conflictIds(): Set<Long> = if (copying || currentTitle != null) {
+                emptySet()
+            } else {
+                results.filter { !it.succeeded && it.conflicts > 0 }.mapTo(mutableSetOf()) { it.mangaId }
+            }
+            // KMK <--
+
             fun retryIds(): Set<Long> = if (currentTitle != null) {
                 emptySet()
             } else {

@@ -1,11 +1,14 @@
 package mihon.feature.migration.list.search
 
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.supervisorScope
 import tachiyomi.core.common.util.QuerySanitizer.sanitize
 import tachiyomi.core.common.util.TakimiTitleEngine
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 typealias SearchAction<T> = suspend (String) -> List<T>
 
@@ -64,23 +67,21 @@ abstract class BaseSmartSearchEngine<T>(
         queries: List<String>,
         calculateDistance: (T) -> Double,
     ): T? {
+        // KMK -->
+        val suffix = extraSearchParams?.trim().orEmpty()
+        val sanitized = queries.map { query ->
+            (if (suffix.isEmpty()) query else "$query $suffix").sanitize()
+        }.filter { it.isNotBlank() }.distinctBy { it.lowercase(Locale.ROOT) }
+        val scores = ConcurrentHashMap<String, Double>()
         val eligibleManga = supervisorScope {
-            queries.map { query ->
+            sanitized.map { query ->
                 async(Dispatchers.Default) {
-                    val builtQuery = if (!extraSearchParams.isNullOrBlank()) {
-                        "$query ${extraSearchParams.trim()}"
-                    } else {
-                        query
-                    }
-
-                    val sanitized = builtQuery.sanitize()
-                    if (sanitized.isBlank()) return@async emptyList<SearchEntry<T>>()
-                    val candidates = searchAction(sanitized)
-                    candidates
-                        .map {
-                            val distance = calculateDistance(it)
-                            SearchEntry(it, distance)
+                    searchAction(query)
+                        .map { entry ->
+                            val score = scores.computeIfAbsent(getTitle(entry)) { calculateDistance(entry) }
+                            SearchEntry(entry, score)
                         }
+                        // KMK <--
                         .filter { it.distance >= eligibleThreshold }
                 }
             }
@@ -191,3 +192,34 @@ abstract class BaseSmartSearchEngine<T>(
 }
 
 data class SearchEntry<T>(val entry: T, val distance: Double)
+
+// KMK -->
+/** Speculate only on read-only catalog searches. Verify and persist in the user's order. */
+internal suspend fun <S, H : Any, R : Any> firstVerifiedInOrder(
+    sources: List<S>,
+    discover: suspend (S) -> H?,
+    verify: suspend (S, H) -> R?,
+): R? = coroutineScope {
+    val pending = ArrayDeque<Deferred<H?>>()
+    val remaining = sources.iterator()
+    fun enqueue() {
+        if (!remaining.hasNext()) return
+        val source = remaining.next()
+        pending.addLast(async { discover(source) })
+    }
+    repeat(3) { enqueue() }
+    try {
+        for (source in sources) {
+            val hit = pending.removeFirst().await()
+            if (hit != null) {
+                val confirmed = verify(source, hit)
+                if (confirmed != null) return@coroutineScope confirmed
+            }
+            enqueue()
+        }
+        null
+    } finally {
+        pending.forEach { it.cancel() }
+    }
+}
+// KMK <--

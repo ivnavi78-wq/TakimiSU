@@ -181,4 +181,29 @@ class ChapterMigrationPlanTest {
             ChapterMigrationPlan.progressUpdate(old, old.copy(id = 2, read = true))
         }
     }
+
+    // KMK -->
+    @Test
+    fun defaultVolumeNeedsContinuousEvidenceInBothDirections() {
+        val old = (0..264).map { chapter(it.toLong(), "Том 1 Глава $it", it.toDouble(), it in 1..212) }
+        val target = (0..286).map { chapter(it + 500L, "Глава $it", it.toDouble()) }
+        fun missing(a: List<Chapter>, b: List<Chapter>) =
+            ChapterMigrationPlan.uncoveredProgress(a, b, sameSource = false, alignDefaultVolume = true)
+        check(ChapterMigrationPlan.uncoveredProgress(old, target, false).size == 212)
+        check(missing(old, target).isEmpty())
+        val matches = ChapterMigrationPlan.resolve(old, target, alignDefaultVolume = true)
+        check(matches.filter { it.read }.map { it.target.id } == (501L..712L).toList())
+        val saved = matches.map { it.target.copy(read = it.read) }
+        check(ChapterMigrationPlan.uncoveredPersistedProgress(old, target, false, true).size == 212)
+        check(ChapterMigrationPlan.uncoveredPersistedProgress(old, saved, false, true).isEmpty())
+        check(missing(saved, old.map { it.copy(read = false) }).isEmpty())
+        check(missing(old, target.take(201)).size == 12)
+        check(missing(old, target.filterNot { it.chapterNumber == 7.0 }).isNotEmpty())
+        check(missing(old, target + target.last().copy(id = 999L)).isNotEmpty())
+        check(missing(old, target.map { it.copy(name = "Сезон 2 ${it.name}") }).isNotEmpty())
+        check(missing(old, target.map { it.copy(name = "Том 2 ${it.name}") }).isNotEmpty())
+        check(missing(old + chapter(999, "Том 2 Глава 1", 1.0), target).isNotEmpty())
+        check(missing(old.map { if (it.id == 3L) it.copy(read = false, lastPageRead = 8) else it }, target) == setOf(3L))
+    }
+    // KMK <--
 }

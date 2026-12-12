@@ -14,7 +14,31 @@ object ChapterMigrationPlan {
         val bookmark: Boolean get() = target.bookmark || sourceChapters.any { it.bookmark }
     }
 
-    fun resolve(source: List<Chapter>, destination: List<Chapter>): List<Match> {
+    // KMK -->
+    // Some catalogs label every chapter as volume 1. Only align that default with an
+    // unlabelled series when both have one uninterrupted, unique run from chapter 1.
+    // Keep bridges, duplicate merges and physical page bookmarks on strict identity.
+    private fun defaultVolumeRun(items: List<ChapterCoverage.Item>): Boolean {
+        if (items.isEmpty()) return false
+        val volume = items.first().key.volume
+        if (volume != null && volume != 1) return false
+        val numbers = hashSetOf<Int>()
+        for (item in items) {
+            val key = item.key
+            if (key.volume != volume || key.season != null || key.kind != ChapterIdentity.Kind.WHOLE) return false
+            val number = key.number?.toPlainString()?.toIntOrNull() ?: return false
+            if (number < 0 || !numbers.add(number)) return false
+        }
+        val last = numbers.size - if (0 in numbers) 1 else 0
+        return last >= 3 && numbers.all { it <= last }
+    }
+
+    fun resolve(
+        source: List<Chapter>,
+        destination: List<Chapter>,
+        alignDefaultVolume: Boolean = false,
+    ): List<Match> {
+        // KMK <--
         fun item(chapter: Chapter) = ChapterCoverage.Item(
             chapter.id,
             ChapterIdentity.identify(chapter.name, chapter.chapterNumber),
@@ -22,10 +46,23 @@ object ChapterMigrationPlan {
         )
         val oldById = source.associateBy { it.id }
         val newById = destination.associateBy { it.id }
-        val oldGroups = source.map(::item).groupBy { it.key.number }
-        val newGroups = destination.map(::item).groupBy { it.key.number }
-        return destination.map { chapter ->
-            val target = item(chapter)
+        // KMK -->
+        val original = source.map(::item)
+        val targets = destination.map(::item)
+        val align = alignDefaultVolume && original.firstOrNull()?.key?.volume != targets.firstOrNull()?.key?.volume &&
+            defaultVolumeRun(original) && defaultVolumeRun(targets)
+        fun alignVolume(item: ChapterCoverage.Item): ChapterCoverage.Item =
+            if (align && item.key.volume == 1 && item.key.number?.signum() == 1) {
+                item.copy(key = item.key.copy(volume = null))
+            } else {
+                item
+            }
+        val oldGroups = original.map(::alignVolume).groupBy { it.key.number }
+        val normalized = targets.map(::alignVolume)
+        val newGroups = normalized.groupBy { it.key.number }
+        return destination.mapIndexed { index, chapter ->
+            val target = normalized[index]
+            // KMK <--
             val old = oldGroups[target.key.number].orEmpty()
             val new = newGroups[target.key.number].orEmpty()
             val evidence = if (old.any { it.key.kind == ChapterIdentity.Kind.UNKNOWN } ||
@@ -71,8 +108,14 @@ object ChapterMigrationPlan {
      * A reverse plan ensures that a whole chapter is not considered covered by
      * a single destination fragment. Physical offsets require exact alignment.
      */
-    fun uncoveredProgress(source: List<Chapter>, destination: List<Chapter>, sameSource: Boolean): Set<Long> {
-        val forward = resolve(source, destination)
+    // KMK -->
+    fun uncoveredProgress(
+        source: List<Chapter>,
+        destination: List<Chapter>,
+        sameSource: Boolean,
+        alignDefaultVolume: Boolean = false,
+    ): Set<Long> {
+        val forward = resolve(source, destination, alignDefaultVolume)
         val projected = forward.map { match ->
             match.target.copy(
                 read = match.read,
@@ -80,7 +123,8 @@ object ChapterMigrationPlan {
                 lastPageRead = maxOf(match.target.lastPageRead, pagePositionSource(match, sameSource)?.lastPageRead ?: 0L),
             )
         }
-        val reverse = resolve(projected, source).associateBy { it.target.id }
+        val reverse = resolve(projected, source, alignDefaultVolume).associateBy { it.target.id }
+        // KMK <--
         return source.filter { chapter ->
             val evidence = reverse[chapter.id]
             val logicalRead = !chapter.read || evidence?.evidence?.allRead == true
@@ -95,8 +139,15 @@ object ChapterMigrationPlan {
     }
 
     /** Check actual destination state, without projecting writes that may not have happened. */
-    fun uncoveredPersistedProgress(source: List<Chapter>, destination: List<Chapter>, sameSource: Boolean): Set<Long> {
-        val reverse = resolve(destination, source).associateBy { it.target.id }
+    // KMK -->
+    fun uncoveredPersistedProgress(
+        source: List<Chapter>,
+        destination: List<Chapter>,
+        sameSource: Boolean,
+        alignDefaultVolume: Boolean = false,
+    ): Set<Long> {
+        val reverse = resolve(destination, source, alignDefaultVolume).associateBy { it.target.id }
+        // KMK <--
         return source.filter { chapter ->
             val match = reverse[chapter.id]
             val logicalRead = !chapter.read || match?.evidence?.allRead == true

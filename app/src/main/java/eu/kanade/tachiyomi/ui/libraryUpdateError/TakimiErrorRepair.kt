@@ -49,6 +49,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import mihon.domain.migration.models.MigrationFlag
+import mihon.domain.migration.usecases.ChapterProgressConflict
 import mihon.domain.migration.usecases.MigrateMangaUseCase
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
@@ -65,6 +66,7 @@ import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import tachiyomi.core.common.i18n.stringResource as contextStringResource
 
 private data class RepairScanRow(
     // KMK -->
@@ -76,6 +78,9 @@ private data class RepairScanRow(
     val candidate: RadarRepairCandidate?,
     val hasProgressWarning: Boolean,
     val checked: Boolean,
+    // KMK -->
+    val conflict: ChapterProgressConflict? = null,
+    // KMK <--
 )
 
 private enum class RepairPhase {
@@ -228,6 +233,10 @@ fun TakimiErrorRepairDialog(
         }
     }
 
+    // KMK -->
+    val copyingConflicts = results.firstOrNull()?.conflict != null
+    // KMK <--
+
     fun applySelected() {
         val selectedRows = results.filter { it.checked && it.candidate != null }
         if (selectedRows.isEmpty()) {
@@ -251,13 +260,15 @@ fun TakimiErrorRepairDialog(
             // KMK -->
             val liveErrors = Injekt.get<GetLibraryUpdateErrors>()
             val fixedErrors = mutableListOf<LibraryUpdateError>()
+            val conflicts = mutableListOf<RepairScanRow>()
             // KMK <--
 
             for (row in selectedRows) {
                 if (!isActive) break
                 val cand = row.candidate ?: continue
                 currentTitle = row.manga.title
-                val migrated = withIOContext {
+                // KMK -->
+                val attempt = withIOContext {
                     runCatching {
                         // KMK -->
                         if (!liveErrors.isCurrent(row.reviewedError)) return@runCatching false
@@ -291,18 +302,23 @@ fun TakimiErrorRepairDialog(
                         migrateUseCase.migrateVerifiedRadar(
                             current = current,
                             target = target,
+                            replace = !copyingConflicts,
                             presetFlags = MigrationFlag.entries.filterNot { it == MigrationFlag.REMOVE_DOWNLOAD }.toSet(),
                         )
                         val verified = getManga.awaitStrict(target.id)
                         val oldAfter = getManga.awaitStrict(row.manga.id)
                         verified?.favorite == true && verified.source == cand.sourceId && verified.url == cand.remoteUrl &&
-                            oldAfter?.favorite == false && oldAfter.source == current.source && oldAfter.url == current.url
-                    }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
+                            oldAfter != null && oldAfter.favorite == copyingConflicts && oldAfter.source == current.source && oldAfter.url == current.url
+                    }.onFailure { if (it is CancellationException) throw it }
                 }
-                if (migrated) {
+                val conflict = attempt.exceptionOrNull() as? ChapterProgressConflict
+                if (conflict != null && !copyingConflicts) {
+                    conflicts += row.copy(checked = true, conflict = conflict)
+                    failCount++
+                } else if (attempt.getOrDefault(false)) {
                     okCount++
                     // KMK -->
-                    fixedErrors += row.reviewedError
+                    if (!copyingConflicts) fixedErrors += row.reviewedError
                     // KMK <--
                 } else {
                     failCount++
@@ -318,13 +334,29 @@ fun TakimiErrorRepairDialog(
             }
             // KMK <--
 
+            // KMK -->
+            if (copyingConflicts) {
+                context.toast(context.contextStringResource(KMR.strings.transfer_copy_summary, okCount, failCount))
+                onDismiss()
+                return@launch
+            }
+            // KMK <--
             val msg = if (failCount > 0) {
                 "Починено: $okCount, ошибок: $failCount (неудачные оставлены на месте)"
             } else {
                 "Починено тайтлов: $okCount"
             }
             context.toast(msg)
-            onDismiss()
+            // KMK -->
+            if (conflicts.isEmpty()) {
+                onDismiss()
+            } else {
+                results.clear()
+                results.addAll(conflicts)
+                progressTotal = conflicts.size
+                phase = RepairPhase.REVIEW
+            }
+            // KMK <--
         }
     }
 
@@ -340,8 +372,10 @@ fun TakimiErrorRepairDialog(
                 when (phase) {
                     RepairPhase.CONFIG -> "Умная починка ошибок (Радар)"
                     RepairPhase.SCANNING -> "Поиск живых копий..."
-                    RepairPhase.REVIEW -> "Предпросмотр починки"
-                    RepairPhase.APPLYING -> "Перенос тайтлов..."
+                    // KMK -->
+                    RepairPhase.REVIEW -> if (copyingConflicts) stringResource(KMR.strings.transfer_copy_title) else "Предпросмотр починки"
+                    RepairPhase.APPLYING -> if (copyingConflicts) stringResource(KMR.strings.transfer_copy_title) else "Перенос тайтлов..."
+                    // KMK <--
                 },
             )
         },
@@ -485,6 +519,15 @@ fun TakimiErrorRepairDialog(
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.primary,
                                             )
+                                            // KMK -->
+                                            row.conflict?.let {
+                                                Text(
+                                                    stringResource(KMR.strings.transfer_conflict, it.chapters, it.partial),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.error,
+                                                )
+                                            }
+                                            // KMK <--
                                             if (row.hasProgressWarning) {
                                                 Text(
                                                     text = "⚠ Прочитано до гл. ${fmtCh(row.maxReadChapter)} — на новом сайте меньше глав",
@@ -528,7 +571,11 @@ fun TakimiErrorRepairDialog(
                     TextButton(
                         enabled = selectedCount > 0,
                         onClick = { applySelected() },
-                    ) { Text("Применить ($selectedCount)") }
+                    ) {
+                        // KMK -->
+                        Text(if (copyingConflicts) stringResource(KMR.strings.transfer_copy_conflicts, selectedCount) else "Применить ($selectedCount)")
+                        // KMK <--
+                    }
                 }
                 RepairPhase.APPLYING -> {}
             }

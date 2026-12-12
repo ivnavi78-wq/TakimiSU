@@ -96,12 +96,12 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
     private fun metricsFor(check: Check): List<Metric> = when (check) {
         Check.UPDATE -> listOf(Metric.LIBRARY_UPDATE_MANUAL, Metric.LIBRARY_UPDATE_AUTO)
         Check.SCHEDULE -> listOf(Metric.LIBRARY_UPDATE_AUTO)
-        Check.LIBRARY -> listOf(Metric.LIBRARY_FILTER, Metric.LIBRARY_SEARCH, Metric.LIBRARY_GROUP_SORT, Metric.MAIN_FRAMES)
+        Check.LIBRARY -> listOf(Metric.LIBRARY_FILTER, Metric.LIBRARY_SEARCH, Metric.LIBRARY_GROUP_SORT, Metric.DUPLICATE_SCAN, Metric.MAIN_FRAMES)
         Check.STATISTICS -> listOf(Metric.STATISTICS, Metric.STATS_ANALYTICS, Metric.STATS_SCANLATORS)
         Check.RADAR -> listOf(Metric.RADAR_SINGLE, Metric.RADAR_SCREEN_MANUAL, Metric.RADAR_SCREEN_AUTO, Metric.RADAR_BATCH)
         Check.READER -> listOf(Metric.CHAPTER_LOAD, Metric.READER_FIRST_IMAGE, Metric.READER_SELECTED_IMAGE, Metric.READER_FRAMES)
         Check.DOWNLOAD -> listOf(Metric.DOWNLOAD_WORKER, Metric.DOWNLOAD_CHAPTER)
-        Check.MIGRATION -> listOf(Metric.MIGRATION_MOVE, Metric.MIGRATION_COPY)
+        Check.MIGRATION -> listOf(Metric.MIGRATION_SEARCH, Metric.REPAIR_SEARCH, Metric.MIGRATION_MOVE, Metric.MIGRATION_COPY)
         Check.BACKUP -> listOf(Metric.BACKUP_CREATE, Metric.BACKUP_PAYLOAD, Metric.BACKUP_WRITE, Metric.BACKUP_VERIFY, Metric.BACKUP_RESTORE, Metric.BACKUP_FAILURE)
         Check.SYNC -> listOf(Metric.SYNC)
         Check.ARCHIVE, Check.NETWORK -> emptyList()
@@ -131,6 +131,10 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         "record_unavailable" -> "Системный замер недоступен"
         "not_cold_activity" -> "Запуск не был холодным"
         "unresolved_references" -> "Не удалось сопоставить связи"
+        // KMK -->
+        "missing_pages" -> stringResource(KMR.strings.reader_pages_missing)
+        "null_page_data" -> stringResource(KMR.strings.reader_pages_invalid)
+        // KMK <--
         "chapter_progress_conflict" -> "Конфликт прогресса глав"
         "sync_disabled" -> "Синхронизация отключена; запуск пропущен"
         "sync_offline" -> "Нет сети; повтор запланирован"

@@ -228,7 +228,14 @@ class MigrateMangaUseCase(
             migrateMeasured(current, target, replace, presetFlags, throttleFunc, requireUniqueIdentity)
             eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing)
         } catch (e: ChapterProgressConflict) {
-            eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing, "chapter_progress_conflict", units = e.chapters)
+            // KMK -->
+            eu.kanade.tachiyomi.data.library.TakimiTimings.finish(
+                timing,
+                "chapter_progress_conflict",
+                units = e.chapters,
+                reasonCounts = mapOf("unfinished_page" to e.partial, "other_chapter" to e.chapters - e.partial),
+            )
+            // KMK <--
             throw e
         } catch (e: CancellationException) {
             eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing, "cancelled")
@@ -416,8 +423,16 @@ class MigrateMangaUseCase(
                         prevMangaChapters,
                         mangaChapters,
                         current.source == target.source,
+                        // KMK -->
+                        alignDefaultVolume = true,
                     )
                     if (uncovered.isNotEmpty()) {
+                        // No progress, ownership or bridge changes have started. A clean refusal
+                        // must not block the next copy, sync or backup as an interrupted move.
+                        if (!TakimiMigrationJournal.finish(checkpoint)) {
+                            android.util.Log.w("MigrateMangaUseCase", "Preflight journal cleanup deferred")
+                        }
+                        // KMK <--
                         throw ChapterProgressConflict(
                             uncovered.size,
                             prevMangaChapters.count { it.id in uncovered && !it.read && it.lastPageRead > 0L },
@@ -427,7 +442,9 @@ class MigrateMangaUseCase(
                 val historyUpdates = mutableListOf<HistoryUpdate>()
                 val targetHistoryByChapter = getHistory.await(target.id).associateBy { it.chapterId }
                 val prevHistoryList = getHistory.await(current.id).associateBy { it.chapterId }
-                val matches = ChapterMigrationPlan.resolve(prevMangaChapters, mangaChapters)
+                // KMK -->
+                val matches = ChapterMigrationPlan.resolve(prevMangaChapters, mangaChapters, alignDefaultVolume = true)
+                // KMK <--
                 // Avoid duplicating accumulated reading time across multiple target versions.
                 val exactUsage = matches
                     .filter { it.evidence?.mode == ChapterCoverage.Mode.EXACT }
@@ -803,7 +820,15 @@ class MigrateMangaUseCase(
                     if (MigrationFlag.CHAPTER in flags) {
                         val latestSource = getChaptersByMangaId.awaitStrict(current.id, applyFilter = false)
                         val latestTarget = getChaptersByMangaId.awaitStrict(target.id, applyFilter = false)
-                        check(ChapterMigrationPlan.uncoveredPersistedProgress(latestSource, latestTarget, current.source == target.source).isEmpty()) {
+                        // KMK -->
+                        val remaining = ChapterMigrationPlan.uncoveredPersistedProgress(
+                            latestSource,
+                            latestTarget,
+                            current.source == target.source,
+                            alignDefaultVolume = true,
+                        )
+                        check(remaining.isEmpty()) {
+                            // KMK <--
                             "Chapter progress changed during migration"
                         }
                         check(latestSource == sourceChaptersForBm) { "Source chapters changed during migration; retry" }
