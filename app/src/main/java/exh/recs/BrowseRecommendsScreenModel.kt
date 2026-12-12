@@ -38,32 +38,51 @@ class BrowseRecommendsScreenModel(
 
     private val header = MutableStateFlow<Header?>(null)
     val recommendationHeader = header.asStateFlow()
+    private var generation = 0L
 
     override fun createSourcePagingSource(query: String, filters: FilterList): SourcePagingSource =
         object : SourcePagingSource() {
             private var delegate: RecommendationPagingSource? = null
+            private val owner = synchronized(header) {
+                header.value = null
+                ++generation
+            }
+
+            init {
+                registerInvalidatedCallback {
+                    synchronized(header) {
+                        if (owner == generation) header.value = null
+                    }
+                }
+            }
+
+            private fun stale() = invalid || owner != generation
 
             override fun getRefreshKey(state: PagingState<Long, Pair<Manga, RaisedSearchMetadata?>>): Long? = null
 
             override suspend fun load(params: LoadParams<Long>): LoadResult<Long, Pair<Manga, RaisedSearchMetadata?>> {
+                if (synchronized(header) { stale() }) return LoadResult.Invalid()
                 val source = try {
-                    delegate ?: createRecommendationSource().also {
-                        delegate = it
-                        header.value = Header(it.name, it.category)
-                    }
+                    delegate ?: createRecommendationSource().also { delegate = it }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    return LoadResult.Error(e)
+                    return if (synchronized(header) { stale() }) LoadResult.Invalid() else LoadResult.Error(e)
                 }
-                return source.load(params)
+                if (synchronized(header) { stale() }) return LoadResult.Invalid()
+                val result = source.load(params)
+                return synchronized(header) {
+                    if (stale()) return@synchronized LoadResult.Invalid()
+                    if (result is LoadResult.Page) header.value = Header(source.name, source.category)
+                    result
+                }
             }
         }
 
     private suspend fun createRecommendationSource(): RecommendationPagingSource = when (args) {
         is BrowseRecommendsScreen.Args.MergedSourceMangas -> StaticResultPagingSource(args.results)
         is BrowseRecommendsScreen.Args.SingleSourceManga -> {
-            val manga = getManga.await(args.mangaId) ?: throw NoResultsException()
+            val manga = getManga.awaitStrict(args.mangaId) ?: throw NoResultsException()
             RecommendationPagingSource.createSources(manga, RecommendationSource(sourceId))
                 .firstOrNull { it::class.qualifiedName == args.recommendationSourceName }
                 ?: throw NoResultsException()

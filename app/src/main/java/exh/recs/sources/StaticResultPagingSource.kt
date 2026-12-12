@@ -15,23 +15,22 @@ class StaticResultPagingSource(
     override val category: StringResource get() = StringResource(data.recSourceCategoryResId)
     override val associatedSourceId: Long? get() = data.recAssociatedSourceId
 
-    override suspend fun requestNextPage(currentPage: Int): MangasPage =
-        // Use virtual paging to improve performance for large lists
-        data.results
-            .entries
-            .chunked(PAGE_SIZE)
-            .getOrElse(currentPage - 1) { emptyList() }
-            .let { chunk ->
-                MetadataMangasPage(
-                    mangas = chunk.map { it.key },
-                    hasNextPage = data.results.size > currentPage * PAGE_SIZE,
-                    mangasMetadata = chunk
-                        .map { it.value }
-                        .map { count ->
-                            RankedSearchMetadata().also { it.rank = count }
-                        },
-                )
-            }
+    // KMK -->
+    // One stable ordering per paging source. Only materialize metadata for the requested page.
+    private val ranked = data.results.map { it.key to it.value }
+
+    override suspend fun requestNextPage(currentPage: Int): MangasPage {
+        val start = (currentPage.toLong() - 1L) * PAGE_SIZE
+        if (start < 0 || start >= ranked.size) return MetadataMangasPage(emptyList(), false, emptyList())
+        val end = minOf(start + PAGE_SIZE, ranked.size.toLong()).toInt()
+        val page = ranked.subList(start.toInt(), end)
+        return MetadataMangasPage(
+            mangas = page.map { it.first },
+            hasNextPage = end < ranked.size,
+            mangasMetadata = page.map { (_, count) -> RankedSearchMetadata().also { it.rank = count } },
+        )
+    }
+    // KMK <--
 
     companion object {
         const val PAGE_SIZE = 25

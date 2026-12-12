@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Verify persisted documents, migration metadata, cache invalidation and reader scan processing.
+# Verify duplicate merge, portable page identities, reader I/O and recommendation paging.
 
 on:
   push:
