@@ -1,4 +1,5 @@
 """Disposable SyncYomi fixture for isolated emulator profiles. Loopback, RAM only."""
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -81,5 +82,29 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(204)
 
 
+def check_logs(method, lines):
+    # Scan only synthetic emulator fixtures. Do not publish the log or a matched value.
+    markers = (MARKER, "api-fixture", "dav-fixture", "access-one", "refresh-one", "access-two",
+               "refresh-two", "new-access", "new-refresh", "invalid-fixture", "legacy-marker")
+    started = False
+    count = 0
+    leaked = False
+    for line in lines:
+        if f"r7a-start-{method}" in line:
+            started = True
+        if started:
+            count += 1
+            if any(value in line for value in markers):
+                leaked = True
+    if count < 2:
+        raise SystemExit(f"{method}: incomplete log window")
+    if leaked:
+        raise SystemExit(f"{method}: test credential in Android logs")
+    print(f"{method} PASS rows={count} markers={len(markers)}")
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--check-logs":
+        check_logs(sys.argv[2], sys.stdin)
+        sys.exit(0)
     ThreadingHTTPServer(("127.0.0.1", 18673), Handler).serve_forever()

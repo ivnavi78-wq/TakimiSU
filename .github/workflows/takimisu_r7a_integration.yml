@@ -131,6 +131,9 @@ jobs:
               archiveModesAndEpub|readerDiskCache|readerChapterOwnership|nativeSpread) suite=eu.kanade.tachiyomi.r7a.ReaderArchiveTest ;;
               *) suite="$test_class" ;;
             esac
+            if [[ "$suite" == *.PrivacyAndSyncTest || "$suite" == *.SyncExchangeTest ]]; then
+              adb shell log -t R7A-check "r7a-start-$method"
+            fi
             if timeout 180 adb shell am instrument -w -r -e class "$suite#$method" "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "evidence/$method.txt" &&
               grep -Eq '^OK \(1 test\)' "evidence/$method.txt"; then
               echo "$method PASS" | tee -a evidence/contracts.txt
@@ -138,6 +141,9 @@ jobs:
               echo "$method FAIL" | tee -a evidence/contracts.txt
               adb logcat -d -t 350 > "evidence/$method-logcat.txt"
               failed=1
+            fi
+            if [[ "$suite" == *.PrivacyAndSyncTest || "$suite" == *.SyncExchangeTest ]]; then
+              adb logcat -b main -d -v raw | python3 scripts/r7a_sync_fixture.py --check-logs "$method" >> evidence/private-logs.txt || failed=1
             fi
             if [[ "$method" == rotateLocalReader ]]; then
               adb logcat -d -s R7A-frames:I > evidence/reader-frames.txt
