@@ -1,5 +1,9 @@
 # TakimiSU — единый реестр прогресса аудита
 
+## Читалка · автоматическая лента и обрезка на стыках · 13 декабря 2026 года
+
+В `fix/build187-feedback` проверен [`3f4822df3`](https://github.com/ivnavi78-wq/TakimiSU/commit/3f4822df372519c3a2c2e1ec3e96f8d3da2ff215). [Verify №112](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49026798891) и [Android №44](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49026798984) прошли. Получено 722 JVM-тестов, 204 проверок на трёх эмуляторах. На телефоне по-прежнему доступна [сборка №201](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-201). Эти изменения в неё не входят. [Автоматический выбор режима и стыки страниц](audit/webtoon-joins.md). Полный аудит **74,9%**, основной план **74,8%**, R10 **79,2%**. Физическая приёмка открыта.
+
 ## Тестовое обновление №201 и диагностика · 12 декабря 2026 года
 
 [Тестовая сборка №201](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-201) доступна через обновление приложения. Ветка `fix/build187-feedback`. [Сборка №119](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49023305816) на [`4472c8af7`](https://github.com/ivnavi78-wq/TakimiSU/commit/4472c8af7c8c63f9f1d53cd18b80dc66271c2b48). [Verify №111](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49020343312) и [Android №43](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49020343317) проверили [`36996f088`](https://github.com/ivnavi78-wq/TakimiSU/commit/36996f088f6716e581503def60f99299f6a73b5c). После них изменился только файл запуска сборки. [Диагностика и проверка №201](audit/diagnostics-201.md). Полный план 74,9%, основной 74,8%, R10 79,2%. Физическая приёмка открыта.

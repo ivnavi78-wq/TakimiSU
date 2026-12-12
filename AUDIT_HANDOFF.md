@@ -1,5 +1,9 @@
 # TakimiSU — передача контекста между чатами
 
+## Читалка · автоматическая лента и обрезка на стыках · 13 декабря 2026 года
+
+В `fix/build187-feedback` проверен [`3f4822df3`](https://github.com/ivnavi78-wq/TakimiSU/commit/3f4822df372519c3a2c2e1ec3e96f8d3da2ff215). [Verify №112](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49026798891) и [Android №44](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49026798984) прошли. Получено 722 JVM-тестов, 204 проверок на трёх эмуляторах. На телефоне по-прежнему доступна [сборка №201](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-201). Эти изменения в неё не входят. [Автоматический выбор режима и стыки страниц](audit/webtoon-joins.md). Полный аудит **74,9%**, основной план **74,8%**, R10 **79,2%**. Физическая приёмка открыта.
+
 ## Тестовое обновление №201 и диагностика · 12 декабря 2026 года
 
 [Тестовая сборка №201](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-201) доступна через обновление приложения. Ветка `fix/build187-feedback`. [Сборка №119](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49023305816) на [`4472c8af7`](https://github.com/ivnavi78-wq/TakimiSU/commit/4472c8af7c8c63f9f1d53cd18b80dc66271c2b48). [Verify №111](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49020343312) и [Android №43](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49020343317) проверили [`36996f088`](https://github.com/ivnavi78-wq/TakimiSU/commit/36996f088f6716e581503def60f99299f6a73b5c). После них изменился только файл запуска сборки. [Диагностика и проверка №201](audit/diagnostics-201.md). Полный план 74,9%, основной 74,8%, R10 79,2%. Физическая приёмка открыта.
@@ -452,6 +456,8 @@ Acceptance: on Android 16/17 verify old notification icon replaced on actual OEM
 
 ## 4. Актуальный срез (заменять после каждого блока)
 
+[Автоматический выбор режима и стыки страниц](audit/webtoon-joins.md). В `fix/build187-feedback` проверен [`3f4822df3`](https://github.com/ivnavi78-wq/TakimiSU/commit/3f4822df372519c3a2c2e1ec3e96f8d3da2ff215). [Verify №112](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49026798891) и [Android №44](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49026798984) прошли. Получено 722 JVM-тестов, 204 проверок на трёх эмуляторах. На телефоне по-прежнему доступна [сборка №201](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-201). Эти изменения в неё не входят. Полный аудит **74,9%**, основной план **74,8%**, R10 **79,2%**. Физическая приёмка открыта.
+
 [Тестовая сборка №201](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-201) доступна через обновление приложения. Ветка `fix/build187-feedback`. [Сборка №119](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49023305816) на [`4472c8af7`](https://github.com/ivnavi78-wq/TakimiSU/commit/4472c8af7c8c63f9f1d53cd18b80dc66271c2b48). [Verify №111](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49020343312) и [Android №43](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49020343317) проверили [`36996f088`](https://github.com/ivnavi78-wq/TakimiSU/commit/36996f088f6716e581503def60f99299f6a73b5c). После них изменился только файл запуска сборки. [Диагностика и проверка №201](audit/diagnostics-201.md). Полный план 74,9%, основной 74,8%, R10 79,2%. Физическая приёмка открыта.
 
 [`106df56a3`](https://github.com/ivnavi78-wq/TakimiSU/commit/106df56a39ca186f521f2652aa6cade9735652e1) в `fix/build187-feedback`. Полный план **70,3% → 74,9%**, основной **72,0% → 74,8%**, R10 **79,2%**. Принято **20 из 85** пакетов. Подробные критерии есть у всех 85 пакетов. Шкала и веса сохранены. [Отчёт, замеры и коммиты](audit/feedback-r10.md).
@@ -663,6 +669,8 @@ Five production commits https://github.com/ivnavi78-wq/TakimiSU/compare/6736c24a
 Pending compile/resource generation, light/dark/device UI review (especially narrow columns, start/end badge overlap, large font, accessibility, selection and orientation). No measured performance improvement. P-051 stays partial/open; v2 26.9595% full / 27.6091% core (237 done/43 partial/184 open). Next independent UI/settings work: practical discoverability/navigation, badge placement for narrow covers, review duplicate settings and user-facing reading conveniences. No CI until major control point and Maven recovery per §3.4.1.
 
 ## 5. Точка продолжения и незакрытые ограничения
+
+При следующем обновлении проверить исходную главу у перехода 17 / 18 с обрезкой и без неё. Если скачок сохраняется при отключённой обработке, сравнить соседние исходные файлы и их ширину. Для диагностики достаточно номера сборки, режима и размеров страниц.
 
 Проверить сборку №201 на телефоне с текущими настройками питания. В отчёте полного ручного обновления сравнить для одного источника скорость при включённом и погашенном экране, время глубокого сна, число запросов сверх лимита и задержку отмены. Сверить компактный пульт, его положение и затухание. Drive требует клиента OAuth.
 

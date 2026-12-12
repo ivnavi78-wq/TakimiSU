@@ -1,0 +1,212 @@
+{
+  "commit": "3f4822df372519c3a2c2e1ec3e96f8d3da2ff215",
+  "verifyNumber": 112,
+  "verify": 49026798891,
+  "androidNumber": 44,
+  "android": 49026798984,
+  "jvmSha256": "b15cf74f0c6d2d0ae0ba00978958cbdd167785d79e2c055ea2b887f9ab006e47",
+  "jvm": {
+    "tests": 722,
+    "skipped": 0,
+    "failures": 0,
+    "errors": 0
+  },
+  "lintSha256": "a3a9ccdc9ee20b74e39e6d834da9a7db845413bcf7d96efac1a1d2f685651359",
+  "lint": {
+    "Warning": 184
+  },
+  "devices": [
+    {
+      "api": 36,
+      "pageBytes": 4096,
+      "sha256": "630b31a481c96e6f4e45842aff6ce3cf7f618e86de1be799207f3f61e58dd816",
+      "passed": 68,
+      "queued": 1805,
+      "successful": 1805,
+      "concurrencySetting": 2,
+      "elapsedMs": 387960,
+      "deepSleepMs": 0,
+      "deviceIdleMs": 0,
+      "powerSaveMs": 0,
+      "transitions": 2,
+      "foregroundRequestAccepted": true,
+      "source880": {
+        "before": {
+          "success": 46,
+          "ms": 20000,
+          "perMinute": 138.0
+        },
+        "during": {
+          "success": 105,
+          "ms": 45000,
+          "perMinute": 140.0
+        },
+        "after": {
+          "success": 47,
+          "ms": 20000,
+          "perMinute": 141.0
+        }
+      },
+      "join": {
+        "source": [
+          "individual crop widths=[330, 720], full=720",
+          "joined=1080x1080 pad=0, 1080x1080 pad=0",
+          "with padding=1080x864 pad=108, 1080x864 pad=108"
+        ],
+        "viewport": [
+          1080,
+          2400
+        ],
+        "continuousRows": 1693,
+        "top": [
+          [
+            293,
+            786
+          ],
+          [
+            439,
+            480
+          ]
+        ],
+        "bottom": [
+          [
+            293,
+            786
+          ],
+          [
+            439,
+            480
+          ]
+        ]
+      }
+    },
+    {
+      "api": 37,
+      "pageBytes": 4096,
+      "sha256": "70814c97b01e743b97c0e68777ec842ee1b35d384c73d1a336ed3a8350f21a8b",
+      "passed": 68,
+      "queued": 1805,
+      "successful": 1805,
+      "concurrencySetting": 2,
+      "elapsedMs": 388551,
+      "deepSleepMs": 0,
+      "deviceIdleMs": 0,
+      "powerSaveMs": 0,
+      "transitions": 2,
+      "foregroundRequestAccepted": true,
+      "source880": {
+        "before": {
+          "success": 46,
+          "ms": 20001,
+          "perMinute": 138.0
+        },
+        "during": {
+          "success": 105,
+          "ms": 45001,
+          "perMinute": 140.0
+        },
+        "after": {
+          "success": 46,
+          "ms": 20001,
+          "perMinute": 138.0
+        }
+      },
+      "join": {
+        "source": [
+          "individual crop widths=[330, 720], full=720",
+          "joined=1080x1080 pad=0, 1080x1080 pad=0",
+          "with padding=1080x864 pad=108, 1080x864 pad=108"
+        ],
+        "viewport": [
+          1080,
+          2400
+        ],
+        "continuousRows": 1693,
+        "top": [
+          [
+            293,
+            786
+          ],
+          [
+            439,
+            480
+          ]
+        ],
+        "bottom": [
+          [
+            293,
+            786
+          ],
+          [
+            439,
+            480
+          ]
+        ]
+      }
+    },
+    {
+      "api": 37,
+      "pageBytes": 16384,
+      "sha256": "0fd1f00ec21b32df68df0e05eb6bce3617d4fb03dbc615abab0b4c5cd80344ea",
+      "passed": 68,
+      "queued": 1805,
+      "successful": 1805,
+      "concurrencySetting": 0,
+      "elapsedMs": 279208,
+      "deepSleepMs": 0,
+      "deviceIdleMs": 0,
+      "powerSaveMs": 0,
+      "transitions": 2,
+      "foregroundRequestAccepted": true,
+      "source880": {
+        "before": {
+          "success": 67,
+          "ms": 20001,
+          "perMinute": 201.0
+        },
+        "during": {
+          "success": 149,
+          "ms": 45001,
+          "perMinute": 198.7
+        },
+        "after": {
+          "success": 66,
+          "ms": 20000,
+          "perMinute": 198.0
+        }
+      },
+      "join": {
+        "source": [
+          "individual crop widths=[330, 720], full=720",
+          "joined=1080x1080 pad=0, 1080x1080 pad=0",
+          "with padding=1080x864 pad=108, 1080x864 pad=108"
+        ],
+        "viewport": [
+          1080,
+          2400
+        ],
+        "continuousRows": 1693,
+        "top": [
+          [
+            293,
+            786
+          ],
+          [
+            439,
+            480
+          ]
+        ],
+        "bottom": [
+          [
+            293,
+            786
+          ],
+          [
+            439,
+            480
+          ]
+        ]
+      }
+    }
+  ]
+}

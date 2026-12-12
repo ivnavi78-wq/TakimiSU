@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "as_of": "2026-12-12",
-  "snapshot": "Тестовая сборка №201 опубликована · audit/diagnostics-201.md · 36996f088, Verify №111, Android №43. Состояние R10 в audit/feedback-r10.md. Физическая приёмка открыта.",
+  "as_of": "2026-12-13",
+  "snapshot": "Читалка в feedback · audit/webtoon-joins.md · 3f4822df3, Verify №112, Android №44. Обновление №201 без этих правок. R10 в audit/feedback-r10.md. Физическая приёмка открыта.",
   "phases": [
     "audit",
     "implementation",
