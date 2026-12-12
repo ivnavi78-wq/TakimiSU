@@ -640,6 +640,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 }
                                 // KMK -->
                                 val failureLabels = mapOf(
+                                    "authentication" to stringResource(KMR.strings.takimi_login_signals),
                                     "url_changed" to stringResource(KMR.strings.takimi_failure_url_changed),
                                     "dns" to stringResource(KMR.strings.takimi_failure_dns),
                                     "tls" to stringResource(KMR.strings.takimi_failure_tls),
@@ -648,6 +649,13 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                     "missing_element" to stringResource(KMR.strings.takimi_failure_missing_element),
                                     "invalid_argument" to stringResource(KMR.strings.takimi_failure_invalid_argument),
                                     "invalid_state" to stringResource(KMR.strings.takimi_failure_invalid_state),
+                                )
+                                val fetchLabels = mapOf(
+                                    "fetch.title_deadline" to stringResource(KMR.strings.takimi_fetch_deadline),
+                                    "fetch.socket_timeout" to stringResource(KMR.strings.takimi_fetch_socket_timeout),
+                                    "fetch.legacy_api" to stringResource(KMR.strings.takimi_fetch_legacy_api),
+                                    "fetch.licensed_empty" to stringResource(KMR.strings.takimi_fetch_licensed),
+                                    "fetch.http_404_login_hint" to stringResource(KMR.strings.takimi_login_hint_404),
                                 )
                                 // KMK <--
                                 if (it.sourceTimings.isNotEmpty()) {
@@ -703,6 +711,15 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                                     it.failureReasonText(failureLabels, source.failureReasons),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.error,
+                                                )
+                                            }
+                                            val details = source.remoteFailureDetails.filterKeys { code -> code in fetchLabels }
+                                            if (details.isNotEmpty()) {
+                                                Text(stringResource(KMR.strings.takimi_fetch_breakdown), style = MaterialTheme.typography.labelMedium)
+                                                Text(
+                                                    it.failureReasonText(fetchLabels, details),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
                                             }
                                             // KMK <--
@@ -764,7 +781,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                     )
                                 }
                                 if (it.authenticationReasons.isNotEmpty()) {
-                                    Text("Ошибки входа", style = MaterialTheme.typography.titleSmall)
+                                    Text(stringResource(KMR.strings.takimi_login_signals), style = MaterialTheme.typography.titleSmall)
                                     it.authenticationReasons.entries.sortedByDescending { entry -> entry.value }.forEach { (reason, count) ->
                                         val label = when (reason) {
                                             "http_401" -> "HTTP 401: требуется вход"

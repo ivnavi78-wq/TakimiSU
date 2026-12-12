@@ -419,6 +419,12 @@
     <string name="takimi_update_confirm_stop">Остановить обновление?</string>
     <string name="takimi_update_stop_hint">Полученные главы сохранятся. При следующем запуске приложение заново сформирует очередь.</string>
     <string name="takimi_update_stop">Остановить обновление</string>
+    <string name="takimi_login_signals">Ответы с подсказкой или требованием входа</string>
+    <string name="takimi_fetch_breakdown">Подробности неудачных запросов</string>
+    <string name="takimi_fetch_deadline">Истёк лимит времени на тайтл</string>
+    <string name="takimi_fetch_socket_timeout">Сетевой таймаут</string>
+    <string name="takimi_fetch_legacy_api">Старый адрес тайтла. Проверь замену в Радаре</string>
+    <string name="takimi_fetch_licensed">Источник сообщил о лицензии и не вернул главы</string>
     <string name="takimi_login_hint_404">HTTP 404 с подсказкой о входе</string>
     <string name="takimi_update_retry_login">Повторить после входа (%1$d)</string>
     <string name="takimi_update_retry_changed">Ошибки изменились. Проверь список и повтори.</string>

@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Verify feedback journal recovery, remote deadlines and partial native restores.
+# Verify blocking HTTP cancellation, source error details and cover cache persistence.
 
 on:
   push:
