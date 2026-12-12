@@ -44,6 +44,7 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.library.components.updateSourceName
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.BuildConfig
+import eu.kanade.tachiyomi.data.backup.writeNewDocument
 import eu.kanade.tachiyomi.data.library.LibraryDiagnosticEvidence
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
 import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics
@@ -516,9 +517,11 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                     try {
                         message = withIOContext {
                             if (consentPreference.get() != payload.first) return@withIOContext "Экспорт отменён"
-                            val stream = context.contentResolver.openOutputStream(uri, "wt")
-                                ?: return@withIOContext "Не удалось открыть файл"
-                            stream.use { it.write(payload.second.toByteArray(Charsets.UTF_8)) }
+                            // KMK -->
+                            writeNewDocument(context.contentResolver, uri, payload.second.toByteArray(Charsets.UTF_8)) {
+                                check(consentPreference.get() == payload.first)
+                            }
+                            // KMK <--
                             "Диагностика JSON сохранена"
                         }
                         context.toast(message)

@@ -181,11 +181,13 @@ class BackupCreator(
             }
             freshEmptyDestination = true
             currentCoroutineContext().ensureActive()
-            outputStarted = true
             eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
                 eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.BACKUP_WRITE,
             ) {
-                destination.openOutputStream()
+                // KMK -->
+                // An open failure does not confer ownership of a provider's nonempty document.
+                destination.openOutputStream().also { outputStarted = true }
+                    // KMK <--
                     .sink().buffer().use {
                         archive.writeTo(it) { caller.ensureActive() }
                     }

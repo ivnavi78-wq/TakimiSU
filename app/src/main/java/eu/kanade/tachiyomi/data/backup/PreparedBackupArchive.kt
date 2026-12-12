@@ -51,6 +51,7 @@ internal class PreparedBackupArchive {
                 checkCancelled()
                 val offset = sink.size
                 val count = super.read(sink, byteCount)
+                if (count == 0L && byteCount > 0L) throw IOException("Backup readback made no progress")
                 if (count < 0) {
                     if (compressed.size != 0L) throw IOException("Incomplete backup readback")
                 } else if (count > compressed.size || !sink.rangeEquals(offset, compressed.readByteString(count))) {

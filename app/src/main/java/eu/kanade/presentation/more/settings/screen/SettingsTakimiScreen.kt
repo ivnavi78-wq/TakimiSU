@@ -77,6 +77,7 @@ import eu.kanade.presentation.more.settings.widget.highlightBackground
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
+import eu.kanade.tachiyomi.data.backup.writeNewDocument
 import eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner
 import eu.kanade.tachiyomi.data.download.TakimiDownloadCleaner
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
@@ -1587,31 +1588,9 @@ object SettingsTakimiBackupScreen : Screen() {
                     try {
                         val msg = withIOContext {
                             try {
-                                val caller = currentCoroutineContext()
-                                caller.ensureActive()
-                                val existing = context.contentResolver.openInputStream(uri)
-                                    ?: throw IOException("Backup destination cannot be inspected")
-                                existing.use {
-                                    if (it.read() != -1) throw IOException("Backup destination is not empty")
-                                }
-                                caller.ensureActive()
-                                val stream = context.contentResolver.openOutputStream(uri, "wt")
-                                    ?: throw IOException("Backup destination unavailable")
-                                stream.use { out ->
-                                    var offset = 0
-                                    while (offset < payload.size) {
-                                        caller.ensureActive()
-                                        val count = minOf(8192, payload.size - offset)
-                                        out.write(payload, offset, count)
-                                        offset += count
-                                    }
-                                }
-                                caller.ensureActive()
-                                val input = context.contentResolver.openInputStream(uri)
-                                    ?: throw IOException("Backup readback unavailable")
-                                input.source().use { source ->
-                                    BoundedBackupPayload.verifyWritten(source, payload) { caller.ensureActive() }
-                                }
+                                // KMK -->
+                                writeNewDocument(context.contentResolver, uri, payload)
+                                // KMK <--
                                 "Файл сохранён и проверен"
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e

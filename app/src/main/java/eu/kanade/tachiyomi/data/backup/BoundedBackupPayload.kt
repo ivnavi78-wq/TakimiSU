@@ -65,7 +65,15 @@ internal object BoundedBackupPayload {
             val count = source.read(buffer, minOf(chunk.size.toLong(), (expected.size - offset).toLong()))
             if (count <= 0L) throw IOException("Incomplete backup readback")
             val size = count.toInt()
-            if (buffer.read(chunk, 0, size) != size) throw IOException("Incomplete backup readback")
+            // KMK -->
+            // A provider may return a range spanning several Okio segments.
+            var copied = 0
+            while (copied < size) {
+                val part = buffer.read(chunk, copied, size - copied)
+                if (part <= 0) throw IOException("Incomplete backup readback")
+                copied += part
+            }
+            // KMK <--
             if (!chunk.regionEquals(0, expected, offset, size)) throw IOException("Backup readback mismatch")
             offset += size
         }
