@@ -240,6 +240,17 @@ class ReaderViewModel @JvmOverloads constructor(
      */
     private var loader: ChapterLoader? = null
 
+    // KMK --> Only Main issues and publishes chapter navigation requests.
+    private var chapterRequest = 0L
+    private var pendingSwipe: ReaderChapter? = null
+
+    private fun beginNavigation(swipe: ReaderChapter? = null): Long {
+        pendingSwipe = swipe
+        if (swipe != null) mutableState.update { it.copy(isLoadingAdjacentChapter = false) }
+        return ++chapterRequest
+    }
+    // KMK <--
+
     /**
      * The time the chapter was started reading
      */
@@ -417,6 +428,7 @@ class ReaderViewModel @JvmOverloads constructor(
 
     override fun onCleared() {
         // KMK -->
+        chapterRequest++
         state.value.viewerChapters?.unref()
         val pending = synchronized(interruptedDownloads) {
             interruptedDownloads.values.toList().also { interruptedDownloads.clear() }
@@ -604,7 +616,10 @@ class ReaderViewModel @JvmOverloads constructor(
         // SY -->
         page: Int? = null,
         // SY <--
-    ): ViewerChapters {
+        // KMK -->
+        request: Long? = null,
+    ): Boolean = chapter.withLoadReference {
+        // KMK <--
         loader.loadChapter(chapter /* SY --> */, page/* SY <-- */)
 
         val chapterPos = chapterList.indexOf(chapter)
@@ -617,6 +632,7 @@ class ReaderViewModel @JvmOverloads constructor(
         var previousSession: HistoryUpdate? = null
         try {
             withUIContext {
+                if (request != null && request != chapterRequest) return@withUIContext false
                 previousSession = takeReadSession()
                 // KMK -->
                 // Queue mutations and reference counting must run once even if StateFlow retries its update.
@@ -634,6 +650,7 @@ class ReaderViewModel @JvmOverloads constructor(
                 previousChapters?.unref()
                 // KMK <--
                 startReadTimerIfResumed()
+                true
             }
         } finally {
             previousSession?.let { session ->
@@ -642,116 +659,81 @@ class ReaderViewModel @JvmOverloads constructor(
                 }
             }
         }
-        return newChapters
     }
 
     /**
      * Called when the user changed to the given [chapter] when changing pages from the viewer.
      * It's used only to set this chapter as active.
      */
+    // KMK -->
     private fun loadNewChapter(chapter: ReaderChapter) {
         val loader = loader ?: return
-
-        viewModelScope.launchIO {
-            logcat { "Loading ${chapter.chapter.url}" }
-            // TakimiSU v2.1 --> Auto-pin scanlator on chapter open
-            val mId = manga?.id ?: -1L
-            if (mId > 0L && Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
-                    .getBoolean(eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.AUTO_PIN_ENABLED_PREF_KEY, true)
-                    .get()
-            ) {
-                eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore.recordLastReadScanlator(mId, chapter.chapter.scanlator)
-            }
-            // TakimiSU v2.1 <--
-
+        if (pendingSwipe === chapter) return
+        val request = beginNavigation(chapter)
+        viewModelScope.launch {
             try {
-                loadChapter(loader, chapter)
-            } catch (e: Throwable) {
-                if (e is CancellationException) {
-                    throw e
+                val published = withIOContext { loadChapter(loader, chapter, request = request) }
+                if (!published || chapterRequest != request) return@launch
+                val mangaId = manga?.id ?: return@launch
+                withIOContext {
+                    val pins = eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
+                    if (Injekt.get<tachiyomi.core.common.preference.PreferenceStore>()
+                            .getBoolean(pins.AUTO_PIN_ENABLED_PREF_KEY, true).get()
+                    ) {
+                        pins.recordLastReadScanlator(mangaId, chapter.chapter.scanlator)
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e)
+            } finally {
+                if (request == chapterRequest) pendingSwipe = null
             }
         }
     }
 
     fun loadNewChapterFromDialog(chapter: Chapter) {
-        viewModelScope.launchIO {
-            val newChapter = chapterList.firstOrNull { it.chapter.id == chapter.id } ?: return@launchIO
-            loadAdjacent(newChapter)
+        val request = beginNavigation()
+        viewModelScope.launch {
+            val selected = withIOContext { chapterList.firstOrNull { it.chapter.id == chapter.id } }
+            if (request == chapterRequest && selected != null) loadAdjacent(selected, request)
         }
     }
 
-    /**
-     * Called when the user is going to load the prev/next chapter through the toolbar buttons.
-     */
-    private suspend fun loadAdjacent(chapter: ReaderChapter) {
-        val loader = loader ?: return
-
-        logcat { "Loading adjacent ${chapter.chapter.url}" }
-
+    private suspend fun loadAdjacent(chapter: ReaderChapter, request: Long = beginNavigation()): Boolean {
+        val loader = loader ?: return false
         mutableState.update { it.copy(isLoadingAdjacentChapter = true) }
-        try {
-            withIOContext {
-                loadChapter(loader, chapter)
-            }
-        } catch (e: Throwable) {
-            if (e is CancellationException) {
-                throw e
-            }
+        return try {
+            val published = withIOContext { loadChapter(loader, chapter, request = request) }
+            published && request == chapterRequest && getCurrentChapter() === chapter
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
+            false
         } finally {
-            mutableState.update { it.copy(isLoadingAdjacentChapter = false) }
+            if (request == chapterRequest) mutableState.update { it.copy(isLoadingAdjacentChapter = false) }
         }
     }
 
-    /**
-     * Called when the viewers decide it's a good time to preload a [chapter] and improve the UX so
-     * that the user doesn't have to wait too long to continue reading.
-     */
     suspend fun preload(chapter: ReaderChapter) {
-        if (chapter.state is ReaderChapter.State.Loaded || chapter.state == ReaderChapter.State.Loading) {
-            return
-        }
-
-        /*
-         * This code is likely deprecated since once `chapter.pageLoader` is initialized with [HttpPageLoader],
-         * it would set `chapter.state` to `Loading` or `Loaded` and return early already.
-         */
-        if (chapter.pageLoader?.isLocal == false) {
-            val manga = state.value.mergedManga?.get(chapter.chapter.manga_id) ?: manga ?: return
-            val dbChapter = chapter.chapter
-            val isDownloaded = downloadManager.isChapterDownloaded(
-                dbChapter.name,
-                dbChapter.scanlator,
-                dbChapter.url,
-                // SY -->
-                manga.ogTitle,
-                // SY <--
-                manga.source,
-                skipCache = true,
-            )
-            if (isDownloaded) {
-                chapter.state = ReaderChapter.State.Wait
-            }
-        }
-
-        if (chapter.state != ReaderChapter.State.Wait && chapter.state !is ReaderChapter.State.Error) {
-            return
-        }
-
+        // ChapterLoader already selects the current download or HTTP source on each new attempt.
+        if (chapter.state != ReaderChapter.State.Wait && chapter.state !is ReaderChapter.State.Error) return
         val loader = loader ?: return
         try {
-            logcat { "Preloading ${chapter.chapter.url}" }
             loader.loadChapter(chapter)
-        } catch (e: Throwable) {
-            if (e is CancellationException) {
-                throw e
-            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
             return
         }
-        eventChannel.trySend(Event.ReloadViewerChapters)
+        val active = state.value.viewerChapters ?: return
+        if (chapter.state is ReaderChapter.State.Loaded && (active.prevChapter === chapter || active.nextChapter === chapter)) {
+            eventChannel.trySend(Event.ReloadViewerChapters)
+        }
     }
+    // KMK <--
 
     fun onViewerLoaded(viewer: Viewer?) {
         mutableState.update {
@@ -791,6 +773,9 @@ class ReaderViewModel @JvmOverloads constructor(
         if (selectedChapter != getCurrentChapter()) {
             logcat { "Setting ${selectedChapter.chapter.url} as active" }
             loadNewChapter(selectedChapter)
+        } else if (pendingSwipe != null && pendingSwipe !== selectedChapter) {
+            // Returning to the still-active chapter invalidates a slower swipe across its edge.
+            beginNavigation()
         }
 
         val inDownloadRange = page.number.toDouble() / pages.size > 0.25
@@ -1083,17 +1068,17 @@ class ReaderViewModel @JvmOverloads constructor(
     /**
      * Called from the activity to load and set the next chapter as active.
      */
-    suspend fun loadNextChapter() {
-        val nextChapter = state.value.viewerChapters?.nextChapter ?: return
-        loadAdjacent(nextChapter)
+    suspend fun loadNextChapter(): Boolean {
+        val nextChapter = state.value.viewerChapters?.nextChapter ?: return false
+        return loadAdjacent(nextChapter)
     }
 
     /**
      * Called from the activity to load and set the previous chapter as active.
      */
-    suspend fun loadPreviousChapter() {
-        val prevChapter = state.value.viewerChapters?.prevChapter ?: return
-        loadAdjacent(prevChapter)
+    suspend fun loadPreviousChapter(): Boolean {
+        val prevChapter = state.value.viewerChapters?.prevChapter ?: return false
+        return loadAdjacent(prevChapter)
     }
 
     /**

@@ -1352,8 +1352,9 @@ class ReaderActivity : BaseActivity() {
      */
     private fun loadNextChapter() {
         lifecycleScope.launch {
-            viewModel.loadNextChapter()
-            moveToPageIndex(0)
+            // KMK -->
+            if (viewModel.loadNextChapter()) moveToPageIndex(0)
+            // KMK <--
         }
     }
 
@@ -1363,8 +1364,9 @@ class ReaderActivity : BaseActivity() {
      */
     private fun loadPreviousChapter() {
         lifecycleScope.launch {
-            viewModel.loadPreviousChapter()
-            moveToPageIndex(0)
+            // KMK -->
+            if (viewModel.loadPreviousChapter()) moveToPageIndex(0)
+            // KMK <--
         }
     }
 

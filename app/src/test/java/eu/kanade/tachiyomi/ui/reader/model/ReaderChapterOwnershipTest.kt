@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.reader.model
 
 import eu.kanade.tachiyomi.ui.reader.loader.PageLoader
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -51,6 +52,7 @@ class ReaderChapterOwnershipTest {
     @Test
     fun `cancellation resets current attempt but cannot reset a later one`() {
         val chapter = ReaderChapter(Chapter.create())
+        chapter.ref()
         val first = requireNotNull(chapter.beginLoad())
         chapter.failLoad(first, CancellationException("Fixture"))
         assertSame(ReaderChapter.State.Wait, chapter.state)
@@ -62,6 +64,7 @@ class ReaderChapterOwnershipTest {
         assertTrue(chapter.finishLoad(second, loader, emptyList(), 4))
         assertEquals(4, chapter.requestedPage)
         assertNull(chapter.beginLoad())
+        chapter.unref()
     }
 
     @Test
@@ -81,4 +84,47 @@ class ReaderChapterOwnershipTest {
         assertNull(chapter.pageLoader)
         assertSame(ReaderChapter.State.Wait, chapter.state)
     }
+
+    // KMK -->
+    @Test
+    fun `late preload cannot create a loader for a retired chapter`() {
+        val chapter = ReaderChapter(Chapter.create())
+        chapter.ref()
+        chapter.unref()
+        assertNull(chapter.beginLoad())
+        assertSame(ReaderChapter.State.Wait, chapter.state)
+    }
+
+    @Test
+    fun `cancellation between load and publication releases an unowned chapter`() = runBlocking {
+        val chapter = ReaderChapter(Chapter.create())
+        val loader = FixtureLoader()
+        val failure = runCatching {
+            chapter.withLoadReference {
+                val attempt = requireNotNull(chapter.beginLoad())
+                assertTrue(chapter.attachLoader(attempt, loader))
+                assertTrue(chapter.finishLoad(attempt, loader, emptyList(), null))
+                throw CancellationException("Viewer closed")
+            }
+        }
+        assertTrue(failure.exceptionOrNull() is CancellationException)
+        assertEquals(1, loader.recycleCount)
+        assertNull(chapter.pageLoader)
+    }
+
+    @Test
+    fun `a published chapter outlives its temporary load reference`() = runBlocking {
+        val chapter = ReaderChapter(Chapter.create())
+        val loader = FixtureLoader()
+        chapter.withLoadReference {
+            val attempt = requireNotNull(chapter.beginLoad())
+            assertTrue(chapter.attachLoader(attempt, loader))
+            assertTrue(chapter.finishLoad(attempt, loader, emptyList(), null))
+            chapter.ref()
+        }
+        assertEquals(0, loader.recycleCount)
+        chapter.unref()
+        assertEquals(1, loader.recycleCount)
+    }
+    // KMK <--
 }

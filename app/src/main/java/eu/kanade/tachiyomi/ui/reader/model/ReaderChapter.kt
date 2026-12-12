@@ -32,6 +32,9 @@ data class ReaderChapter(val chapter: Chapter) {
     internal data class LoadAttempt(val generation: Long, val previousLoader: PageLoader?)
 
     internal fun beginLoad(): LoadAttempt? = synchronized(ownershipLock) {
+        // KMK --> A scheduled preload can run after its viewer has already moved on.
+        if (references == 0) return@synchronized null
+        // KMK <--
         if (state is State.Loaded && pageLoader?.isRecycled == false) return@synchronized null
         val previous = pageLoader
         pageLoader = null
@@ -62,6 +65,18 @@ data class ReaderChapter(val chapter: Chapter) {
     }
 
     constructor(chapter: tachiyomi.domain.chapter.model.Chapter) : this(chapter.toDbChapter())
+
+    // KMK -->
+    /** Retain a foreground destination until the viewer takes ownership, including cancellation on Main. */
+    internal suspend fun <T> withLoadReference(block: suspend () -> T): T {
+        ref()
+        try {
+            return block()
+        } finally {
+            unref()
+        }
+    }
+    // KMK <--
 
     fun ref() {
         synchronized(ownershipLock) { references++ }
