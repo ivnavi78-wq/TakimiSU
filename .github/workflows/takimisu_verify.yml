@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Verify safe logging, explicit developer actions and opted-in library deadline measurements.
+# Recheck durable storage selection across force-stop alongside the diagnostics and library changes.
 
 on:
   push:

@@ -77,7 +77,16 @@ class StorageContractsTest {
 
     @Test
     fun reopenStorageRoot() = runBlocking {
-        check(storage.location() == StoragePreferences.Location(Uri.fromFile(second).toString(), 0))
+        val loaded = storage.location()
+        check(loaded == StoragePreferences.Location(Uri.fromFile(second).toString(), 0)) {
+            val root = when (loaded.uri) {
+                Uri.fromFile(first).toString() -> "first"
+                Uri.fromFile(second).toString() -> "second"
+                storage.baseStorageDirectory().defaultValue() -> "default"
+                else -> "other"
+            }
+            "Unexpected restored root=$root set=${storage.baseStorageDirectory().isSet()} revision=${loaded.accessRevision}"
+        }
         awaitRoot(second)
         check(File(second, "local/keep").readText() == "second")
         storage.selectDirectory(Uri.fromFile(first).toString())

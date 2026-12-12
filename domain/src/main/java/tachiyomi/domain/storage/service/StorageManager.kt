@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.withContext
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import java.io.File
@@ -93,7 +94,7 @@ class StorageManager(
         /**
          * Call FilePicker to allow access to storage or request All Files Access Permission if not available.
          */
-        fun allowAccessStorage(
+        suspend fun allowAccessStorage(
             context: Context,
             storage: StoragePreferences,
             pickStorageLocation: () -> Unit,
@@ -113,7 +114,7 @@ class StorageManager(
         /**
          * Use the existing all-files settings fallback only on devices without a document picker.
          */
-        private fun handleStoragePermission(
+        private suspend fun handleStoragePermission(
             context: Context,
             storage: StoragePreferences,
         ) {
@@ -137,25 +138,30 @@ class StorageManager(
         /**
          * Update storage preference with the selected directory
          */
-        private fun updateStoragePreference(
+        private suspend fun updateStoragePreference(
             context: Context,
             storage: StoragePreferences,
         ) {
-            UniFile.fromUri(context, storage.baseStorageDirectory().get().toUri())?.let {
-                it.mkdir()
-                if (it.isAccessibleDirectory) storage.selectDirectory(it.uri.toString())
+            withContext(Dispatchers.IO) {
+                UniFile.fromUri(context, storage.baseStorageDirectory().get().toUri())?.let {
+                    it.mkdir()
+                    if (it.isAccessibleDirectory) storage.selectDirectory(it.uri.toString())
+                }
             }
         }
 
         /**
          * Fallback to scoped storage if no other options are available
          */
-        private fun fallbackToScopedStorage(
+        private suspend fun fallbackToScopedStorage(
             context: Context,
             storage: StoragePreferences,
         ) {
             val fallbackDir = File(context.getExternalFilesDir(null) ?: context.filesDir, context.stringResource(MR.strings.app_name))
-            if ((!fallbackDir.isDirectory && !fallbackDir.mkdirs()) || !fallbackDir.canRead() || !fallbackDir.canWrite()) {
+            val ready = withContext(Dispatchers.IO) {
+                (fallbackDir.isDirectory || fallbackDir.mkdirs()) && fallbackDir.canRead() && fallbackDir.canWrite()
+            }
+            if (!ready) {
                 context.toast(MR.strings.file_picker_error)
                 return
             }

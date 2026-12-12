@@ -169,30 +169,37 @@ object SettingsDataScreen : SearchableSettings {
     ): ManagedActivityResultLauncher<Uri?, Uri?> {
         val context = LocalContext.current
 
+        // KMK -->
+        val scope = rememberCoroutineScope()
         return rememberLauncherForActivityResult(
             contract = ActivityResultContracts.OpenDocumentTree(),
         ) { uri ->
             if (uri != null) {
-                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-
-                // For some reason InkBook devices do not implement the SAF properly. Persistable URI grants do not
-                // work. However, simply retrieving the URI and using it works fine for these devices. Access is not
-                // revoked after the app is closed or the device is restarted.
-                // This also holds for some Samsung devices. Thus, we simply execute inside of a try-catch block and
-                // ignore the exception if it is thrown.
-                try {
-                    context.contentResolver.takePersistableUriPermission(uri, flags)
-                } catch (e: SecurityException) {
-                    logcat(LogPriority.ERROR, e)
-                    context.toast(MR.strings.file_picker_uri_permission_unsupported)
+                scope.launch {
+                    try {
+                        val persisted = withContext(Dispatchers.IO) {
+                            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            // Some providers permit continued access but reject persistable grants.
+                            val granted = try {
+                                context.contentResolver.takePersistableUriPermission(uri, flags)
+                                true
+                            } catch (_: SecurityException) {
+                                false
+                            }
+                            val selected = checkNotNull(UniFile.fromUri(context, uri))
+                            storage.selectDirectory(selected.uri.toString())
+                            granted
+                        }
+                        if (!persisted) context.toast(MR.strings.file_picker_uri_permission_unsupported)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        context.toast(MR.strings.file_picker_error)
+                    }
                 }
-
-                // KMK -->
-                UniFile.fromUri(context, uri)?.let { storage.selectDirectory(it.uri.toString()) }
-                // KMK <--
             }
         }
+        // KMK <--
     }
 
     @Composable
@@ -253,6 +260,7 @@ object SettingsDataScreen : SearchableSettings {
     ): Preference.PreferenceItem.TextPreference {
         val context = LocalContext.current
         // KMK -->
+        val scope = rememberCoroutineScope()
         val pickStorageLocation = storageLocationPicker(storagePreferences)
         // KMK <--
 
@@ -260,15 +268,17 @@ object SettingsDataScreen : SearchableSettings {
             title = stringResource(MR.strings.pref_storage_location),
             subtitle = storageLocationText(/* KMK --> */storagePreferences/* KMK <-- */),
             onClick = {
-                try {
-                    // KMK -->
-                    allowAccessStorage(context, storagePreferences) {
-                        // KMK <--
-                        pickStorageLocation.launch(null)
+                // KMK -->
+                scope.launch {
+                    try {
+                        allowAccessStorage(context, storagePreferences) { pickStorageLocation.launch(null) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        context.toast(MR.strings.file_picker_error)
                     }
-                } catch (_: Exception) {
-                    context.toast(MR.strings.file_picker_error)
                 }
+                // KMK <--
             },
         )
     }
