@@ -112,10 +112,10 @@ jobs:
           trap 'kill "$server" || true' EXIT
           curl --silent --show-error --fail --retry 3 --retry-connrefused http://127.0.0.1:18673/waiting | grep -qx no
           adb reverse tcp:18673 tcp:18673
-          for method in seedQueue verifyQueueInNewProcess searchEntryPoints decodeReaderFormats archiveModesAndEpub readerDiskCache readerChapterOwnership nativeSpread selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader seedMarathonQueue marathonQueueAfterRestart readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore seedNativeRotation verifyNativeRotation restoreEditAndExchange interruptAndReenter legacyDuplicates mergeOwnershipAndHistory concurrentFavoriteEvents historyReplayAndReset seedDurableEdits recoverDurableEdits upgradeBothDrivers aliasAndBridge retireBridgeAndSeedRules restoredRulesAndPrediction journalAndRadarEvidence verifyJournalAndStorageFailures expireRadarWhileOpen competingShelfChanges consentAndPrivateBackup rotationAndQueuedSync stopOnlyImmediateSync failedMigrationConfirmation recommendationRefresh debugTools compactReaderControls demandAndInvalidation switchStorageRoots reopenStorageRoot sendFirstSnapshot removeFromSecondProfile replayAndReAdd confirmAndCancelPeriodic verifyDocuments documentProviderFailures portableBookmarks mergeNotesAndBookmarks seedMigrationCheckpoints recoverMigrationCheckpoints compareScanRendering; do
+          for method in seedQueue verifyQueueInNewProcess searchEntryPoints decodeReaderFormats archiveModesAndEpub readerDiskCache readerChapterOwnership nativeSpread selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader seedMarathonQueue marathonQueueAfterRestart readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore seedNativeRotation verifyNativeRotation restoreEditAndExchange interruptAndReenter legacyDuplicates mergeOwnershipAndHistory concurrentFavoriteEvents historyReplayAndReset seedDurableEdits recoverDurableEdits upgradeBothDrivers aliasAndBridge retireBridgeAndSeedRules restoredRulesAndPrediction journalAndRadarEvidence verifyJournalAndStorageFailures expireRadarWhileOpen competingShelfChanges consentAndPrivateBackup rotationAndQueuedSync stopOnlyImmediateSync failedMigrationConfirmation recommendationRefresh debugTools compactReaderControls idleReaderStatus webtoonSeam demandAndInvalidation switchStorageRoots reopenStorageRoot sendFirstSnapshot removeFromSecondProfile replayAndReAdd confirmAndCancelPeriodic verifyDocuments documentProviderFailures portableBookmarks mergeNotesAndBookmarks seedMigrationCheckpoints recoverMigrationCheckpoints compareScanRendering; do
             adb shell am force-stop "$package"
             case "$method" in
-              verifyDocuments|portableBookmarks|mergeNotesAndBookmarks|seedMigrationCheckpoints|compareScanRendering|seedNativeRotation|aliasAndBridge|competingShelfChanges|consentAndPrivateBackup|recommendationRefresh|debugTools|compactReaderControls|demandAndInvalidation|switchStorageRoots|sendFirstSnapshot|removeFromSecondProfile|replayAndReAdd|confirmAndCancelPeriodic)
+              verifyDocuments|portableBookmarks|mergeNotesAndBookmarks|seedMigrationCheckpoints|compareScanRendering|seedNativeRotation|aliasAndBridge|competingShelfChanges|consentAndPrivateBackup|recommendationRefresh|debugTools|compactReaderControls|idleReaderStatus|webtoonSeam|demandAndInvalidation|switchStorageRoots|sendFirstSnapshot|removeFromSecondProfile|replayAndReAdd|confirmAndCancelPeriodic)
                 adb shell pm clear "$package"
                 adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
                 ;;
@@ -129,7 +129,7 @@ jobs:
               consentAndPrivateBackup|rotationAndQueuedSync|stopOnlyImmediateSync) suite=eu.kanade.tachiyomi.r7a.PrivacyAndSyncTest ;;
               switchStorageRoots|reopenStorageRoot) suite=eu.kanade.tachiyomi.r7a.StorageContractsTest ;;
               demandAndInvalidation) suite=eu.kanade.tachiyomi.r7a.RadarDemandTest ;;
-              compactReaderControls) suite=eu.kanade.tachiyomi.r7a.ReaderControlsTest ;;
+              compactReaderControls|idleReaderStatus) suite=eu.kanade.tachiyomi.r7a.ReaderControlsTest ;;
               failedMigrationConfirmation|recommendationRefresh|debugTools) suite=eu.kanade.tachiyomi.r7a.LibrarySettingsTest ;;
               upgradeBothDrivers) suite=eu.kanade.tachiyomi.r7a.UpgradeContractsTest ;;
               archiveModesAndEpub|readerDiskCache|readerChapterOwnership|nativeSpread) suite=eu.kanade.tachiyomi.r7a.ReaderArchiveTest ;;
@@ -152,6 +152,13 @@ jobs:
             if [[ "$method" == compareScanRendering ]]; then
               adb exec-out run-as "$package" cat files/scan-rendering.json > evidence/scan-rendering.json || failed=1
               python3 scripts/check_scan_rendering.py evidence/scan-rendering.json > evidence/scan-summary.json || failed=1
+            elif [[ "$method" == webtoonSeam ]]; then
+              adb exec-out run-as "$package" cat files/join.txt > evidence/join.txt || failed=1
+              adb exec-out run-as "$package" cat files/joined.png > evidence/joined.png || failed=1
+            elif [[ "$method" == idleReaderStatus ]]; then
+              for narrow in false true; do
+                adb exec-out run-as "$package" cat "files/idle-$narrow.png" > "evidence/idle-$narrow.png" || failed=1
+              done
             elif [[ "$method" == compactReaderControls ]]; then
               for narrow in false true; do
                 adb exec-out run-as "$package" cat "files/controls-$narrow.png" > "evidence/controls-$narrow.png" || failed=1

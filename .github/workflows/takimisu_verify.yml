@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Recheck durable storage selection across force-stop alongside the diagnostics and library changes.
+# Check joined webtoon frames, automatic reading modes and the idle reader overlay.
 
 on:
   push:

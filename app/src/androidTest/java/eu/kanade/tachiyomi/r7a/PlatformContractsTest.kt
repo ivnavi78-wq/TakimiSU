@@ -52,8 +52,11 @@ import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
 import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
 import eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl
 import eu.kanade.tachiyomi.ui.reader.TextDensity
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.L2RPagerViewer
+import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonBorderCrop
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.storage.getUriCompat
@@ -359,9 +362,9 @@ class PlatformContractsTest {
         }
     }
 
-    private suspend fun restore(source: Long, title: String) {
+    private suspend fun restore(source: Long, title: String, genres: List<String> = emptyList()) {
         val chapter = BackupChapter("$title/Chapter", "Chapter", read = true, bookmark = true, chapterNumber = 1F)
-        val backup = Backup(listOf(BackupManga(source, title, title, chapters = listOf(chapter))))
+        val backup = Backup(listOf(BackupManga(source, title, title, genre = genres, chapters = listOf(chapter))))
         val document = File.createTempFile("r7a.many.dots.in.this.fixture.document.", ".tachibk", context.cacheDir)
         try {
             GZIPOutputStream(document.outputStream()).use { it.write(Injekt.get<ProtoBuf>().encodeToByteArray(Backup.serializer(), backup)) }
@@ -808,6 +811,138 @@ class PlatformContractsTest {
             bitmap.recycle()
         }
     }
+
+    // KMK -->
+    @Test
+    fun webtoonSeam() = runBlocking {
+        val title = "R6 Join"
+        val root = File(context.filesDir, "strip-root").apply { mkdirs() }
+        Injekt.get<StoragePreferences>().selectDirectory(Uri.fromFile(root).toString())
+        val local = withTimeout(10_000) {
+            val manager = Injekt.get<StorageManager>()
+            while (manager.getLocalSourceDirectory()?.uri?.path?.startsWith(root.path + "/") != true) delay(50)
+            checkNotNull(manager.getLocalSourceDirectory())
+        }
+        val pages = checkNotNull(checkNotNull(local.createDirectory(title)).createDirectory("Chapter"))
+        val prefs = Injekt.get<ReaderPreferences>()
+        prefs.defaultReadingMode().set(ReadingMode.RIGHT_TO_LEFT.flagValue)
+        prefs.showNavigationOverlayNewUser().set(false)
+        prefs.showReadingMode().set(false)
+        prefs.cropBordersWebtoon().set(true)
+        assertTrue(prefs.useAutoWebtoon().get())
+
+        fun slice(top: Boolean, bottom: Boolean, format: Bitmap.CompressFormat): ByteArray {
+            val bitmap = Bitmap.createBitmap(720, 720, Bitmap.Config.ARGB_8888)
+            return try {
+                val canvas = android.graphics.Canvas(bitmap)
+                bitmap.setHasAlpha(false)
+                canvas.drawColor(Color.WHITE)
+                val paint = android.graphics.Paint().apply { color = Color.rgb(33, 72, 135) }
+                val y1 = if (top) 0f else 80f
+                val y2 = if (bottom) 720f else 490f
+                canvas.drawRect(195f, y1, 525f, y2, paint)
+                paint.color = Color.rgb(246, 167, 40)
+                canvas.drawRect(292f, y1, 321f, y2, paint)
+                if (top) {
+                    // An unrelated panel below the join changes the native detector's horizontal bounds.
+                    paint.color = Color.rgb(60, 128, 89)
+                    canvas.drawRect(0f, 610f, 720f, 695f, paint)
+                }
+                val bytes = java.io.ByteArrayOutputStream()
+                check(bitmap.compress(format, 95, bytes))
+                bytes.toByteArray()
+            } finally {
+                bitmap.recycle()
+            }
+        }
+
+        fun probe(bytes: ByteArray): Boolean {
+            val stream = Buffer().write(bytes)
+            val result = WebtoonBorderCrop.canCrop(stream) {}
+            assertArrayEquals(bytes, stream.readByteArray())
+            return result
+        }
+
+        val widths = mutableListOf<Int>()
+        for (format in listOf(Bitmap.CompressFormat.PNG, Bitmap.CompressFormat.JPEG, Bitmap.CompressFormat.WEBP_LOSSLESS)) {
+            val upper = slice(false, true, format)
+            val lower = slice(true, false, format)
+            assertFalse(probe(upper))
+            assertFalse(probe(lower))
+            assertTrue("bounded panel $format", probe(slice(false, false, format)))
+            if (format == Bitmap.CompressFormat.PNG) {
+                listOf(upper, lower).forEachIndexed { index, bytes ->
+                    val decoder = checkNotNull(ImageDecoder.newInstance(bytes.inputStream(), true, null))
+                    try {
+                        widths.add(decoder.width)
+                    } finally {
+                        decoder.recycle()
+                    }
+                    checkNotNull(pages.createFile("00${index + 1}.png")).openOutputStream().use { it.write(bytes) }
+                }
+            }
+        }
+        assertFalse(probe(byteArrayOf(1, 2, 3)))
+        restore(0L, title, listOf("Манга", "Манхва"))
+        val manga = checkNotNull(Injekt.get<GetMangaByUrlAndSourceId>().await(title, 0L))
+        val chapter = Injekt.get<GetChaptersByMangaId>().awaitStrict(manga.id).single()
+        val intent = ReaderActivity.newIntent(context, manga.id, chapter.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val reader = instrumentation.startActivitySync(intent) as ReaderActivity
+        suspend fun awaitState(label: String, check: () -> Boolean) {
+            val ready = kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                var done = false
+                while (!done) {
+                    instrumentation.runOnMainSync { done = check() }
+                    if (!done) delay(60)
+                }
+                true
+            }
+            assertTrue(label, ready == true)
+        }
+        try {
+            var dimensions = ""
+            suspend fun checkJoin(side: Int) {
+                awaitState("joined strip at padding $side") {
+                    val state = reader.viewModel.state.value
+                    val viewer = state.viewer as? WebtoonViewer ?: return@awaitState false
+                    val list = viewer.recycler
+                    val frames = (0 until list.childCount).map { list.getChildAt(it) }
+                        .filterIsInstance<ReaderPageImageView>().filter { it.diagnosticImageReady }.sortedBy { it.top }
+                    dimensions = frames.joinToString { "${it.width}x${it.height} pad=${it.paddingLeft}" }
+                    state.modeChoice.automatic && viewer.isContinuous && frames.size == 2 &&
+                        frames.all {
+                            it.paddingLeft == it.width * side / 100 && it.paddingRight == it.paddingLeft &&
+                                kotlin.math.abs(it.height - it.width + it.paddingLeft + it.paddingRight) <= 2
+                        } && frames.first().bottom == frames.last().top
+                }
+            }
+            checkJoin(0)
+            val window = reader.window
+            instrumentation.waitForIdleSync()
+            SystemClock.sleep(200)
+            val bitmap = Bitmap.createBitmap(window.decorView.width, window.decorView.height, Bitmap.Config.ARGB_8888)
+            try {
+                val result = java.util.concurrent.CompletableFuture<Int>()
+                android.view.PixelCopy.request(window, bitmap, { result.complete(it) }, android.os.Handler(android.os.Looper.getMainLooper()))
+                assertEquals(android.view.PixelCopy.SUCCESS, result.get(10, java.util.concurrent.TimeUnit.SECONDS).toInt())
+                File(context.filesDir, "joined.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            } finally {
+                bitmap.recycle()
+            }
+            val initial = dimensions
+            prefs.webtoonSidePadding().set(10)
+            checkJoin(10)
+            File(context.filesDir, "join.txt").writeText("individual crop widths=$widths, full=720\njoined=$initial\nwith padding=$dimensions\n")
+            prefs.useAutoWebtoon().set(false)
+            awaitState("default pager") { reader.viewModel.state.value.modeChoice.mode == ReadingMode.RIGHT_TO_LEFT }
+            prefs.useAutoWebtoon().set(true)
+            checkJoin(10)
+            assertEquals(ReadingMode.RIGHT_TO_LEFT.flagValue, prefs.defaultReadingMode().get())
+        } finally {
+            instrumentation.runOnMainSync { reader.finish() }
+        }
+    }
+    // KMK <--
 
     @Test
     fun cruiseLocalReader() = runBlocking {

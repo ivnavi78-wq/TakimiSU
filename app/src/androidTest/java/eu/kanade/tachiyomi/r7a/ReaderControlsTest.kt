@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import eu.kanade.presentation.reader.ReaderIdleStatus
 import eu.kanade.tachiyomi.r7a.FixtureUi.clickable
 import eu.kanade.tachiyomi.r7a.FixtureUi.tap
 import eu.kanade.tachiyomi.r7a.FixtureUi.visible
@@ -35,6 +36,66 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 class ReaderControlsTest {
+    @Test
+    fun idleReaderStatus() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        val activity = instrumentation.startActivitySync(intent) as MainActivity
+        val mode = mutableStateOf(0)
+        var taps = 0
+        val density = context.resources.displayMetrics.density
+        try {
+            instrumentation.runOnMainSync {
+                activity.setComposeContent {
+                    val small = mode.value == 1
+                    CompositionLocalProvider(LocalDensity provides Density(density, if (small) 1.6f else 1f)) {
+                        Box(Modifier.fillMaxSize().background(if (small) Color.Black else Color.White), contentAlignment = Alignment.Center) {
+                            Box(Modifier.widthIn(max = if (small) 208.dp else 380.dp)) {
+                                ReaderIdleStatus(
+                                    page = when (mode.value) {
+                                        0 -> "17"
+                                        1 -> "116–117"
+                                        else -> ""
+                                    },
+                                    total = if (small) 180 else 18,
+                                    showLauncher = true,
+                                    eta = listOf("<1 мин", "~27 мин", "~4 мин")[mode.value],
+                                    timer = if (small) "15:30" else null,
+                                    start = { taps++ },
+                                    cycle = {},
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            for (small in listOf(false, true)) {
+                instrumentation.runOnMainSync { mode.value = if (small) 1 else 0 }
+                val page = Rect().also { visible(if (small) "116–117" else "17 из 18").getBoundsInScreen(it) }
+                val time = Rect().also { clickable(if (small) "~27 мин" else "<1 мин").getBoundsInScreen(it) }
+                assertTrue("overlap $page $time", !Rect.intersects(page, time))
+                assertTrue(time.width() >= 48 * density - 1 && time.height() >= 48 * density - 1)
+                if (!small) assertTrue(kotlin.math.abs(page.centerY() - time.centerY()) <= 2)
+                val strip = Rect(0, minOf(page.top, time.top) - 12, activity.window.decorView.width, maxOf(page.bottom, time.bottom) + 12)
+                val bitmap = Bitmap.createBitmap(strip.width(), strip.height(), Bitmap.Config.ARGB_8888)
+                try {
+                    val result = CompletableFuture<Int>()
+                    PixelCopy.request(activity.window, strip, bitmap, { result.complete(it) }, Handler(Looper.getMainLooper()))
+                    assertEquals(PixelCopy.SUCCESS, result.get(10, TimeUnit.SECONDS).toInt())
+                    File(context.filesDir, "idle-$small.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            instrumentation.runOnMainSync { mode.value = 2 }
+            tap("~4 мин")
+            assertEquals(1, taps)
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
     @Test
     fun compactReaderControls() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
