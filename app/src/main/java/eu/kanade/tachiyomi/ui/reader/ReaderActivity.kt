@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -394,7 +393,9 @@ class ReaderActivity : BaseActivity() {
             }
 
             Box(modifier = Modifier.fillMaxSize()) {
-                if (!state.menuVisible && showPageNumber) {
+                // KMK --> The running controls render the original page label, including spreads.
+                if (!state.menuVisible && showPageNumber && !autoScrolling) {
+                    // KMK <--
                     ReaderPageIndicator(
                         // SY -->
                         currentPage = state.currentPageText,
@@ -402,8 +403,9 @@ class ReaderActivity : BaseActivity() {
                         totalPages = state.totalPages,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(bottom = if (autoScrolling) 68.dp else 0.dp),
+                            // KMK -->
+                            .navigationBarsPadding(),
+                        // KMK <--
                     )
                 }
 
@@ -418,6 +420,9 @@ class ReaderActivity : BaseActivity() {
                     viewer = state.viewer,
                     menuVisible = state.menuVisible || state.dialog != null,
                     showPageNumber = showPageNumber,
+                    // KMK -->
+                    currentPageText = state.currentPageText,
+                    // KMK <--
                     totalPages = state.totalPages,
                     currentChapterId = state.viewerChapters?.currChapter?.chapter?.id,
                     currentChapterName = state.viewerChapters?.currChapter?.chapter?.name.orEmpty(),

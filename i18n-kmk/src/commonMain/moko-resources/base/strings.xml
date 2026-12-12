@@ -535,6 +535,9 @@
     <string name="takimi_freeze_review_apply">Применить изменения</string>
     <!-- KMK -->
     <string name="takimi_scroll_start">Запустить автопрокрутку</string>
+    <string name="takimi_scroll_slower">Медленнее</string>
+    <string name="takimi_scroll_faster">Быстрее</string>
+    <string name="takimi_scroll_stop">Остановить автопрокрутку</string>
     <string name="takimi_scroll_next">Следующая скорость</string>
     <string name="takimi_scroll_pause">Приостановить автопрокрутку</string>
     <string name="takimi_scroll_resume">Продолжить автопрокрутку</string>

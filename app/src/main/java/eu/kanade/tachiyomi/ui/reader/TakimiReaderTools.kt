@@ -25,16 +25,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -63,7 +57,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -441,6 +434,9 @@ fun BoxScope.TakimiReaderOverlay(
     viewer: Viewer?,
     menuVisible: Boolean,
     showPageNumber: Boolean,
+    // KMK -->
+    currentPageText: String,
+    // KMK <--
     totalPages: Int,
     currentChapterId: Long?,
     currentChapterName: String = "",
@@ -769,40 +765,36 @@ fun BoxScope.TakimiReaderOverlay(
     val timerLabel = TakimiReaderSession.formatCompactLabel(timer)
 
     // KMK -->
-    if (!menuVisible && (timerLabel != null || showEta)) {
+    if (!menuVisible && !autoScrollActive && (timerLabel != null || showEta)) {
         val pillText = buildList {
             if (showPageNumber && etaLabel != null) {
                 add(etaLabel)
-            } else if (!autoScrollActive && timerLabel == null) {
+            } else if (timerLabel == null) {
                 add("▶")
             }
             if (timerLabel != null) add("⏱ $timerLabel")
         }.joinToString(" • ")
 
         if (pillText.isNotEmpty()) {
-            val launcher = if (autoScrollActive) {
-                Modifier
-            } else {
-                Modifier.combinedClickable(
-                    role = Role.Button,
-                    onClickLabel = stringResource(KMR.strings.takimi_scroll_start),
-                    onLongClickLabel = stringResource(KMR.strings.takimi_scroll_next),
-                    onClick = {
-                        val effectiveId = TakimiChapterBridgeStore.resolvePrimaryMangaId(mangaId)
-                        TakimiReaderSession.startAutoScroll(effectiveId, prefStore)
-                    },
-                    onLongClick = {
-                        TakimiReaderSession.cycleSpeedSlot(prefStore)
-                        val spd = TakimiReaderSession.autoScrollSpeed.value
-                        overlayContext.toast("Скорость автоскролла: %.1fx".format(spd))
-                    },
-                ).sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            }
+            val launcher = Modifier.combinedClickable(
+                role = Role.Button,
+                onClickLabel = stringResource(KMR.strings.takimi_scroll_start),
+                onLongClickLabel = stringResource(KMR.strings.takimi_scroll_next),
+                onClick = {
+                    val effectiveId = TakimiChapterBridgeStore.resolvePrimaryMangaId(mangaId)
+                    TakimiReaderSession.startAutoScroll(effectiveId, prefStore)
+                },
+                onLongClick = {
+                    TakimiReaderSession.cycleSpeedSlot(prefStore)
+                    val spd = TakimiReaderSession.autoScrollSpeed.value
+                    overlayContext.toast("Скорость автоскролла: %.1fx".format(spd))
+                },
+            ).sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
-                    .padding(end = 12.dp, bottom = if (autoScrollActive) 68.dp else 8.dp)
+                    .padding(end = 12.dp, bottom = 8.dp)
                     .then(launcher),
                 contentAlignment = Alignment.Center,
             ) {
@@ -829,71 +821,31 @@ fun BoxScope.TakimiReaderOverlay(
                 barDimmed = true
             }
         }
+        // KMK --> Preserve the user's fade setting and the original idle opacity.
         val barAlpha by animateFloatAsState(
             targetValue = if (barDimmed) 0.22f else 1.0f,
             label = "autoscroll_bar_alpha",
         )
-
-        // KMK -->
-        FlowRow(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .navigationBarsPadding()
-                .padding(start = 10.dp, bottom = 8.dp)
-                .alpha(barAlpha)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color.Black.copy(alpha = 0.68f))
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(
-                onClick = { TakimiReaderSession.adjustAutoScrollSpeed(-0.2f, prefStore) },
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(Icons.Outlined.Remove, contentDescription = "Медленнее", tint = Color.White, modifier = Modifier.size(20.dp))
-            }
-            Text(
-                text = if (textCruiseEnabled && !autoScrollPaused && liveCruiseMultiplier < 0.94f) {
-                    "%.1fx · Т".format(autoScrollSpeed * liveCruiseMultiplier)
-                } else {
-                    "%.1fx".format(autoScrollSpeed)
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(
-                        onClickLabel = stringResource(KMR.strings.takimi_scroll_next),
-                        role = Role.Button,
-                    ) { TakimiReaderSession.cycleSpeedSlot(prefStore) }
-                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                    .wrapContentSize()
-                    .padding(horizontal = 6.dp),
-            )
-            IconButton(
-                onClick = { TakimiReaderSession.adjustAutoScrollSpeed(0.2f, prefStore) },
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(Icons.Outlined.Add, contentDescription = "Быстрее", tint = Color.White, modifier = Modifier.size(20.dp))
-            }
-            IconButton(
-                onClick = { TakimiReaderSession.toggleAutoScrollPause() },
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(
-                    imageVector = if (autoScrollPaused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
-                    contentDescription = stringResource(if (autoScrollPaused) KMR.strings.takimi_scroll_resume else KMR.strings.takimi_scroll_pause),
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            IconButton(
-                onClick = { TakimiReaderSession.stopAutoScroll() },
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(Icons.Outlined.Close, contentDescription = "Стоп", tint = Color.White, modifier = Modifier.size(20.dp))
-            }
-        }
+        val status = buildList {
+            if (showPageNumber && currentPageText.isNotBlank() && totalPages > 0) add("$currentPageText / $totalPages")
+            if (showPageNumber && etaLabel != null) add(etaLabel)
+            if (timerLabel != null) add("⏱ $timerLabel")
+        }.joinToString("  ·  ")
+        ReaderAutoScrollControls(
+            status = status,
+            speed = if (textCruiseEnabled && !autoScrollPaused && liveCruiseMultiplier < 0.94f) {
+                "%.1f× Т".format(autoScrollSpeed * liveCruiseMultiplier)
+            } else {
+                "%.1f×".format(autoScrollSpeed)
+            },
+            paused = autoScrollPaused,
+            barAlpha = barAlpha,
+            slower = { TakimiReaderSession.adjustAutoScrollSpeed(-0.2f, prefStore) },
+            cycle = { TakimiReaderSession.cycleSpeedSlot(prefStore) },
+            faster = { TakimiReaderSession.adjustAutoScrollSpeed(0.2f, prefStore) },
+            togglePause = { TakimiReaderSession.toggleAutoScrollPause() },
+            stop = { TakimiReaderSession.stopAutoScroll() },
+        )
         // KMK <--
     }
 
