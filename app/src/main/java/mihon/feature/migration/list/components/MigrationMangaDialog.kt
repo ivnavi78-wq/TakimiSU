@@ -16,8 +16,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -27,6 +29,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.AdaptiveSheet
 import mihon.feature.migration.list.MigrationListScreenModel
+import tachiyomi.domain.chapter.service.ChapterMoveReview
+import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -35,11 +39,36 @@ import tachiyomi.presentation.core.i18n.stringResource
 fun MigrationMangaDialog(
     onDismissRequest: () -> Unit,
     dialog: MigrationListScreenModel.Dialog.Migrate,
-    onMigrate: (Boolean) -> Unit,
+    // KMK -->
+    previewMove: suspend (Manga, Manga, Boolean) -> ChapterMoveReview?,
+    onMigrate: (Boolean, Map<Long, ChapterMoveReview>?) -> Unit,
+    // KMK <--
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var removeDownloads by rememberSaveable { mutableStateOf(dialog.removeDownloads) }
     val matches = dialog.matches
+    // KMK -->
+    var showNumbers by remember(dialog) { mutableStateOf(dialog.numbered && !dialog.copy) }
+    if (showNumbers) {
+        var rows by remember(dialog) { mutableStateOf<List<ReviewedTitle>?>(null) }
+        LaunchedEffect(dialog) {
+            rows = matches.map { (item, target) ->
+                ReviewedTitle(
+                    item.manga.id,
+                    item.manga.title,
+                    "${item.source} → ${target.source}",
+                    previewMove(item.manga, target.manga, true),
+                )
+            }
+        }
+        NumberedMoveDialog(
+            rows,
+            onDismiss = { showNumbers = false },
+            onConfirm = { onMigrate(false, it) },
+        )
+        return
+    }
+    // KMK <--
     AdaptiveSheet(onDismissRequest = onDismissRequest) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -62,6 +91,13 @@ fun MigrationMangaDialog(
                             Text(item.manga.title, style = MaterialTheme.typography.titleMedium)
                             if (item.manga.title != target.manga.title) Text(target.manga.title)
                             Text("${item.source} → ${target.source}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // KMK --> Only the visible entries need a comparison in the ordinary dialog.
+                            if (!dialog.copy && dialog.includesChapters) {
+                                var estimate by remember(dialog) { mutableStateOf<ChapterMoveReview?>(null) }
+                                LaunchedEffect(dialog) { estimate = previewMove(item.manga, target.manga, false) }
+                                estimate?.let { ChapterMoveSummary(it) }
+                            }
+                            // KMK <--
                         }
                     }
                 }
@@ -91,7 +127,14 @@ fun MigrationMangaDialog(
                     }
                 }
             }
-            Button(onClick = { onMigrate(removeDownloads) }, modifier = Modifier.fillMaxWidth()) {
+            // KMK -->
+            if (!dialog.copy) {
+                TextButton(onClick = { showNumbers = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(KMR.strings.transfer_by_number))
+                }
+            }
+            // KMK <--
+            Button(onClick = { onMigrate(removeDownloads, null) }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(if (dialog.copy) KMR.strings.migration_confirm_copy else KMR.strings.migration_confirm_move, matches.size))
             }
             if (dialog.copy) Text(stringResource(KMR.strings.migration_confirm_keep), style = MaterialTheme.typography.bodySmall)

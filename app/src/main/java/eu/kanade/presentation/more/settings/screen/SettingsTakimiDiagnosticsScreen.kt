@@ -132,6 +132,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         "not_cold_activity" -> "Запуск не был холодным"
         "unresolved_references" -> "Не удалось сопоставить связи"
         // KMK -->
+        "review_changed" -> stringResource(KMR.strings.transfer_review_changed)
         "missing_pages" -> stringResource(KMR.strings.reader_pages_missing)
         "null_page_data" -> stringResource(KMR.strings.reader_pages_invalid)
         // KMK <--

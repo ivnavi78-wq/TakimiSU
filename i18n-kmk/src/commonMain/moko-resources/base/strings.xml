@@ -384,7 +384,25 @@
     <string name="reader_pages_missing">Источник не прислал список страниц. Возможно, глава недоступна или для чтения нужен вход. Можно найти эту главу на другом источнике.</string>
     <string name="reader_pages_invalid">Расширение не смогло прочитать данные главы. Попробуй обновить расширение или найти другую версию главы.</string>
     <string name="transfer_missing_source">Источник недоступен</string>
-    <string name="transfer_conflict">Не удалось сопоставить прогресс глав (%1$d), из них с незавершённым чтением — %2$d. Оригинал сохранён. В копию попадёт только подтверждённый прогресс.</string>
+    <!-- KMK -->
+    <string name="transfer_by_number">Перенести по номерам</string>
+    <string name="transfer_number_notice">После успешного переноса в библиотеке останется только новая версия. Перенесём прочитанное и закладки глав по совпавшим номерам. Загрузки оригинала останутся на устройстве.</string>
+    <string name="transfer_preview_reads">Совпало прочитанных глав — %1$d из %2$d, закладок глав — %3$d из %4$d</string>
+    <string name="transfer_preview_numbers">Дополнительно сопоставлено по номеру — %1$d</string>
+    <string name="transfer_next_found">Глава %1$s есть в списке замены</string>
+    <string name="transfer_next_missing">Главы %1$s нет в списке замены</string>
+    <string name="transfer_gaps">Глав с неполным переносом — %1$d. Несовпавших позиций чтения — %2$d</string>
+    <string name="transfer_strict_block">Обычный перенос остановится. Проверь совпадения по номерам.</string>
+    <string name="transfer_gap_examples">Проверь главы %1$s</string>
+    <string name="transfer_accept_gaps">Согласен перенести без недостающих отметок и позиций</string>
+    <string name="transfer_select">Включить в перенос</string>
+    <string name="transfer_no_reads">Ни одна прочитанная глава не совпала. Выбери другую замену.</string>
+    <string name="transfer_preview_unavailable">Пока нет списка глав для сравнения. Обнови замену или запусти обычный перенос.</string>
+    <string name="transfer_replace_confirm">Перенести и убрать оригинал (%1$d)</string>
+    <string name="transfer_review_changed">Главы или прогресс изменились. Оригинал сохранён. Проверь перенос ещё раз.</string>
+    <string name="transfer_review_heading">Проверь прогресс</string>
+    <!-- KMK end -->
+    <string name="transfer_conflict">Не удалось сопоставить прогресс глав (%1$d), из них с незавершённым чтением — %2$d. Оригинал сохранён. Проверь совпадения по номерам или скопируй тайтл.</string>
     <string name="transfer_copy_summary">Скопировано %1$d. Не удалось скопировать %2$d. Оригиналы сохранены.</string>
     <string name="transfer_copy_conflicts">Скопировать с сохранением оригинала (%1$d)</string>
     <string name="transfer_retry_failed">Повторить неудачные переносы</string>

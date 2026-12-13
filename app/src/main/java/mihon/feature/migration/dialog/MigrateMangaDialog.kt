@@ -15,7 +15,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.util.fastForEach
 import cafe.adriel.voyager.core.model.StateScreenModel
@@ -28,12 +31,18 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import mihon.domain.migration.models.MigrationFlag
+import mihon.domain.migration.usecases.ChapterProgressConflict
 import mihon.domain.migration.usecases.MigrateMangaUseCase
+import mihon.domain.migration.usecases.StaleChapterReview
 import mihon.feature.common.utils.getLabel
+import mihon.feature.migration.list.components.NumberedMoveDialog
+import mihon.feature.migration.list.components.ReviewedTitle
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withUIContext
+import tachiyomi.domain.chapter.service.ChapterMoveReview
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -66,6 +75,26 @@ internal fun Screen.MigrateMangaDialog(
         return
     }
 
+    // KMK -->
+    var showNumbers by remember(current.id, target.id) { mutableStateOf(false) }
+    val conflict = state.conflict
+    if (showNumbers && conflict != null) {
+        NumberedMoveDialog(
+            listOf(ReviewedTitle(current.id, current.title, target.title.takeUnless { it == current.title }.orEmpty(), conflict.numbered)),
+            onDismiss = { showNumbers = false },
+            onConfirm = { approvals ->
+                showNumbers = false
+                scope.launchIO {
+                    if (screenModel.migrateManga(replace = true, approval = approvals.getValue(current.id))) {
+                        withUIContext { onComplete() }
+                    }
+                }
+            },
+        )
+        return
+    }
+    // KMK <--
+
     AlertDialog(
         onDismissRequest = onDismissRequest,
         title = {
@@ -75,6 +104,13 @@ internal fun Screen.MigrateMangaDialog(
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
+                // KMK -->
+                if (conflict != null) {
+                    Text(stringResource(KMR.strings.transfer_conflict, conflict.chapters, conflict.partial), color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = { showNumbers = true }) { Text(stringResource(KMR.strings.transfer_by_number)) }
+                }
+                if (state.stale) Text(stringResource(KMR.strings.transfer_review_changed), color = MaterialTheme.colorScheme.error)
+                // KMK <--
                 state.error?.let { message ->
                     Text(text = message, color = MaterialTheme.colorScheme.error)
                 }
@@ -178,20 +214,32 @@ private class MigrateDialogScreenModel(
         }
     }
 
-    suspend fun migrateManga(replace: Boolean): Boolean {
+    // KMK -->
+    suspend fun migrateManga(replace: Boolean, approval: ChapterMoveReview? = null): Boolean {
         val state = state.value
         val current = state.current ?: return false
         val target = state.target ?: return false
-        // KMK -->
-        // sourcePreference.migrationFlags().set(state.selectedFlags)
-        // KMK <--
-        mutableState.update { it.copy(isMigrating = true, error = null) }
+        if (state.isMigrating || state.isMigrated || (approval != null && approval != state.conflict?.numbered)) return false
+        if (!mutableState.compareAndSet(state, state.copy(isMigrating = true, conflict = null, error = null, stale = false))) return false
         try {
-            migrateManga(current, target, replace, /* KMK --> */ state.selectedFlags /* KMK <-- */)
+            if (approval != null) {
+                migrateManga.moveByNumber(current, target, state.selectedFlags, approval)
+            } else {
+                migrateManga(current, target, replace, state.selectedFlags)
+            }
+            // KMK <--
             mutableState.update { it.copy(isMigrated = true) }
             return true
         } catch (e: CancellationException) {
             throw e
+            // KMK -->
+        } catch (e: ChapterProgressConflict) {
+            mutableState.update { it.copy(conflict = e) }
+            return false
+        } catch (_: StaleChapterReview) {
+            mutableState.update { it.copy(stale = true) }
+            return false
+            // KMK <--
         } catch (e: Exception) {
             mutableState.update { it.copy(isMigrated = false, error = e.message ?: e.javaClass.simpleName) }
             return false
@@ -208,5 +256,9 @@ private class MigrateDialogScreenModel(
         val isMigrating: Boolean = false,
         val isMigrated: Boolean = false,
         val error: String? = null,
+        // KMK -->
+        val conflict: ChapterProgressConflict? = null,
+        val stale: Boolean = false,
+        // KMK <--
     )
 }

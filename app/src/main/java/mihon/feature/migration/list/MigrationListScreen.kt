@@ -112,6 +112,7 @@ class MigrationListScreen(
                 screenModel::closeTransferResult,
                 screenModel::retryFailures,
                 screenModel::copyConflicts,
+                screenModel::reviewNumberConflicts,
             )
             // KMK <--
             return
@@ -142,7 +143,10 @@ class MigrationListScreen(
                 MigrationMangaDialog(
                     onDismissRequest = screenModel::dismissDialog,
                     dialog = dialog,
-                    onMigrate = { screenModel.confirmMigration(dialog, it) },
+                    // KMK -->
+                    previewMove = screenModel::previewMove,
+                    onMigrate = { remove, approvals -> screenModel.confirmMigration(dialog, remove, approvals) },
+                    // KMK <--
                 )
             }
             is MigrationListScreenModel.Dialog.Progress -> {
@@ -153,6 +157,7 @@ class MigrationListScreen(
                     onRetry = screenModel::retryFailures,
                     // KMK -->
                     onCopyConflicts = screenModel::copyConflicts,
+                    onNumbered = screenModel::reviewNumberConflicts,
                     // KMK <--
                 )
             }

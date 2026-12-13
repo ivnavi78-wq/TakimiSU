@@ -51,9 +51,13 @@ import kotlinx.coroutines.launch
 import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.migration.usecases.ChapterProgressConflict
 import mihon.domain.migration.usecases.MigrateMangaUseCase
+import mihon.domain.migration.usecases.StaleChapterReview
+import mihon.feature.migration.list.components.NumberedMoveDialog
+import mihon.feature.migration.list.components.ReviewedTitle
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.chapter.service.ChapterMoveReview
 import tachiyomi.domain.libraryUpdateError.interactor.DeleteLibraryUpdateErrors
 import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrors
 import tachiyomi.domain.libraryUpdateError.model.LibraryUpdateError
@@ -234,11 +238,18 @@ fun TakimiErrorRepairDialog(
     }
 
     // KMK -->
-    val copyingConflicts = results.firstOrNull()?.conflict != null
-    // KMK <--
+    val reviewingConflicts = results.firstOrNull()?.conflict != null
+    var showNumbers by remember { mutableStateOf(false) }
+    var applyingCopy by remember { mutableStateOf(false) }
 
-    fun applySelected() {
-        val selectedRows = results.filter { it.checked && it.candidate != null }
+    fun applySelected(approvals: Map<Long, ChapterMoveReview>? = null) {
+        if (phase != RepairPhase.REVIEW) return
+        val copyingConflicts = reviewingConflicts && approvals == null
+        val selectedRows = results.filter { row ->
+            row.checked && row.candidate != null && (approvals == null || approvals[row.manga.id]?.let { it == row.conflict?.numbered } == true)
+        }
+        applyingCopy = copyingConflicts
+        // KMK <--
         if (selectedRows.isEmpty()) {
             context.toast("Ничего не выбрано")
             return
@@ -261,6 +272,7 @@ fun TakimiErrorRepairDialog(
             val liveErrors = Injekt.get<GetLibraryUpdateErrors>()
             val fixedErrors = mutableListOf<LibraryUpdateError>()
             val conflicts = mutableListOf<RepairScanRow>()
+            var stale = false
             // KMK <--
 
             for (row in selectedRows) {
@@ -299,18 +311,19 @@ fun TakimiErrorRepairDialog(
                         // KMK --> A retry may have succeeded or replaced this error with a login prompt.
                         if (!liveErrors.isCurrent(row.reviewedError)) return@runCatching false
                         // KMK <--
-                        migrateUseCase.migrateVerifiedRadar(
-                            current = current,
-                            target = target,
-                            replace = !copyingConflicts,
-                            presetFlags = MigrationFlag.entries.filterNot { it == MigrationFlag.REMOVE_DOWNLOAD }.toSet(),
-                        )
+                        val flags = MigrationFlag.entries.filterNot { it == MigrationFlag.REMOVE_DOWNLOAD }.toSet()
+                        if (approvals != null) {
+                            migrateUseCase.moveByNumber(current, target, flags, approvals.getValue(row.manga.id), radar = true)
+                        } else {
+                            migrateUseCase.migrateVerifiedRadar(current, target, flags, replace = !copyingConflicts)
+                        }
                         val verified = getManga.awaitStrict(target.id)
                         val oldAfter = getManga.awaitStrict(row.manga.id)
                         verified?.favorite == true && verified.source == cand.sourceId && verified.url == cand.remoteUrl &&
                             oldAfter != null && oldAfter.favorite == copyingConflicts && oldAfter.source == current.source && oldAfter.url == current.url
                     }.onFailure { if (it is CancellationException) throw it }
                 }
+                if (attempt.exceptionOrNull() is StaleChapterReview) stale = true
                 val conflict = attempt.exceptionOrNull() as? ChapterProgressConflict
                 if (conflict != null && !copyingConflicts) {
                     conflicts += row.copy(checked = true, conflict = conflict)
@@ -346,7 +359,7 @@ fun TakimiErrorRepairDialog(
             } else {
                 "Починено тайтлов: $okCount"
             }
-            context.toast(msg)
+            context.toast(if (stale && selectedRows.size == 1) context.contextStringResource(KMR.strings.transfer_review_changed) else msg)
             // KMK -->
             if (conflicts.isEmpty()) {
                 onDismiss()
@@ -359,6 +372,28 @@ fun TakimiErrorRepairDialog(
             // KMK <--
         }
     }
+
+    // KMK -->
+    if (showNumbers && phase == RepairPhase.REVIEW) {
+        val rows = results.filter { it.checked && it.conflict != null }.map { row ->
+            ReviewedTitle(
+                row.manga.id,
+                row.manga.title,
+                "${row.oldSourceName} → ${row.candidate?.sourceName.orEmpty()}",
+                row.conflict?.numbered,
+            )
+        }
+        NumberedMoveDialog(
+            rows,
+            onDismiss = { showNumbers = false },
+            onConfirm = {
+                showNumbers = false
+                applySelected(it)
+            },
+        )
+        return
+    }
+    // KMK <--
 
     AlertDialog(
         onDismissRequest = {
@@ -373,8 +408,8 @@ fun TakimiErrorRepairDialog(
                     RepairPhase.CONFIG -> "Умная починка ошибок (Радар)"
                     RepairPhase.SCANNING -> "Поиск живых копий..."
                     // KMK -->
-                    RepairPhase.REVIEW -> if (copyingConflicts) stringResource(KMR.strings.transfer_copy_title) else "Предпросмотр починки"
-                    RepairPhase.APPLYING -> if (copyingConflicts) stringResource(KMR.strings.transfer_copy_title) else "Перенос тайтлов..."
+                    RepairPhase.REVIEW -> if (reviewingConflicts) stringResource(KMR.strings.transfer_review_heading) else "Предпросмотр починки"
+                    RepairPhase.APPLYING -> if (applyingCopy) stringResource(KMR.strings.transfer_copy_title) else "Перенос тайтлов..."
                     // KMK <--
                 },
             )
@@ -568,14 +603,18 @@ fun TakimiErrorRepairDialog(
                 }
                 RepairPhase.REVIEW -> {
                     val selectedCount = results.count { it.checked && it.candidate != null }
-                    TextButton(
-                        enabled = selectedCount > 0,
-                        onClick = { applySelected() },
-                    ) {
-                        // KMK -->
-                        Text(if (copyingConflicts) stringResource(KMR.strings.transfer_copy_conflicts, selectedCount) else "Применить ($selectedCount)")
-                        // KMK <--
+                    // KMK -->
+                    Column(horizontalAlignment = Alignment.End) {
+                        if (reviewingConflicts) {
+                            TextButton(enabled = selectedCount > 0, onClick = { showNumbers = true }) {
+                                Text(stringResource(KMR.strings.transfer_by_number))
+                            }
+                        }
+                        TextButton(enabled = selectedCount > 0, onClick = { applySelected() }) {
+                            Text(if (reviewingConflicts) stringResource(KMR.strings.transfer_copy_conflicts, selectedCount) else "Применить ($selectedCount)")
+                        }
                     }
+                    // KMK <--
                 }
                 RepairPhase.APPLYING -> {}
             }

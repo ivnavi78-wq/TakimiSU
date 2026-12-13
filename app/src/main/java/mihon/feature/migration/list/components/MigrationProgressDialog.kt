@@ -41,6 +41,7 @@ fun MigrationProgressDialog(
     onRetry: () -> Unit,
     // KMK -->
     onCopyConflicts: () -> Unit = {},
+    onNumbered: () -> Unit = {},
     // KMK <--
 ) {
     val finished = progress.currentTitle == null
@@ -54,14 +55,14 @@ fun MigrationProgressDialog(
                     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                     color = MaterialTheme.colorScheme.surface,
                 ) {
-                    TransferContent(progress, onStop, onDone, onRetry, onCopyConflicts)
+                    TransferContent(progress, onStop, onDone, onRetry, onCopyConflicts, onNumbered)
                 }
             }
         }
     } else {
         BackHandler { if (finished) onDone() }
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Box(Modifier.systemBarsPadding()) { TransferContent(progress, onStop, onDone, onRetry, onCopyConflicts) }
+            Box(Modifier.systemBarsPadding()) { TransferContent(progress, onStop, onDone, onRetry, onCopyConflicts, onNumbered) }
         }
     }
 }
@@ -74,6 +75,7 @@ private fun TransferContent(
     onRetry: () -> Unit,
     // KMK -->
     onCopyConflicts: () -> Unit,
+    onNumbered: () -> Unit,
     // KMK <--
 ) {
     val single = progress.total == 1
@@ -144,6 +146,7 @@ private fun TransferContent(
                             Text(
                                 // KMK -->
                                 when {
+                                    row.stale -> stringResource(KMR.strings.transfer_review_changed)
                                     row.conflicts > 0 -> stringResource(KMR.strings.transfer_conflict, row.conflicts, row.unfinished)
                                     !row.succeeded -> stringResource(KMR.strings.transfer_error)
                                     progress.copying -> stringResource(KMR.strings.transfer_copy_ok)
@@ -164,6 +167,9 @@ private fun TransferContent(
             // KMK -->
             val conflicts = progress.conflictIds().size
             if (conflicts > 0) {
+                TextButton(onClick = onNumbered, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(KMR.strings.transfer_by_number))
+                }
                 TextButton(onClick = onCopyConflicts, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(KMR.strings.transfer_copy_conflicts, conflicts))
                 }

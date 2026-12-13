@@ -32,6 +32,7 @@ import logcat.LogPriority
 import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.migration.usecases.ChapterProgressConflict
 import mihon.domain.migration.usecases.MigrateMangaUseCase
+import mihon.domain.migration.usecases.StaleChapterReview
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import mihon.feature.migration.list.models.MigratingManga
 import mihon.feature.migration.list.models.MigratingManga.SearchResult
@@ -40,9 +41,11 @@ import mihon.feature.migration.list.search.firstVerifiedInOrder
 import mihon.feature.migration.list.search.migrationRequest
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.chapter.service.ChapterMoveReview
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
@@ -350,12 +353,29 @@ class MigrationListScreenModel(
         }
     }
 
-    fun confirmMigration(dialog: Dialog.Migrate, removeDownloads: Boolean) {
+    // KMK -->
+    internal suspend fun previewMove(current: Manga, target: Manga, byNumber: Boolean): ChapterMoveReview? = withIOContext {
+        try {
+            migrateManga.previewMove(current, target, byNumber)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun confirmMigration(
+        dialog: Dialog.Migrate,
+        removeDownloads: Boolean,
+        approvals: Map<Long, ChapterMoveReview>? = null,
+    ) {
         val initial = state.value
-        if (initial.dialog !== dialog) return
-        val first = dialog.matches.first()
+        if (initial.dialog !== dialog || (dialog.copy && approvals != null)) return
+        val matches = if (approvals == null) dialog.matches else dialog.matches.filter { it.first.manga.id in approvals }
+        val first = matches.firstOrNull() ?: return
+        // KMK <--
         val progress = Dialog.Progress(
-            total = dialog.matches.size,
+            total = matches.size,
             copying = dialog.copy,
             currentTitle = first.first.manga.title,
             route = "${first.first.source} → ${first.second.source}",
@@ -364,22 +384,31 @@ class MigrationListScreenModel(
         val flags = preferences.migrationFlags().get() - MigrationFlag.REMOVE_DOWNLOAD
         val confirmedFlags = if (!dialog.copy && removeDownloads) flags + MigrationFlag.REMOVE_DOWNLOAD else flags
         screenModelScope.launchIO {
-            for ((index, pair) in dialog.matches.withIndex()) {
+            for ((index, pair) in matches.withIndex()) {
                 ensureActive()
                 val (item, match) = pair
                 // KMK -->
                 var conflict: ChapterProgressConflict? = null
-                // KMK <--
+                var stale = false
                 val succeeded = try {
-                    migrateManga(
-                        current = item.manga,
-                        target = match.manga,
-                        replace = !dialog.copy,
-                        presetFlags = confirmedFlags,
-                        throttleFunc = throttleManager::throttle,
-                    )
-                    // KMK -->
-                    if (dialog.matches.size == 1) {
+                    if (approvals != null) {
+                        migrateManga.moveByNumber(
+                            item.manga,
+                            match.manga,
+                            confirmedFlags,
+                            approvals.getValue(item.manga.id),
+                            throttleFunc = throttleManager::throttle,
+                        )
+                    } else {
+                        migrateManga(
+                            current = item.manga,
+                            target = match.manga,
+                            replace = !dialog.copy,
+                            presetFlags = confirmedFlags,
+                            throttleFunc = throttleManager::throttle,
+                        )
+                    }
+                    if (matches.size == 1) {
                         val target = match.manga
                         val current = getManga.await(target.id)
                         val verifiedId = current?.takeIf {
@@ -397,19 +426,22 @@ class MigrationListScreenModel(
                     // KMK -->
                     conflict = e
                     false
+                } catch (_: StaleChapterReview) {
+                    stale = true
+                    false
                     // KMK <--
                 } catch (e: Exception) {
                     logcat(LogPriority.WARN) { "Migration failed: ${e.javaClass.simpleName}" }
                     false
                 }
-                val next = dialog.matches.getOrNull(index + 1)
+                val next = matches.getOrNull(index + 1)
                 mutableState.update { state ->
                     val active = state.dialog as? Dialog.Progress ?: return@update state
                     val finished = next == null || active.stopRequested
                     val updated = active.copy(
                         // KMK -->
                         results = active.results.add(
-                            TransferResult(item.manga.id, item.manga.title, succeeded, conflict?.chapters ?: 0, conflict?.partial ?: 0),
+                            TransferResult(item.manga.id, item.manga.title, succeeded, conflict?.chapters ?: 0, conflict?.partial ?: 0, stale),
                         ),
                         // KMK <--
                         failures = active.failures + if (succeeded) 0 else 1,
@@ -440,10 +472,12 @@ class MigrationListScreenModel(
 
     fun copyConflicts() = reopenFailures(copyConflicts = true)
 
-    private fun reopenFailures(copyConflicts: Boolean) {
+    fun reviewNumberConflicts() = reopenFailures(copyConflicts = false, numbered = true)
+
+    private fun reopenFailures(copyConflicts: Boolean, numbered: Boolean = false) {
         mutableState.update { current ->
             val result = current.dialog as? Dialog.Progress ?: return@update current
-            val ids = if (copyConflicts) result.conflictIds() else result.retryIds()
+            val ids = if (copyConflicts || numbered) result.conflictIds() else result.retryIds()
             if (ids.isEmpty()) return@update current
             val retry = current.items.mapNotNull { item ->
                 if (item.manga.id !in ids) return@mapNotNull null
@@ -458,6 +492,8 @@ class MigrationListScreenModel(
                         matches = retry,
                         skippedCount = ids.size - retry.size,
                         removeDownloads = false,
+                        numbered = numbered,
+                        includesChapters = MigrationFlag.CHAPTER in preferences.migrationFlags().get(),
                     )
                 },
                 completedTargetId = null,
@@ -532,6 +568,9 @@ class MigrationListScreenModel(
                     matches = matches,
                     skippedCount = if (mangaId == null) state.skippedCount + candidates.size - matches.size else 0,
                     removeDownloads = !copy && MigrationFlag.REMOVE_DOWNLOAD in preferences.migrationFlags().get(),
+                    // KMK -->
+                    includesChapters = MigrationFlag.CHAPTER in preferences.migrationFlags().get(),
+                    // KMK <--
                 ),
             )
         }
@@ -574,6 +613,7 @@ class MigrationListScreenModel(
         val succeeded: Boolean,
         val conflicts: Int = 0,
         val unfinished: Int = 0,
+        val stale: Boolean = false,
     )
     // KMK <--
 
@@ -583,6 +623,10 @@ class MigrationListScreenModel(
             val matches: List<Pair<MigratingManga, SearchResult.Success>>,
             val skippedCount: Int,
             val removeDownloads: Boolean,
+            // KMK -->
+            val numbered: Boolean = false,
+            val includesChapters: Boolean = true,
+            // KMK <--
         ) : Dialog
         data class Progress(
             val total: Int,
