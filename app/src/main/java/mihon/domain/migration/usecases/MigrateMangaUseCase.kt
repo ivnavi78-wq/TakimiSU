@@ -28,6 +28,8 @@ import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.service.ChapterCoverage
 import tachiyomi.domain.chapter.service.ChapterMigrationPlan
+import tachiyomi.domain.chapter.service.ChapterMovePlan
+import tachiyomi.domain.chapter.service.ChapterMoveReview
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.UpsertHistory
 import tachiyomi.domain.history.model.HistoryUpdate
@@ -42,8 +44,15 @@ import uy.kohesive.injekt.api.get
 import java.time.Instant
 
 // KMK -->
-internal class ChapterProgressConflict(val chapters: Int, val partial: Int, val reasonCounts: Map<String, Int>?) :
-    IllegalStateException("Не удалось безопасно перенести прогресс: $chapters глав, из них с незавершённой позицией — $partial. Можно скопировать тайтл, сохранив оригинал.")
+internal class StaleChapterReview : IllegalStateException()
+
+internal class ChapterProgressConflict(
+    val chapters: Int,
+    val partial: Int,
+    val reasonCounts: Map<String, Int>?,
+    val numbered: ChapterMoveReview,
+) :
+    IllegalStateException("Не удалось безопасно перенести прогресс: $chapters глав, из них с незавершённой позицией — $partial. Оригинал сохранён.")
 // KMK <--
 
 class MigrateMangaUseCase(
@@ -220,6 +229,33 @@ class MigrateMangaUseCase(
     suspend fun migrateVerifiedRadar(current: Manga, target: Manga, presetFlags: Set<MigrationFlag>, replace: Boolean = true) =
         migrateWithLock(current, target, replace, presetFlags, {}, requireUniqueIdentity = true)
 
+    // KMK -->
+    /** Local comparison only. The normal source refresh still runs before any move is committed. */
+    internal suspend fun previewMove(current: Manga, target: Manga, byNumber: Boolean): ChapterMoveReview {
+        require(current.id != target.id)
+        return ChapterMovePlan.prepare(
+            getChaptersByMangaId.awaitStrict(current.id, applyFilter = false),
+            getChaptersByMangaId.awaitStrict(target.id, applyFilter = false),
+            current.source == target.source,
+            byNumber,
+        ).review
+    }
+
+    /** Deliberately separate from automatic repair, normal replacement, copy and persistent preferences. */
+    internal suspend fun moveByNumber(
+        current: Manga,
+        target: Manga,
+        flags: Set<MigrationFlag>,
+        approval: ChapterMoveReview,
+        radar: Boolean = false,
+        throttleFunc: suspend () -> Unit = {},
+    ) {
+        require(approval.byNumber && approval.canMove)
+        val moveFlags = flags + MigrationFlag.CHAPTER - MigrationFlag.REMOVE_DOWNLOAD
+        migrateWithLock(current, target, true, moveFlags, throttleFunc, requireUniqueIdentity = radar, approval = approval)
+    }
+    // KMK <--
+
     private suspend fun migrateWithLock(
         current: Manga,
         target: Manga,
@@ -227,14 +263,31 @@ class MigrateMangaUseCase(
         presetFlags: Set<MigrationFlag>?,
         throttleFunc: suspend () -> Unit,
         requireUniqueIdentity: Boolean,
+        // KMK -->
+        approval: ChapterMoveReview? = null,
+        // KMK <--
     ) {
         val metric = if (replace) eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.MIGRATION_MOVE else eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.MIGRATION_COPY
         val timing = eu.kanade.tachiyomi.data.library.TakimiTimings.begin(metric)
         try {
             // KMK -->
-            migrateMeasured(current, target, replace, presetFlags, throttleFunc, requireUniqueIdentity, collectReasons = timing != null)
+            migrateMeasured(current, target, replace, presetFlags, throttleFunc, requireUniqueIdentity, approval, collectReasons = timing != null)
+            eu.kanade.tachiyomi.data.library.TakimiTimings.finish(
+                timing,
+                dataPath = approval?.let { "confirmed_numbers" },
+                reasonCounts = approval?.let {
+                    mapOf(
+                        "number_matches" to it.numberMatches,
+                        "unmatched_reads" to it.read - it.keptRead,
+                        "unmatched_bookmarks" to it.bookmarks - it.keptBookmarks,
+                        "unfinished_page" to it.lostPositions,
+                    )
+                },
+            )
+        } catch (e: StaleChapterReview) {
+            eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing, "review_changed")
+            throw e
             // KMK <--
-            eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing)
         } catch (e: ChapterProgressConflict) {
             // KMK -->
             eu.kanade.tachiyomi.data.library.TakimiTimings.finish(
@@ -262,6 +315,7 @@ class MigrateMangaUseCase(
         throttleFunc: suspend () -> Unit,
         requireUniqueIdentity: Boolean,
         // KMK -->
+        approval: ChapterMoveReview?,
         collectReasons: Boolean,
         // KMK <--
     ) {
@@ -316,7 +370,7 @@ class MigrateMangaUseCase(
                 }
             }
             // KMK -->
-            migrateLocked(original, destination, replace, presetFlags, throttleFunc, requireUniqueIdentity, prepared, collectReasons)
+            migrateLocked(original, destination, replace, presetFlags, throttleFunc, requireUniqueIdentity, prepared, approval, collectReasons)
             // KMK <--
         }
     }
@@ -330,6 +384,7 @@ class MigrateMangaUseCase(
         requireUniqueIdentity: Boolean,
         preparedRefresh: UpdateMangaFromRemote.PreparedMigrationRefresh?,
         // KMK -->
+        approval: ChapterMoveReview?,
         collectReasons: Boolean,
         // KMK <--
     ) {
@@ -427,6 +482,9 @@ class MigrateMangaUseCase(
             }
 
             // Update chapters read, bookmark and dateFetch
+            // KMK -->
+            var numberedPlan: ChapterMovePlan? = null
+            // KMK <--
             var sourceHistorySnapshot: Map<Long, tachiyomi.domain.history.model.History>? = null
             var copiedHistoryTimestamps = emptyList<HistoryUpdate>()
             if (MigrationFlag.CHAPTER in flags) {
@@ -436,7 +494,16 @@ class MigrateMangaUseCase(
                 check(mangaChapters.isNotEmpty() || prevMangaChapters.isEmpty()) {
                     "Migration target has no chapters"
                 }
-                if (replace) {
+                // KMK -->
+                if (approval != null) {
+                    val plan = ChapterMovePlan.prepare(prevMangaChapters, mangaChapters, current.source == target.source, byNumber = true)
+                    if (!plan.authorizedBy(approval)) {
+                        TakimiMigrationJournal.finish(checkpoint)
+                        throw StaleChapterReview()
+                    }
+                    numberedPlan = plan
+                } else if (replace) {
+                    // KMK <--
                     val uncovered = ChapterMigrationPlan.uncoveredProgress(
                         prevMangaChapters,
                         mangaChapters,
@@ -460,6 +527,7 @@ class MigrateMangaUseCase(
                             } else {
                                 null
                             },
+                            ChapterMovePlan.prepare(prevMangaChapters, mangaChapters, current.source == target.source, byNumber = true).review,
                             // KMK <--
                         )
                     }
@@ -468,7 +536,8 @@ class MigrateMangaUseCase(
                 val targetHistoryByChapter = getHistory.await(target.id).associateBy { it.chapterId }
                 val prevHistoryList = getHistory.await(current.id).associateBy { it.chapterId }
                 // KMK -->
-                val matches = ChapterMigrationPlan.resolve(prevMangaChapters, mangaChapters, alignDefaultVolume = true)
+                val matches = numberedPlan?.matches
+                    ?: ChapterMigrationPlan.resolve(prevMangaChapters, mangaChapters, alignDefaultVolume = true)
                 // KMK <--
                 // Avoid duplicating accumulated reading time across multiple target versions.
                 val exactUsage = matches
@@ -846,16 +915,15 @@ class MigrateMangaUseCase(
                         val latestSource = getChaptersByMangaId.awaitStrict(current.id, applyFilter = false)
                         val latestTarget = getChaptersByMangaId.awaitStrict(target.id, applyFilter = false)
                         // KMK -->
-                        val remaining = ChapterMigrationPlan.uncoveredPersistedProgress(
-                            latestSource,
-                            latestTarget,
-                            current.source == target.source,
-                            alignDefaultVolume = true,
-                        )
-                        check(remaining.isEmpty()) {
-                            // KMK <--
-                            "Chapter progress changed during migration"
-                        }
+                        val verified = numberedPlan?.saved(latestSource, latestTarget)
+                            ?: ChapterMigrationPlan.uncoveredPersistedProgress(
+                                latestSource,
+                                latestTarget,
+                                current.source == target.source,
+                                alignDefaultVolume = true,
+                            ).isEmpty()
+                        check(verified) { "Chapter progress changed during migration" }
+                        // KMK <--
                         check(latestSource == sourceChaptersForBm) { "Source chapters changed during migration; retry" }
                     } else {
                         check(
