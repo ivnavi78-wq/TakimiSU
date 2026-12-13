@@ -1,0 +1,63 @@
+{
+  "verifyNumber": 115,
+  "verify": 49087721119,
+  "verifyCommit": "bcbe68a019b76cfbeb58212d08136f55b4a6d352",
+  "androidNumber": 47,
+  "android": 49087721121,
+  "androidCommit": "bcbe68a019b76cfbeb58212d08136f55b4a6d352",
+  "devices": [
+    {
+      "api": 36,
+      "pageBytes": 4096,
+      "sha256": "0e442bc5510b8049f40bea342e0db14cd58bb93da40a057056b6841d2d09219c",
+      "passed": 69,
+      "concurrencySetting": 2,
+      "elapsedMs": 388210,
+      "successful": 1805,
+      "queued": 1805,
+      "failedMigrationConfirmation": "passed",
+      "approvedChapterTransfer": "passed"
+    },
+    {
+      "api": 37,
+      "pageBytes": 4096,
+      "sha256": "24580aa1667f23faf1d8232af120b1be61198fbff73f755f69f1c7a5740a47c4",
+      "passed": 69,
+      "concurrencySetting": 2,
+      "elapsedMs": 388202,
+      "successful": 1805,
+      "queued": 1805,
+      "failedMigrationConfirmation": "passed",
+      "approvedChapterTransfer": "passed"
+    },
+    {
+      "api": 37,
+      "pageBytes": 16384,
+      "sha256": "be455f5b90193e35e65b53cfdb2012cb883daa0cd6172bfbce4ec969e9580b9d",
+      "passed": 69,
+      "concurrencySetting": 0,
+      "elapsedMs": 278277,
+      "successful": 1805,
+      "queued": 1805,
+      "failedMigrationConfirmation": "passed",
+      "approvedChapterTransfer": "passed"
+    }
+  ],
+  "chapterTests": {
+    "tests": 22,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "jvm": {
+    "tests": 734,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 1
+  },
+  "jvmSha256": "6310c5fe5f699b89133b484f3789cd6e50a52b91c47822766209dc424644bc80",
+  "lint": {
+    "Warning": 178
+  },
+  "lintSha256": "3d7f524f5ba8dc9a827afdbb371e073523ecc12461e3ed9cb393198d1d57dbe2"
+}

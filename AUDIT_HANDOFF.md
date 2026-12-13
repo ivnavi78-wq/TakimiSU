@@ -1,5 +1,9 @@
 # TakimiSU — передача контекста между чатами
 
+## Перенос по номерам с предпросмотром · 13 декабря 2026 года
+
+[Перенос по номерам и проверка отметок](audit/numbered-transfer.md). В `fix/build187-feedback` доступен отдельный выбор «Перенести по номерам». Приложение показывает совпавшие отметки и закладки глав, примеры пропусков и наличие следующего номера. Неполный перенос требует согласия для каждого тайтла. Только после проверки записи приложение убирает оригинал из библиотеки. Фоновый режим не получает это разрешение. В №201 этих изменений ещё нет.
+
 ## Перенос из ошибок обновления, поиск дублей и открытие глав · 13 декабря 2026 года
 
 [Разбор диагностики №201 и условия проверки](audit/feedback-201-migration.md). В `fix/build187-feedback` перенос учитывает непрерывную нумерацию первого тома. При конфликте приложение показывает причину и предлагает скопировать тайтл с сохранением оригинала. Поиск учитывает порядок источников, парсер отделяет имена от описаний, читалка проверяет список страниц у замены. В опубликованной №201 этих изменений ещё нет. [Предыдущая проверка ленты](audit/webtoon-joins.md).
@@ -456,7 +460,7 @@ Acceptance: on Android 16/17 verify old notification icon replaced on actual OEM
 
 ## 4. Актуальный срез (заменять после каждого блока)
 
-[Разбор диагностики №201 и условия проверки](audit/feedback-201-migration.md). [Verify №114](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49032871345) на [8de01d38](https://github.com/ivnavi78-wq/TakimiSU/commit/8de01d383be5a92aa83831aadfb2f98a2104af6b) прошёл, 729 тестов успешны, один дополнительный замер памяти пропущен. [Android №46](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49033651457) на [3b39aa94](https://github.com/ivnavi78-wq/TakimiSU/commit/3b39aa943ac3a35f09e408ab667366bac0a1c9d9) прошёл на том же коде приложения с уточнёнными тестами. Все 204 проверки успешны, по 68 на Android 16 (4 КиБ) и Android 17 (4 и 16 КиБ). На каждом эмуляторе успешно обновлены 1 805 из 1 805 тестовых тайтлов. Новую сборку не публиковали. Полный аудит **74,9%**, основной план **74,8%**, R10 **79,2%**. Физическая приёмка открыта. До следующего выпуска остаются и [изменения ленты](audit/webtoon-joins.md).
+[Перенос по номерам и проверка отметок](audit/numbered-transfer.md). [Verify №115](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49087721119) и [Android №47](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49087721121). Прошли 733 теста на JVM, пропущен один дополнительный замер памяти. На Android 16 и 17 прошли 207 проверок на трёх конфигурациях. Полный аудит **74,9%**, основной план **74,8%**, R10 **79,2%**. Физическая приёмка открыта. До выпуска остаются также [исправления по диагностике №201](audit/feedback-201-migration.md) и [изменения ленты](audit/webtoon-joins.md).
 
 [Тестовая сборка №201](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-201) доступна через обновление приложения. Ветка `fix/build187-feedback`. [Сборка №119](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49023305816) на [`4472c8af7`](https://github.com/ivnavi78-wq/TakimiSU/commit/4472c8af7c8c63f9f1d53cd18b80dc66271c2b48). [Verify №111](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49020343312) и [Android №43](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49020343317) проверили [`36996f088`](https://github.com/ivnavi78-wq/TakimiSU/commit/36996f088f6716e581503def60f99299f6a73b5c). После них изменился только файл запуска сборки. [Диагностика и проверка №201](audit/diagnostics-201.md). Полный план 74,9%, основной 74,8%, R10 79,2%. Физическая приёмка открыта.
 
@@ -669,6 +673,8 @@ Five production commits https://github.com/ivnavi78-wq/TakimiSU/compare/6736c24a
 Pending compile/resource generation, light/dark/device UI review (especially narrow columns, start/end badge overlap, large font, accessibility, selection and orientation). No measured performance improvement. P-051 stays partial/open; v2 26.9595% full / 27.6091% core (237 done/43 partial/184 open). Next independent UI/settings work: practical discoverability/navigation, badge placement for narrow covers, review duplicate settings and user-facing reading conveniences. No CI until major control point and Maven recovery per §3.4.1.
 
 ## 5. Точка продолжения и незакрытые ограничения
+
+На следующей сборке сверить предпросмотр и итог переноса с реальными источниками. Проверить непрочитанные пропуски, закладки глав, незавершённую позицию и оставшиеся загрузки оригинала. При смене отметки после предпросмотра должно потребоваться новое подтверждение.
 
 На сборке с этими изменениями проверить перенос и копирование конфликтных строк из ошибок обновления, выбор команды при открытии запасной главы и свежий поиск дублей. Сравнить `MIGRATION_SEARCH`, `REPAIR_SEARCH` и `DUPLICATE_SCAN` отдельно от `MIGRATION_MOVE`. Реальные списки глав и названия в JSON не добавлять.
 
