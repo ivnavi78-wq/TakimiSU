@@ -233,4 +233,84 @@ class ChapterMigrationPlanTest {
     }
     // KMK <--
     // KMK <--
+
+    // KMK -->
+    @Test
+    fun numberedMoveTransfersOnlyMarkedNumbersAndWarnsAboutTheRest() {
+        val source = (1..212).map {
+            chapter(it.toLong(), "Том 1 Глава $it", it.toDouble(), it != 4)
+                .copy(mangaId = 80, bookmark = it == 1 || it == 37, lastPageRead = if (it == 4) 7 else 0)
+        }
+        val target = (1..287).filterNot { it == 37 || it == 101 }.map {
+            chapter(500L + it, "Глава $it", it.toDouble(), it == 286).copy(mangaId = 90)
+        }
+        val strict = ChapterMovePlan.prepare(source, target, sameSource = false, byNumber = false)
+        val plan = ChapterMovePlan.prepare(source, target, sameSource = false, byNumber = true)
+        check(strict.review.keptRead == 0 && !plan.authorizedBy(strict.review))
+        with(plan.review) {
+            check(canMove && keptRead == 209 && read == 211 && keptBookmarks == 1 && bookmarks == 2)
+            check(missed == 3 && missingNumbers == listOf("4", "37", "101") && lostPositions == 1)
+            check(next == "213" && hasNext && numberMatches == 209)
+        }
+        val saved = plan.matches.map { it.target.copy(read = it.read, bookmark = it.bookmark) }
+        check(saved.first().bookmark && saved.single { it.id == 786L }.read)
+        check(saved.none { it.chapterNumber == 4.0 && (it.read || it.lastPageRead != 0L) })
+        check(plan.matches.all { ChapterMigrationPlan.pagePositionSource(it, sameSource = true) == null })
+        check(plan.saved(source, saved))
+        check(!plan.saved(source, target))
+        check(!plan.saved(source, saved.map { it.copy(bookmark = false) }))
+        check(!plan.saved(source, saved.map { it.copy(url = "/new") }))
+        check(!plan.saved(source.drop(1), saved))
+    }
+
+    @Test
+    fun confirmationBindsTheActualChaptersEvenWhenTotalsAreUnchanged() {
+        val source = listOf(chapter(1, "Глава 7", 7.0, true))
+        val target = listOf(chapter(2, "Глава 7", 7.0), chapter(3, "Глава 8", 8.0))
+        fun plan(items: List<Chapter>) = ChapterMovePlan.prepare(source, items, false, true)
+        val approved = plan(target).review
+        check(plan(target.reversed()).authorizedBy(approved))
+        check(!plan(target.map { it.copy(mangaId = 42) }).authorizedBy(approved))
+        check(!plan(target.map { it.copy(url = "/elsewhere") }).authorizedBy(approved))
+        check(!plan(target.map { it.copy(scanlator = "Another") }).authorizedBy(approved))
+        check(!plan(target.map { it.copy(bookmark = true) }).authorizedBy(approved))
+        check(!ChapterMovePlan.prepare(source.map { it.copy(read = false) }, target, false, true).authorizedBy(approved))
+    }
+
+    @Test
+    fun numberFallbackCannotJoinSeasonsRepeatedNumbersOrSpecials() {
+        fun plan(from: String, to: String, repeat: Boolean = false, number: Double = 5.0): ChapterMovePlan {
+            val destination = chapter(2, to, number)
+            return ChapterMovePlan.prepare(
+                listOf(chapter(1, from, number, true)),
+                if (repeat) listOf(destination, destination.copy(id = 3, scanlator = "B")) else listOf(destination),
+                false,
+                true,
+            )
+        }
+        for (blocked in listOf(
+            plan("Сезон 1 Глава 5", "Сезон 2 Глава 5"),
+            plan("Том 1 Глава 5", "Том 2 Глава 5"),
+            plan("Том 1 Глава 5", "Глава 5", repeat = true),
+            plan("Том 1 Глава 5", "Бонус 5"),
+            plan("Том 1 Глава 5", "Глава 5 Часть 1 из 2"),
+            plan("Том 1 Глава 5", "Глава 6"),
+        )) {
+            check(!blocked.review.canMove && !blocked.authorizedBy(blocked.review))
+            check(blocked.matches.none { it.read })
+        }
+        check(plan("Том 2 Глава 5.5", "Глава 5,5", number = 5.5).matches.single().read)
+    }
+
+    @Test
+    fun unfinishedPageIsNeverGuessedAcrossSources() {
+        val original = chapter(1, "Chapter 3", 3.0, false).copy(lastPageRead = 9, bookmark = true)
+        val target = original.copy(id = 2, bookmark = false, lastPageRead = 0)
+        val move = ChapterMovePlan.prepare(listOf(original), listOf(target), false, true)
+        check(move.review.canMove && move.review.lostPositions == 1 && move.review.keptBookmarks == 1)
+        check(move.matches.single().bookmark && !move.matches.single().read)
+        check(move.saved(listOf(original), listOf(target.copy(bookmark = true))))
+        check(!ChapterMovePlan.prepare(listOf(original), listOf(target), true, true).authorizedBy(move.review))
+    }
+    // KMK <--
 }

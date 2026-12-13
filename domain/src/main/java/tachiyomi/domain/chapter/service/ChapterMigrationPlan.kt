@@ -10,7 +10,10 @@ object ChapterMigrationPlan {
         val evidence: ChapterCoverage.Evidence?,
         val sourceChapters: List<Chapter>,
     ) {
-        val read: Boolean get() = target.read || evidence?.allRead == true
+        // KMK --> A number-only match has no exact evidence for timestamps or page coordinates.
+        val sourceRead: Boolean get() = evidence?.allRead ?: sourceChapters.singleOrNull()?.read ?: false
+        val read: Boolean get() = target.read || sourceRead
+        // KMK <--
         val bookmark: Boolean get() = target.bookmark || sourceChapters.any { it.bookmark }
     }
 
@@ -37,6 +40,7 @@ object ChapterMigrationPlan {
         source: List<Chapter>,
         destination: List<Chapter>,
         alignDefaultVolume: Boolean = false,
+        byNumber: Boolean = false,
     ): List<Match> {
         // KMK <--
         fun item(chapter: Chapter) = ChapterCoverage.Item(
@@ -100,7 +104,20 @@ object ChapterMigrationPlan {
                     }
                 }
             }
-            Match(chapter, evidence, evidence?.sourceIds.orEmpty().mapNotNull(oldById::get))
+            // KMK --> Never infer a range or choose between repeated numbers or two different named volumes.
+            val numeric = if (byNumber && evidence == null && old.size == 1 && new.size == 1) {
+                val left = old.single().key
+                val right = target.key
+                oldById[old.single().id]?.takeIf {
+                    left.number?.signum() == 1 && left.number == right.number &&
+                        left.kind == right.kind && (left.kind == ChapterIdentity.Kind.WHOLE || left.kind == ChapterIdentity.Kind.FRACTION) &&
+                        left.season == right.season && (left.volume == null || right.volume == null)
+                }
+            } else {
+                null
+            }
+            Match(chapter, evidence, numeric?.let(::listOf) ?: evidence?.sourceIds.orEmpty().mapNotNull(oldById::get))
+            // KMK <--
         }
     }
 
