@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Check anonymous progress-conflict counts, ordered migration search, duplicate review and reader page-list recovery.
+# Check explicit numbered moves, stale progress protection and chapter previews.
 
 on:
   push:

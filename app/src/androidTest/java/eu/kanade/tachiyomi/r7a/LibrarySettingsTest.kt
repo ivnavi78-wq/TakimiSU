@@ -37,11 +37,15 @@ import kotlinx.coroutines.runBlocking
 import mihon.feature.migration.list.MigrationListScreenModel.Dialog.Progress
 import mihon.feature.migration.list.MigrationListScreenModel.TransferResult
 import mihon.feature.migration.list.components.MigrationProgressDialog
+import mihon.feature.migration.list.components.NumberedMoveDialog
+import mihon.feature.migration.list.components.ReviewedTitle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.service.ChapterMovePlan
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
@@ -248,6 +252,24 @@ class LibrarySettingsTest {
             visible(context.stringResource(KMR.strings.transfer_conflict, 12, 1))
             tap(context.stringResource(KMR.strings.transfer_copy_conflicts, 1))
             check(copy.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val one = Chapter.create().copy(id = 8, mangaId = 11, name = "Chapter 1", chapterNumber = 1.0, read = true)
+            val two = one.copy(id = 9, name = "Chapter 2", chapterNumber = 2.0)
+            val replacement = one.copy(id = 18, mangaId = 22, read = false)
+            val review = ChapterMovePlan.prepare(listOf(one, two), listOf(replacement), sameSource = false, byNumber = true).review
+            val approved = java.util.concurrent.CountDownLatch(1)
+            instrumentation.runOnMainSync {
+                activity.setComposeContent {
+                    NumberedMoveDialog(listOf(ReviewedTitle(11L, "Preview", "A → B", review)), {}) {
+                        if (it == mapOf(11L to review)) approved.countDown()
+                    }
+                }
+            }
+            visible(context.stringResource(KMR.strings.transfer_preview_reads, 1, 2, 0, 0))
+            visible(context.stringResource(KMR.strings.transfer_gap_examples, "2"))
+            visible(context.stringResource(KMR.strings.transfer_replace_confirm, 0))
+            tap(context.stringResource(KMR.strings.transfer_accept_gaps))
+            tap(context.stringResource(KMR.strings.transfer_replace_confirm, 1))
+            check(approved.await(5, java.util.concurrent.TimeUnit.SECONDS))
             // KMK <--
         } finally {
             instrumentation.runOnMainSync { activity.finish() }

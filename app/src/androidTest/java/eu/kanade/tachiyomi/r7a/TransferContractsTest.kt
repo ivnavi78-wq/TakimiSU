@@ -18,6 +18,11 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.writeDiagnosticDocument
 import eu.kanade.tachiyomi.data.backup.writeNewDocument
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
+import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.model.SMangaUpdate
+import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
 import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
 import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
@@ -30,19 +35,28 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import mihon.domain.migration.models.MigrationFlag
+import mihon.domain.migration.usecases.ChapterProgressConflict
 import mihon.domain.migration.usecases.MigrateMangaUseCase
 import mihon.domain.migration.usecases.MigrationMetadata
+import mihon.domain.migration.usecases.StaleChapterReview
 import mihon.domain.migration.usecases.TakimiMigrationJournal
 import mihon.domain.migration.usecases.TakimiMigrationJournal.Stage
 import org.junit.Test
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.chapter.interactor.UpdateChapter
+import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
 import tachiyomi.domain.manga.model.MangaUpdate
+import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.IOException
@@ -270,6 +284,73 @@ class TransferContractsTest {
         val mark = pages.getForManga(keep).single()
         check(kept.bookmark && mark.chapterId == kept.id && mark.pageIndex == 3 && mark.label == "label")
     }
+
+    // KMK -->
+    @Test
+    fun approvedChapterTransfer() = runBlocking<Unit> {
+        val remote = object : HttpSource() {
+            override val name = "Numbered transfer fixture"
+            override val lang = "en"
+            override val baseUrl = "https://fixture.invalid"
+            override val supportsLatest = false
+
+            override suspend fun getMangaUpdate(
+                manga: SManga,
+                chapters: List<SChapter>,
+                fetchDetails: Boolean,
+                fetchChapters: Boolean,
+            ): SMangaUpdate {
+                check(fetchChapters && chapters.size == 3)
+                return SMangaUpdate(manga, chapters)
+            }
+        }
+        val manager = Injekt.get<SourceManager>()
+        withTimeout(30_000) { manager.isInitialized.first { it } }
+        val field = manager.javaClass.getDeclaredField("sourcesMapFlow").apply { isAccessible = true }
+
+        @Suppress("UNCHECKED_CAST")
+        val registry = field.get(manager) as MutableStateFlow<Map<Long, Source>>
+        val original = registry.value
+        try {
+            registry.value = original + (remote.id to remote)
+            val restorer = MangaRestorer(false)
+            val before = (1..4).map {
+                BackupChapter("/old/$it", "Том 1 Глава $it", "Old", read = it != 2, bookmark = it == 1, chapterNumber = it.toFloat())
+            }
+            val after = listOf(1, 2, 4).map {
+                BackupChapter("/new/$it", "Глава $it", "New", chapterNumber = it.toFloat())
+            }
+            restorer.restore(BackupManga(source, "/old", "Work", chapters = before, dateAdded = 123, initialized = true), emptyList())
+            restorer.restore(BackupManga(remote.id, "/new", "Work", chapters = after, favorite = false, initialized = true), emptyList())
+            val old = manga("/old")
+            suspend fun target() = checkNotNull(Injekt.get<GetMangaByUrlAndSourceId>().await("/new", remote.id))
+            val next = target()
+            val move = Injekt.get<MigrateMangaUseCase>()
+            val chapters = Injekt.get<GetChaptersByMangaId>()
+            suspend fun saved() = chapters.awaitStrict(next.id, applyFilter = false).associateBy { it.chapterNumber }
+            val flags = setOf(MigrationFlag.CHAPTER)
+            val refused = runCatching { move.migrateVerifiedRadar(old, next, flags) }.exceptionOrNull()
+            check(refused is ChapterProgressConflict) { "Expected a progress conflict, got $refused" }
+            val first = refused.numbered
+            check(first.read == 3 && first.keptRead == 2 && first.missingNumbers == listOf("3"))
+            check(manga("/old").favorite && !target().favorite && journal.pending().isEmpty())
+            val row = saved().getValue(2.0)
+            Injekt.get<UpdateChapter>().awaitAllStrict(listOf(ChapterUpdate(row.id, bookmark = true)))
+            val stale = runCatching { move.moveByNumber(old, next, flags, first, radar = true) }.exceptionOrNull()
+            check(stale is StaleChapterReview) { "Expected a changed review, got $stale" }
+            check(manga("/old").favorite && !target().favorite && journal.pending().isEmpty())
+            check(saved().values.none { it.read })
+            val review = move.previewMove(old, next, byNumber = true)
+            move.moveByNumber(old, next, emptySet(), review, radar = true)
+            check(!manga("/old").favorite && target().favorite && journal.pending().isEmpty())
+            val verified = saved()
+            check(verified.filterValues { it.read }.keys == setOf(1.0, 4.0))
+            check(verified.filterValues { it.bookmark }.keys == setOf(1.0, 2.0))
+        } finally {
+            registry.value = original
+        }
+    }
+    // KMK <--
 
     @Test
     fun seedMigrationCheckpoints() = runBlocking<Unit> {
