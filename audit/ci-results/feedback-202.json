@@ -6,7 +6,7 @@
   "versionCode": 202,
   "versionName": "1.14.2-13016",
   "package": "app.takimisu.dev",
-  "published": false,
+  "published": true,
   "artifactId": 16783412224,
   "artifactSha256": "7fd0f3455a7bb8a3c3f1527e5441ac60a40d6c83f6acd79e98e5013931e792c3",
   "signingCertificateSha256": "6b7ed90b63e71209606b5769246c2d9cae7309241a654ec88aea71c7816dc5b9",
@@ -58,5 +58,29 @@
   ],
   "reportSha256": "dde6228371665403d10f01b7c34e5aafea16145ceb779ad84595374fe8e0f024",
   "androidEvidence": "radar-continuation.json",
-  "physicalDeviceVerified": false
+  "physicalDeviceVerified": false,
+  "release": {
+    "tag": "takimi-dev-202",
+    "releaseId": 481999975,
+    "url": "https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-202",
+    "publishedAt": "2026-12-14T17:04:59Z",
+    "prerelease": true,
+    "publishWorkflow": 49342841977,
+    "publishCommit": "ceb906e0d8be50b24ec330fd99e98790e26bf7c6",
+    "matchedAssetDigests": 5,
+    "arm64DownloadIdentical": true,
+    "selectionCheck": {
+      "environment": "JVM with public GitHub release feed and simulated ABIs",
+      "from": 201,
+      "to": 202,
+      "selectedVariants": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86_64",
+        "x86",
+        "universal"
+      ],
+      "repeatOfferOn202": false
+    }
+  }
 }
