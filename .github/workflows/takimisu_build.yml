@@ -1,5 +1,5 @@
 name: TakimiSU Build
-# Test-channel update after Verify 111 and Android 43: diagnostic reports, library, storage and compact reader controls.
+# Signed phone test after Verify 116 and Android 48: Radar leads, numbered migration and webtoon reading.
 
 on:
   push:
