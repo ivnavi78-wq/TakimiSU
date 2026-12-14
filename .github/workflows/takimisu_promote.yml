@@ -22,10 +22,10 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      BUILD_RUN: '48989785378'
-      BUILD_SHA: 'ca347c5b34b34b5bed05a4113ff6396b652d3679'
-      VERSION_CODE: '200'
-      ARCHIVE_SHA256: '168628b07d677c13fc1bd95a536f5e0018e405b01052ea4fa098fca0c4e64e66'
+      BUILD_RUN: '49339369848'
+      BUILD_SHA: 'c42c93f01473b4136bf8fca0bf49565b5cd37398'
+      VERSION_CODE: '202'
+      ARCHIVE_SHA256: '7fd0f3455a7bb8a3c3f1527e5441ac60a40d6c83f6acd79e98e5013931e792c3'
       SIGNER_SHA256: '6b7ed90b63e71209606b5769246c2d9cae7309241a654ec88aea71c7816dc5b9'
     steps:
       - uses: actions/checkout@v4
